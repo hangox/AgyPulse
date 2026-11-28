@@ -111,15 +111,6 @@ public final class AntigravityWindowTracker: ObservableObject {
         internalModalProbe.reset()
     }
 
-    /// 设置全局强制常显开关
-    public func setOverrideAlwaysShow(_ enabled: Bool) {
-        guard state.isOverrideAlwaysShow != enabled else { return }
-        var updated = state
-        updated.isOverrideAlwaysShow = enabled
-        publishIfChanged(updated)
-        refreshWindowStateFromActiveChannel()
-    }
-
     /// 通知追踪器「AgyPulse 偏好设置」窗口当前是否打开（打开且本应用位于前台时保持水滴可见供实时预览）
     public func setSettingsWindowOpen(_ open: Bool) {
         guard isSettingsWindowOpen != open else { return }

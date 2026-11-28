@@ -10,14 +10,13 @@ final class SpaceTransitionStabilityGuardTests: XCTestCase {
         CGRect(x: -2560, y: 0, width: 2560, height: 1440),
     ]
 
-    func testTrackedWindowStateHidesOverlayDuringSpaceTransitionEvenWhenAlwaysShowEnabled() {
+    func testTrackedWindowStateHidesOverlayDuringSpaceTransition() {
         let suppressed = TrackedWindowState(
             isAntigravityActive: true,
             hostWindowID: 121_122,
             hostFrameCocoa: CGRect(x: 0, y: 0, width: 2560, height: 1410),
             windowTitle: "Antigravity",
             isAccessibilityTrusted: true,
-            isOverrideAlwaysShow: true,
             isSpaceTransitionActive: true
         )
         XCTAssertFalse(suppressed.shouldShowOverlay)

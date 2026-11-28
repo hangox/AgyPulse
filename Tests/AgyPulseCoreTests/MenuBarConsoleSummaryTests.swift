@@ -32,6 +32,7 @@ final class MenuBarConsoleSummaryTests: XCTestCase {
         XCTAssertEqual(noWindowSummary.statusTone, .inactive)
         XCTAssertEqual(noWindowSummary.statusSubtitle, "等待 Antigravity 活跃窗口")
         XCTAssertEqual(noWindowSummary.sessionTitle, "未检测到活跃窗口")
+        XCTAssertEqual(noWindowSummary.metricsLine, "打开或切回 Antigravity 后自动跟随显示")
         XCTAssertFalse(noWindowSummary.canCopySummary)
 
         let idleSummary = MenuBarConsoleSummary.evaluate(

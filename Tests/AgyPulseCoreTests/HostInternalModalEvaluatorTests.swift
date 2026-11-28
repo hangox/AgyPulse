@@ -167,16 +167,11 @@ final class HostInternalModalEvaluatorTests: XCTestCase {
             hostFrameCocoa: CGRect(x: 0, y: 0, width: 1440, height: 900),
             windowTitle: "Antigravity",
             isAccessibilityTrusted: true,
-            isOverrideAlwaysShow: false,
             isSettingsPreviewActive: false,
             isSystemDesktopOverviewActive: false,
             isHostInternalModalActive: true
         )
         XCTAssertFalse(normalModalState.shouldShowOverlay)
-
-        var alwaysShowModalState = normalModalState
-        alwaysShowModalState.isOverrideAlwaysShow = true
-        XCTAssertFalse(alwaysShowModalState.shouldShowOverlay)
 
         var settingsPreviewState = normalModalState
         settingsPreviewState.isSettingsPreviewActive = true

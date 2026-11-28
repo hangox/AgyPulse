@@ -53,15 +53,6 @@ struct SettingsGeneralPaneView: View {
 private extension SettingsGeneralPaneView {
     var windowFollowSection: some View {
         Section("窗口跟随") {
-            Toggle(isOn: overrideAlwaysShowBinding) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("全局常显")
-                    Text("始终置顶在所有窗口之上，不被其他应用遮挡")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
             LabeledContent {
                 Button("重置位置") {
                     viewModel.resetAnchorToDefault()
@@ -217,13 +208,6 @@ private extension SettingsGeneralPaneView {
                     .foregroundStyle(.secondary)
             }
         }
-    }
-
-    var overrideAlwaysShowBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.trackedWindow.isOverrideAlwaysShow },
-            set: { viewModel.setOverrideAlwaysShow($0) }
-        )
     }
 
     var launchAtLoginBinding: Binding<Bool> {

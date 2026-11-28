@@ -40,7 +40,6 @@ public final class FloatingPanelController: ObservableObject {
     var customInteractiveRects: [CGRect]?
     var trackedHostWindowID: Int?
     var elevationMode: CompanionWindowElevationMode = .attachedNormal
-    var shouldFloatAboveAllWindows: Bool { elevationMode == .floatingGlobal }
     var latestHostFrame: CGRect?
     var displayedHostFrame: CGRect?
     var hasDeferredHostFrame = false

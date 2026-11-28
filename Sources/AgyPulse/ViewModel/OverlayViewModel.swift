@@ -76,7 +76,7 @@ public final class OverlayViewModel {
     @ObservationIgnored var themeObserver: NSObjectProtocol?
     @ObservationIgnored var stateFileWatcher: AntigravityStateFileWatcher?
     @ObservationIgnored var pendingForceRecentListRefresh = false
-    @ObservationIgnored var isTempPreviewAlwaysShow = false
+    @ObservationIgnored var isTempPinnedForSettingsPreview = false
     @ObservationIgnored private var hasStarted = false
     @ObservationIgnored public var onMenuBarIconNameChanged: ((String) -> Void)?
     @ObservationIgnored var lastNotifiedMenuBarIconName: String?
@@ -243,6 +243,7 @@ public final class OverlayViewModel {
 
     /// 切换常驻盯屏开关 `📌`
     public func togglePinned() {
+        isTempPinnedForSettingsPreview = false
         applyStateMutation { $0.togglePinned() }
     }
 
@@ -284,12 +285,6 @@ public extension OverlayViewModel {
         } else {
             anchorPosition = anchorStore.resetToDefault()
         }
-    }
-
-    /// 切换强制常显开关（非 Antigravity 前台时仍保持显示）
-    func setOverrideAlwaysShow(_ enabled: Bool) {
-        isTempPreviewAlwaysShow = false
-        windowTracker.setOverrideAlwaysShow(enabled)
     }
 
     /// 一键复制当前会话统计摘要并弹出 1.6s Toast

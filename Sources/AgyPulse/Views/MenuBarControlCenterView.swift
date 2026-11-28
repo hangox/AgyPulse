@@ -113,7 +113,6 @@ private extension MenuBarControlCenterView {
     var quickTogglesSection: some View {
         let isExpanded = viewModel.stateMachine.isExpanded
         let isPinned = viewModel.stateMachine.isPinned
-        let isAlwaysShow = viewModel.trackedWindow.isOverrideAlwaysShow
 
         return VStack(spacing: 2) {
             ControlCenterToggleRow(
@@ -140,15 +139,6 @@ private extension MenuBarControlCenterView {
             ) {
                 viewModel.setManuallyHidden(false)
                 viewModel.togglePinned()
-            }
-
-            ControlCenterToggleRow(
-                title: "全局悬浮常显",
-                stateText: isAlwaysShow ? "开启" : "跟随宿主",
-                symbolName: "globe",
-                isActive: isAlwaysShow
-            ) {
-                viewModel.setOverrideAlwaysShow(!isAlwaysShow)
             }
 
             let showStatusBar = viewModel.dropletPreferences.showComposerStatusBar

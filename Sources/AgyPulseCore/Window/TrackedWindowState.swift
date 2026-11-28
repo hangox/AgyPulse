@@ -63,7 +63,6 @@ public struct TrackedWindowState: Equatable, Sendable {
     public var windowTitle: String?
     public var hostRouteSignal: HostRouteSignal?
     public var isAccessibilityTrusted: Bool
-    public var isOverrideAlwaysShow: Bool
     public var isOccludedByFrontWindow: Bool
     /// 宿主虽处后台但鼠标指针正未按键悬停于其裸露可见区域上，用于切回点击瞬间零闪烁预抬升
     public var isPointerHoveringExposedHost: Bool
@@ -83,7 +82,6 @@ public struct TrackedWindowState: Equatable, Sendable {
         windowTitle: nil,
         hostRouteSignal: nil,
         isAccessibilityTrusted: false,
-        isOverrideAlwaysShow: false,
         isOccludedByFrontWindow: false,
         isPointerHoveringExposedHost: false,
         isSettingsPreviewActive: false,
@@ -99,7 +97,6 @@ public struct TrackedWindowState: Equatable, Sendable {
         windowTitle: String?,
         hostRouteSignal: HostRouteSignal? = nil,
         isAccessibilityTrusted: Bool,
-        isOverrideAlwaysShow: Bool,
         isOccludedByFrontWindow: Bool = false,
         isPointerHoveringExposedHost: Bool = false,
         isSettingsPreviewActive: Bool = false,
@@ -113,7 +110,6 @@ public struct TrackedWindowState: Equatable, Sendable {
         self.windowTitle = windowTitle
         self.hostRouteSignal = hostRouteSignal
         self.isAccessibilityTrusted = isAccessibilityTrusted
-        self.isOverrideAlwaysShow = isOverrideAlwaysShow
         self.isOccludedByFrontWindow = isOccludedByFrontWindow
         self.isPointerHoveringExposedHost = isPointerHoveringExposedHost
         self.isSettingsPreviewActive = isSettingsPreviewActive
@@ -135,16 +131,10 @@ public struct TrackedWindowState: Equatable, Sendable {
     /// 按指定伴随目标自身的遮挡状态独立计算动态窗口层级模式（状态条与水滴各自判定遮挡互不耦合）
     public func companionElevationMode(isTargetOccluded: Bool) -> CompanionWindowElevationMode {
         CompanionWindowElevationPolicy.resolve(
-            isOverrideAlwaysShow: isOverrideAlwaysShow,
             isHostActive: isAntigravityActive,
             isPointerHoveringExposedHost: isPointerHoveringExposedHost,
             isTargetOccludedByFrontWindow: isTargetOccluded
         )
-    }
-
-    /// 是否将伴随面板提升为全局置顶浮动层（仅在显式开启「全局悬浮常显」时生效）
-    public var shouldFloatAboveAllWindows: Bool {
-        isOverrideAlwaysShow
     }
 
     /// 只要宿主主窗口位于当前 Space，且未处于系统调度接管、Space 滑动过渡或宿主内部全屏模态弹窗即贴附显示（设置预览态豁免内部模态隐藏）
@@ -158,8 +148,6 @@ public struct TrackedWindowState: Equatable, Sendable {
 
 /// 伴随面板动态窗口层级模式（前台活跃防点击压底，失焦/遮挡降回同层紧贴宿主不挡其他应用）
 public enum CompanionWindowElevationMode: Equatable, Sendable {
-    /// 开启「全局悬浮常显」：固定 .floating (layer = 3)
-    case floatingGlobal
     /// 宿主处于前台或鼠标悬停于宿主裸露区且目标自身未被遮挡：抬升至 normal + 1 (layer = 1)，杜绝点击压底闪烁
     case elevatedAboveActiveHost
     /// 宿主非前台且未悬停裸露区或已被其他窗口遮挡：退回 .normal (layer = 0) 并紧贴宿主正上方，自然被其他应用覆盖
@@ -170,14 +158,10 @@ public enum CompanionWindowElevationMode: Equatable, Sendable {
 public enum CompanionWindowElevationPolicy {
     /// 解析伴随目标应处的窗口层级模式
     public static func resolve(
-        isOverrideAlwaysShow: Bool,
         isHostActive: Bool,
         isPointerHoveringExposedHost: Bool,
         isTargetOccludedByFrontWindow: Bool
     ) -> CompanionWindowElevationMode {
-        if isOverrideAlwaysShow {
-            return .floatingGlobal
-        }
         if (isHostActive || isPointerHoveringExposedHost) && !isTargetOccludedByFrontWindow {
             return .elevatedAboveActiveHost
         }

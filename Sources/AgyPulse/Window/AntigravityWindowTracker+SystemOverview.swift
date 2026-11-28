@@ -28,7 +28,6 @@ extension AntigravityWindowTracker {
             TrackedWindowState(
                 isAntigravityActive: false, hostWindowID: nil, hostFrameCocoa: nil, windowTitle: nil,
                 hostRouteSignal: nil, isAccessibilityTrusted: trusted,
-                isOverrideAlwaysShow: state.isOverrideAlwaysShow,
                 isOccludedByFrontWindow: false, isPointerHoveringExposedHost: false,
                 isSettingsPreviewActive: false, isSystemDesktopOverviewActive: false,
                 isSpaceTransitionActive: false, isHostInternalModalActive: false
@@ -42,7 +41,7 @@ extension AntigravityWindowTracker {
         hostPID: pid_t,
         windows: [ScreenWindowEntry]
     ) {
-        guard !state.isOverrideAlwaysShow, let knownHostID = state.hostWindowID else {
+        guard let knownHostID = state.hostWindowID else {
             return
         }
         if isFrontAntigravity && !state.isAntigravityActive,
@@ -75,7 +74,7 @@ extension AntigravityWindowTracker {
             return (false, false)
         }
         let hoveringHost: Bool
-        if !isFrontAntigravity && !state.isOverrideAlwaysShow {
+        if !isFrontAntigravity {
             let topWin = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
             let preserveDuringHostClick = state.isPointerHoveringExposedHost && (NSEvent.pressedMouseButtons & 1) != 0
             hoveringHost = CompanionWindowElevationPolicy.evaluatePointerHoverElevation(
@@ -105,7 +104,7 @@ extension AntigravityWindowTracker {
         pressedMouseButtons: Int,
         isMouseDownEvent: Bool
     ) {
-        guard isRunning, state.shouldShowOverlay, !state.isOverrideAlwaysShow else {
+        guard isRunning, state.shouldShowOverlay else {
             if state.isPointerHoveringExposedHost {
                 var cleared = state
                 cleared.isPointerHoveringExposedHost = false
@@ -328,9 +327,6 @@ extension AntigravityWindowTracker {
 
     /// 检测给定 Cocoa 屏幕点在当前 Z-Order 中是否已被宿主/伴随窗之前的前层窗口遮挡（防遮挡态误触悬停）
     public func isScreenPointOccludedBeforeHost(_ screenPointCocoa: CGPoint) -> Bool {
-        guard !state.shouldFloatAboveAllWindows else {
-            return false
-        }
         guard let hostWindowID = state.hostWindowID else {
             return true
         }
@@ -357,9 +353,6 @@ extension AntigravityWindowTracker {
         minOverlapRatio: Double = 0.15,
         safetyPaddingPt: CGFloat = 0
     ) -> Bool {
-        guard !state.shouldFloatAboveAllWindows else {
-            return false
-        }
         guard let hostWindowID = state.hostWindowID else {
             return true
         }

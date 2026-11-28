@@ -76,14 +76,13 @@ final class SystemDesktopOverviewEvaluatorTests: XCTestCase {
         )
     }
 
-    func testTrackedWindowStateHidesOverlayDuringSystemOverviewEvenWhenAlwaysShowEnabled() {
+    func testTrackedWindowStateHidesOverlayDuringSystemOverview() {
         let hiddenState = TrackedWindowState(
             isAntigravityActive: true,
             hostWindowID: 93_297,
             hostFrameCocoa: CGRect(x: 0, y: 0, width: 2560, height: 1410),
             windowTitle: "Antigravity",
             isAccessibilityTrusted: true,
-            isOverrideAlwaysShow: true,
             isSystemDesktopOverviewActive: true
         )
         XCTAssertFalse(hiddenState.shouldShowOverlay)
@@ -94,7 +93,6 @@ final class SystemDesktopOverviewEvaluatorTests: XCTestCase {
             hostFrameCocoa: CGRect(x: 0, y: 0, width: 2560, height: 1410),
             windowTitle: "Antigravity",
             isAccessibilityTrusted: true,
-            isOverrideAlwaysShow: true,
             isSystemDesktopOverviewActive: false
         )
         XCTAssertTrue(normalState.shouldShowOverlay)

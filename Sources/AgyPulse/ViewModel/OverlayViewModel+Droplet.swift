@@ -144,25 +144,25 @@ public extension OverlayViewModel {
         panelController?.setHudHeight(dropletPreferences.hudHeight)
     }
 
-    /// 从设置窗口触发实时预览：临时开启全局常显并常驻展开大面板，关闭设置窗后自动还原
+    /// 从设置窗口触发实时预览：临时展开并常驻大面板，关闭设置窗后自动还原
     func presentLivePreviewPanelForSettings() {
-        if !trackedWindow.isOverrideAlwaysShow {
-            isTempPreviewAlwaysShow = true
-            windowTracker.setOverrideAlwaysShow(true)
-        }
         setManuallyHidden(false)
         if !stateMachine.isPinned {
             togglePinned()
+            isTempPinnedForSettingsPreview = true
         } else if !stateMachine.isExpanded {
             expandDetails()
         }
     }
 
-    /// 设置窗口关闭时还原仅由「常显预览」临时打开的常显模式，避免切窗后一直挡在前景之上
+    /// 设置窗口关闭时还原仅由「实时桌面预览」临时打开的常驻展开态
     func endLivePreviewForSettingsIfNeeded() {
-        guard isTempPreviewAlwaysShow else { return }
-        isTempPreviewAlwaysShow = false
-        windowTracker.setOverrideAlwaysShow(false)
+        guard isTempPinnedForSettingsPreview else { return }
+        isTempPinnedForSettingsPreview = false
+        if stateMachine.isPinned {
+            togglePinned()
+        }
+        collapsePanel()
     }
 
     /// 同步偏好设置窗口显隐状态给窗口追踪器，避免打开设置窗激活本应用时隐藏水滴

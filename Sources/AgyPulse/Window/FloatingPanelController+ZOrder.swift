@@ -3,7 +3,7 @@ import AppKit
 
 /// FloatingPanelController 动态层级、同层 Z-Order 贴附、遮挡点数探针与点击防压底重排扩展
 extension FloatingPanelController {
-    /// 同步伴随面板的目标窗口层级与追踪宿主窗口 ID（前台/裸露悬停抬升 normal+1；失焦或遮挡降回 .normal；全局常显为 .floating）
+    /// 同步伴随面板的目标窗口层级与追踪宿主窗口 ID（前台/裸露悬停抬升 normal+1；失焦或遮挡降回 .normal）
     func syncPanelPresentationMode(hostWindowID: Int?, elevationMode nextMode: CompanionWindowElevationMode) {
         let targetLevel = FloatingCompanionPanel.windowLevel(for: nextMode)
         let modeChanged = panel.level != targetLevel || elevationMode != nextMode
@@ -30,7 +30,7 @@ extension FloatingPanelController {
         syncPanelPresentationMode(hostWindowID: hostWindowID, elevationMode: mode)
     }
 
-    /// 按当前模式将面板排序上屏（全局常显或活跃/悬停防压底模式置前，同层附着模式紧贴宿主正上方）
+    /// 按当前模式将面板排序上屏（活跃/悬停防压底模式置前，同层附着模式紧贴宿主正上方）
     func orderPanelForCurrentMode() {
         panel.orderForCompanionMode(elevationMode, hostWindowID: trackedHostWindowID)
     }

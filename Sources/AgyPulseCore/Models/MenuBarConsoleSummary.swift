@@ -77,7 +77,7 @@ public struct MenuBarConsoleSummary: Equatable, Sendable {
             statusTone: tone,
             statusSubtitle: subtitle,
             sessionTitle: "未检测到活跃窗口",
-            metricsLine: "开启全局悬浮常显后脱离窗口仍可见",
+            metricsLine: "打开或切回 Antigravity 后自动跟随显示",
             canCopySummary: false
         )
     }

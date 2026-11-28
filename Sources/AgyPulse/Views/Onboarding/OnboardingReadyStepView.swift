@@ -1,7 +1,7 @@
 import AgyPulseCore
 import SwiftUI
 
-/// 第 4 步：开机自启、显隐模式与 3 行无编号快速上手提示
+/// 第 4 步：开机自启与 3 行无编号快速上手提示
 struct OnboardingReadyStepView: View {
     let viewModel: OverlayViewModel
     let launchAtLoginManager: LaunchAtLoginManager
@@ -57,31 +57,6 @@ private extension OnboardingReadyStepView {
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .disabled(!launchAtLoginManager.isRunningInsideAppBundle)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("窗口显隐模式")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(.primary)
-
-                    Text("智能跟随仅在 Antigravity 可见时现身")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer(minLength: 8)
-
-                Picker("", selection: overrideAlwaysShowBinding) {
-                    Text("智能跟随").tag(false)
-                    Text("全局常显").tag(true)
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .frame(width: 156)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -141,13 +116,6 @@ private extension OnboardingReadyStepView {
         Binding(
             get: { launchAtLoginManager.isEnabled },
             set: { launchAtLoginManager.setLaunchAtLogin(enabled: $0) }
-        )
-    }
-
-    var overrideAlwaysShowBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.trackedWindow.isOverrideAlwaysShow },
-            set: { viewModel.setOverrideAlwaysShow($0) }
         )
     }
 }

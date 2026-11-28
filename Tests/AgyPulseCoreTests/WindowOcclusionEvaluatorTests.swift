@@ -189,7 +189,7 @@ private extension WindowOcclusionEvaluatorTests {
 }
 
 extension WindowOcclusionEvaluatorTests {
-    func testTrackedWindowStateVisibilityMultiMonitorAndFloatMode() {
+    func testTrackedWindowStateVisibilityAndMultiMonitor() {
         let sampleFrame = CGRect(x: 100, y: 100, width: 1200, height: 800)
 
         let multiMonitorInactiveVisible = TrackedWindowState(
@@ -198,13 +198,11 @@ extension WindowOcclusionEvaluatorTests {
             hostFrameCocoa: sampleFrame,
             windowTitle: "AgyPulse",
             isAccessibilityTrusted: false,
-            isOverrideAlwaysShow: false,
             isOccludedByFrontWindow: false,
             isSettingsPreviewActive: false
         )
         XCTAssertTrue(multiMonitorInactiveVisible.isHostWindowOnScreen)
         XCTAssertTrue(multiMonitorInactiveVisible.shouldShowOverlay)
-        XCTAssertFalse(multiMonitorInactiveVisible.shouldFloatAboveAllWindows)
 
         let occludedSameMonitorStillAttached = TrackedWindowState(
             isAntigravityActive: false,
@@ -212,7 +210,6 @@ extension WindowOcclusionEvaluatorTests {
             hostFrameCocoa: sampleFrame,
             windowTitle: "AgyPulse",
             isAccessibilityTrusted: false,
-            isOverrideAlwaysShow: false,
             isOccludedByFrontWindow: true,
             isSettingsPreviewActive: false
         )
@@ -224,26 +221,11 @@ extension WindowOcclusionEvaluatorTests {
             hostFrameCocoa: sampleFrame,
             windowTitle: "AgyPulse",
             isAccessibilityTrusted: false,
-            isOverrideAlwaysShow: false,
             isOccludedByFrontWindow: false,
             isSettingsPreviewActive: true
         )
         XCTAssertFalse(offscreenOrMinimizedHidden.isHostWindowOnScreen)
         XCTAssertFalse(offscreenOrMinimizedHidden.shouldShowOverlay)
-
-        let floatingOverrideState = TrackedWindowState(
-            isAntigravityActive: false,
-            hostWindowID: hostWindowID,
-            hostFrameCocoa: sampleFrame,
-            windowTitle: "AgyPulse",
-            isAccessibilityTrusted: false,
-            isOverrideAlwaysShow: true,
-            isOccludedByFrontWindow: false,
-            isSettingsPreviewActive: false
-        )
-        XCTAssertTrue(floatingOverrideState.shouldShowOverlay)
-        XCTAssertTrue(floatingOverrideState.shouldFloatAboveAllWindows)
-        XCTAssertEqual(floatingOverrideState.companionElevationMode, .floatingGlobal)
     }
 
     func testCompanionElevationModeTransitions() {
@@ -255,7 +237,6 @@ extension WindowOcclusionEvaluatorTests {
             hostFrameCocoa: sampleFrame,
             windowTitle: "AgyPulse",
             isAccessibilityTrusted: true,
-            isOverrideAlwaysShow: false,
             isOccludedByFrontWindow: false
         )
         XCTAssertEqual(activeHostClear.companionElevationMode, .elevatedAboveActiveHost)
@@ -266,7 +247,6 @@ extension WindowOcclusionEvaluatorTests {
             hostFrameCocoa: sampleFrame,
             windowTitle: "AgyPulse",
             isAccessibilityTrusted: true,
-            isOverrideAlwaysShow: false,
             isOccludedByFrontWindow: true
         )
         XCTAssertEqual(activeHostOccludedByDialog.companionElevationMode, .attachedNormal)
@@ -277,21 +257,9 @@ extension WindowOcclusionEvaluatorTests {
             hostFrameCocoa: sampleFrame,
             windowTitle: "AgyPulse",
             isAccessibilityTrusted: true,
-            isOverrideAlwaysShow: false,
             isOccludedByFrontWindow: false
         )
         XCTAssertEqual(inactiveHost.companionElevationMode, .attachedNormal)
-
-        let alwaysShowOverride = TrackedWindowState(
-            isAntigravityActive: true,
-            hostWindowID: hostWindowID,
-            hostFrameCocoa: sampleFrame,
-            windowTitle: "AgyPulse",
-            isAccessibilityTrusted: true,
-            isOverrideAlwaysShow: true,
-            isOccludedByFrontWindow: true
-        )
-        XCTAssertEqual(alwaysShowOverride.companionElevationMode, .floatingGlobal)
     }
     func testShouldReorderCompanionAboveHost() {
         let companion = makeEntry(

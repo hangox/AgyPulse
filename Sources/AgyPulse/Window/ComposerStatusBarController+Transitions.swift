@@ -93,9 +93,6 @@ extension ComposerStatusBarController {
         for tracked: TrackedWindowState,
         ignoreCachedLayout: Bool
     ) -> CompanionWindowElevationMode {
-        if tracked.shouldFloatAboveAllWindows {
-            return .floatingGlobal
-        }
         guard tracked.isAntigravityActive || tracked.isPointerHoveringExposedHost else {
             return .attachedNormal
         }
@@ -129,9 +126,6 @@ extension ComposerStatusBarController {
 
     /// 检测目标布局在当前屏幕窗口 Z-Order 中是否已被宿主前方的外部窗口遮挡（后台悬停预抬升期采用严格防擦边阈值）
     func isLayoutOccludedByExternalWindow(_ layout: ComposerStatusBarLayout) -> Bool {
-        guard !lastTrackedState.shouldFloatAboveAllWindows else {
-            return false
-        }
         let barScreenRectCocoa = layout.barRectInPanel.offsetBy(
             dx: layout.panelEnvelopeFrame.minX,
             dy: layout.panelEnvelopeFrame.minY

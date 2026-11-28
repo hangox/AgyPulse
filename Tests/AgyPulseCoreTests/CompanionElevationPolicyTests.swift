@@ -4,31 +4,9 @@ import XCTest
 
 /// 伴随窗动态层级与鼠标悬停预抬升纯逻辑单元测试
 final class CompanionElevationPolicyTests: XCTestCase {
-    func testOverrideAlwaysShowForcesFloatingGlobal() {
-        XCTAssertEqual(
-            CompanionWindowElevationPolicy.resolve(
-                isOverrideAlwaysShow: true,
-                isHostActive: false,
-                isPointerHoveringExposedHost: false,
-                isTargetOccludedByFrontWindow: true
-            ),
-            .floatingGlobal
-        )
-        XCTAssertEqual(
-            CompanionWindowElevationPolicy.resolve(
-                isOverrideAlwaysShow: true,
-                isHostActive: true,
-                isPointerHoveringExposedHost: true,
-                isTargetOccludedByFrontWindow: false
-            ),
-            .floatingGlobal
-        )
-    }
-
     func testBackgroundWithoutHoverStaysAttachedNormal() {
         XCTAssertEqual(
             CompanionWindowElevationPolicy.resolve(
-                isOverrideAlwaysShow: false,
                 isHostActive: false,
                 isPointerHoveringExposedHost: false,
                 isTargetOccludedByFrontWindow: false
@@ -40,7 +18,6 @@ final class CompanionElevationPolicyTests: XCTestCase {
     func testBackgroundHoverOnExposedHostPreElevatesWhenUnoccluded() {
         XCTAssertEqual(
             CompanionWindowElevationPolicy.resolve(
-                isOverrideAlwaysShow: false,
                 isHostActive: false,
                 isPointerHoveringExposedHost: true,
                 isTargetOccludedByFrontWindow: false
@@ -52,7 +29,6 @@ final class CompanionElevationPolicyTests: XCTestCase {
     func testBackgroundHoverDoesNotPenetrateWhenTargetIsOccluded() {
         XCTAssertEqual(
             CompanionWindowElevationPolicy.resolve(
-                isOverrideAlwaysShow: false,
                 isHostActive: false,
                 isPointerHoveringExposedHost: true,
                 isTargetOccludedByFrontWindow: true
@@ -131,7 +107,6 @@ final class CompanionElevationPolicyTests: XCTestCase {
             hostFrameCocoa: hostFrame,
             windowTitle: "AgyPulse",
             isAccessibilityTrusted: true,
-            isOverrideAlwaysShow: false,
             isOccludedByFrontWindow: true,
             isPointerHoveringExposedHost: true
         )
@@ -147,7 +122,6 @@ final class CompanionElevationPolicyTests: XCTestCase {
             hostFrameCocoa: hostFrame,
             windowTitle: "AgyPulse",
             isAccessibilityTrusted: true,
-            isOverrideAlwaysShow: false,
             isOccludedByFrontWindow: false,
             isPointerHoveringExposedHost: false
         )

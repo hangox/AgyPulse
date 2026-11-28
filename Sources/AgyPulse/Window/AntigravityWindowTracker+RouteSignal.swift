@@ -121,7 +121,6 @@ extension AntigravityWindowTracker {
                 windowTitle: snapshot?.title,
                 hostRouteSignal: snapshot?.routeSignal,
                 isAccessibilityTrusted: trusted,
-                isOverrideAlwaysShow: state.isOverrideAlwaysShow,
                 isOccludedByFrontWindow: occluded,
                 isPointerHoveringExposedHost: hoveringExposedHost,
                 isSettingsPreviewActive: isSettingsPreviewActive,
