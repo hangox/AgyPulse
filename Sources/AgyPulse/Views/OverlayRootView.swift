@@ -59,6 +59,7 @@ public struct OverlayRootView: View {
 
     @Namespace private var morphNamespace
     @State private var dragStartMouseScreenPoint: CGPoint?
+    @State private var lastDragScreenDelta: CGPoint = .zero
 
     public init(viewModel: OverlayViewModel) {
         self.viewModel = viewModel
@@ -261,6 +262,7 @@ public struct OverlayRootView: View {
                 let mouseScreen = NSEvent.mouseLocation
                 if dragStartMouseScreenPoint == nil {
                     dragStartMouseScreenPoint = mouseScreen
+                    lastDragScreenDelta = .zero
                     viewModel.beginDrag()
                 }
                 guard let startScreen = dragStartMouseScreenPoint else { return }
@@ -268,19 +270,17 @@ public struct OverlayRootView: View {
                     x: mouseScreen.x - startScreen.x,
                     y: mouseScreen.y - startScreen.y
                 )
+                lastDragScreenDelta = delta
                 viewModel.updateDrag(screenDelta: delta)
             }
             .onEnded { _ in
-                let mouseScreen = NSEvent.mouseLocation
-                let startScreen = dragStartMouseScreenPoint ?? mouseScreen
-                let delta = CGPoint(
-                    x: mouseScreen.x - startScreen.x,
-                    y: mouseScreen.y - startScreen.y
-                )
+                // 仅沿用最后一次 .onChanged 的拖拽位移结算，避免三指拖移延迟 leftMouseUp 或松手甩鼠标时光标已移开导致球被拉走
+                let finalDelta = lastDragScreenDelta
                 let currentEvent = NSApp.currentEvent
                 let clickCount = currentEvent?.type == .leftMouseUp ? currentEvent?.clickCount : nil
                 dragStartMouseScreenPoint = nil
-                viewModel.endDrag(screenDelta: delta, clickCount: clickCount)
+                lastDragScreenDelta = .zero
+                viewModel.endDrag(screenDelta: finalDelta, clickCount: clickCount)
             }
     }
 

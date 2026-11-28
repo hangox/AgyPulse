@@ -56,6 +56,7 @@ public final class FloatingPanelController: ObservableObject {
     var lastControlCenterDismissNs: UInt64?
     var isManuallyHidden = false
     var dragStartAnchorOrigin: CGPoint?
+    var lastDragScreenDelta: CGPoint = .zero
     var isPointerPressedOnAnchor = false
     var isPointerInsideInteractiveZone = false
     var lastReportedPointerActive = false
@@ -206,6 +207,7 @@ public final class FloatingPanelController: ObservableObject {
         }
         stateMachine.onPointerDown()
         dragStartAnchorOrigin = currentLayout?.anchorFrame.origin
+        lastDragScreenDelta = .zero
         syncPointerActiveState()
     }
 
@@ -220,6 +222,7 @@ public final class FloatingPanelController: ObservableObject {
             deltaY: Double(screenDeltaY)
         )
         guard dragging else { return }
+        lastDragScreenDelta = CGPoint(x: screenDeltaX, y: screenDeltaY)
 
         let candidateOrigin = CGPoint(
             x: baseOrigin.x + screenDeltaX,
@@ -243,18 +246,20 @@ public final class FloatingPanelController: ObservableObject {
 
     /// 松开鼠标结束本轮按压：若触发了拖拽则执行 ≤16px 磁吸并持久化，未拖拽时按单/双击流转状态并恢复空白区穿透
     public func endAnchorDrag(
-        screenDeltaX: CGFloat = 0,
-        screenDeltaY: CGFloat = 0,
+        screenDeltaX: CGFloat? = nil,
+        screenDeltaY: CGFloat? = nil,
         clickCount: Int? = nil
     ) {
         let resolvedClickCount = max(clickCount ?? latestLeftMouseUpClickCount, 1)
         latestLeftMouseUpClickCount = 1
 
+        let resolvedDeltaX = screenDeltaX ?? lastDragScreenDelta.x
+        let resolvedDeltaY = screenDeltaY ?? lastDragScreenDelta.y
         let wasDragging = stateMachine.didExceedDragThreshold
         if wasDragging,
            let hostFrame = latestHostFrame,
            let baseOrigin = dragStartAnchorOrigin {
-            let rawEnd = CGPoint(x: baseOrigin.x + screenDeltaX, y: baseOrigin.y + screenDeltaY)
+            let rawEnd = CGPoint(x: baseOrigin.x + resolvedDeltaX, y: baseOrigin.y + resolvedDeltaY)
             let snappedAnchor = DockAnchorCalculator.anchorPositionAfterDrag(
                 draggedOrigin: rawEnd,
                 anchorSize: currentAnchorElementSize(),
@@ -264,6 +269,7 @@ public final class FloatingPanelController: ObservableObject {
             anchorStore.save(snappedAnchor)
         }
         dragStartAnchorOrigin = nil
+        lastDragScreenDelta = .zero
         isPointerPressedOnAnchor = false
         stateMachine.onPointerUpOnAnchor(clickCount: resolvedClickCount)
         if let hostFrame = latestHostFrame {

@@ -15,6 +15,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -451,6 +452,25 @@ function compileAppIcon(resourcesDir: string): void {
   removeExistingPath(tmpDir);
 }
 
+/** 校验并拷贝 Resources/*.lproj 本地化目录至应用包 Contents/Resources */
+function copyLocalizationResources(resourcesDir: string): void {
+  const sourceResourcesDir = join(ROOT_DIR, "Resources");
+  const lprojEntries = readdirSync(sourceResourcesDir)
+    .filter((entry) => entry.endsWith(".lproj"))
+    .filter((entry) => statSync(join(sourceResourcesDir, entry)).isDirectory())
+    .sort();
+
+  for (const entry of lprojEntries) {
+    const srcDir = join(sourceResourcesDir, entry);
+    const dstDir = join(resourcesDir, entry);
+    const stringsPath = join(srcDir, "InfoPlist.strings");
+    if (existsSync(stringsPath)) {
+      runStep(`校验本地化字符串语法 (${entry}/InfoPlist.strings)`, ["plutil", "-lint", stringsPath]);
+    }
+    runStep(`拷贝本地化资源 (${entry})`, ["/usr/bin/ditto", "--norsrc", srcDir, dstDir]);
+  }
+}
+
 /** 校验已签名应用包的完整性与 Designated Requirement 稳定性 */
 function verifySignedBundle(
   bundlePath: string,
@@ -867,6 +887,7 @@ function main(): void {
 
   writeFileSync(join(CONTENTS_DIR, "PkgInfo"), "APPL????", "utf-8");
   compileAppIcon(RESOURCES_DIR);
+  copyLocalizationResources(RESOURCES_DIR);
   embedSparkleFramework(binDir, FRAMEWORKS_DIR);
 
   // 3. 由内向外逐层签名与校验，按需公证装订与生成 appcast.xml

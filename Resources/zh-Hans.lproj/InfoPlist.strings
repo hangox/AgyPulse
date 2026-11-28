@@ -1,0 +1,3 @@
+/* 简体中文系统下的应用本地化显示名（磁盘应用包名仍保持 AgyPulse.app） */
+"CFBundleDisplayName" = "反反重力";
+"CFBundleName" = "反反重力";

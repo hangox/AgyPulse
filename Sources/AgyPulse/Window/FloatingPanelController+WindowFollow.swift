@@ -98,6 +98,8 @@ extension FloatingPanelController {
         if panel.isVisible { panel.orderOut(nil) }
         panel.alphaValue = 1.0
         if !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
+        dragStartAnchorOrigin = nil
+        lastDragScreenDelta = .zero
         isPointerPressedOnAnchor = false
         isPointerInsideInteractiveZone = false
         isResizingHud = false

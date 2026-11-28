@@ -1,10 +1,12 @@
-# AgyPulse
+# AgyPulse · 反反重力
+
+> 专为 **Antigravity 2.0** 打造的 macOS 液态玻璃伴随水滴 —— 把失重狂奔的 AI，用实时脉搏拉回地面。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: macOS 14+](https://img.shields.io/badge/macOS-14.0%2B%20(Liquid%20Glass%20on%2026%2B)-0B7AF0.svg)](#环境要求)
 [![Swift 6](https://img.shields.io/badge/Swift-6.0%2B-F05138.svg)](#从源码构建)
 
-**AgyPulse** 是一款专为 **Antigravity 2.0** 打造的独立原生 macOS 浮点伴随监控应用（Swift 6 / AppKit + SwiftUI）。
+**AgyPulse（反反重力）** 是一款专为 **Antigravity 2.0** 打造的独立原生 macOS 浮点伴随监控应用（Swift 6 / AppKit + SwiftUI）。
 
 它以不抢占输入焦点的无框伴随浮层（`.nonactivatingPanel`）贴靠在当前活跃的 Antigravity 窗口内：默认收敛为 `42×42` 3D 透明液态水滴悬浮球，悬停或单击水滴直接展开原生 `.clear` Liquid Glass 大面板，并在输入框上方提供可自定义的伴随状态条，实时解码本机会话生成速率（`tok/s`）、首字延迟（TTFT）、上下文占比、配额余量与步骤时间轴。
 
