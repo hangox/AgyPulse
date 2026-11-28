@@ -1,0 +1,314 @@
+import AgyPulseCore
+import AppKit
+import SwiftUI
+
+/// SwiftUI 命名空间内测得的单个可见可交互区块
+struct MeasuredHitZone: Equatable {
+    enum Role: Equatable {
+        case anchor
+        case overlay
+    }
+
+    let role: Role
+    let swiftUIRect: CGRect
+}
+
+/// 汇总固定包络内所有可见交互矩形的 PreferenceKey
+private struct InteractiveHitZonesPreferenceKey: PreferenceKey {
+    static let defaultValue: [MeasuredHitZone] = []
+
+    static func reduce(value: inout [MeasuredHitZone], nextValue: () -> [MeasuredHitZone]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+private extension View {
+    /// 采集当前视图在 `"OverlayRoot"` 坐标系（左上角原点）下的矩形并上报给穿透层
+    func reportInteractiveHitZone(role: MeasuredHitZone.Role) -> some View {
+        background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: InteractiveHitZonesPreferenceKey.self,
+                    value: [
+                        MeasuredHitZone(
+                            role: role,
+                            swiftUIRect: proxy.frame(in: .named(OverlayRootView.coordinateSpaceName))
+                        ),
+                    ]
+                )
+            }
+        )
+    }
+    /// 为支持的系统绑定原生 Liquid Glass 同容器形变 ID
+    @ViewBuilder
+    func applyMorphGlassID(_ id: String, in namespace: Namespace.ID) -> some View {
+        if #available(macOS 26.0, *) {
+            self.glassEffectID(id, in: namespace)
+        } else {
+            self
+        }
+    }
+}
+
+/// 固定 `440×600` 包络内的纯水滴直达大块根视图（负责象限翻转对齐、120Hz 物理弹簧与原生 Liquid Glass 同容器形变）
+public struct OverlayRootView: View {
+    public static let coordinateSpaceName = "OverlayRoot"
+    private static let hoverBridgeHeight: CGFloat = 8
+
+    public let viewModel: OverlayViewModel
+
+    @Namespace private var morphNamespace
+    @State private var dragStartMouseScreenPoint: CGPoint?
+
+    public init(viewModel: OverlayViewModel) {
+        self.viewModel = viewModel
+    }
+
+    public var body: some View {
+        let hudScale = viewModel.hudScale
+        let hudHeight = viewModel.hudHeight
+        let envelopeSize = DockAnchorCalculator.panelEnvelopeSize(forHudScale: hudScale, hudHeight: hudHeight)
+        let direction = viewModel.expandDirection
+
+        ZStack(alignment: stackAlignment(for: direction)) {
+            Color.clear
+            morphingContainerContent(direction: direction)
+            taskHintOverlay(direction: direction)
+        }
+        .environment(\.liquidGlassIntensity, viewModel.dropletPreferences.glassIntensity)
+        .environment(\.colorScheme, viewModel.resolvedDarkBackdrop ? .dark : .light)
+        .frame(width: envelopeSize.width, height: envelopeSize.height)
+        .coordinateSpace(name: Self.coordinateSpaceName)
+        .onPreferenceChange(InteractiveHitZonesPreferenceKey.self) { zones in
+            let allSwiftUIRects = zones.map(\.swiftUIRect)
+            let anchorRect = zones.first { $0.role == .anchor }?.swiftUIRect
+            viewModel.updateMeasuredSwiftUIHitRects(
+                interactiveSwiftUIRects: allSwiftUIRects,
+                anchorSwiftUIRect: anchorRect,
+                containerHeight: envelopeSize.height
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func morphingContainerContent(direction: HUDExpandDirection) -> some View {
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 16) {
+                layoutColumn(direction: direction)
+            }
+        } else {
+            layoutColumn(direction: direction)
+        }
+    }
+
+    private func layoutColumn(direction: HUDExpandDirection) -> some View {
+        VStack(alignment: horizontalAlignment(for: direction), spacing: 0) {
+            if growsUpward(direction) {
+                toastSlot
+                floatingCardSlot(direction: direction)
+                hoverBridgeSlot
+                anchorBarSlot
+            } else {
+                anchorBarSlot
+                hoverBridgeSlot
+                floatingCardSlot(direction: direction)
+                toastSlot
+            }
+        }
+        .padding(DockAnchorCalculator.panelShadowBleed)
+    }
+
+    // MARK: - 水滴头顶极简任务微条浮层（独立于 GlassEffectContainer 避免粘连且全穿透）
+
+    @ViewBuilder
+    private func taskHintOverlay(direction: HUDExpandDirection) -> some View {
+        if !viewModel.stateMachine.isExpanded,
+           viewModel.stateMachine.toastMessage == nil,
+           let hint = viewModel.displayedTaskHint {
+            let upward = growsUpward(direction)
+            let anchorTrailing = horizontalAlignment(for: direction) == .trailing
+            let bleed = DockAnchorCalculator.panelShadowBleed
+            let verticalOffset = bleed + DockAnchorCalculator.miniDotSize.height + 6
+
+            DropletTaskHintPillView(
+                hint: hint,
+                isDarkBackdrop: viewModel.resolvedDarkBackdrop
+            )
+            .padding(.leading, anchorTrailing ? 0 : bleed)
+            .padding(.trailing, anchorTrailing ? bleed : 0)
+            .padding(.top, upward ? 0 : verticalOffset)
+            .padding(.bottom, upward ? verticalOffset : 0)
+            .transition(.opacity.combined(with: .offset(y: upward ? 3 : -3)))
+            .allowsHitTesting(false)
+        }
+    }
+
+    // MARK: - 3 态子槽位组装（Toast / 完整详情大面板 / Hover Bridge / 42×42 3D 水滴）
+
+    @ViewBuilder
+    private var toastSlot: some View {
+        // 展开态下 Toast 已作为 PopoverHUDView 内部底部浮层展示，不额外撑高外层 VStack 防止溢出裁切
+        if !viewModel.stateMachine.isExpanded, let toast = viewModel.stateMachine.toastMessage {
+            CopiedToastView(message: toast, isDarkBackdrop: viewModel.resolvedDarkBackdrop)
+                .reportInteractiveHitZone(role: .overlay)
+                .padding(.vertical, SemanticTokens.space6)
+                .transition(.scale(scale: 0.92).combined(with: .opacity))
+        }
+    }
+
+    @ViewBuilder
+    private func floatingCardSlot(direction: HUDExpandDirection) -> some View {
+        let anchorUnit = OverlayAnimationPolicy.scaleAnchor(for: direction)
+        let hudScale = viewModel.hudScale
+        let hudHeight = viewModel.hudHeight
+        let scaledHud = DockAnchorCalculator.scaledHudSize(for: hudScale, baseHeight: hudHeight)
+        switch viewModel.stateMachine.phase {
+        case .miniDot:
+            EmptyView()
+        case .expandedTransient, .expandedPinned:
+            PopoverHUDView(viewModel: viewModel)
+                .frame(width: scaledHud.width, height: scaledHud.height)
+                .overlay {
+                    hudResizeOverlays(direction: direction, hudScale: hudScale, hudHeight: hudHeight)
+                }
+                .matchedGeometryEffect(id: "hudCardSurface", in: morphNamespace)
+                .applyMorphGlassID("hudCardSurface", in: morphNamespace)
+                .reportInteractiveHitZone(role: .overlay)
+                .transition(
+                    .scale(scale: 0.94, anchor: anchorUnit).combined(with: .opacity)
+                )
+        }
+    }
+
+    private func hudResizeOverlays(
+        direction: HUDExpandDirection,
+        hudScale: Double,
+        hudHeight: Double
+    ) -> some View {
+        ZStack {
+            HudCornerResizeHandleView(
+                direction: direction,
+                isDarkBackdrop: viewModel.resolvedDarkBackdrop,
+                currentScale: hudScale,
+                isExternallyHovered: viewModel.hoveredResizeZone == .corner(direction),
+                callbacks: HudCornerResizeCallbacks(
+                    onBeginResize: { viewModel.beginHudResize(zone: .corner(direction)) },
+                    onUpdateResize: { startScale, delta in
+                        viewModel.updateHudResize(startScale: startScale, screenDelta: delta)
+                    },
+                    onEndResize: { viewModel.endHudResize() },
+                    onResetScale: { viewModel.resetHudScale() }
+                )
+            )
+            HudVerticalResizeHandleView(
+                direction: direction,
+                isDarkBackdrop: viewModel.resolvedDarkBackdrop,
+                currentHeight: hudHeight,
+                isExternallyHovered: viewModel.hoveredResizeZone == .verticalEdge(direction),
+                callbacks: HudVerticalResizeCallbacks(
+                    onBeginResize: { viewModel.beginHudResize(zone: .verticalEdge(direction)) },
+                    onUpdateResize: { startHeight, deltaY in
+                        viewModel.updateHudHeightResize(startHeight: startHeight, screenDeltaY: deltaY)
+                    },
+                    onEndResize: { viewModel.endHudResize() },
+                    onResetHeight: { viewModel.resetHudHeight() }
+                )
+            )
+        }
+    }
+
+    /// 位于水滴与上方/下方大面板之间的透明可命中悬停桥接区，杜绝鼠标跨越 8pt 间隙时误判移出闪烁
+    @ViewBuilder
+    private var hoverBridgeSlot: some View {
+        if viewModel.stateMachine.isExpanded {
+            let scaledHud = DockAnchorCalculator.scaledHudSize(
+                for: viewModel.hudScale,
+                baseHeight: viewModel.hudHeight
+            )
+            Color.clear
+                .contentShape(Rectangle())
+                .frame(
+                    width: scaledHud.width,
+                    height: Self.hoverBridgeHeight
+                )
+                .reportInteractiveHitZone(role: .overlay)
+        }
+    }
+
+    @ViewBuilder
+    private var anchorBarSlot: some View {
+        // 防呆铁律：严禁在此对 MiniDotView 挂 .id(conversationId)，否则切会话会销毁并重建 macOS 27 SDFLayer 造成闪白/闪黑
+        MiniDotView(
+            display: viewModel.miniDotDisplay,
+            isDarkBackdrop: viewModel.resolvedDarkBackdrop,
+            hairlineWidth: CGFloat(viewModel.dropletPreferences.outerHairlineWidth),
+            ringGlowStyle: viewModel.dropletPreferences.ringGlowStyle,
+            switchAnimationStyle: viewModel.dropletPreferences.sessionSwitchAnimationStyle,
+            sessionSwitchToken: viewModel.sessionSwitchToken
+        )
+        .matchedGeometryEffect(id: "anchorPillMorph", in: morphNamespace)
+        .applyMorphGlassID("anchorPillMorph", in: morphNamespace)
+        .contentShape(Circle())
+        .reportInteractiveHitZone(role: .anchor)
+        .gesture(anchorDragAndClickGesture)
+    }
+
+    // MARK: - 基于全局屏幕鼠标坐标的零回授抖动拖拽与单击手势
+
+    private var anchorDragAndClickGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { _ in
+                let mouseScreen = NSEvent.mouseLocation
+                if dragStartMouseScreenPoint == nil {
+                    dragStartMouseScreenPoint = mouseScreen
+                    viewModel.beginDrag()
+                }
+                guard let startScreen = dragStartMouseScreenPoint else { return }
+                let delta = CGPoint(
+                    x: mouseScreen.x - startScreen.x,
+                    y: mouseScreen.y - startScreen.y
+                )
+                viewModel.updateDrag(screenDelta: delta)
+            }
+            .onEnded { _ in
+                let mouseScreen = NSEvent.mouseLocation
+                let startScreen = dragStartMouseScreenPoint ?? mouseScreen
+                let delta = CGPoint(
+                    x: mouseScreen.x - startScreen.x,
+                    y: mouseScreen.y - startScreen.y
+                )
+                let currentEvent = NSApp.currentEvent
+                let clickCount = currentEvent?.type == .leftMouseUp ? currentEvent?.clickCount : nil
+                dragStartMouseScreenPoint = nil
+                viewModel.endDrag(screenDelta: delta, clickCount: clickCount)
+            }
+    }
+
+    // MARK: - 四角生长方向布局对齐映射
+
+    private func growsUpward(_ direction: HUDExpandDirection) -> Bool {
+        direction == .topLeft || direction == .topRight
+    }
+
+    private func stackAlignment(for direction: HUDExpandDirection) -> Alignment {
+        switch direction {
+        case .topLeft:
+            return .bottomTrailing
+        case .topRight:
+            return .bottomLeading
+        case .bottomLeft:
+            return .topTrailing
+        case .bottomRight:
+            return .topLeading
+        }
+    }
+
+    private func horizontalAlignment(for direction: HUDExpandDirection) -> HorizontalAlignment {
+        switch direction {
+        case .topLeft, .bottomLeft:
+            return .trailing
+        case .topRight, .bottomRight:
+            return .leading
+        }
+    }
+}

@@ -1,0 +1,53 @@
+import AgyPulseCore
+import SwiftUI
+
+/// 综合编排阶段与多模型步骤的统一视觉语义配色收口（遵循域 A 明暗宿主反色规范，供顶栏/Hero/趋势图/时间轴共用）
+enum StepModelBadgeStyle {
+    /// 阶段前缀短字（规划 -> `规`，执行 -> `执`，普通多模型为 nil）
+    static func phasePrefix(for phase: OrchestratorPhase?) -> String? {
+        switch phase {
+        case .planning:
+            return "规"
+        case .executing:
+            return "执"
+        case nil:
+            return nil
+        }
+    }
+
+    /// 模型角色主前景色（规划用晴海蓝，执行用青碧色，普通多模型用次级冷灰）
+    static func foreground(for phase: OrchestratorPhase?, isDarkBackdrop: Bool) -> Color {
+        switch phase {
+        case .planning:
+            return SemanticTokens.accentSpec.color(isDark: isDarkBackdrop)
+        case .executing:
+            return SemanticTokens.compactingSpec.color(isDark: isDarkBackdrop)
+        case nil:
+            return SemanticTokens.textSecondarySpec.color(isDark: isDarkBackdrop)
+        }
+    }
+
+    /// 模型角色胶囊浅底色（规划用晴海蓝浅底，执行用青碧浅底，普通多模型用轻雾灰底）
+    static func background(for phase: OrchestratorPhase?, isDarkBackdrop: Bool) -> Color {
+        switch phase {
+        case .planning:
+            return SemanticTokens.accentTintSpec.color(isDark: isDarkBackdrop)
+        case .executing:
+            return SemanticTokens.compactingTintSpec.color(isDark: isDarkBackdrop)
+        case nil:
+            return isDarkBackdrop
+                ? SemanticTokens.bgSubtleSpec.dark.color.opacity(0.78)
+                : Color.black.opacity(0.055)
+        }
+    }
+
+    /// 速率趋势柱主体颜色（编排执行步用青碧色，规划步与普通步用晴海蓝）
+    static func trendBarColor(for phase: OrchestratorPhase?, isDarkBackdrop: Bool) -> Color {
+        switch phase {
+        case .executing:
+            return SemanticTokens.compactingSpec.color(isDark: isDarkBackdrop)
+        case .planning, nil:
+            return SemanticTokens.accentSpec.color(isDark: isDarkBackdrop)
+        }
+    }
+}

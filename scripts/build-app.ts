@@ -1,0 +1,901 @@
+#!/usr/bin/env bun
+/**
+ * AgyPulse 通用 macOS .app 打包、逐层签名、可选 Apple 公证与 Sparkle appcast 生成脚本
+ *
+ * 常用用法：
+ *   bun scripts/build-app.ts --adhoc --no-install    # 无需付费开发者证书，本地 Ad-hoc 构建 dist/AgyPulse.app
+ *   bun scripts/build-app.ts                         # 自动匹配本机 Developer ID / Apple Development 证书构建并安装
+ *   bun scripts/build-app.ts --sign "<Identity>"     # 显式指定代码签名证书名称或 SHA-1（亦支持 AGYPULSE_SIGN_IDENTITY）
+ *   bun scripts/build-app.ts --notarize              # 正式签名后提交 Apple 公证、装订票据并生成 zip + appcast.xml
+ *   bun scripts/build-app.ts --no-install            # 仅输出到 dist/，不覆盖 /Applications/AgyPulse.app
+ */
+
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = resolve(__dirname, "..");
+const DIST_DIR = join(ROOT_DIR, "dist");
+const APP_BUNDLE = join(DIST_DIR, "AgyPulse.app");
+const NOTARIZE_SUBMIT_ZIP = join(DIST_DIR, "AgyPulse-notarize.zip");
+const DIST_RELEASE_ZIP = join(DIST_DIR, "AgyPulse-macOS-arm64.zip");
+const DIST_APPCAST_XML = join(DIST_DIR, "appcast.xml");
+const CONTENTS_DIR = join(APP_BUNDLE, "Contents");
+const MACOS_DIR = join(CONTENTS_DIR, "MacOS");
+const FRAMEWORKS_DIR = join(CONTENTS_DIR, "Frameworks");
+const RESOURCES_DIR = join(CONTENTS_DIR, "Resources");
+const APP_ICON_SRC = join(ROOT_DIR, "Resources", "AppIcon.icon");
+const APP_ICON_NAME = "AppIcon";
+const INSTALL_TARGET_APP = "/Applications/AgyPulse.app";
+const DEFAULT_SPARKLE_ACCOUNT = "agypulse";
+const DEFAULT_RELEASE_REPO = "hangox/AgyPulse";
+const MIN_MACOS_DEPLOYMENT_TARGET = "14.0";
+const REQUIRED_FRAMEWORKS_RPATH = "@executable_path/../Frameworks";
+const SPARKLE_ARTIFACT_ROOT = join(ROOT_DIR, ".build", "artifacts", "sparkle", "Sparkle");
+
+interface SigningIdentityChoice {
+  identity: string;
+  label: string;
+  isAdhoc: boolean;
+}
+
+interface ParsedCliOptions {
+  shouldInstall: boolean;
+  forceAdhoc: boolean;
+  notarize: boolean;
+  notaryProfile?: string;
+  preferredTeamId?: string;
+  noTimestamp: boolean;
+  explicitSign?: string;
+  sparkleAccount: string;
+  releaseRepo: string;
+  generateAppcast: boolean;
+  downloadUrl?: string;
+  releaseNotes?: string;
+  releaseNotesFile?: string;
+  overrideShortVersion?: string;
+  overrideBuild?: string;
+  overrideFeedUrl?: string;
+}
+
+interface BundleVersionMeta {
+  bundleIdentifier: string;
+  shortVersion: string;
+  buildNumber: string;
+  minSystemVersion: string;
+}
+
+/** 运行外部命令并在退出码非 0 时终止构建 */
+function runStep(label: string, cmd: string[]): void {
+  console.log(`[build-app] ${label}...`);
+  const result = Bun.spawnSync(cmd, {
+    cwd: ROOT_DIR,
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if (result.exitCode !== 0) {
+    console.error(`[build-app] 步骤失败（退出码 ${result.exitCode}）：${label}`);
+    process.exit(result.exitCode || 1);
+  }
+}
+
+/** 执行外部命令并返回标准输出；失败时抛出包含诊断信息的错误 */
+function runCapture(cmd: string[], errorMessage: string): string {
+  const result = Bun.spawnSync(cmd, { cwd: ROOT_DIR });
+  if (result.exitCode !== 0) {
+    const stderr = new TextDecoder().decode(result.stderr).trim();
+    console.error(`[build-app] ${errorMessage}${stderr ? `：${stderr}` : ""}`);
+    process.exit(result.exitCode || 1);
+  }
+  return new TextDecoder().decode(result.stdout).trim();
+}
+
+/** 统一读取 `--flag <value>` 或 `--flag=<value>` 参数值 */
+function readCliFlagValue(rawArgs: string[], flagName: string): string | undefined {
+  for (let i = 0; i < rawArgs.length; i += 1) {
+    const arg = rawArgs[i];
+    if (arg === flagName) {
+      const nextValue = rawArgs[i + 1];
+      if (!nextValue || nextValue.startsWith("--")) {
+        console.error(`[build-app] ${flagName} 参数后必须提供有效值`);
+        process.exit(1);
+      }
+      return nextValue.trim();
+    }
+    if (arg.startsWith(`${flagName}=`)) {
+      const value = arg.slice(flagName.length + 1).trim();
+      if (!value) {
+        console.error(`[build-app] ${flagName}= 后必须提供有效值`);
+        process.exit(1);
+      }
+      return value;
+    }
+  }
+  return undefined;
+}
+
+/** 解析命令行参数与环境变量 */
+function parseCliOptions(rawArgs: string[]): ParsedCliOptions {
+  if (rawArgs.includes("--help") || rawArgs.includes("-h")) {
+    console.log(
+      "用法：bun scripts/build-app.ts [--adhoc] [--no-install] [--sign <证书/SHA1>] [--team-id <TeamID>] [--notarize --notary-profile <profile>] [--appcast] [--sparkle-account <account>] [--release-repo <owner/repo>] [--download-url <URL>] [--release-notes <文本>]"
+    );
+    console.log("  --adhoc：使用临时 Ad-hoc 签名 '-'（无需付费 Apple 开发者证书）");
+    console.log("  --no-install：仅生成 dist/AgyPulse.app，不拷贝覆盖 /Applications/AgyPulse.app");
+    console.log("  --sign <identity>：显式指定代码签名证书名称或 SHA-1（亦支持 AGYPULSE_SIGN_IDENTITY）");
+    console.log("  --team-id <TeamID>：优先匹配指定 Team ID 的证书（亦支持 AGYPULSE_TEAM_ID）");
+    console.log("  --notarize：提交 Apple 公证、装订票据、打包 zip 并生成带 EdDSA 签名的 dist/appcast.xml");
+    console.log("  --notary-profile <名称>：notarytool 钥匙串 profile（亦支持 AGYPULSE_NOTARY_PROFILE）");
+    console.log("  --appcast：仅打包 zip 并生成 dist/appcast.xml（跳过公证，常用于本地回环测试）");
+    console.log("  --skip-appcast：即使开启 --notarize 也跳过 appcast.xml 生成");
+    console.log(`  --sparkle-account <名称>：Sparkle EdDSA 钥匙串账户（默认 ${DEFAULT_SPARKLE_ACCOUNT}，亦支持 AGYPULSE_SPARKLE_ACCOUNT）`);
+    console.log(`  --release-repo <owner/repo>：发布仓库（默认 ${DEFAULT_RELEASE_REPO}，亦支持 AGYPULSE_RELEASE_REPO）`);
+    console.log("  --no-timestamp：离网构建时关闭安全时间戳（开启 --notarize 时禁用）");
+    process.exit(0);
+  }
+
+  const explicitSign = readCliFlagValue(rawArgs, "--sign");
+  const explicitTeamId = readCliFlagValue(rawArgs, "--team-id");
+  const explicitNotaryProfile = readCliFlagValue(rawArgs, "--notary-profile");
+  const explicitSparkleAccount = readCliFlagValue(rawArgs, "--sparkle-account");
+  const explicitReleaseRepo = readCliFlagValue(rawArgs, "--release-repo");
+
+  const preferredTeamId = explicitTeamId || process.env.AGYPULSE_TEAM_ID?.trim() || undefined;
+  const notaryProfile = explicitNotaryProfile || process.env.AGYPULSE_NOTARY_PROFILE?.trim() || undefined;
+  const sparkleAccount =
+    explicitSparkleAccount || process.env.AGYPULSE_SPARKLE_ACCOUNT?.trim() || DEFAULT_SPARKLE_ACCOUNT;
+  const releaseRepo =
+    explicitReleaseRepo || process.env.AGYPULSE_RELEASE_REPO?.trim() || DEFAULT_RELEASE_REPO;
+  const notarize = rawArgs.includes("--notarize");
+  const skipAppcast = rawArgs.includes("--skip-appcast");
+  const generateAppcast = !skipAppcast && (notarize || rawArgs.includes("--appcast"));
+
+  return {
+    shouldInstall: !rawArgs.includes("--no-install"),
+    forceAdhoc: rawArgs.includes("--adhoc"),
+    notarize,
+    notaryProfile,
+    preferredTeamId,
+    noTimestamp: rawArgs.includes("--no-timestamp"),
+    explicitSign: explicitSign && explicitSign.length > 0 ? explicitSign : undefined,
+    sparkleAccount,
+    releaseRepo,
+    generateAppcast,
+    downloadUrl: readCliFlagValue(rawArgs, "--download-url"),
+    releaseNotes: readCliFlagValue(rawArgs, "--release-notes"),
+    releaseNotesFile: readCliFlagValue(rawArgs, "--release-notes-file"),
+    overrideShortVersion: readCliFlagValue(rawArgs, "--override-short-version"),
+    overrideBuild: readCliFlagValue(rawArgs, "--override-build"),
+    overrideFeedUrl: readCliFlagValue(rawArgs, "--override-feed-url"),
+  };
+}
+
+/** 读取当前 Xcode/CLT 活跃 macOS SDK 版本号 */
+function detectActiveMacOSSdkVersion(): string {
+  const sdkVersion = runCapture(
+    ["xcrun", "--show-sdk-version"],
+    "无法通过 xcrun 获取当前 macOS SDK 版本"
+  );
+  if (!/^\d+(?:\.\d+)*$/.test(sdkVersion)) {
+    console.error(`[build-app] 非预期的 macOS SDK 版本格式：${sdkVersion}`);
+    process.exit(1);
+  }
+  return sdkVersion;
+}
+
+/** 解析 Mach-O 二进制中的 LC_BUILD_VERSION 与 LC_RPATH，确保启用原生 Liquid Glass 且可加载 Sparkle */
+function verifyBinarySdkVersion(binaryPath: string, hostSdkVersion: string): void {
+  const otoolOutput = runCapture(
+    ["otool", "-l", binaryPath],
+    `无法检查二进制 Mach-O 头部 (${binaryPath})`
+  );
+  const lines = otoolOutput.split(/\r?\n/);
+  let inBuildVersion = false;
+  let binarySdk: string | undefined;
+  let binaryMinos: string | undefined;
+
+  for (const line of lines) {
+    if (line.includes("cmd LC_BUILD_VERSION")) {
+      inBuildVersion = true;
+      continue;
+    }
+    if (inBuildVersion && line.includes("Load command")) {
+      break;
+    }
+    if (!inBuildVersion) continue;
+    const minosMatch = line.match(/^\s*minos\s+(\S+)/);
+    if (minosMatch) binaryMinos = minosMatch[1];
+    const sdkMatch = line.match(/^\s*sdk\s+(\S+)/);
+    if (sdkMatch) binarySdk = sdkMatch[1];
+  }
+
+  if (!binarySdk) {
+    console.error(`[build-app] 二进制缺少 LC_BUILD_VERSION sdk 字段：${binaryPath}`);
+    process.exit(1);
+  }
+
+  console.log(
+    `[build-app] Mach-O LC_BUILD_VERSION 校验：minos=${binaryMinos ?? "未知"}, sdk=${binarySdk} (宿主 SDK ${hostSdkVersion})`
+  );
+
+  const hostMajor = Number.parseInt(hostSdkVersion.split(".")[0] ?? "0", 10);
+  const binaryMajor = Number.parseInt(binarySdk.split(".")[0] ?? "0", 10);
+  if (hostMajor >= 26 && binaryMajor < 26) {
+    console.error(
+      `[build-app] 错误：产物链接 SDK (${binarySdk}) 低于 26.0，macOS 26+ 将关闭原生 Liquid Glass 渲染！`
+    );
+    process.exit(1);
+  }
+
+  if (!otoolOutput.includes(`path ${REQUIRED_FRAMEWORKS_RPATH}`)) {
+    console.error(
+      `[build-app] 错误：二进制缺少必需的 LC_RPATH (${REQUIRED_FRAMEWORKS_RPATH})，无法加载内嵌 Sparkle.framework！`
+    );
+    process.exit(1);
+  }
+  console.log(`[build-app] Mach-O LC_RPATH 校验通过：包含 ${REQUIRED_FRAMEWORKS_RPATH}`);
+}
+
+/** 定位已解析的 Sparkle.framework 路径 */
+function locateSparkleFramework(binDir: string): string {
+  const candidates = [
+    join(binDir, "Sparkle.framework"),
+    join(SPARKLE_ARTIFACT_ROOT, "Sparkle.xcframework", "macos-arm64_x86_64", "Sparkle.framework"),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(join(candidate, "Versions", "B", "Sparkle"))) {
+      return candidate;
+    }
+  }
+  console.error(`[build-app] 找不到 Sparkle.framework，已检查：\n  - ${candidates.join("\n  - ")}`);
+  process.exit(1);
+}
+
+/** 安全移除旧产物（优先使用 trash CLI，缺失时回退原生 rmSync） */
+function removeExistingPath(targetPath: string): void {
+  if (!existsSync(targetPath)) return;
+  const trashCheck = Bun.spawnSync(["which", "trash"]);
+  if (trashCheck.exitCode === 0) {
+    runStep(`将旧产物移入回收站 (${targetPath})`, ["trash", targetPath]);
+  } else {
+    rmSync(targetPath, { recursive: true, force: true });
+  }
+}
+
+/** 嵌入 Sparkle.framework 至 Contents/Frameworks */
+function embedSparkleFramework(binDir: string, frameworksDir: string): void {
+  const sourceFramework = locateSparkleFramework(binDir);
+  const targetFramework = join(frameworksDir, "Sparkle.framework");
+  mkdirSync(frameworksDir, { recursive: true });
+  removeExistingPath(targetFramework);
+  runStep(`嵌入 Sparkle.framework (${sourceFramework})`, [
+    "/usr/bin/ditto",
+    "--norsrc",
+    sourceFramework,
+    targetFramework,
+  ]);
+}
+
+/** 可选覆盖临时 dist 应用包 Info.plist 字段（绝不修改源码 Resources/Info.plist） */
+function applyInfoPlistOverridesIfNeeded(plistPath: string, options: ParsedCliOptions): void {
+  const overrides: Array<[string, string | undefined]> = [
+    ["CFBundleShortVersionString", options.overrideShortVersion],
+    ["CFBundleVersion", options.overrideBuild],
+    ["SUFeedURL", options.overrideFeedUrl],
+  ];
+  for (const [key, value] of overrides) {
+    if (!value) continue;
+    runStep(`覆盖临时 Info.plist 字段 ${key} = ${value}`, [
+      "/usr/libexec/PlistBuddy",
+      "-c",
+      `Set :${key} ${value}`,
+      plistPath,
+    ]);
+  }
+}
+
+/** 读取最终 Info.plist 的 Bundle ID 与版本元数据 */
+function readBundleVersionMeta(plistPath: string): BundleVersionMeta {
+  const readKey = (key: string): string =>
+    runCapture(
+      ["/usr/libexec/PlistBuddy", "-c", `Print :${key}`, plistPath],
+      `读取 Info.plist 字段 ${key} 失败`
+    ).trim();
+  return {
+    bundleIdentifier: readKey("CFBundleIdentifier"),
+    shortVersion: readKey("CFBundleShortVersionString"),
+    buildNumber: readKey("CFBundleVersion"),
+    minSystemVersion: readKey("LSMinimumSystemVersion"),
+  };
+}
+
+/** 自动解析稳定代码签名身份；若本机无正式证书则优雅回退 Ad-hoc */
+function resolveSigningIdentity(options: ParsedCliOptions): SigningIdentityChoice {
+  if (options.forceAdhoc) {
+    console.warn("[build-app] 提示：已启用 --adhoc 临时签名（每次重编后 TCC 辅助功能权限可能需要重新授权）。");
+    return { identity: "-", label: "Ad-hoc (-)", isAdhoc: true };
+  }
+
+  const manualIdentity = options.explicitSign ?? process.env.AGYPULSE_SIGN_IDENTITY?.trim();
+  if (manualIdentity) {
+    if (manualIdentity === "-") {
+      return { identity: "-", label: "Ad-hoc (-)", isAdhoc: true };
+    }
+    return { identity: manualIdentity, label: manualIdentity, isAdhoc: false };
+  }
+
+  const securityOutput = runCapture(
+    ["security", "find-identity", "-v", "-p", "codesigning"],
+    "查询本地钥匙串代码签名证书失败"
+  );
+  const candidates: Array<{ sha1: string; name: string }> = [];
+  for (const line of securityOutput.split(/\r?\n/)) {
+    const match = line.match(/^\s*\d+\)\s+([0-9A-Fa-f]{40})\s+"([^"]+)"/);
+    if (match) {
+      candidates.push({ sha1: match[1], name: match[2] });
+    }
+  }
+
+  if (options.preferredTeamId) {
+    const teamDevId = candidates.find(
+      (item) =>
+        item.name.includes("Developer ID Application") && item.name.includes(options.preferredTeamId!)
+    );
+    if (teamDevId) {
+      return {
+        identity: teamDevId.sha1,
+        label: `${teamDevId.name} [${teamDevId.sha1.slice(0, 8)}]`,
+        isAdhoc: false,
+      };
+    }
+  }
+
+  const anyDevId = candidates.find((item) => item.name.includes("Developer ID Application:"));
+  if (anyDevId) {
+    return {
+      identity: anyDevId.sha1,
+      label: `${anyDevId.name} [${anyDevId.sha1.slice(0, 8)}]`,
+      isAdhoc: false,
+    };
+  }
+
+  if (options.preferredTeamId) {
+    const teamAppleDev = candidates.find(
+      (item) => item.name.includes("Apple Development:") && item.name.includes(options.preferredTeamId!)
+    );
+    if (teamAppleDev) {
+      return {
+        identity: teamAppleDev.sha1,
+        label: `${teamAppleDev.name} [${teamAppleDev.sha1.slice(0, 8)}]`,
+        isAdhoc: false,
+      };
+    }
+  }
+
+  const anyAppleDev = candidates.find((item) => item.name.includes("Apple Development:"));
+  if (anyAppleDev) {
+    return {
+      identity: anyAppleDev.sha1,
+      label: `${anyAppleDev.name} [${anyAppleDev.sha1.slice(0, 8)}]`,
+      isAdhoc: false,
+    };
+  }
+
+  console.warn(
+    "[build-app] 提示：本地钥匙串未找到可用代码签名证书，将自动回退至 Ad-hoc '-' 签名。"
+  );
+  return { identity: "-", label: "Ad-hoc fallback (-)", isAdhoc: true };
+}
+
+/** 调用 Xcode actool 编译原生 Liquid Glass AppIcon.icon，生成 Assets.car 与回退 .icns */
+function compileAppIcon(resourcesDir: string): void {
+  if (!existsSync(APP_ICON_SRC)) {
+    console.error(`[build-app] 缺少原生图标资源包：${APP_ICON_SRC}`);
+    process.exit(1);
+  }
+
+  const tmpDir = join(DIST_DIR, ".actool-build");
+  removeExistingPath(tmpDir);
+  mkdirSync(tmpDir, { recursive: true });
+
+  const partialPlistPath = join(tmpDir, "partial.plist");
+  runStep(`编译原生 App Icon (${APP_ICON_SRC})`, [
+    "xcrun",
+    "actool",
+    APP_ICON_SRC,
+    "--compile",
+    tmpDir,
+    "--output-format",
+    "human-readable-text",
+    "--notices",
+    "--warnings",
+    "--errors",
+    "--output-partial-info-plist",
+    partialPlistPath,
+    "--app-icon",
+    APP_ICON_NAME,
+    "--include-all-app-icons",
+    "--enable-on-demand-resources",
+    "NO",
+    "--development-region",
+    "zh_CN",
+    "--target-device",
+    "mac",
+    "--minimum-deployment-target",
+    MIN_MACOS_DEPLOYMENT_TARGET,
+    "--platform",
+    "macosx",
+  ]);
+
+  const compiledAssetsCar = join(tmpDir, "Assets.car");
+  const compiledIcns = join(tmpDir, `${APP_ICON_NAME}.icns`);
+  for (const artifact of [compiledAssetsCar, compiledIcns]) {
+    if (!existsSync(artifact) || statSync(artifact).size <= 0) {
+      console.error(`[build-app] actool 编译缺失或输出为空：${artifact}`);
+      process.exit(1);
+    }
+  }
+
+  copyFileSync(compiledAssetsCar, join(resourcesDir, "Assets.car"));
+  copyFileSync(compiledIcns, join(resourcesDir, `${APP_ICON_NAME}.icns`));
+  removeExistingPath(tmpDir);
+}
+
+/** 校验已签名应用包的完整性与 Designated Requirement 稳定性 */
+function verifySignedBundle(
+  bundlePath: string,
+  choice: SigningIdentityChoice,
+  bundleIdentifier: string
+): void {
+  const plistPath = join(bundlePath, "Contents", "Info.plist");
+  runStep(`校验 Info.plist 语法 (${plistPath})`, ["plutil", "-lint", plistPath]);
+  runStep(`校验应用包签名完整性 (${bundlePath})`, [
+    "codesign",
+    "--verify",
+    "--deep",
+    "--strict",
+    bundlePath,
+  ]);
+
+  const requirementOutput = runCapture(
+    ["codesign", "-d", "-r", "-", bundlePath],
+    `读取 Designated Requirement 失败 (${bundlePath})`
+  );
+  console.log(`[build-app] Designated Requirement: ${requirementOutput}`);
+
+  if (!choice.isAdhoc) {
+    const hasExpectedIdentifier = requirementOutput.includes(`identifier "${bundleIdentifier}"`);
+    const leaksCdHash = /\bcdhash\b/i.test(requirementOutput);
+    if (!hasExpectedIdentifier || leaksCdHash) {
+      console.error(
+        `[build-app] 错误：正式签名生成的 Designated Requirement 不稳定，无法保证 TCC 权限跨更新保留：${requirementOutput}`
+      );
+      process.exit(1);
+    }
+  }
+}
+
+/** 执行单个二进制或嵌套包的代码签名（不加 --deep，满足 Apple 公证由内向外精确签名规范） */
+function codesignSingleTarget(
+  targetPath: string,
+  choice: SigningIdentityChoice,
+  options: ParsedCliOptions,
+  labelSuffix: string
+): void {
+  const timestampArg = options.noTimestamp ? "--timestamp=none" : "--timestamp";
+  const signArgs = choice.isAdhoc
+    ? ["codesign", "--force", "--sign", "-", targetPath]
+    : [
+        "codesign",
+        "--force",
+        "--options",
+        "runtime",
+        timestampArg,
+        "--sign",
+        choice.identity,
+        targetPath,
+      ];
+  runStep(`签名 ${labelSuffix} [${choice.label}]`, signArgs);
+}
+
+/** 清除扩展属性，避免归档混入 AppleDouble ._* 隐藏文件 */
+function stripExtendedAttributes(targetPath: string): void {
+  runStep(`清除扩展属性 (${targetPath})`, ["/usr/bin/xattr", "-cr", targetPath]);
+}
+
+/** 由内向外逐层签名 Sparkle 嵌套组件、主二进制与应用包 */
+function signAndVerifyBundle(
+  bundlePath: string,
+  choice: SigningIdentityChoice,
+  options: ParsedCliOptions,
+  bundleIdentifier: string
+): void {
+  stripExtendedAttributes(bundlePath);
+  const sparkleRoot = join(bundlePath, "Contents", "Frameworks", "Sparkle.framework");
+  const sparkleVersionB = join(sparkleRoot, "Versions", "B");
+  const nestedTargets: Array<{ path: string; label: string }> = [
+    { path: join(sparkleVersionB, "XPCServices", "Installer.xpc"), label: "Sparkle Installer.xpc" },
+    { path: join(sparkleVersionB, "XPCServices", "Downloader.xpc"), label: "Sparkle Downloader.xpc" },
+    { path: join(sparkleVersionB, "Autoupdate"), label: "Sparkle Autoupdate" },
+    { path: join(sparkleVersionB, "Updater.app"), label: "Sparkle Updater.app" },
+    { path: sparkleRoot, label: "Sparkle.framework" },
+    { path: join(bundlePath, "Contents", "MacOS", "AgyPulse"), label: "AgyPulse 主二进制" },
+    { path: bundlePath, label: "AgyPulse.app 主包" },
+  ];
+
+  for (const target of nestedTargets) {
+    if (!existsSync(target.path)) {
+      console.error(`[build-app] 缺少待签名目标：${target.path}`);
+      process.exit(1);
+    }
+    codesignSingleTarget(target.path, choice, options, target.label);
+  }
+  verifySignedBundle(bundlePath, choice, bundleIdentifier);
+}
+
+/** 校验分发 zip 零 AppleDouble 污染并模拟 unzip 解压复核 */
+function verifyReleaseZipArchive(
+  zipPath: string,
+  choice: SigningIdentityChoice,
+  requireNotarized: boolean,
+  bundleIdentifier: string
+): void {
+  const zipEntriesRaw = runCapture(
+    ["/usr/bin/zipinfo", "-1", zipPath],
+    `读取发布归档文件列表失败 (${zipPath})`
+  );
+  const pollutedEntries = zipEntriesRaw
+    .split(/\r?\n/)
+    .map((entry) => entry.trim())
+    .filter((entry) => Boolean(entry) && /(^|\/)\._|(^|\/)__MACOSX(\/|$)|(^|\/)\.DS_Store$/.test(entry));
+  if (pollutedEntries.length > 0) {
+    console.error(
+      `[build-app] 错误：发布归档包含 ${pollutedEntries.length} 个 macOS 元数据文件：\n  - ${pollutedEntries.slice(0, 10).join("\n  - ")}`
+    );
+    process.exit(1);
+  }
+  console.log("[build-app] 归档元数据检查通过：0 个 AppleDouble (._*) / __MACOSX / .DS_Store 条目");
+
+  const verifyRoot = join(DIST_DIR, ".zip-verify");
+  removeExistingPath(verifyRoot);
+  mkdirSync(verifyRoot, { recursive: true });
+
+  try {
+    runStep(`模拟标准 unzip 解压校验 (${zipPath})`, ["/usr/bin/unzip", "-q", zipPath, "-d", verifyRoot]);
+    const unzippedApp = join(verifyRoot, "AgyPulse.app");
+    if (!existsSync(unzippedApp)) {
+      console.error(`[build-app] 错误：unzip 解压后缺少 AgyPulse.app (${unzippedApp})`);
+      process.exit(1);
+    }
+    verifySignedBundle(unzippedApp, choice, bundleIdentifier);
+    if (!choice.isAdhoc && requireNotarized) {
+      runStep(`校验 unzip 解压后公证票据 (${unzippedApp})`, ["xcrun", "stapler", "validate", unzippedApp]);
+      runStep(`校验分发策略 syspolicy_check (${unzippedApp})`, [
+        "syspolicy_check",
+        "distribution",
+        unzippedApp,
+      ]);
+    }
+  } finally {
+    removeExistingPath(verifyRoot);
+  }
+}
+
+/** 打包可对外分发的 zip 归档 */
+function packageReleaseZip(
+  bundlePath: string,
+  choice: SigningIdentityChoice,
+  requireNotarized: boolean,
+  bundleIdentifier: string
+): void {
+  stripExtendedAttributes(bundlePath);
+  removeExistingPath(DIST_RELEASE_ZIP);
+  runStep(`打包可分发归档 (${DIST_RELEASE_ZIP})`, [
+    "/usr/bin/ditto",
+    "-c",
+    "-k",
+    "--norsrc",
+    "--keepParent",
+    bundlePath,
+    DIST_RELEASE_ZIP,
+  ]);
+  console.log(`[build-app] 可分发归档已生成：${DIST_RELEASE_ZIP}`);
+  verifyReleaseZipArchive(DIST_RELEASE_ZIP, choice, requireNotarized, bundleIdentifier);
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
+function buildReleaseNotesHtml(meta: BundleVersionMeta, options: ParsedCliOptions): string {
+  let rawText = options.releaseNotes?.trim();
+  if (!rawText && options.releaseNotesFile) {
+    if (!existsSync(options.releaseNotesFile)) {
+      console.error(`[build-app] 找不到更新日志文件：${options.releaseNotesFile}`);
+      process.exit(1);
+    }
+    rawText = readFileSync(options.releaseNotesFile, "utf-8").trim();
+  }
+  if (!rawText) {
+    return `<ul><li>AgyPulse v${escapeXml(meta.shortVersion)} (Build ${escapeXml(meta.buildNumber)}) 正式版更新</li><li>支持 macOS ${escapeXml(meta.minSystemVersion)}+（Apple Silicon）</li></ul>`;
+  }
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*[-*•]\s*/, "").trim())
+    .filter(Boolean);
+  if (lines.length === 0) {
+    return `<p>${escapeXml(rawText)}</p>`;
+  }
+  return `<ul>${lines.map((line) => `<li>${escapeXml(line)}</li>`).join("")}</ul>`;
+}
+
+/** 生成并校验带 EdDSA 签名的 Sparkle appcast.xml */
+function generateSignedAppcast(
+  zipPath: string,
+  meta: BundleVersionMeta,
+  options: ParsedCliOptions
+): void {
+  const signUpdateBin = join(SPARKLE_ARTIFACT_ROOT, "bin", "sign_update");
+  if (!existsSync(signUpdateBin)) {
+    console.error(`[build-app] 找不到 Sparkle sign_update 工具：${signUpdateBin}`);
+    process.exit(1);
+  }
+
+  const edSignature = runCapture(
+    [signUpdateBin, "--account", options.sparkleAccount, "-p", zipPath],
+    `Sparkle EdDSA 签名失败（请确认钥匙串已存在账户 "${options.sparkleAccount}" 的签名私钥）`
+  );
+  if (!edSignature || edSignature.length < 32) {
+    console.error(`[build-app] sign_update 返回了异常的 EdDSA 签名：${edSignature}`);
+    process.exit(1);
+  }
+
+  runStep(`反向校验 EdDSA 签名完整性 [account: ${options.sparkleAccount}]`, [
+    signUpdateBin,
+    "--account",
+    options.sparkleAccount,
+    "--verify",
+    zipPath,
+    edSignature,
+  ]);
+
+  const archiveLength = statSync(zipPath).size;
+  const tagName = `v${meta.shortVersion}`;
+  const downloadUrl =
+    options.downloadUrl ||
+    `https://github.com/${options.releaseRepo}/releases/download/${tagName}/AgyPulse-macOS-arm64.zip`;
+  const releasePageUrl = `https://github.com/${options.releaseRepo}/releases/tag/${tagName}`;
+  const pubDate = new Date().toUTCString();
+  const descriptionHtml = buildReleaseNotesHtml(meta, options).replaceAll("]]>", "]]]]><![CDATA[>");
+
+  const xml = `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>AgyPulse Updates</title>
+    <link>${escapeXml(`https://github.com/${options.releaseRepo}`)}</link>
+    <description>AgyPulse macOS 正式版自动更新订阅源</description>
+    <language>zh-CN</language>
+    <item>
+      <title>AgyPulse v${escapeXml(meta.shortVersion)}</title>
+      <pubDate>${escapeXml(pubDate)}</pubDate>
+      <sparkle:version>${escapeXml(meta.buildNumber)}</sparkle:version>
+      <sparkle:shortVersionString>${escapeXml(meta.shortVersion)}</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>${escapeXml(meta.minSystemVersion)}</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <sparkle:fullReleaseNotesLink>${escapeXml(releasePageUrl)}</sparkle:fullReleaseNotesLink>
+      <description><![CDATA[${descriptionHtml}]]></description>
+      <enclosure
+        url="${escapeXml(downloadUrl)}"
+        sparkle:edSignature="${escapeXml(edSignature)}"
+        length="${archiveLength}"
+        type="application/octet-stream" />
+    </item>
+  </channel>
+</rss>
+`;
+
+  writeFileSync(DIST_APPCAST_XML, xml, "utf-8");
+  runStep(`校验 appcast.xml 语法 (${DIST_APPCAST_XML})`, ["xmllint", "--noout", DIST_APPCAST_XML]);
+  console.log(
+    `[build-app] 已生成 appcast.xml：v${meta.shortVersion} (Build ${meta.buildNumber}), length=${archiveLength}`
+  );
+  console.log(`[build-app] appcast 下载地址：${downloadUrl}`);
+}
+
+/** 执行 Apple 公证、装订票据、Gatekeeper 核验并产出对外分发 zip */
+function notarizeAndStapleBundle(
+  bundlePath: string,
+  choice: SigningIdentityChoice,
+  options: ParsedCliOptions,
+  bundleIdentifier: string
+): void {
+  if (!options.notaryProfile) {
+    console.error(
+      "[build-app] 错误：启用 --notarize 时必须通过 --notary-profile 或 AGYPULSE_NOTARY_PROFILE 指定 notarytool 钥匙串配置名。"
+    );
+    process.exit(1);
+  }
+  if (choice.isAdhoc) {
+    console.error("[build-app] 错误：Ad-hoc 签名不支持 Apple 公证，请使用 Developer ID Application 证书。");
+    process.exit(1);
+  }
+  if (options.noTimestamp) {
+    console.error("[build-app] 错误：Apple 公证强制要求开启安全时间戳，请勿传入 --no-timestamp。");
+    process.exit(1);
+  }
+
+  stripExtendedAttributes(bundlePath);
+  removeExistingPath(NOTARIZE_SUBMIT_ZIP);
+  runStep(`打包临时公证归档 (${NOTARIZE_SUBMIT_ZIP})`, [
+    "/usr/bin/ditto",
+    "-c",
+    "-k",
+    "--norsrc",
+    "--keepParent",
+    bundlePath,
+    NOTARIZE_SUBMIT_ZIP,
+  ]);
+
+  runStep(`提交 Apple 公证并等待结果 [profile: ${options.notaryProfile}]`, [
+    "xcrun",
+    "notarytool",
+    "submit",
+    NOTARIZE_SUBMIT_ZIP,
+    "--keychain-profile",
+    options.notaryProfile,
+    "--wait",
+  ]);
+  removeExistingPath(NOTARIZE_SUBMIT_ZIP);
+
+  runStep(`装订 Apple 公证票据 (${bundlePath})`, ["xcrun", "stapler", "staple", bundlePath]);
+  runStep(`校验装订票据完整性 (${bundlePath})`, ["xcrun", "stapler", "validate", bundlePath]);
+
+  const spctlResult = Bun.spawnSync(["spctl", "-a", "-vvv", "-t", "exec", bundlePath], {
+    cwd: ROOT_DIR,
+  });
+  const spctlOut = [
+    new TextDecoder().decode(spctlResult.stdout).trim(),
+    new TextDecoder().decode(spctlResult.stderr).trim(),
+  ]
+    .filter(Boolean)
+    .join("\n");
+  console.log(`[build-app] Gatekeeper 评估 (${bundlePath}):\n${spctlOut}`);
+  if (spctlResult.exitCode !== 0 || !spctlOut.includes("Notarized Developer ID")) {
+    console.error("[build-app] 错误：Gatekeeper 未确认为 Notarized Developer ID！");
+    process.exit(1);
+  }
+
+  packageReleaseZip(bundlePath, choice, true, bundleIdentifier);
+}
+
+function main(): void {
+  const options = parseCliOptions(process.argv.slice(2));
+  const sdkVersion = detectActiveMacOSSdkVersion();
+  const signingChoice = resolveSigningIdentity(options);
+
+  if (options.notarize) {
+    if (!options.notaryProfile) {
+      console.error(
+        "[build-app] 错误：--notarize 需要通过 --notary-profile 或 AGYPULSE_NOTARY_PROFILE 指定 notarytool 配置。"
+      );
+      process.exit(1);
+    }
+    if (signingChoice.isAdhoc) {
+      console.error("[build-app] 错误：--notarize 要求正式 Developer ID Application 证书。");
+      process.exit(1);
+    }
+    if (options.noTimestamp) {
+      console.error("[build-app] 错误：--notarize 不能与 --no-timestamp 同时使用。");
+      process.exit(1);
+    }
+  }
+
+  console.log(`[build-app] 目标链接 SDK: macOS ${sdkVersion} (minos ${MIN_MACOS_DEPLOYMENT_TARGET})`);
+  console.log(`[build-app] 代码签名身份: ${signingChoice.label}`);
+
+  // 1. 编译 Release 二进制（链接宿主新版 SDK 以启用原生 Liquid Glass，并注入 Frameworks rpath）
+  runStep("编译 Swift Release 二进制", [
+    "swift",
+    "build",
+    "-c",
+    "release",
+    "-Xlinker",
+    "-platform_version",
+    "-Xlinker",
+    "macos",
+    "-Xlinker",
+    MIN_MACOS_DEPLOYMENT_TARGET,
+    "-Xlinker",
+    sdkVersion,
+    "-Xlinker",
+    "-rpath",
+    "-Xlinker",
+    REQUIRED_FRAMEWORKS_RPATH,
+  ]);
+
+  const binDir = runCapture(
+    ["swift", "build", "-c", "release", "--show-bin-path"],
+    "无法定位 Swift Release 产物目录"
+  );
+  const binarySrc = join(binDir, "AgyPulse");
+  if (!existsSync(binarySrc)) {
+    console.error(`[build-app] 找不到可执行文件：${binarySrc}`);
+    process.exit(1);
+  }
+  verifyBinarySdkVersion(binarySrc, sdkVersion);
+
+  // 2. 组装标准 macOS .app 目录结构（含原生编译图标与内嵌 Sparkle.framework）
+  mkdirSync(DIST_DIR, { recursive: true });
+  removeExistingPath(APP_BUNDLE);
+
+  console.log(`[build-app] 组装应用包：${APP_BUNDLE}`);
+  mkdirSync(MACOS_DIR, { recursive: true });
+  mkdirSync(FRAMEWORKS_DIR, { recursive: true });
+  mkdirSync(RESOURCES_DIR, { recursive: true });
+
+  const binaryDst = join(MACOS_DIR, "AgyPulse");
+  copyFileSync(binarySrc, binaryDst);
+  chmodSync(binaryDst, 0o755);
+
+  const infoPlistSrc = join(ROOT_DIR, "Resources", "Info.plist");
+  if (!existsSync(infoPlistSrc)) {
+    console.error(`[build-app] 缺少 Info.plist：${infoPlistSrc}`);
+    process.exit(1);
+  }
+  const infoPlistDst = join(CONTENTS_DIR, "Info.plist");
+  copyFileSync(infoPlistSrc, infoPlistDst);
+  applyInfoPlistOverridesIfNeeded(infoPlistDst, options);
+  const bundleMeta = readBundleVersionMeta(infoPlistDst);
+  console.log(
+    `[build-app] 应用版本元数据：${bundleMeta.bundleIdentifier} v${bundleMeta.shortVersion} (Build ${bundleMeta.buildNumber}, minOS ${bundleMeta.minSystemVersion})`
+  );
+
+  writeFileSync(join(CONTENTS_DIR, "PkgInfo"), "APPL????", "utf-8");
+  compileAppIcon(RESOURCES_DIR);
+  embedSparkleFramework(binDir, FRAMEWORKS_DIR);
+
+  // 3. 由内向外逐层签名与校验，按需公证装订与生成 appcast.xml
+  signAndVerifyBundle(APP_BUNDLE, signingChoice, options, bundleMeta.bundleIdentifier);
+  console.log(`[build-app] 打包与签名校验完成：${APP_BUNDLE}`);
+  if (options.notarize) {
+    notarizeAndStapleBundle(APP_BUNDLE, signingChoice, options, bundleMeta.bundleIdentifier);
+  } else if (options.generateAppcast) {
+    packageReleaseZip(APP_BUNDLE, signingChoice, false, bundleMeta.bundleIdentifier);
+  }
+  if (options.generateAppcast) {
+    generateSignedAppcast(DIST_RELEASE_ZIP, bundleMeta, options);
+  }
+
+  // 4. 按需拷贝安装至 /Applications/AgyPulse.app 并原样校验（绝不重签）
+  if (options.shouldInstall) {
+    removeExistingPath(INSTALL_TARGET_APP);
+    runStep(`拷贝应用包至 ${INSTALL_TARGET_APP}`, ["/usr/bin/ditto", APP_BUNDLE, INSTALL_TARGET_APP]);
+    verifySignedBundle(INSTALL_TARGET_APP, signingChoice, bundleMeta.bundleIdentifier);
+    if (options.notarize) {
+      runStep(`校验已安装应用的公证票据 (${INSTALL_TARGET_APP})`, [
+        "xcrun",
+        "stapler",
+        "validate",
+        INSTALL_TARGET_APP,
+      ]);
+    }
+    console.log(`[build-app] 已成功安装至：${INSTALL_TARGET_APP}`);
+  }
+}
+
+main();

@@ -1,0 +1,379 @@
+import AgyPulseCore
+import AppKit
+import Observation
+import SwiftUI
+
+/// SwiftUI 3 态（纯 3D 水滴直达大块详情面板）浮窗核心响应式 ViewModel
+@MainActor
+@Observable
+public final class OverlayViewModel {
+    public static let pollIntervalNs: UInt64 = 1_500_000_000
+    /// 活跃工作态或时间轴微条队列播报中的高频轮询间隔（0.7s）
+    public static let activePollIntervalNs: UInt64 = 700_000_000
+    public static let toastDismissNs: UInt64 = 1_600_000_000
+    public static let pageStepIncrement: Int = 40
+
+    public internal(set) var snapshot: TelemetrySnapshot
+    public private(set) var stateMachine: OverlayStateMachine
+    public internal(set) var anchorPosition: DockAnchorPosition
+    public internal(set) var trackedWindow: TrackedWindowState = .initial
+    public private(set) var selectedConversationId: String = "auto"
+    public internal(set) var stepLimit: Int = ConversationSQLiteReader.defaultStepLimit
+    public internal(set) var isLoadingMoreSteps: Bool = false
+    public private(set) var isManuallyHidden: Bool = false
+    public internal(set) var dropletPreferences: DropletDisplayPreferences
+    public internal(set) var recapPreferences: SessionRecapPreferences
+    public internal(set) var recapOpenAIAPIKey: String
+    public internal(set) var recapCachedCount: Int
+    public internal(set) var isTestingRecapConnection: Bool = false
+    public internal(set) var recapConnectionTestMessage: String?
+    public internal(set) var recapConnectionTestSucceeded: Bool?
+    public internal(set) var recapModelCatalog: RecapModelCatalogState
+    public internal(set) var resolvedDarkBackdrop: Bool
+    public internal(set) var resolvedComposerStatusBarDarkBackdrop: Bool
+    /// 水滴头顶当前正在展示的极简任务微条（经 250ms 切换防抖）
+    public internal(set) var displayedTaskHint: DropletTaskHint?
+    /// 鼠标/菜单/拖拽当前是否正停留在浮窗交互热区内（控制大面板自动淡化与恢复）
+    public internal(set) var isPointerActiveOnOverlay: Bool = false
+    /// 鼠标当前悬停或正在拖拽的大面板尺寸调整热区（驱动后台无焦点缩放抓手高亮与提示）
+    public internal(set) var hoveredResizeZone: HudResizeZone?
+    /// 真实会话切换时递增的脉冲令牌（冷启动首帧与同会话刷新绝不递增）
+    public internal(set) var sessionSwitchToken: Int = 0
+    /// 输入框顶部状态条当前可用逻辑宽度（驱动响应式分段裁剪）
+    public internal(set) var composerStatusBarAvailableWidth: CGFloat = 756
+    /// 输入框顶部状态条遇底部居中圆球时激活的透明裂口区间（nil 表示完整单条态）
+    public internal(set) var composerStatusBarSplitGap: ComposerStatusBarSplitGap?
+    public internal(set) var composerStatusBarState: ComposerStatusBarViewState = .initial
+
+    @ObservationIgnored public let telemetryService: TelemetryService
+    @ObservationIgnored public let windowTracker: AntigravityWindowTracker
+    @ObservationIgnored public let anchorStore: DockAnchorStore
+    @ObservationIgnored public let preferencesStore: DropletPreferencesStore
+    @ObservationIgnored public let recapPreferencesStore: SessionRecapPreferencesStore
+    @ObservationIgnored public let recapCacheStore: SessionRecapCacheStore
+    @ObservationIgnored public let recapSecretStore: SessionRecapSecretStore
+    @ObservationIgnored public let recapModelCacheStore = SessionRecapModelCacheStore()
+    @ObservationIgnored public private(set) var panelController: FloatingPanelController?
+    @ObservationIgnored public private(set) var composerStatusBarController: ComposerStatusBarController?
+    @ObservationIgnored var statusBarConfigCoordinator: ComposerStatusBarConfigCoordinator?
+
+    @ObservationIgnored var pollingTask: Task<Void, Never>?
+    @ObservationIgnored var activeRefreshTask: Task<Void, Never>?
+    @ObservationIgnored var pendingForceRefresh = false
+    @ObservationIgnored var lastLoadMoreFailureUptime: TimeInterval?
+    @ObservationIgnored var lastObservedSessionKey: String?
+    @ObservationIgnored private var toastDismissTask: Task<Void, Never>?
+    @ObservationIgnored var taskHintFeed = DropletTaskHintFeedCoordinator()
+    @ObservationIgnored var taskHintWakeTask: Task<Void, Never>?
+    @ObservationIgnored var recapGenerationTask: Task<Void, Never>?
+    @ObservationIgnored var recapIdlePregenTask: Task<Void, Never>?
+    @ObservationIgnored var failedRecapAttemptByKey: [String: Date] = [:]
+    @ObservationIgnored var recapModelFetchTasks = RecapModelFetchTasks()
+    @ObservationIgnored var lastObservedActivityStateBySession: [String: LiveActivityState] = [:]
+    @ObservationIgnored var backdropSampling = BackdropSamplingState()
+    @ObservationIgnored let hostThemeReader: AntigravityThemeReader
+    @ObservationIgnored var latestHostTheme: AntigravityThemeSnapshot?
+    @ObservationIgnored var themeObserver: NSObjectProtocol?
+    @ObservationIgnored var stateFileWatcher: AntigravityStateFileWatcher?
+    @ObservationIgnored var pendingForceRecentListRefresh = false
+    @ObservationIgnored var isTempPreviewAlwaysShow = false
+    @ObservationIgnored private var hasStarted = false
+    @ObservationIgnored public var onMenuBarIconNameChanged: ((String) -> Void)?
+    @ObservationIgnored var lastNotifiedMenuBarIconName: String?
+    @ObservationIgnored var lastStatusBarDisplayRefreshUptime: TimeInterval = 0
+
+    public init(
+        telemetryService: TelemetryService = TelemetryService(),
+        windowTracker: AntigravityWindowTracker = AntigravityWindowTracker(),
+        anchorStore: DockAnchorStore = DockAnchorStore(),
+        preferencesStore: DropletPreferencesStore = DropletPreferencesStore(),
+        recapPreferencesStore: SessionRecapPreferencesStore = SessionRecapPreferencesStore(),
+        recapCacheStore: SessionRecapCacheStore = SessionRecapCacheStore(),
+        recapSecretStore: SessionRecapSecretStore = SessionRecapSecretStore()
+    ) {
+        let initialAnchor = anchorStore.load()
+        let initialState = OverlayStateMachine()
+        let initialPreferences = preferencesStore.load()
+        let initialRecapPrefs = recapPreferencesStore.load()
+        let sysDark = Self.currentSystemIsDark()
+        let reader = AntigravityThemeReader(antigravityDir: telemetryService.sqliteReader.antigravityDir)
+        let initialHostTheme = reader.readSnapshot()
+        self.telemetryService = telemetryService
+        self.windowTracker = windowTracker
+        self.anchorStore = anchorStore
+        self.preferencesStore = preferencesStore
+        self.recapPreferencesStore = recapPreferencesStore
+        self.recapCacheStore = recapCacheStore
+        self.recapSecretStore = recapSecretStore
+        self.hostThemeReader = reader
+        self.latestHostTheme = initialHostTheme
+        self.anchorPosition = initialAnchor
+        self.stateMachine = initialState
+        self.dropletPreferences = initialPreferences
+        self.recapPreferences = initialRecapPrefs
+        self.recapOpenAIAPIKey = recapSecretStore.loadOpenAIAPIKey()
+        self.recapCachedCount = recapCacheStore.entryCount()
+        self.recapModelCatalog = RecapModelCatalogState(agyModels: recapModelCacheStore.loadAgyModels())
+        let initialDark = BackdropContrastEvaluator.resolveDarkBackdrop(
+            mode: initialPreferences.contrastMode,
+            sampledLuminance: nil,
+            hostTheme: initialHostTheme,
+            systemIsDark: sysDark,
+            previousIsDark: sysDark
+        )
+        self.resolvedDarkBackdrop = initialDark
+        self.resolvedComposerStatusBarDarkBackdrop = initialDark
+        self.snapshot = TelemetrySnapshot(
+            conversationId: "",
+            conversationTitle: "自动跟随活跃会话",
+            recentConversations: [],
+            stats: .empty(),
+            quotas: [],
+            timestampMs: 0
+        )
+    }
+
+    /// 3D 透明水滴 MiniDot 当前计算出的发丝弧占比与球心读数
+    public var miniDotDisplay: MiniDotRingDisplay {
+        MiniDotRingEvaluator.evaluate(stats: snapshot.stats, preferences: dropletPreferences)
+    }
+
+    /// 系统屏幕采样权限是否已开启（仅读取状态，不触发弹窗）
+    public var hasScreenSamplingPermission: Bool {
+        BackdropLuminanceSampler.hasScreenCapturePermission
+    }
+
+    /// 浮窗当前是否处于可见活跃状态（决定是否运行 1.5s 遥测轮询）
+    public var shouldShowPanel: Bool {
+        !isManuallyHidden && trackedWindow.shouldShowOverlay
+    }
+
+    /// 当前停靠角落决定的展开方向
+    public var expandDirection: HUDExpandDirection {
+        anchorPosition.preferredExpandDirection
+    }
+
+    /// 挂载无焦点 NSPanel、启动窗口跟踪并按需开启智能轮询
+    public func start() {
+        guard !hasStarted else { return }
+        hasStarted = true
+
+        let controller = makePanelController()
+        let statusBarController = makeComposerStatusBarController()
+        composerStatusBarController = statusBarController
+        bindDropletMenuCallbacks(to: controller)
+        panelController = controller
+        installThemeObserver()
+        installBackgroundQuotaHandler()
+        configureWindowTrackerCallbacks()
+        startComposerStatusBarConfigCoordinator()
+        windowTracker.startTracking()
+        handleTrackedWindowUpdate(windowTracker.state)
+        notifyMenuBarIconIfNeeded()
+    }
+
+    private func makePanelController() -> FloatingPanelController {
+        let controller = FloatingPanelController(
+            anchorStore: anchorStore,
+            initialState: stateMachine
+        ) { [weak self] in
+            if let self {
+                OverlayRootView(viewModel: self)
+            } else {
+                EmptyView()
+            }
+        }
+        controller.onStateOrAnchorChanged = { [weak self] nextState, nextAnchor in
+            self?.syncFromPanelController(nextState: nextState, nextAnchor: nextAnchor)
+        }
+        controller.onHostWindowRefreshRequested = { [weak self] in
+            self?.windowTracker.refreshWindowStateFromActiveChannel()
+        }
+        controller.onFollowAnimationSettled = { [weak self] in
+            self?.scheduleBackdropLuminanceSample(force: true)
+        }
+        controller.onHoveredResizeZoneChanged = { [weak self] zone in
+            self?.hoveredResizeZone = zone
+        }
+        return controller
+    }
+
+    /// 停止轮询定时器、窗口监听、主题监听与面板事件监视器
+    public func stop() {
+        hasStarted = false
+        stopPollingLoop()
+        stopStateFileWatcher()
+        telemetryService.setBackgroundQuotaRefreshedHandler(nil)
+        toastDismissTask?.cancel()
+        taskHintWakeTask?.cancel()
+        recapGenerationTask?.cancel()
+        recapIdlePregenTask?.cancel()
+        recapModelFetchTasks.cancelAll()
+        backdropSampling.sampleTask?.cancel()
+        if let themeObserver {
+            DistributedNotificationCenter.default().removeObserver(themeObserver)
+            self.themeObserver = nil
+        }
+        windowTracker.stopTracking()
+        panelController?.tearDownMonitors()
+        composerStatusBarController?.tearDown()
+        stopComposerStatusBarConfigCoordinator()
+    }
+
+    // MARK: - 界面交互动作接口
+
+    /// 切换会话下拉选项（传入 `"auto"` 或具体会话 ID）
+    public func selectConversation(_ id: String) {
+        guard !id.isEmpty else { return }
+        selectedConversationId = id
+        stepLimit = ConversationSQLiteReader.defaultStepLimit
+        lastLoadMoreFailureUptime = nil
+        Task { await refreshTelemetry(force: true) }
+    }
+
+    /// 点击预览卡「展开详情」按钮
+    public func expandDetails() {
+        applyStateMutation { $0.expandDetails() }
+    }
+
+    /// 点击右上角收起按钮 `⌄` 或底部折叠手柄
+    public func collapsePanel() {
+        applyStateMutation { $0.collapse() }
+    }
+
+    /// 切换常驻盯屏开关 `📌`
+    public func togglePinned() {
+        applyStateMutation { $0.togglePinned() }
+    }
+
+    /// 手动显示或隐藏伴随浮窗（隐藏时同步暂停 1.5s 轮询）
+    public func setManuallyHidden(_ hidden: Bool) {
+        guard isManuallyHidden != hidden else { return }
+        isManuallyHidden = hidden
+        notifyMenuBarIconIfNeeded()
+        panelController?.setManuallyHidden(hidden, tracked: trackedWindow)
+        syncComposerStatusBarState()
+        if shouldShowPanel {
+            startStateFileWatcher()
+            startPollingLoop()
+        } else {
+            stopPollingLoop()
+            stopStateFileWatcher()
+        }
+    }
+
+    /// 同步菜单栏控制中心弹窗可见状态，防止开关交互与外部点击收起产生时序冲突
+    public func setControlCenterPopoverVisible(_ visible: Bool) {
+        panelController?.setControlCenterPopoverVisible(visible)
+    }
+}
+
+// MARK: - 快捷交互与辅助属性
+
+public extension OverlayViewModel {
+    /// 在 Finder 中打开本地 `~/.gemini/antigravity` 数据目录
+    func openAntigravityDataDirectory() {
+        let dirURL = telemetryService.sqliteReader.antigravityDir
+        NSWorkspace.shared.open(dirURL)
+    }
+
+    /// 重置停靠锚点回默认右下角 (20, 20)
+    func resetAnchorToDefault() {
+        if let panelController {
+            panelController.resetAnchorToDefault()
+        } else {
+            anchorPosition = anchorStore.resetToDefault()
+        }
+    }
+
+    /// 切换强制常显开关（非 Antigravity 前台时仍保持显示）
+    func setOverrideAlwaysShow(_ enabled: Bool) {
+        isTempPreviewAlwaysShow = false
+        windowTracker.setOverrideAlwaysShow(enabled)
+    }
+
+    /// 一键复制当前会话统计摘要并弹出 1.6s Toast
+    func copySessionSummaryToPasteboard() {
+        let text = TelemetryCopyFormatter.formatClipboardSummary(from: snapshot)
+        copyStringToPasteboard(text, toastLabel: "Toast · Copied")
+    }
+
+    /// 复制任意文本（如步骤命令行或文件路径）至系统剪贴板
+    func copyStringToPasteboard(_ text: String, toastLabel: String? = nil) {
+        guard !text.isEmpty else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        if let toastLabel {
+            presentToast(toastLabel)
+        }
+    }
+}
+
+// MARK: - SwiftUI 坐标转换与内部状态同步
+
+public extension OverlayViewModel {
+    /// 将 SwiftUI 命名空间内测得的左上角矩形转换为 AppKit 左下角矩形并同步给穿透容器
+    func updateMeasuredSwiftUIHitRects(
+        interactiveSwiftUIRects: [CGRect],
+        anchorSwiftUIRect: CGRect?,
+        containerHeight: CGFloat
+    ) {
+        let convertedRects = interactiveSwiftUIRects
+            .filter { $0.width > 0 && $0.height > 0 }
+            .map { ScreenCoordinateConverter.swiftUIToAppKitRect($0, containerHeight: containerHeight) }
+        let convertedAnchor = anchorSwiftUIRect.map {
+            ScreenCoordinateConverter.swiftUIToAppKitRect($0, containerHeight: containerHeight)
+        }
+        panelController?.setCustomInteractiveRects(convertedRects, anchorRect: convertedAnchor)
+    }
+}
+
+// MARK: - 内部轮询调度、状态同步与 Toast 计时器
+
+private extension OverlayViewModel {
+    func applyStateMutation(_ mutate: (inout OverlayStateMachine) -> Void) {
+        if let panelController {
+            panelController.mutateState(mutate)
+        } else {
+            let prevPhase = stateMachine.phase
+            var copy = stateMachine
+            mutate(&copy)
+            let anim = OverlayAnimationPolicy.animation(from: prevPhase, to: copy.phase)
+            withAnimation(anim) {
+                stateMachine = copy
+            }
+            syncTaskHintDisplay()
+        }
+    }
+
+    func syncFromPanelController(
+        nextState: OverlayStateMachine,
+        nextAnchor: DockAnchorPosition
+    ) {
+        let prevPhase = stateMachine.phase
+        if anchorPosition != nextAnchor {
+            anchorPosition = nextAnchor
+        }
+        guard stateMachine != nextState else { return }
+        if nextState.isDragging {
+            stateMachine = nextState
+        } else {
+            let anim = OverlayAnimationPolicy.animation(from: prevPhase, to: nextState.phase)
+            withAnimation(anim) {
+                stateMachine = nextState
+            }
+        }
+        syncTaskHintDisplay()
+    }
+
+    func presentToast(_ message: String) {
+        toastDismissTask?.cancel()
+        applyStateMutation { $0.showToast(message) }
+        toastDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.toastDismissNs)
+            guard !Task.isCancelled, let self else { return }
+            self.applyStateMutation { $0.clearToast() }
+        }
+    }
+}

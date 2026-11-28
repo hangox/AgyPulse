@@ -1,0 +1,218 @@
+import CoreGraphics
+import Foundation
+
+/// 状态条设置页预览舞台的模拟输入框宽度档位
+public enum ComposerStatusBarPreviewWidthPreset: String, CaseIterable, Identifiable, Sendable {
+    case narrow
+    case medium
+    case wide
+
+    public var id: String { rawValue }
+
+    /// 模拟输入框逻辑宽度（单位 pt）
+    public var width: CGFloat {
+        switch self {
+        case .narrow:
+            return 480
+        case .medium:
+            return 620
+        case .wide:
+            return 760
+        }
+    }
+
+    /// 面向用户的分段控件标题
+    public var displayTitle: String {
+        switch self {
+        case .narrow:
+            return "窄 480"
+        case .medium:
+            return "中 620"
+        case .wide:
+            return "宽 760"
+        }
+    }
+}
+
+/// 状态条设置页预览舞台的遥测数据来源
+public enum ComposerStatusBarPreviewDataSource: String, CaseIterable, Identifiable, Sendable {
+    case sample
+    case live
+
+    public var id: String { rawValue }
+
+    /// 面向用户的分段控件标题
+    public var displayTitle: String {
+        switch self {
+        case .sample:
+            return "示例数据"
+        case .live:
+            return "当前会话"
+        }
+    }
+}
+
+/// 状态条设置页实时预览所需的通用样例数据工厂（Release 与单元测试通用）
+public enum ComposerStatusBarPreviewFixtures {
+    /// 生成包含完整上下文、配额、缓存、压缩次数/耗时与指定运行态的预览遥测快照
+    public static func makeSampleSnapshot(
+        now: Date = Date(),
+        activityState: LiveActivityState = .streaming
+    ) -> TelemetrySnapshot {
+        let tsMs = Int64(now.timeIntervalSince1970 * 1000)
+        return TelemetrySnapshot(
+            conversationId: "preview-status-bar",
+            conversationTitle: "AgyPulse 状态条预览",
+            matchedByWindowTitle: true,
+            preselectedModelId: 42,
+            preselectedModelLabel: "Gemini 2.5 Pro (High)",
+            recentConversations: [
+                ConversationListItem(id: "preview-status-bar", title: "AgyPulse 状态条预览", mtimeMs: Double(tsMs)),
+            ],
+            stats: makeSampleStats(activityState: activityState),
+            quotas: makeSampleQuotas(now: now),
+            timestampMs: tsMs
+        )
+    }
+
+    private static func makeSampleQuotas(now: Date) -> [QuotaBucket] {
+        [
+            QuotaBucket(
+                id: "gemini-5h",
+                group: "Gemini",
+                window: "5h",
+                remainingPct: 90,
+                resetTime: TelemetryCopyFormatter.formatISO8601String(
+                    now.addingTimeInterval(2 * 3600 + 31 * 60)
+                )
+            ),
+            QuotaBucket(
+                id: "gemini-weekly",
+                group: "Gemini",
+                window: "weekly",
+                remainingPct: 85,
+                resetTime: TelemetryCopyFormatter.formatISO8601String(
+                    now.addingTimeInterval(4 * 86400 + 17 * 3600)
+                )
+            ),
+            QuotaBucket(
+                id: "claude-5h",
+                group: "Claude/GPT",
+                window: "5h",
+                remainingPct: 96,
+                resetTime: TelemetryCopyFormatter.formatISO8601String(
+                    now.addingTimeInterval(3 * 3600 + 40 * 60)
+                )
+            ),
+            QuotaBucket(
+                id: "claude-weekly",
+                group: "Claude/GPT",
+                window: "weekly",
+                remainingPct: 78,
+                resetTime: TelemetryCopyFormatter.formatISO8601String(
+                    now.addingTimeInterval(5 * 86400 + 6 * 3600)
+                )
+            ),
+        ]
+    }
+
+    private static func makeSampleStats(activityState: LiveActivityState) -> ConversationStatsSnapshot {
+        let sampleStep = makeSampleStep()
+        let activity = makeSampleLiveActivity(for: activityState)
+        return ConversationStatsSnapshot(
+            conversationId: "preview-status-bar",
+            exists: true,
+            activeModel: "Gemini 2.5 Pro (High)",
+            modelsUsed: ["Gemini 2.5 Pro (High)"],
+            liveActivity: activity,
+            steps: [sampleStep],
+            trendSteps: [sampleStep],
+            totalSteps: 48,
+            hasMoreSteps: false,
+            cappedByMaxLimit: false,
+            appliedLimit: 40,
+            maxStepLimit: 2000,
+            stepsFingerprint: "preview-status-bar:48:48:273100:2",
+            summary: makeSampleSummary(),
+            orchestrator: nil
+        )
+    }
+
+    private static func makeSampleLiveActivity(for state: LiveActivityState) -> LiveActivity {
+        switch state {
+        case .idle:
+            return LiveActivity(state: .idle, stepIdx: 48, title: "当前空闲", detail: "", elapsedSec: 0)
+        case .thinking:
+            return LiveActivity(
+                state: .thinking, stepIdx: 48, title: "正在深度思考", detail: "推导渲染管线", elapsedSec: 2.4
+            )
+        case .tool:
+            return LiveActivity(
+                state: .tool, stepIdx: 48, title: "执行工具调用", detail: "ComposerStatusBarView.swift",
+                elapsedSec: 1.8, actionKind: .edit, actionTarget: "ComposerStatusBarView.swift"
+            )
+        case .streaming:
+            return LiveActivity(
+                state: .streaming, stepIdx: 48, title: "正在生成回复", detail: "SettingsStatusBarPreviewView.swift",
+                elapsedSec: 3.2, actionKind: .reply, actionTarget: "状态条实时预览"
+            )
+        case .compacting:
+            return LiveActivity(
+                state: .compacting, stepIdx: 48, title: "正在压缩上下文", detail: "整理历史消息", elapsedSec: 14.0
+            )
+        }
+    }
+
+    private static func makeSampleStep() -> StepMetrics {
+        StepMetrics(
+            idx: 48,
+            modelId: 42,
+            modelLabel: "Gemini 2.5 Pro (High)",
+            ttftSec: 1.6,
+            streamSec: 5.26,
+            totalSec: 6.86,
+            inputTokens: 820,
+            cachedTokens: 272_280,
+            contextTokens: 273_100,
+            thinkingTokens: 320,
+            candidateTokens: 660,
+            outputTokens: 980,
+            streamTps: 186.4,
+            e2eTps: 112.0,
+            displayTps: 186.4,
+            isOneShot: false,
+            actions: [
+                ToolAction(
+                    kind: .edit,
+                    badge: "编辑",
+                    text: "SettingsStatusBarPreviewView.swift",
+                    detail: "状态条预览舞台"
+                ),
+            ],
+            thinkingPreview: "校验状态条双底明暗对比与 3 档宽度折算"
+        )
+    }
+
+    private static func makeSampleSummary() -> ConversationSummaryMetrics {
+        ConversationSummaryMetrics(
+            stepCount: 48,
+            latestStreamTps: 186.4,
+            latestE2eTps: 112.0,
+            latestTtftSec: 1.6,
+            latestContextTokens: 273_100,
+            latestOutputTokens: 980,
+            avgStreamTps: 142.0,
+            avgE2eTps: 94.5,
+            peakStreamTps: 238.5,
+            sumInput: 1_120_000,
+            sumCached: 34_480_000,
+            sumOutput: 580_000,
+            sumThink: 240_000,
+            sumCandidate: 340_000,
+            cacheHitRate: 96.8,
+            totalDurationSec: 1_540,
+            compactCount: 2,
+            lastCompactDurationSec: 58.0
+        )
+    }
+}

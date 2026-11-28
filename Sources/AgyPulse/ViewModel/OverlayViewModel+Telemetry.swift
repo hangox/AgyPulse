@@ -1,0 +1,291 @@
+import AgyPulseCore
+import AppKit
+import SwiftUI
+
+/// OverlayViewModel 的 FSEvents 实时监听、切窗即时刷新、异步配额绑定与保底轮询扩展
+extension OverlayViewModel {
+    /// 系统菜单栏当前应展示的 SF Symbol 图标名
+    public var menuBarIconName: String {
+        if isManuallyHidden {
+            return "bolt.slash.circle"
+        }
+        switch snapshot.stats.liveActivity.state {
+        case .idle:
+            return "bolt.horizontal.circle.fill"
+        case .thinking, .streaming:
+            return "waveform.circle.fill"
+        case .tool:
+            return "hammer.circle.fill"
+        case .compacting:
+            return "arrow.triangle.2.circlepath.circle.fill"
+        }
+    }
+
+    func notifyMenuBarIconIfNeeded() {
+        let next = menuBarIconName
+        guard next != lastNotifiedMenuBarIconName else { return }
+        lastNotifiedMenuBarIconName = next
+        onMenuBarIconNameChanged?(next)
+    }
+
+    func installBackgroundQuotaHandler() {
+        telemetryService.setBackgroundQuotaRefreshedHandler { [weak self] refreshedQuotas in
+            guard !refreshedQuotas.isEmpty else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.snapshot.quotas != refreshedQuotas else { return }
+                self.snapshot.quotas = refreshedQuotas
+                self.refreshComposerStatusBarDisplayModel()
+            }
+        }
+    }
+
+    func startStateFileWatcher() {
+        guard stateFileWatcher == nil else { return }
+        let dir = telemetryService.sqliteReader.antigravityDir
+        let watcher = AntigravityStateFileWatcher(antigravityDir: dir) { [weak self] kinds in
+            Task { @MainActor [weak self] in
+                self?.handleStateFilesChanged(kinds)
+            }
+        }
+        watcher.start()
+        stateFileWatcher = watcher
+    }
+
+    func stopStateFileWatcher() {
+        stateFileWatcher?.stop()
+        stateFileWatcher = nil
+    }
+
+    func handleStateFilesChanged(_ kinds: AntigravityFileChangeKind) {
+        if kinds.contains(.summary) || kinds.contains(.annotation) || snapshot.conversationId.isEmpty {
+            pendingForceRecentListRefresh = true
+        }
+        guard shouldShowPanel else { return }
+        Task { await self.refreshTelemetry(force: true) }
+    }
+
+    func handleTrackedWindowUpdate(_ nextTracked: TrackedWindowState) {
+        let wasShowing = shouldShowPanel
+        let wasActive = trackedWindow.isAntigravityActive
+        let prevTitle = trackedWindow.windowTitle
+        let prevRoute = trackedWindow.hostRouteSignal
+
+        trackedWindow = nextTracked
+        panelController?.applyTrackedWindowState(nextTracked)
+        syncComposerStatusBarState()
+
+        if shouldShowPanel {
+            startStateFileWatcher()
+            if !wasShowing || pollingTask == nil {
+                startPollingLoop()
+            }
+            let switchedToFront = !wasActive && nextTracked.isAntigravityActive
+            let titleChanged = prevTitle != nextTracked.windowTitle
+            let routeChanged = prevRoute != nextTracked.hostRouteSignal
+            if !wasShowing || switchedToFront || titleChanged || routeChanged {
+                Task { await self.refreshTelemetry(force: true) }
+            }
+            refreshHostThemeIfNeeded()
+            scheduleBackdropLuminanceSample(force: !wasShowing)
+        } else {
+            stopPollingLoop()
+            stopStateFileWatcher()
+        }
+    }
+
+    func startPollingLoop() {
+        guard pollingTask == nil else { return }
+        pollingTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled && self.shouldShowPanel {
+                await self.refreshTelemetry(force: false)
+                let isWorking = self.snapshot.stats.liveActivity.state != .idle
+                    || self.taskHintFeed.hasPendingOrActiveFeed
+                let intervalNs = isWorking
+                    ? Self.activePollIntervalNs
+                    : Self.pollIntervalNs
+                try? await Task.sleep(nanoseconds: intervalNs)
+            }
+        }
+    }
+
+    func stopPollingLoop() {
+        pollingTask?.cancel()
+        pollingTask = nil
+    }
+
+    func refreshTelemetry(force: Bool) async {
+        if !force && !shouldShowPanel { return }
+        if force {
+            pendingForceRefresh = true
+        }
+        if let existingTask = activeRefreshTask {
+            await existingTask.value
+            if !(force && pendingForceRefresh) {
+                return
+            }
+        }
+
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.activeRefreshTask = nil }
+            repeat {
+                self.pendingForceRefresh = false
+                await self.performSingleTelemetryFetch()
+            } while self.pendingForceRefresh && !Task.isCancelled
+        }
+        activeRefreshTask = task
+        await task.value
+    }
+
+    func performSingleTelemetryFetch() async {
+        let reqConv = selectedConversationId
+        let reqLimit = stepLimit
+        let winTitle = trackedWindow.windowTitle
+        let forceRecent = pendingForceRecentListRefresh
+        pendingForceRecentListRefresh = false
+
+        let fetched = await telemetryService.fetchSnapshot(
+            conversationId: reqConv,
+            windowTitle: winTitle,
+            routeSignal: trackedWindow.hostRouteSignal,
+            stepLimit: reqLimit,
+            waitForRemoteQuota: false,
+            forceRefreshRecentList: forceRecent
+        )
+        // 若请求期间用户切换了目标会话，丢弃过期的旧会话响应
+        guard reqConv == selectedConversationId else { return }
+        applyFetchedTelemetrySnapshot(fetched, requestedLimit: reqLimit)
+    }
+
+    func applyFetchedTelemetrySnapshot(_ fetched: TelemetrySnapshot, requestedLimit: Int) {
+        let displayChanged = !snapshot.hasSameDisplayContent(as: fetched)
+        if displayChanged {
+            snapshot = fetched
+            notifyMenuBarIconIfNeeded()
+        }
+        statusBarConfigCoordinator?.pollConfigExistenceIfNeeded()
+        let nowUptime = ProcessInfo.processInfo.systemUptime
+        if displayChanged
+            || lastStatusBarDisplayRefreshUptime == 0
+            || (nowUptime - lastStatusBarDisplayRefreshUptime) >= 20.0 {
+            lastStatusBarDisplayRefreshUptime = nowUptime
+            refreshComposerStatusBarDisplayModel()
+        }
+        taskHintFeed.ingest(stats: fetched.stats)
+
+        let nextSessionKey = fetched.conversationId.isEmpty ? "__blank__" : fetched.conversationId
+        if TimelinePaginationPlanner.shouldResetStepLimit(
+            previousSessionKey: lastObservedSessionKey,
+            nextSessionKey: nextSessionKey
+        ) {
+            stepLimit = ConversationSQLiteReader.defaultStepLimit
+            lastLoadMoreFailureUptime = nil
+            if requestedLimit > ConversationSQLiteReader.defaultStepLimit,
+               fetched.stats.steps.count > ConversationSQLiteReader.defaultStepLimit {
+                pendingForceRefresh = true
+            }
+            sessionSwitchToken += 1
+            handleSessionSwitchedForRecap(
+                snapshot: fetched,
+                sessionKey: nextSessionKey,
+                token: sessionSwitchToken
+            )
+        }
+        lastObservedSessionKey = nextSessionKey
+        observeActivityForRecapPregeneration(snapshot: fetched)
+
+        // 将微条显隐动画与当前帧水滴快照/切换令牌解耦至下一主队列周期，避免同帧隐式事务串扰
+        DispatchQueue.main.async { [weak self] in
+            self?.syncTaskHintDisplay()
+        }
+        refreshHostThemeIfNeeded()
+        scheduleBackdropLuminanceSample(force: false)
+    }
+
+    /// 结合时间轴新增动作队列、实时运行活动与开关状态更新头顶微条，并按需调度下一条推进唤醒
+    func syncTaskHintDisplay() {
+        let resolution = taskHintFeed.resolve(
+            activity: snapshot.stats.liveActivity,
+            nowSec: ProcessInfo.processInfo.systemUptime,
+            isEnabled: dropletPreferences.showTaskHintPill,
+            isExpanded: stateMachine.isExpanded,
+            isDragging: stateMachine.isDragging
+        )
+
+        let previousHint = displayedTaskHint
+        let nextHint = resolution.hint
+        if previousHint != nextHint {
+            if previousHint == nil || nextHint == nil {
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    displayedTaskHint = nextHint
+                }
+            } else if previousHint?.semanticKey == nextHint?.semanticKey {
+                // 同一运行中工具仅刷新运行耗时数字，无动画静默更新避免原地抖动
+                displayedTaskHint = nextHint
+            } else {
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
+                    displayedTaskHint = nextHint
+                }
+            }
+        }
+
+        taskHintWakeTask?.cancel()
+        taskHintWakeTask = nil
+        if let delaySec = resolution.nextWakeDelaySec {
+            let delayNs = UInt64(max(0.05, delaySec) * 1_000_000_000)
+            taskHintWakeTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: delayNs)
+                guard !Task.isCancelled, let self else { return }
+                self.taskHintWakeTask = nil
+                self.syncTaskHintDisplay()
+            }
+        }
+    }
+}
+
+public extension OverlayViewModel {
+    /// 触底或预加载下一页历史步骤（含冷却保护、2000 步硬上限与无永久锁死回退）
+    func loadMoreStepsIfNeeded(userInitiated: Bool = false) {
+        let nowUptime = ProcessInfo.processInfo.systemUptime
+        guard TimelinePaginationPlanner.canTriggerLoadMore(
+            userInitiated: userInitiated,
+            nowUptimeSec: nowUptime,
+            lastFailureUptimeSec: lastLoadMoreFailureUptime
+        ) else {
+            return
+        }
+
+        let stats = snapshot.stats
+        guard let nextLimit = TimelinePaginationPlanner.nextStepLimit(
+            currentLimit: stepLimit,
+            loadedCount: stats.steps.count,
+            hasMoreSteps: stats.hasMoreSteps,
+            isLoadingMore: isLoadingMoreSteps,
+            maxStepLimit: ConversationSQLiteReader.maxStepLimit,
+            pageIncrement: Self.pageStepIncrement
+        ) else {
+            return
+        }
+
+        isLoadingMoreSteps = true
+        let prevLoadedCount = stats.steps.count
+        let prevLimit = stepLimit
+        let targetConversationId = snapshot.conversationId
+        stepLimit = nextLimit
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.isLoadingMoreSteps = false }
+            await self.refreshTelemetry(force: true)
+            guard self.snapshot.conversationId == targetConversationId else { return }
+            let updatedStats = self.snapshot.stats
+            if updatedStats.steps.count > prevLoadedCount {
+                self.lastLoadMoreFailureUptime = nil
+            } else if updatedStats.hasMoreSteps {
+                self.stepLimit = prevLimit
+                self.lastLoadMoreFailureUptime = ProcessInfo.processInfo.systemUptime
+            }
+        }
+    }
+}

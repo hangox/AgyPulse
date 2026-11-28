@@ -1,0 +1,124 @@
+import AgyPulseCore
+import SwiftUI
+
+/// 原生 macOS 设置主视图：左侧 Liquid Glass 系统风格导航栏 + 右侧分组表单内容区
+struct SettingsView: View {
+    let viewModel: OverlayViewModel
+    let launchAtLoginManager: LaunchAtLoginManager
+    var updateManager: AppUpdateManager = .shared
+    @Bindable var navigationController: SettingsNavigationController
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: .constant(.all)) {
+            sidebarContent
+                .navigationSplitViewColumnWidth(min: 185, ideal: 196, max: 215)
+                .toolbar(removing: .sidebarToggle)
+        } detail: {
+            detailContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle(navigationController.selectedSection.displayTitle)
+        }
+        .onChange(of: navigationController.selectedSection) { _, nextSection in
+            navigationController.persist(nextSection)
+        }
+        .frame(
+            minWidth: 640,
+            idealWidth: 700,
+            maxWidth: 820,
+            minHeight: 480,
+            idealHeight: 560,
+            maxHeight: 820
+        )
+    }
+}
+
+private extension SettingsView {
+    var sidebarContent: some View {
+        List(SettingsNavigationSection.allCases, selection: $navigationController.selectedSection) { section in
+            Label {
+                Text(section.displayTitle)
+            } icon: {
+                sidebarSquircleIcon(for: section)
+            }
+            .tag(section)
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom) {
+            sidebarVersionFooter
+        }
+    }
+
+    var sidebarVersionFooter: some View {
+        Button {
+            navigationController.select(.general)
+        } label: {
+            HStack(spacing: 6) {
+                Text("AgyPulse \(AgyPulseCoreInfo.currentVersion.fullDisplayText)")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
+                if updateManager.status.hasPendingUpdate {
+                    Circle()
+                        .fill(SemanticTokens.accent)
+                        .frame(width: 6, height: 6)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(updateManager.status.bannerTitle ?? "当前版本 \(AgyPulseCoreInfo.currentVersion.fullDisplayText)")
+    }
+
+    @ViewBuilder
+    var detailContent: some View {
+        switch navigationController.selectedSection {
+        case .general:
+            SettingsGeneralPaneView(
+                viewModel: viewModel,
+                launchAtLoginManager: launchAtLoginManager,
+                updateManager: updateManager
+            )
+        case .droplet:
+            SettingsDropletPaneView(viewModel: viewModel)
+        case .panel:
+            SettingsPanelPaneView(viewModel: viewModel)
+        case .statusBar:
+            SettingsStatusBarPaneView(viewModel: viewModel)
+        case .permissions:
+            SettingsPermissionsPaneView(
+                viewModel: viewModel,
+                launchAtLoginManager: launchAtLoginManager
+            )
+        }
+    }
+
+    func sidebarSquircleIcon(for section: SettingsNavigationSection) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+
+        return ZStack {
+            shape.fill(iconBackgroundColor(for: section))
+            Image(systemName: section.symbolName)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .frame(width: 21, height: 21)
+    }
+
+    func iconBackgroundColor(for section: SettingsNavigationSection) -> Color {
+        switch section {
+        case .general:
+            return Color(red: 0.50, green: 0.52, blue: 0.56)
+        case .droplet:
+            return SemanticTokens.accentSpec.light.color
+        case .panel:
+            return .indigo
+        case .statusBar:
+            return Color(red: 0.08, green: 0.62, blue: 0.68)
+        case .permissions:
+            return SemanticTokens.successSpec.light.color
+        }
+    }
+}

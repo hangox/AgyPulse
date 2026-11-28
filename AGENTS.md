@@ -1,0 +1,66 @@
+# AGENTS.md
+
+本文件为在 **AgyPulse** 开源仓库中协同工作的 AI Agent 与开发者提供工程指南与行为规范。
+
+## 项目定位
+
+`AgyPulse` 是面向 Antigravity 2.0 打造的独立原生 macOS 浮窗伴随应用（Swift 6 / AppKit + SwiftUI）。它以**无焦点伴随层（`.nonactivatingPanel`）**停靠在当前活跃 Antigravity 窗口内：默认以 `42×42` 3D 透明液态水滴悬浮球贴边呈现，悬停或单击水滴直接展开 macOS 26+ 原生 `.clear` Liquid Glass 大面板，并提供贴合输入框的自定义状态条与 120Hz 阻尼弹簧跟随。
+
+## 模块结构与依赖关系
+
+```mermaid
+flowchart TD
+    APP["AgyPulse Executable<br/>(MenuBarExtra · 生命周期 · NSPanel 宿主 · Liquid Glass UI)"] --> CORE["AgyPulseCore Library<br/>(无 UI 可测试核心层 · 链接 libsqlite3)"]
+    CORE --> MODELS["Models<br/>(OverlayStateMachine · DropletPreferences · ComposerStatusBar · DockAnchor)"]
+    CORE --> DS["DesignSystem<br/>(SemanticTokens · DropletVisualTokens · AgyMotion)"]
+    CORE --> ENGINE["Data<br/>(Protobuf/SQLite 只读解码 · LRU 缓存 · 会话感知 · LS 配额 · ModelCatalog)"]
+    CORE --> WINDOW["Window<br/>(DockAnchorCalculator · WindowFollowSpringEngine · FloatingPointerPassthroughPolicy)"]
+    TESTS["AgyPulseCoreTests<br/>(XCTest 全量单元测试)"] --> CORE
+```
+
+- `Sources/AgyPulseCore/`：所有核心算法、Protobuf/SQLite 只读解码器、状态机、水滴/状态条模型与布局求解、弹簧跟随引擎、穿透判定策略与设计 Token。严禁直接耦合 UI 副作用，确保无 UI 下跑通 `swift test`。
+- `Sources/AgyPulse/`：macOS App 入口、MenuBarExtra、无焦点透明 `NSPanel` 控制器、`PanelSpringFollowAnimator`（120Hz `CADisplayLink`）、`BackdropLuminanceSampler`、`LiquidGlassSurface`、`MiniDotView`、`PopoverHUDView`、`ComposerStatusBarView` 与设置窗口。
+- `Tests/AgyPulseCoreTests/`：`AgyPulseCore` 单元测试集合。
+- `scripts/build-app.ts`：通用 Release 编译、`.app` 组装、逐层签名与可选公证/appcast 脚本。
+- `.agents/skills/agypulse-design-system/SKILL.md`：全界面视觉、双外观域隔离与配色联动规范。
+
+## 常用开发与构建命令
+
+```bash
+# 调试构建（检查 Swift 6 严格并发安全）
+swift build
+
+# 运行全量单元测试（每次修改代码后必须执行）
+swift test
+
+# 执行严格静态代码检查（遵守 .swiftlint.yml）
+swiftlint --strict
+
+# 本地 Ad-hoc 打包 dist/AgyPulse.app（无需付费证书，不覆盖 /Applications）
+bun scripts/build-app.ts --adhoc --no-install
+
+# 使用指定代码签名证书打包并安装（证书身份亦可通过 AGYPULSE_SIGN_IDENTITY 传入）
+bun scripts/build-app.ts --sign "<Signing Identity>"
+```
+
+## 编码与架构铁律
+
+1. **语言约定**：
+   - 仓内代码注释、调试日志与文档统一使用**简体中文**撰写。
+2. **固定包络 `NSPanel`、内核级穿透与松手物理弹簧平移**：
+   - 保持透明无边框 `NSPanel` 为恒定包络尺寸（严禁改变 `NSWindow` 宽高做展开动画），通过 `FloatingPointerPassthroughPolicy` + 鼠标准确命中实时切换 `panel.ignoresMouseEvents`，确保空白区 100% 透传给下层窗口。
+   - 宿主窗口拖动期间保持锚点原位不动，松手瞬间经 `PanelSpringFollowAnimator` 以 120Hz `CADisplayLink` 仅驱动 `panel.setFrameOrigin(...)` 播放二阶阻尼弹簧动画。
+3. **macOS 26+ Liquid Glass 渲染铁律**：
+   - 大尺寸表面、任务微条及 3D 水滴统一使用 `.glassEffect(.clear, ...)`，严禁对主面板使用 `.regular` 或垫实色背板。
+   - 所有文字与内部 UI 必须放在 `.glassEffect` 修饰视图内部，禁止在 `.clear` 玻璃内嵌套第二层 `.glassEffect` 按钮或 `GlassEffectContainer`。
+   - 外部投影必须通过 Even-Odd 中心挖空遮罩避开玻璃内部，防止中心泛灰。
+4. **双外观域严格分离**：
+   - 宿主伴随层（水滴、任务微条、展开大面板、状态条）只跟随 `resolvedDarkBackdrop`，绝不裸读系统 `@Environment(\.colorScheme)`；菜单栏控台与设置窗口外壳跟随 macOS 系统外观。详见 `.agents/skills/agypulse-design-system/SKILL.md`。
+5. **相对锚点持久化（严禁存储屏幕绝对坐标）**：
+   - 拖拽停靠位置以 `DockAnchorPosition { corner, dx, dy }` 形式持久化，兼容多显示器热插拔与窗口缩放。
+6. **SQLite 只读与内存防爆**：
+   - 对话数据库仅以只读模式打开并显式配置 `busy_timeout = 3000`；已完结步骤的 `step_payload` 只解码一次摘要写入有界 LRU 缓存（最多 5 个会话），严禁常驻大文本 Blob。
+7. **动态模型发现原则**：
+   - 模型 ID 名称映射由运行时 Language Server `GetUserStatus` 与 `agy models` 动态填充，严禁在源码或测试中硬编码未公开内部模型代号或个人私密配置。
+8. **消除重复代码与代码规范**：
+   - 公共工具函数抽入 `AgyPulseCore` 共享复用，严格满足 `.swiftlint.yml` 长度与复杂度限制。

@@ -1,0 +1,159 @@
+import Foundation
+
+/// ConversationSQLiteReader 最近活跃会话目录扫描、摘要/标注按需指纹缓存扩展
+extension ConversationSQLiteReader {
+    /// 扫描最近活跃会话列表（5s TTL + 目录/摘要指纹节流 + 按需单文件兜底标题，消除全量目录重扫）
+    public func getRecentConversations(
+        limit: Int = 15,
+        forceRefresh: Bool = false
+    ) -> [ConversationListItem] {
+        let clampedCount = max(1, limit)
+        let nowTs = nowProvider().timeIntervalSince1970
+
+        if !forceRefresh, let cached = readCachedRecentList(nowTs: nowTs, limit: clampedCount) {
+            return cached
+        }
+
+        let convDir = antigravityDir.appendingPathComponent("conversations")
+        guard let dirStamp = SQLiteDatabaseHelper.fileStamp(atPath: convDir.path) else {
+            return []
+        }
+        let summaryStamps = readSummaryStamps()
+
+        if forceRefresh,
+           let throttled = readThrottledForceRecentList(
+               nowTs: nowTs,
+               limit: clampedCount,
+               dirStamp: dirStamp,
+               summaryStamps: summaryStamps
+           ) {
+            return throttled
+        }
+
+        return scanRecentConversationsFromDisk(
+            convDir: convDir,
+            dirStamp: dirStamp,
+            summaryStamps: summaryStamps,
+            nowTs: nowTs,
+            limit: clampedCount
+        )
+    }
+}
+
+private extension ConversationSQLiteReader {
+    func scanRecentConversationsFromDisk(
+        convDir: URL,
+        dirStamp: FileStamp,
+        summaryStamps: (db: FileStamp?, wal: FileStamp?),
+        nowTs: TimeInterval,
+        limit: Int
+    ) -> [ConversationListItem] {
+        guard let fileNames = try? FileManager.default.contentsOfDirectory(atPath: convDir.path) else {
+            return cacheLock.withLock { Array($0.cachedRecentList.prefix(limit)) }
+        }
+
+        let summaryTitles = resolveSummaryTitlesWithCache(stamps: summaryStamps)
+        var items: [ConversationListItem] = []
+        items.reserveCapacity(fileNames.count)
+        for fileName in fileNames where fileName.hasSuffix(".db") {
+            let convId = String(fileName.dropLast(3))
+            guard Self.isValidConversationId(convId) else { continue }
+            let dbURL = convDir.appendingPathComponent(fileName)
+            let walURL = convDir.appendingPathComponent("\(fileName)-wal")
+            let mtimeMs = max(
+                SQLiteDatabaseHelper.fileModificationSec(dbURL),
+                SQLiteDatabaseHelper.fileModificationSec(walURL)
+            ) * 1000.0
+            let title = summaryTitles[convId]
+                ?? resolveAnnotationTitleWithCache(conversationId: convId)
+                ?? String(convId.prefix(8))
+            items.append(ConversationListItem(id: convId, title: title, mtimeMs: mtimeMs))
+        }
+
+        items.sort { $0.mtimeMs > $1.mtimeMs }
+        let top25 = Array(items.prefix(25))
+        cacheLock.withLock { state in
+            state.cachedRecentList = top25
+            state.lastRecentScanTime = nowTs
+            state.cachedConvDirStamp = dirStamp
+        }
+        return Array(top25.prefix(limit))
+    }
+
+    func readCachedRecentList(nowTs: TimeInterval, limit: Int) -> [ConversationListItem]? {
+        cacheLock.withLock { state in
+            if nowTs >= state.lastRecentScanTime,
+               nowTs - state.lastRecentScanTime < Self.recentListTTL,
+               !state.cachedRecentList.isEmpty {
+                return Array(state.cachedRecentList.prefix(limit))
+            }
+            return nil
+        }
+    }
+
+    func readThrottledForceRecentList(
+        nowTs: TimeInterval,
+        limit: Int,
+        dirStamp: FileStamp,
+        summaryStamps: (db: FileStamp?, wal: FileStamp?)
+    ) -> [ConversationListItem]? {
+        cacheLock.withLock { state in
+            guard !state.cachedRecentList.isEmpty,
+                  nowTs >= state.lastRecentScanTime,
+                  (nowTs - state.lastRecentScanTime) < Self.minForceRecentScanInterval,
+                  state.cachedConvDirStamp == dirStamp,
+                  state.cachedSummaryDbStamp == summaryStamps.db,
+                  state.cachedSummaryWalStamp == summaryStamps.wal else {
+                return nil
+            }
+            return Array(state.cachedRecentList.prefix(limit))
+        }
+    }
+
+    func readSummaryStamps() -> (db: FileStamp?, wal: FileStamp?) {
+        let summaryPath = antigravityDir.appendingPathComponent("conversation_summaries.db").path
+        return (
+            db: SQLiteDatabaseHelper.fileStamp(atPath: summaryPath),
+            wal: SQLiteDatabaseHelper.fileStamp(atPath: "\(summaryPath)-wal")
+        )
+    }
+
+    func resolveSummaryTitlesWithCache(stamps: (db: FileStamp?, wal: FileStamp?)) -> [String: String] {
+        if let cached = cacheLock.withLock({ state -> [String: String]? in
+            guard state.cachedSummaryDbStamp == stamps.db,
+                  state.cachedSummaryWalStamp == stamps.wal,
+                  stamps.db != nil else {
+                return nil
+            }
+            return state.cachedSummaryTitles
+        }) {
+            return cached
+        }
+        let fresh = SQLiteDatabaseHelper.readSummaryTitles(in: antigravityDir)
+        cacheLock.withLock { state in
+            state.cachedSummaryDbStamp = stamps.db
+            state.cachedSummaryWalStamp = stamps.wal
+            state.cachedSummaryTitles = fresh
+        }
+        return fresh
+    }
+
+    func resolveAnnotationTitleWithCache(conversationId: String) -> String? {
+        let annPath = antigravityDir
+            .appendingPathComponent("annotations")
+            .appendingPathComponent("\(conversationId).pbtxt")
+            .path
+        guard let stamp = SQLiteDatabaseHelper.fileStamp(atPath: annPath) else {
+            return nil
+        }
+        if let cached = cacheLock.withLock({ $0.cachedAnnotationTitles[conversationId] }),
+           cached.stamp == stamp {
+            return cached.title
+        }
+        let title = SQLiteDatabaseHelper.readSingleAnnotationTitle(in: antigravityDir, conversationId: conversationId)
+        cacheLock.withLock { state in
+            state.cachedAnnotationTitles[conversationId] = (stamp: stamp, title: title)
+        }
+        return title
+    }
+}

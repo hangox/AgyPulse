@@ -1,0 +1,367 @@
+import AgyPulseCore
+import Foundation
+
+/// OverlayViewModel 的静态会话切换回顾（Recap）调度、空闲后台预生成与设置持久化扩展
+public extension OverlayViewModel {
+    /// 切换 Recap 总开关
+    func setRecapEnabled(_ enabled: Bool) {
+        guard recapPreferences.isEnabled != enabled else { return }
+        recapPreferences.isEnabled = enabled
+        recapPreferencesStore.save(recapPreferences)
+    }
+
+    /// 切换 Recap 推理引擎（agy CLI / OpenAI 兼容接口 / 仅本地）
+    func setRecapEngineMode(_ mode: SessionRecapEngineMode) {
+        guard recapPreferences.engineMode != mode else { return }
+        recapPreferences.engineMode = mode
+        recapConnectionTestMessage = nil
+        recapConnectionTestSucceeded = nil
+        clearRecapFailureBackoffs()
+        recapPreferencesStore.save(recapPreferences)
+    }
+
+    /// 更新自定义 agy CLI 路径
+    func setRecapAgyCLIPath(_ path: String) {
+        guard recapPreferences.agyCLIPath != path else { return }
+        recapPreferences.agyCLIPath = path
+        clearRecapFailureBackoffs()
+        recapPreferencesStore.save(recapPreferences)
+    }
+
+    /// 更新 agy CLI 总结模型名称并清除对应模型的历史冷却/告警状态
+    func setRecapAgyModel(_ model: String) {
+        guard recapPreferences.agyModel != model else { return }
+        recapPreferences.agyModel = model
+        recapModelCatalog.agyAutoSwitchedNotice = nil
+        recapModelCatalog.agyModelsError = nil
+        SessionRecapModelCooldownStore.shared.clear(modelId: model)
+        clearRecapFailureBackoffs()
+        recapPreferencesStore.save(recapPreferences)
+    }
+
+    /// 更新 OpenAI 兼容接口 Base URL
+    func setRecapOpenAIBaseURL(_ url: String) {
+        guard recapPreferences.openAIBaseURL != url else { return }
+        recapPreferences.openAIBaseURL = url
+        recapPreferencesStore.save(recapPreferences)
+    }
+
+    /// 更新 OpenAI 兼容接口模型名称
+    func setRecapOpenAIModel(_ model: String) {
+        guard recapPreferences.openAIModel != model else { return }
+        recapPreferences.openAIModel = model
+        recapPreferencesStore.save(recapPreferences)
+    }
+
+    /// 更新并安全落盘 OpenAI API Key（0600 权限独立文件）
+    func setRecapOpenAIAPIKey(_ apiKey: String) {
+        guard recapOpenAIAPIKey != apiKey else { return }
+        recapOpenAIAPIKey = apiKey
+        recapSecretStore.saveOpenAIAPIKey(apiKey)
+    }
+
+    /// 切换是否在对话结束变空闲时后台静默预生成 Recap
+    func setRecapPregenerateOnIdle(_ enabled: Bool) {
+        guard recapPreferences.pregenerateOnIdle != enabled else { return }
+        recapPreferences.pregenerateOnIdle = enabled
+        recapPreferencesStore.save(recapPreferences)
+    }
+
+    /// 更新静态会话 Recap 气泡停留策略（直到发出新消息 / 固定秒数）
+    func setRecapHoldOption(_ option: SessionRecapHoldOption) {
+        let nextMode: SessionRecapDismissMode = option == .untilFirstMessage ? .untilFirstMessage : .fixedDuration
+        let nextHoldSec = option.fixedSeconds ?? recapPreferences.holdDurationSec
+        guard recapPreferences.dismissMode != nextMode
+            || abs(recapPreferences.holdDurationSec - nextHoldSec) > 0.01 else {
+            return
+        }
+        recapPreferences.dismissMode = nextMode
+        recapPreferences.holdDurationSec = SessionRecapPreferences.clampHoldDuration(nextHoldSec)
+        recapPreferencesStore.save(recapPreferences)
+    }
+
+    /// 更新静态会话 Recap 卡片停留时长（秒）并切至固定时长模式
+    func setRecapHoldDuration(_ seconds: Double) {
+        let clamped = SessionRecapPreferences.clampHoldDuration(seconds)
+        guard recapPreferences.dismissMode != .fixedDuration
+            || abs(recapPreferences.holdDurationSec - clamped) > 0.01 else {
+            return
+        }
+        recapPreferences.dismissMode = .fixedDuration
+        recapPreferences.holdDurationSec = clamped
+        recapPreferencesStore.save(recapPreferences)
+    }
+
+    /// 清空所有落盘 Recap 缓存
+    func clearRecapCache() {
+        recapCacheStore.clearAll()
+        recapCachedCount = recapCacheStore.entryCount()
+    }
+
+    /// 在设置页测试当前 Recap 推理引擎连通性
+    func testRecapConnection() {
+        guard !isTestingRecapConnection else { return }
+        isTestingRecapConnection = true
+        recapConnectionTestMessage = nil
+        recapConnectionTestSucceeded = nil
+        clearRecapFailureBackoffs()
+        let prefs = recapPreferences
+        let key = recapOpenAIAPIKey
+        let agyModels = recapModelCatalog.agyModels
+        let quotas = snapshot.quotas
+
+        Task { @MainActor [weak self] in
+            let result = await SessionRecapGenerator.testConnection(
+                preferences: prefs,
+                apiKey: key,
+                availableAgyModels: agyModels,
+                quotas: quotas
+            )
+            guard let self else { return }
+            self.isTestingRecapConnection = false
+            switch result {
+            case .success(let summary):
+                self.recapConnectionTestSucceeded = true
+                self.recapConnectionTestMessage = summary
+                if prefs.engineMode == .openAICompatible, self.recapModelCatalog.openAIModels.isEmpty {
+                    self.refreshRecapOpenAIModels(force: false)
+                }
+            case .failure(let error):
+                self.recapConnectionTestSucceeded = false
+                self.recapConnectionTestMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
+extension OverlayViewModel {
+    /// 切到新会话时触发静态回顾卡片（命中缓存 0ms 叙事卡；未命中 0ms 本地问答兜底 + 后台异步升级）
+    func handleSessionSwitchedForRecap(
+        snapshot fetched: TelemetrySnapshot,
+        sessionKey: String,
+        token: Int
+    ) {
+        recapGenerationTask?.cancel()
+        recapGenerationTask = nil
+        recapIdlePregenTask?.cancel()
+        recapIdlePregenTask = nil
+
+        let nowUptime = ProcessInfo.processInfo.systemUptime
+        let blankCompactTitle = resolveCompactSwitchTitle(snapshot: fetched)
+        guard recapPreferences.isEnabled else {
+            taskHintFeed.triggerSessionSwitchHint(
+                sessionKey: sessionKey,
+                title: blankCompactTitle,
+                token: token,
+                nowSec: nowUptime
+            )
+            return
+        }
+
+        let nowEpoch = Date().timeIntervalSince1970
+        let agyDir = telemetryService.sqliteReader.antigravityDir
+        guard let context = SessionRecapContextExtractor.extract(
+            snapshot: fetched,
+            contextCapMode: dropletPreferences.contextCapMode,
+            antigravityDir: agyDir,
+            nowEpochSec: nowEpoch
+        ) else {
+            taskHintFeed.triggerSessionSwitchHint(
+                sessionKey: sessionKey,
+                title: blankCompactTitle,
+                token: token,
+                nowSec: nowUptime
+            )
+            return
+        }
+
+        presentInitialRecapOrFallback(
+            context: context,
+            sessionKey: sessionKey,
+            token: token,
+            baselineStepIdx: max(context.lastStepIdx, fetched.stats.liveActivity.stepIdx ?? -1),
+            nowEpoch: nowEpoch
+        )
+    }
+
+    /// 监听对话从活跃运行态切回空闲（稳定 3.5s 后），静默在后台预生成并写入 Recap 缓存
+    func observeActivityForRecapPregeneration(snapshot current: TelemetrySnapshot) {
+        let convId = current.conversationId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !convId.isEmpty, current.stats.exists else { return }
+
+        let prevState = lastObservedActivityStateBySession[convId]
+        let nextState = current.stats.liveActivity.state
+        lastObservedActivityStateBySession[convId] = nextState
+        if lastObservedActivityStateBySession.count > 30 {
+            lastObservedActivityStateBySession = [convId: nextState]
+        }
+
+        guard recapPreferences.isEnabled,
+              recapPreferences.pregenerateOnIdle,
+              recapPreferences.engineMode != .localOnly,
+              let prevState,
+              prevState != .idle,
+              nextState == .idle else {
+            return
+        }
+
+        scheduleIdlePregeneration(for: convId)
+    }
+}
+
+private extension OverlayViewModel {
+    func resolveCompactSwitchTitle(snapshot fetched: TelemetrySnapshot) -> String {
+        guard fetched.conversationId.isEmpty else {
+            return fetched.conversationTitle
+        }
+        if let modelLabel = fetched.preselectedModelLabel {
+            let short = TelemetryCopyFormatter.shortModelTag(modelLabel)
+            if !short.isEmpty, short != "-" {
+                return "新会话 · 预选 \(short)"
+            }
+        }
+        return "新会话"
+    }
+
+    func presentInitialRecapOrFallback(
+        context: SessionRecapContext,
+        sessionKey: String,
+        token: Int,
+        baselineStepIdx: Int,
+        nowEpoch: Double
+    ) {
+        let nowUptime = ProcessInfo.processInfo.systemUptime
+        let holdSec = recapPreferences.effectiveHoldDurationSec
+        if recapPreferences.engineMode != .localOnly,
+           let cached = recapCacheStore.lookup(conversationId: context.conversationId, lastStepIdx: context.lastStepIdx) {
+            let payload = SessionRecapContextExtractor.makeNarrativePayload(
+                from: context,
+                summary: cached.summary,
+                nowEpochSec: nowEpoch
+            )
+            taskHintFeed.triggerSessionSwitchHint(
+                sessionKey: sessionKey,
+                title: context.title,
+                token: token,
+                nowSec: nowUptime,
+                recapPayload: payload,
+                holdSec: holdSec,
+                baselineStepIdx: baselineStepIdx
+            )
+            return
+        }
+
+        let shouldGenerateAsync = shouldLaunchAsyncRecap(
+            conversationId: context.conversationId,
+            lastStepIdx: context.lastStepIdx
+        )
+        let fallbackPayload = SessionRecapContextExtractor.makeLocalFallbackPayload(
+            from: context,
+            nowEpochSec: nowEpoch,
+            isLoading: shouldGenerateAsync
+        )
+        taskHintFeed.triggerSessionSwitchHint(
+            sessionKey: sessionKey,
+            title: context.title,
+            token: token,
+            nowSec: nowUptime,
+            recapPayload: fallbackPayload,
+            holdSec: holdSec,
+            baselineStepIdx: baselineStepIdx
+        )
+        if shouldGenerateAsync {
+            launchAsyncRecapGeneration(context: context, sessionKey: sessionKey)
+        }
+    }
+
+    private static let sessionSwitchRecapDebounceNs: UInt64 = 900_000_000
+    private static let idlePregenerationDelayNs: UInt64 = 10_000_000_000
+
+    func launchAsyncRecapGeneration(context: SessionRecapContext, sessionKey: String) {
+        let prefs = recapPreferences
+        let key = recapOpenAIAPIKey
+        let agyModels = recapModelCatalog.agyModels
+        let quotas = snapshot.quotas
+        recapGenerationTask = Task { @MainActor [weak self] in
+            defer { self?.recapGenerationTask = nil }
+            // 切会话驻留 900ms 防抖：快速连点翻找会话时只展示 0ms 本地兜底，不连续冷启动 agy 子进程
+            try? await Task.sleep(nanoseconds: Self.sessionSwitchRecapDebounceNs)
+            guard !Task.isCancelled, let self, self.lastObservedSessionKey == sessionKey else { return }
+            do {
+                let result = try await SessionRecapGenerator.generateWithDetails(
+                    context: context,
+                    preferences: prefs,
+                    apiKey: key,
+                    availableAgyModels: agyModels,
+                    quotas: quotas
+                )
+                guard !Task.isCancelled else { return }
+                self.persistAndUpgradeSwitchRecap(result, context: context, sessionKey: sessionKey)
+            } catch {
+                guard !Task.isCancelled else { return }
+                let isBusySkipped = (error as? SessionRecapError) == .agyBusySkipped
+                if !(error is CancellationError) && !isBusySkipped {
+                    self.recordFailedRecapAttempt(
+                        conversationId: context.conversationId,
+                        lastStepIdx: context.lastStepIdx
+                    )
+                }
+                let settled = SessionRecapContextExtractor.makeLocalFallbackPayload(
+                    from: context,
+                    nowEpochSec: Date().timeIntervalSince1970,
+                    isLoading: false
+                )
+                self.applyUpgradedRecapPayload(settled, sessionKey: sessionKey)
+            }
+        }
+    }
+
+    private func persistAndUpgradeSwitchRecap(
+        _ result: SessionRecapGenerationResult,
+        context: SessionRecapContext,
+        sessionKey: String
+    ) {
+        applyRuntimeAgyFallbackResult(result)
+        let nowEpoch = Date().timeIntervalSince1970
+        let entry = SessionRecapCacheEntry(
+            conversationId: context.conversationId,
+            lastStepIdx: context.lastStepIdx,
+            summary: result.summary,
+            engineLabel: result.engineLabel,
+            updatedAtEpochSec: nowEpoch
+        )
+        recapCacheStore.save(entry)
+        recapCachedCount = recapCacheStore.entryCount()
+
+        let upgraded = SessionRecapContextExtractor.makeNarrativePayload(
+            from: context,
+            summary: result.summary,
+            nowEpochSec: nowEpoch
+        )
+        applyUpgradedRecapPayload(upgraded, sessionKey: sessionKey)
+    }
+
+    func applyUpgradedRecapPayload(_ payload: DropletRecapPayload, sessionKey: String) {
+        guard lastObservedSessionKey == sessionKey,
+              snapshot.stats.liveActivity.state == .idle else {
+            return
+        }
+        taskHintFeed.updateSessionSwitchHintIfMatching(
+            sessionKey: sessionKey,
+            recapPayload: payload,
+            holdSec: recapPreferences.effectiveHoldDurationSec,
+            nowSec: ProcessInfo.processInfo.systemUptime
+        )
+        syncTaskHintDisplay()
+    }
+
+    func scheduleIdlePregeneration(for conversationId: String) {
+        recapIdlePregenTask?.cancel()
+        recapIdlePregenTask = Task { @MainActor [weak self] in
+            defer { self?.recapIdlePregenTask = nil }
+            try? await Task.sleep(nanoseconds: Self.idlePregenerationDelayNs)
+            guard !Task.isCancelled, let self else { return }
+            await self.performIdlePregeneration(for: conversationId)
+        }
+    }
+}

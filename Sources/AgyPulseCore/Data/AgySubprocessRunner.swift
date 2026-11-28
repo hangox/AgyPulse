@@ -1,0 +1,339 @@
+import Darwin
+import Foundation
+import os
+
+/// 基于独立进程组（`POSIX_SPAWN_SETPGROUP`）与硬看门狗的无孤儿异步子进程执行器
+internal final class AgyProcessRunnerBox: @unchecked Sendable {
+    private struct RunnerState {
+        var continuation: CheckedContinuation<String, Error>?
+        var childPid: pid_t = 0
+        var finished = false
+        var didTimeOut = false
+        var wasCancelled = false
+        var timeoutTimer: DispatchSourceTimer?
+    }
+
+    private let executablePath: String
+    private let arguments: [String]
+    private let workingDirectory: String
+    private let hardTimeoutSec: TimeInterval
+    private let stateLock: OSAllocatedUnfairLock<RunnerState>
+
+    init(
+        executablePath: String,
+        arguments: [String],
+        workingDirectory: String = "/tmp",
+        hardTimeoutSec: TimeInterval = 30.0
+    ) {
+        self.executablePath = executablePath
+        self.arguments = arguments
+        self.workingDirectory = workingDirectory
+        self.hardTimeoutSec = hardTimeoutSec
+        self.stateLock = OSAllocatedUnfairLock(initialState: RunnerState())
+    }
+
+    /// 启动子进程并挂载看门狗定时器，绑定异步 Continuation
+    func start(continuation: CheckedContinuation<String, Error>) {
+        let shouldLaunch = stateLock.withLock { state -> Bool in
+            guard !state.finished && !state.wasCancelled else { return false }
+            state.continuation = continuation
+            return true
+        }
+        guard shouldLaunch else {
+            continuation.resume(throwing: CancellationError())
+            return
+        }
+
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            self?.runBlocking()
+        }
+    }
+
+    /// 响应外部 Task 取消：立即终止整个进程组并抛出 `CancellationError`
+    func cancel() {
+        let (contToResume, pidToKill) = stateLock.withLock { state -> (CheckedContinuation<String, Error>?, pid_t) in
+            state.wasCancelled = true
+            state.timeoutTimer?.cancel()
+            state.timeoutTimer = nil
+            guard !state.finished else { return (nil, state.childPid) }
+            state.finished = true
+            let cont = state.continuation
+            state.continuation = nil
+            return (cont, state.childPid)
+        }
+        if pidToKill > 0 {
+            Self.terminateProcessGroup(pidToKill)
+        }
+        contToResume?.resume(throwing: CancellationError())
+    }
+}
+
+private extension AgyProcessRunnerBox {
+    func runBlocking() {
+        do {
+            let spawnResult = try spawnIsolatedChild()
+            let pid = spawnResult.pid
+            let cancelledMidLaunch = registerSpawnedChildAndCheckCancel(pid: pid)
+            if cancelledMidLaunch {
+                Self.terminateProcessGroup(pid)
+                spawnResult.stdoutHandle.closeFile()
+                spawnResult.stderrHandle.closeFile()
+                _ = Self.waitForChildExit(pid: pid)
+                return
+            }
+
+            armWatchdogTimer(for: pid)
+            let result = collectOutputAndCleanup(pid: pid, spawnResult: spawnResult)
+            deliverResult(result)
+        } catch {
+            claimContinuationForDelivery()?.resume(
+                throwing: SessionRecapError.agyExecutionFailed(error.localizedDescription)
+            )
+        }
+    }
+
+    func registerSpawnedChildAndCheckCancel(pid: pid_t) -> Bool {
+        stateLock.withLock { state in
+            state.childPid = pid
+            return state.wasCancelled || state.finished
+        }
+    }
+
+    func armWatchdogTimer(for pid: pid_t) {
+        guard hardTimeoutSec > 0 else { return }
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        let delayNs = Int(max(50, hardTimeoutSec * 1_000.0))
+        timer.schedule(deadline: .now() + .milliseconds(delayNs))
+        timer.setEventHandler { [weak self] in
+            self?.handleWatchdogExpired(pid: pid)
+        }
+        let installed = stateLock.withLock { state -> Bool in
+            guard !state.finished && !state.wasCancelled else { return false }
+            state.timeoutTimer = timer
+            return true
+        }
+        if installed {
+            timer.resume()
+        } else {
+            timer.cancel()
+        }
+    }
+
+    func handleWatchdogExpired(pid: pid_t) {
+        let shouldKill = stateLock.withLock { state -> Bool in
+            guard !state.finished else { return false }
+            state.didTimeOut = true
+            state.timeoutTimer?.cancel()
+            state.timeoutTimer = nil
+            return true
+        }
+        if shouldKill {
+            Self.terminateProcessGroup(pid)
+        }
+    }
+
+    struct SpawnedProcessHandles {
+        let pid: pid_t
+        let stdoutHandle: FileHandle
+        let stderrHandle: FileHandle
+    }
+
+    struct CollectedProcessOutput {
+        let exitStatus: Int32
+        let stdout: String
+        let stderr: String
+    }
+
+    func spawnIsolatedChild() throws -> SpawnedProcessHandles {
+        var stdoutFds: [Int32] = [-1, -1]
+        var stderrFds: [Int32] = [-1, -1]
+        guard pipe(&stdoutFds) == 0 else {
+            throw SessionRecapError.agyExecutionFailed("创建 stdout 管道失败 (errno=\(errno))")
+        }
+        guard pipe(&stderrFds) == 0 else {
+            close(stdoutFds[0])
+            close(stdoutFds[1])
+            throw SessionRecapError.agyExecutionFailed("创建 stderr 管道失败 (errno=\(errno))")
+        }
+
+        _ = fcntl(stdoutFds[0], F_SETFD, FD_CLOEXEC)
+        _ = fcntl(stderrFds[0], F_SETFD, FD_CLOEXEC)
+
+        var fileActions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&fileActions)
+        defer { posix_spawn_file_actions_destroy(&fileActions) }
+        configureFileActions(&fileActions, stdoutFds: stdoutFds, stderrFds: stderrFds)
+
+        var attr: posix_spawnattr_t?
+        posix_spawnattr_init(&attr)
+        defer { posix_spawnattr_destroy(&attr) }
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP))
+        posix_spawnattr_setpgroup(&attr, 0)
+        // 让 agy 及其派生子进程优先调度至能效核（E-core），避免抢占前台 UI 与 IDE 算力
+        _ = posix_spawnattr_set_qos_class_np(&attr, QOS_CLASS_UTILITY)
+
+        let argvPtrs = makeCStringArray([executablePath] + arguments)
+        let envPtrs = makeCStringArray(buildChildEnvironmentStrings())
+        defer {
+            Self.freeCStringArray(argvPtrs)
+            Self.freeCStringArray(envPtrs)
+        }
+
+        var childPid: pid_t = 0
+        let spawnRc = posix_spawn(&childPid, executablePath, &fileActions, &attr, argvPtrs, envPtrs)
+        close(stdoutFds[1])
+        close(stderrFds[1])
+
+        guard spawnRc == 0 else {
+            close(stdoutFds[0])
+            close(stderrFds[0])
+            throw SessionRecapError.agyExecutionFailed(String(cString: strerror(spawnRc)))
+        }
+
+        // 对独立进程组整组降权（覆盖后续派生的 MCP/npx 孙进程）
+        _ = setpriority(PRIO_PGRP, UInt32(childPid), 10)
+
+        return SpawnedProcessHandles(
+            pid: childPid,
+            stdoutHandle: FileHandle(fileDescriptor: stdoutFds[0], closeOnDealloc: true),
+            stderrHandle: FileHandle(fileDescriptor: stderrFds[0], closeOnDealloc: true)
+        )
+    }
+
+    func configureFileActions(
+        _ fileActions: inout posix_spawn_file_actions_t?,
+        stdoutFds: [Int32],
+        stderrFds: [Int32]
+    ) {
+        posix_spawn_file_actions_addopen(&fileActions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_adddup2(&fileActions, stdoutFds[1], STDOUT_FILENO)
+        posix_spawn_file_actions_adddup2(&fileActions, stderrFds[1], STDERR_FILENO)
+        posix_spawn_file_actions_addclose(&fileActions, stdoutFds[0])
+        posix_spawn_file_actions_addclose(&fileActions, stdoutFds[1])
+        posix_spawn_file_actions_addclose(&fileActions, stderrFds[0])
+        posix_spawn_file_actions_addclose(&fileActions, stderrFds[1])
+        posix_spawn_file_actions_addchdir_np(&fileActions, workingDirectory)
+    }
+
+    func collectOutputAndCleanup(
+        pid: pid_t,
+        spawnResult: SpawnedProcessHandles
+    ) -> CollectedProcessOutput {
+        let pipeGroup = DispatchGroup()
+        let outBox = OSAllocatedUnfairLock(initialState: Data())
+        let errBox = OSAllocatedUnfairLock(initialState: Data())
+
+        pipeGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            let data = spawnResult.stdoutHandle.readDataToEndOfFile()
+            outBox.withLock { $0 = data }
+            pipeGroup.leave()
+        }
+
+        pipeGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            let data = spawnResult.stderrHandle.readDataToEndOfFile()
+            errBox.withLock { $0 = data }
+            pipeGroup.leave()
+        }
+
+        let exitStatus = Self.waitForChildExit(pid: pid)
+        // 主子进程退出后立刻清扫整个进程组，防止派生的 MCP/npx 孙进程成为孤儿占用内存并拖住管道 EOF
+        Self.terminateProcessGroup(pid)
+        _ = pipeGroup.wait(timeout: .now() + 1.0)
+        spawnResult.stdoutHandle.closeFile()
+        spawnResult.stderrHandle.closeFile()
+
+        let stdout = String(data: outBox.withLock { $0 }, encoding: .utf8) ?? ""
+        let stderr = String(data: errBox.withLock { $0 }, encoding: .utf8) ?? ""
+        return CollectedProcessOutput(exitStatus: exitStatus, stdout: stdout, stderr: stderr)
+    }
+
+    func deliverResult(_ result: CollectedProcessOutput) {
+        let timedOut = stateLock.withLock { state -> Bool in
+            state.timeoutTimer?.cancel()
+            state.timeoutTimer = nil
+            return state.didTimeOut
+        }
+        guard let cont = claimContinuationForDelivery() else { return }
+
+        if timedOut {
+            cont.resume(throwing: SessionRecapError.agyTimedOut)
+            return
+        }
+        if result.exitStatus == 0 {
+            cont.resume(returning: result.stdout)
+            return
+        }
+
+        let trimmedErr = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        let combinedLower = "\(trimmedErr)\n\(result.stdout)".lowercased()
+        if Self.looksLikeTimeoutMessage(combinedLower) {
+            cont.resume(throwing: SessionRecapError.agyTimedOut)
+            return
+        }
+        cont.resume(throwing: SessionRecapError.agyExecutionFailed(String(trimmedErr.prefix(120))))
+    }
+
+    func claimContinuationForDelivery() -> CheckedContinuation<String, Error>? {
+        stateLock.withLock { state in
+            state.timeoutTimer?.cancel()
+            state.timeoutTimer = nil
+            guard !state.finished else { return nil }
+            state.finished = true
+            let cont = state.continuation
+            state.continuation = nil
+            return cont
+        }
+    }
+
+    func buildChildEnvironmentStrings() -> [String] {
+        var env = ProcessInfo.processInfo.environment
+        env["AGYPULSE_RECAP_CHILD"] = "1"
+        return env.map { "\($0.key)=\($0.value)" }
+    }
+
+    func makeCStringArray(_ items: [String]) -> [UnsafeMutablePointer<CChar>?] {
+        var ptrs: [UnsafeMutablePointer<CChar>?] = items.map { strdup($0) }
+        ptrs.append(nil)
+        return ptrs
+    }
+
+    static func freeCStringArray(_ ptrs: [UnsafeMutablePointer<CChar>?]) {
+        for ptr in ptrs {
+            free(ptr)
+        }
+    }
+
+    static func waitForChildExit(pid: pid_t) -> Int32 {
+        var status: Int32 = 0
+        while waitpid(pid, &status, 0) < 0 {
+            if errno == EINTR { continue }
+            return -1
+        }
+        // 解析 WIFEXITED / WIFSIGNALED 编码结果
+        if (status & 0x7F) == 0 {
+            return (status >> 8) & 0xFF
+        }
+        return 128 + (status & 0x7F)
+    }
+
+    static func terminateProcessGroup(_ pgid: pid_t) {
+        guard pgid > 1 else { return }
+        if kill(-pgid, SIGTERM) != 0 && errno == ESRCH {
+            return
+        }
+        for _ in 0 ..< 6 {
+            usleep(25_000)
+            if kill(-pgid, 0) != 0 && errno == ESRCH {
+                return
+            }
+        }
+        _ = kill(-pgid, SIGKILL)
+    }
+
+    static func looksLikeTimeoutMessage(_ lowerText: String) -> Bool {
+        let keywords = ["print timeout", "timed out", "context deadline exceeded"]
+        return keywords.contains { lowerText.contains($0) }
+    }
+}

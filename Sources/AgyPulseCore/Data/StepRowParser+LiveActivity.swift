@@ -1,0 +1,281 @@
+import Foundation
+
+/// StepRowParser 实时活动状态推断与压缩全链路识别扩展
+extension StepRowParser {
+    private static let nonRunningStatuses: Set<Int> = [3, 4, 5, 6, 7]
+    private static let autoCompactContextThresholdTokens = 500_000
+    private static let autoCompactMinDelaySec = 3.0
+    private static let compactWindowLimitSec = 150.0
+    private static let postAutoCompactThinkingSec = 25.0
+
+    /// 提取 step_type = 14 的用户输入纯文本（解析 step_payload f19.f2）
+    static func extractUserInputText(payload: Data?) -> String {
+        guard let payload, !payload.isEmpty else { return "" }
+        guard let userInputMsg = ProtobufWireDecoder.decode(payload).getSubmessage(19) else {
+            return ""
+        }
+        return userInputMsg.getString(2).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 解析 step_type = 14 的 step_payload（f19.f2），判断是否为手动 `/compact` 指令
+    static func isManualCompactUserInput(payload: Data?) -> Bool {
+        let trimmed = extractUserInputText(payload: payload).lowercased()
+        guard !trimmed.isEmpty else { return false }
+        if trimmed == "/compact" {
+            return true
+        }
+        return trimmed.hasPrefix("/compact ")
+            || trimmed.hasPrefix("/compact\n")
+            || trimmed.hasPrefix("/compact\t")
+            || trimmed.hasPrefix("/compact\r")
+    }
+
+    /// 根据最近 6 条原始步骤与上下文 Token 用量推断当前实时运行状态（遇到本轮起点 15/14 即截断，避免跨轮次误捞历史步骤）
+    static func detectLiveActivity(
+        recentRows: [RawRecentStatusRow],
+        nowSec: Double,
+        latestContextTokens: Int = 0
+    ) -> LiveActivity {
+        guard let lastRow = recentRows.first else {
+            return .idleWaiting
+        }
+        // 通道 3：循环扫描当前轮次尚未落盘终态的活跃步骤（含运行中的 step_type = 23）
+        for row in recentRows {
+            if !nonRunningStatuses.contains(row.status),
+               let running = buildRunningActivity(row: row, nowSec: nowSec) {
+                return running
+            }
+            if row.stepType == 15 || row.stepType == 14 {
+                break
+            }
+        }
+        return buildPostStepActivity(
+            lastRow: lastRow,
+            previousRow: recentRows.dropFirst().first,
+            nowSec: nowSec,
+            latestContextTokens: latestContextTokens
+        )
+    }
+}
+
+// MARK: - 实时步骤构造与三通道压缩推导内部扩展
+
+private extension StepRowParser {
+    struct NextTurnTransitionSpec {
+        let referenceSec: Double
+        let normalThinkingWindowSec: Double
+        let thinkingTitle: String
+    }
+
+    static func buildRunningActivity(
+        row: RawRecentStatusRow,
+        nowSec: Double
+    ) -> LiveActivity? {
+        let meta = row.metadata.map(ProtobufWireDecoder.decode) ?? ProtobufMessage()
+        let startSec = ProtobufWireDecoder.parseTimestamp(from: meta.getData(1))
+        let elapsedSec = startSec > 0
+            ? max(0, ProtobufWireDecoder.roundTo1(nowSec - startSec))
+            : 0
+
+        if row.stepType == 132 {
+            return buildRunningToolActivity(rowIdx: row.idx, meta: meta, elapsedSec: elapsedSec)
+        }
+        if row.stepType == 23 {
+            return LiveActivity(
+                state: .compacting,
+                stepIdx: row.idx,
+                title: "正在压缩上下文摘要 (Step #\(row.idx))",
+                detail: "",
+                elapsedSec: elapsedSec
+            )
+        }
+        if row.stepType == 15 {
+            let firstOut = ProtobufWireDecoder.parseTimestamp(from: meta.getData(6))
+            let isStreaming = firstOut > 0
+            return LiveActivity(
+                state: isStreaming ? .streaming : .thinking,
+                stepIdx: row.idx,
+                title: isStreaming
+                    ? "正在流式输出内容 (Step #\(row.idx))"
+                    : "正在深度思考 / Prefill (Step #\(row.idx))",
+                detail: "",
+                elapsedSec: elapsedSec
+            )
+        }
+        return nil
+    }
+
+    static func buildRunningToolActivity(
+        rowIdx: Int,
+        meta: ProtobufMessage,
+        elapsedSec: Double
+    ) -> LiveActivity {
+        if let toolData = meta.getData(4), !toolData.isEmpty {
+            let toolMap = ProtobufWireDecoder.decode(toolData)
+            let action = ToolActionFormatter.formatToolAction(
+                toolName: toolMap.getString(2),
+                rawArgs: toolMap.getString(3)
+            )
+            let targetText = (action.kind == .cmd && action.text == "执行终端命令" && !action.detail.isEmpty)
+                ? action.detail
+                : action.text
+            return LiveActivity(
+                state: .tool,
+                stepIdx: rowIdx,
+                title: "正在执行 [\(action.badge)]: \(action.text)",
+                detail: action.detail,
+                elapsedSec: elapsedSec,
+                actionKind: action.kind,
+                actionTarget: targetText
+            )
+        }
+        return LiveActivity(
+            state: .tool,
+            stepIdx: rowIdx,
+            title: "正在执行工具调用 (Step #\(rowIdx))",
+            detail: "",
+            elapsedSec: elapsedSec
+        )
+    }
+
+    static func buildPostStepActivity(
+        lastRow: RawRecentStatusRow,
+        previousRow: RawRecentStatusRow?,
+        nowSec: Double,
+        latestContextTokens: Int
+    ) -> LiveActivity {
+        let lastMeta = lastRow.metadata.map(ProtobufWireDecoder.decode) ?? ProtobufMessage()
+
+        // 通道 1A：手动 /compact 指令零延迟直接进入压缩态
+        if lastRow.stepType == 14 && lastRow.isManualCompactCommand {
+            let startSec = ProtobufWireDecoder.parseTimestamp(from: lastMeta.getData(1))
+            let age = startSec > 0 ? nowSec - startSec : 999
+            if age < compactWindowLimitSec {
+                return LiveActivity(
+                    state: .compacting,
+                    stepIdx: lastRow.idx,
+                    title: "正在压缩上下文摘要 (/compact)",
+                    detail: "",
+                    elapsedSec: ProtobufWireDecoder.roundTo1(max(0, age))
+                )
+            }
+            return idleActivity(stepIdx: lastRow.idx)
+        }
+
+        // 通道 1B：step_type = 23 完成落盘后区分「手动指令直接回闲」与「自动压缩后模型继续推理」
+        if lastRow.stepType == 23 && lastRow.status == 3 {
+            return buildPostCompactActivity(
+                lastRow: lastRow,
+                previousRow: previousRow,
+                lastMeta: lastMeta,
+                nowSec: nowSec
+            )
+        }
+
+        // 通道 2：高上下文自动压缩推导与正常下一轮过渡
+        if let transition = resolveNextTurnTransition(lastRow: lastRow, lastMeta: lastMeta) {
+            let age = transition.referenceSec > 0 ? nowSec - transition.referenceSec : 999
+            if latestContextTokens >= autoCompactContextThresholdTokens,
+               age >= autoCompactMinDelaySec,
+               age < compactWindowLimitSec {
+                return LiveActivity(
+                    state: .compacting,
+                    stepIdx: lastRow.idx,
+                    title: "上下文已达上限，正在自动压缩摘要...",
+                    detail: "",
+                    elapsedSec: ProtobufWireDecoder.roundTo1(max(0, age))
+                )
+            }
+            if age < transition.normalThinkingWindowSec {
+                return LiveActivity(
+                    state: .thinking,
+                    stepIdx: lastRow.idx,
+                    title: transition.thinkingTitle,
+                    detail: "",
+                    elapsedSec: ProtobufWireDecoder.roundTo1(max(0, age))
+                )
+            }
+        }
+
+        return idleActivity(stepIdx: lastRow.idx)
+    }
+
+    static func buildPostCompactActivity(
+        lastRow: RawRecentStatusRow,
+        previousRow: RawRecentStatusRow?,
+        lastMeta: ProtobufMessage,
+        nowSec: Double
+    ) -> LiveActivity {
+        if let previousRow,
+           previousRow.stepType == 14,
+           previousRow.isManualCompactCommand,
+           previousRow.idx == lastRow.idx - 1 {
+            return LiveActivity(
+                state: .idle,
+                stepIdx: lastRow.idx,
+                title: "空闲 · 上下文压缩已完成",
+                detail: "",
+                elapsedSec: 0
+            )
+        }
+        let endFrom8 = ProtobufWireDecoder.parseTimestamp(from: lastMeta.getData(8))
+        let endSec = endFrom8 > 0
+            ? endFrom8
+            : ProtobufWireDecoder.parseTimestamp(from: lastMeta.getData(7))
+        let age = endSec > 0 ? nowSec - endSec : 999
+        if age < postAutoCompactThinkingSec {
+            return LiveActivity(
+                state: .thinking,
+                stepIdx: lastRow.idx,
+                title: "上下文压缩完成，模型正在继续处理...",
+                detail: "",
+                elapsedSec: ProtobufWireDecoder.roundTo1(max(0, age))
+            )
+        }
+        return idleActivity(stepIdx: lastRow.idx)
+    }
+
+    static func resolveNextTurnTransition(
+        lastRow: RawRecentStatusRow,
+        lastMeta: ProtobufMessage
+    ) -> NextTurnTransitionSpec? {
+        if lastRow.stepType == 14,
+           !lastRow.isManualCompactCommand,
+           lastRow.status == 3 || !nonRunningStatuses.contains(lastRow.status) {
+            return NextTurnTransitionSpec(
+                referenceSec: ProtobufWireDecoder.parseTimestamp(from: lastMeta.getData(1)),
+                normalThinkingWindowSec: 90.0,
+                thinkingTitle: "已收到你的消息，正在思考与规划..."
+            )
+        }
+        if lastRow.stepType == 132 && (lastRow.status == 3 || lastRow.status == 7) {
+            let endFrom8 = ProtobufWireDecoder.parseTimestamp(from: lastMeta.getData(8))
+            let endFrom7 = ProtobufWireDecoder.parseTimestamp(from: lastMeta.getData(7))
+            let fallbackStart = ProtobufWireDecoder.parseTimestamp(from: lastMeta.getData(1))
+            let refSec = endFrom8 > 0 ? endFrom8 : (endFrom7 > 0 ? endFrom7 : fallbackStart)
+            return NextTurnTransitionSpec(
+                referenceSec: refSec,
+                normalThinkingWindowSec: 60.0,
+                thinkingTitle: "工具执行完成，模型正在处理返回结果..."
+            )
+        }
+        if lastRow.stepType == 101 && lastRow.status == 3 {
+            return NextTurnTransitionSpec(
+                referenceSec: ProtobufWireDecoder.parseTimestamp(from: lastMeta.getData(1)),
+                normalThinkingWindowSec: 30.0,
+                thinkingTitle: "检查点已确认，模型正在继续处理..."
+            )
+        }
+        return nil
+    }
+
+    static func idleActivity(stepIdx: Int) -> LiveActivity {
+        LiveActivity(
+            state: .idle,
+            stepIdx: stepIdx,
+            title: "空闲 · 当前轮次已完成",
+            detail: "",
+            elapsedSec: 0
+        )
+    }
+}

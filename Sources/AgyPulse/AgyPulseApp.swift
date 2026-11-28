@@ -1,0 +1,240 @@
+import AgyPulseCore
+import AppKit
+import Darwin
+import SwiftUI
+
+/// 全局单例协调器：统一持有 OverlayViewModel 与 LaunchAtLoginManager，确保菜单栏、右键菜单与浮窗共享单一状态源
+@MainActor
+final class AppCoordinator {
+    static let shared = AppCoordinator()
+
+    let viewModel: OverlayViewModel
+    let launchAtLoginManager: LaunchAtLoginManager
+    let updateManager: AppUpdateManager
+    private let onboardingStore = OnboardingStore()
+    private var hasStartedOverlay = false
+    private lazy var settingsWindowController: SettingsWindowController = {
+        let controller = SettingsWindowController(
+            viewModel: viewModel,
+            launchAtLoginManager: launchAtLoginManager,
+            updateManager: updateManager
+        )
+        controller.onDidCloseWindow = { [weak self] in
+            self?.updateActivationPolicyIfNeeded()
+        }
+        return controller
+    }()
+    private lazy var onboardingWindowController: OnboardingWindowController = {
+        let controller = OnboardingWindowController(
+            viewModel: viewModel,
+            launchAtLoginManager: launchAtLoginManager,
+            onboardingStore: onboardingStore
+        )
+        controller.onDidFinishOnboarding = { [weak self] _ in
+            self?.startOverlayIfNeeded()
+        }
+        controller.onDidCloseWindow = { [weak self] in
+            self?.updateActivationPolicyIfNeeded()
+        }
+        return controller
+    }()
+    private lazy var accessibilityGuideWindowController = AccessibilityGuideWindowController()
+    private lazy var menuBarController = MenuBarStatusItemController(
+        viewModel: viewModel,
+        updateManager: updateManager
+    )
+
+    private init() {
+        self.viewModel = OverlayViewModel()
+        self.launchAtLoginManager = LaunchAtLoginManager.shared
+        self.updateManager = AppUpdateManager.shared
+        configureUpdateManagerHooks()
+    }
+
+    func start() {
+        menuBarController.install()
+        viewModel.onMenuBarIconNameChanged = { [weak self] symbolName in
+            self?.menuBarController.updateIcon(symbolName: symbolName)
+        }
+        menuBarController.updateIcon(symbolName: viewModel.menuBarIconName)
+
+        launchAtLoginManager.refreshStatus()
+        AccessibilityPermissionManager.shared.onTrustGranted = { [weak self] in
+            self?.viewModel.windowTracker.refreshWindowStateFromActiveChannel()
+        }
+        AccessibilityPermissionManager.shared.onScreenCaptureGranted = { [weak self] in
+            self?.viewModel.handleScreenCapturePermissionGranted()
+        }
+
+        let arguments = CommandLine.arguments
+        if arguments.contains(OnboardingPolicyEvaluator.resetAndShowFlag) {
+            onboardingStore.reset()
+        }
+        let isAccessibilityTrusted = AccessibilityPermissionManager.shared.isTrusted()
+        let decision = OnboardingPolicyEvaluator.evaluateLaunch(
+            savedState: onboardingStore.load(),
+            legacyPresence: onboardingStore.detectLegacyPresence(isAccessibilityTrusted: isAccessibilityTrusted),
+            arguments: arguments
+        )
+
+        switch decision {
+        case .skip(let shouldPersistSilentCompletion):
+            if shouldPersistSilentCompletion {
+                onboardingStore.save(
+                    OnboardingPolicyEvaluator.makeCompletedState(isSkipped: false, lastStep: .ready)
+                )
+            }
+            startOverlayIfNeeded()
+        case .show(let initialStep, let isResumed):
+            onboardingWindowController.showWindow(initialStep: initialStep, isResumed: isResumed)
+        }
+    }
+
+    func openSettings(section: SettingsNavigationSection? = nil) {
+        settingsWindowController.showWindow(section: section)
+    }
+
+    func openOnboarding(from step: OnboardingStep = .welcome) {
+        onboardingWindowController.showWindow(initialStep: step, isResumed: false)
+    }
+
+    func handleAppReopen(hasVisibleWindows: Bool) {
+        _ = hasVisibleWindows
+        if onboardingWindowController.isWindowOpen {
+            onboardingWindowController.bringForwardIfOpen(includeMinimized: true)
+            return
+        }
+        settingsWindowController.showWindow()
+    }
+
+    func handleAppDidBecomeActive() {
+        onboardingWindowController.bringForwardIfOpen(includeMinimized: true)
+        settingsWindowController.bringForwardIfOpen(includeMinimized: true)
+    }
+
+    func openPermissionGuide(for kind: SystemPermissionKind) {
+        accessibilityGuideWindowController.showCompanion(for: kind, openSystemSettings: true)
+    }
+
+    func openAccessibilityGuide() {
+        openPermissionGuide(for: .accessibility)
+    }
+
+    func stop() {
+        updateManager.stop()
+        menuBarController.tearDown()
+        onboardingWindowController.closeForTermination()
+        accessibilityGuideWindowController.closeWindow()
+        viewModel.stop()
+    }
+
+    func checkForUpdates() {
+        updateManager.checkForUpdatesManually()
+    }
+
+    private func startOverlayIfNeeded() {
+        guard !hasStartedOverlay else { return }
+        hasStartedOverlay = true
+        viewModel.start()
+        viewModel.panelController?.onOpenSettings = { [weak self] in
+            self?.openSettings()
+        }
+        updateManager.markOnboardingCompletedAndScheduleStart()
+    }
+
+    private func configureUpdateManagerHooks() {
+        updateManager.onWillPresentUpdateUI = {
+            if NSApp.activationPolicy() != .regular {
+                NSApp.setActivationPolicy(.regular)
+            }
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        updateManager.onDidFinishUpdateUI = { [weak self] in
+            self?.updateActivationPolicyIfNeeded()
+        }
+        updateManager.onBeforeRelaunch = { [weak self] in
+            self?.stop()
+        }
+    }
+
+    private func updateActivationPolicyIfNeeded() {
+        guard !settingsWindowController.isWindowOpen,
+              !onboardingWindowController.isWindowOpen,
+              !updateManager.isPresentingUpdateUI else {
+            return
+        }
+        if NSApp.activationPolicy() != .accessory {
+            NSApp.setActivationPolicy(.accessory)
+        }
+        if hasStartedOverlay {
+            viewModel.windowTracker.refreshWindowStateFromActiveChannel()
+        }
+    }
+}
+
+/// AppKit 应用生命周期代理：在冷启动完成瞬间立即挂载无焦点伴随 NSPanel，并监听 SIGTERM 实现优雅退出
+@MainActor
+final class AgyPulseAppDelegate: NSObject, NSApplicationDelegate {
+    private var sigtermSource: DispatchSourceSignal?
+    private var sigintSource: DispatchSourceSignal?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1" {
+            return
+        }
+        NSApp.setActivationPolicy(.accessory)
+        AppCoordinator.shared.start()
+        installCleanShutdownSignalHandlers()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        _ = sender
+        AppCoordinator.shared.handleAppReopen(hasVisibleWindows: flag)
+        return true
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        _ = notification
+        AppCoordinator.shared.handleAppDidBecomeActive()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        AppCoordinator.shared.stop()
+    }
+
+    private func installCleanShutdownSignalHandlers() {
+        signal(SIGTERM, SIG_IGN)
+        let termSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        termSource.setEventHandler {
+            MainActor.assumeIsolated {
+                AppCoordinator.shared.stop()
+                NSApplication.shared.terminate(nil)
+            }
+        }
+        termSource.resume()
+        sigtermSource = termSource
+
+        signal(SIGINT, SIG_IGN)
+        let intSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
+        intSource.setEventHandler {
+            MainActor.assumeIsolated {
+                AppCoordinator.shared.stop()
+                NSApplication.shared.terminate(nil)
+            }
+        }
+        intSource.resume()
+        sigintSource = intSource
+    }
+}
+
+/// AgyPulse 原生 macOS 伴随应用入口
+@main
+struct AgyPulseApp: App {
+    @NSApplicationDelegateAdaptor(AgyPulseAppDelegate.self) private var appDelegate
+
+    var body: some Scene {
+        Settings {
+            EmptyView()
+        }
+    }
+}

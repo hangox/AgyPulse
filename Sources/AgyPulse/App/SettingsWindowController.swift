@@ -1,0 +1,168 @@
+import AgyPulseCore
+import AppKit
+import Observation
+import SwiftUI
+
+/// 设置窗口侧边栏当前激活分栏的可观察导航控制器（支持跨打开位置直达与状态持久化）
+@MainActor
+@Observable
+final class SettingsNavigationController {
+    private let store = SettingsNavigationStore()
+    var selectedSection: SettingsNavigationSection
+
+    init() {
+        self.selectedSection = SettingsNavigationStore().load()
+    }
+
+    func select(_ section: SettingsNavigationSection) {
+        selectedSection = section
+        store.save(section)
+    }
+
+    func persist(_ section: SettingsNavigationSection) {
+        store.save(section)
+    }
+}
+
+/// 设置窗口专用子类：支持 Esc 与 ⌘W 快速关闭，适配无主菜单栏的后台伴随应用
+private final class SettingsWindow: NSWindow {
+    override func cancelOperation(_ sender: Any?) {
+        performClose(sender)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "w" {
+            performClose(nil)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+/// 原生 macOS 设置窗口控制器（适配 macOS 26 Tahoe 全高玻璃侧边栏、动态 Dock/⌘Tab 切回与无 Dock 常驻切换）
+@MainActor
+final class SettingsWindowController: NSObject, NSWindowDelegate {
+    private let viewModel: OverlayViewModel
+    private let launchAtLoginManager: LaunchAtLoginManager
+    private let updateManager: AppUpdateManager
+    private let navigationController = SettingsNavigationController()
+    private var window: NSWindow?
+    var onDidRestoreAccessoryPolicy: (() -> Void)?
+    var onDidCloseWindow: (() -> Void)?
+
+    /// 当前设置窗口是否处于可见或最小化状态
+    var isWindowOpen: Bool {
+        guard let window else { return false }
+        return window.isVisible || window.isMiniaturized
+    }
+
+    init(
+        viewModel: OverlayViewModel,
+        launchAtLoginManager: LaunchAtLoginManager,
+        updateManager: AppUpdateManager = .shared
+    ) {
+        self.viewModel = viewModel
+        self.launchAtLoginManager = launchAtLoginManager
+        self.updateManager = updateManager
+        super.init()
+    }
+
+    /// 打开、还原最小化或置前激活设置窗口（可选定位至指定分栏）
+    func showWindow(section: SettingsNavigationSection? = nil) {
+        if let section {
+            navigationController.select(section)
+        }
+        launchAtLoginManager.refreshStatus()
+        updateManager.refreshSnapshot()
+        viewModel.setSettingsWindowVisible(true)
+        let targetWindow = window ?? createSettingsWindow()
+        activateAsRegularApp(bringing: targetWindow)
+    }
+
+    /// 若设置窗口处于打开或最小化状态，将其唤回前台并激活
+    func bringForwardIfOpen(includeMinimized: Bool) {
+        guard let existing = window,
+              existing.isVisible || (includeMinimized && existing.isMiniaturized) else {
+            return
+        }
+        viewModel.setSettingsWindowVisible(true)
+        activateAsRegularApp(bringing: existing)
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        launchAtLoginManager.refreshStatus()
+        updateManager.refreshSnapshot()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        viewModel.setSettingsWindowVisible(false)
+        viewModel.endLivePreviewForSettingsIfNeeded()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.isWindowOpen else {
+                return
+            }
+            if let onDidCloseWindow = self.onDidCloseWindow {
+                onDidCloseWindow()
+            } else {
+                if NSApp.activationPolicy() != .accessory {
+                    NSApp.setActivationPolicy(.accessory)
+                }
+                self.onDidRestoreAccessoryPolicy?()
+            }
+        }
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        viewModel.setSettingsWindowVisible(false)
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        viewModel.setSettingsWindowVisible(true)
+    }
+
+    private func createSettingsWindow() -> NSWindow {
+        let rootView = SettingsView(
+            viewModel: viewModel,
+            launchAtLoginManager: launchAtLoginManager,
+            updateManager: updateManager,
+            navigationController: navigationController
+        )
+        let hostingController = NSHostingController(rootView: rootView)
+        let newWindow = SettingsWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 700, height: 560),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        newWindow.contentViewController = hostingController
+        newWindow.setContentSize(NSSize(width: 700, height: 560))
+        newWindow.minSize = NSSize(width: 640, height: 480)
+        newWindow.maxSize = NSSize(width: 820, height: 820)
+        newWindow.title = "AgyPulse 设置"
+        newWindow.toolbarStyle = .unified
+        newWindow.collectionBehavior.insert(.fullScreenNone)
+        newWindow.standardWindowButton(.zoomButton)?.isEnabled = false
+        newWindow.isReleasedWhenClosed = false
+        newWindow.delegate = self
+        newWindow.center()
+        self.window = newWindow
+        return newWindow
+    }
+
+    private func activateAsRegularApp(bringing targetWindow: NSWindow) {
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+        }
+        if targetWindow.isMiniaturized {
+            targetWindow.deminiaturize(nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        targetWindow.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.async {
+            guard targetWindow.isVisible else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            targetWindow.makeKeyAndOrderFront(nil)
+        }
+    }
+}

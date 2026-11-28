@@ -1,0 +1,20 @@
+# SwiftPM 与 Xcode 构建产物
+.build/
+.swiftpm/
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+xcuserdata/
+
+# 本地打包与分发输出
+dist/
+*.app
+*.dmg
+*.zip
+
+# 系统与编辑器缓存
+.DS_Store
+.vscode/
+.idea/
+.tmp/
+.scratch/
