@@ -41,7 +41,7 @@
 ## 环境要求
 
 - **操作系统**：macOS 14.0 (Sonoma) 及以上（Apple Silicon；macOS 26+ 自动启用原生 `.clear` Liquid Glass 与高帧率 `displayLink`）
-- **开发与构建工具**：Xcode 16+ / Swift 6.0+，可选 [Bun](https://bun.sh/)（运行 `.app` 打包脚本）与 [SwiftLint](https://github.com/realm/SwiftLint)
+- **开发与构建工具**：Xcode 26+（含 macOS 26 SDK）/ Swift 6.2+，可选 [Bun](https://bun.sh/)（运行 `.app` 打包脚本）与 [SwiftLint](https://github.com/realm/SwiftLint)
 
 ---
 

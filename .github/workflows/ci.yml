@@ -9,7 +9,7 @@ on:
 jobs:
   build-and-test:
     name: Build, Test & SwiftLint (macOS)
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -19,6 +19,7 @@ jobs:
           sw_vers
           swift --version
           xcodebuild -version || true
+          xcrun --show-sdk-version || true
 
       - name: Install SwiftLint if needed
         run: |
