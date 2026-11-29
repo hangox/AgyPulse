@@ -60,6 +60,14 @@ public final class OverlayViewModel {
     /// 输入框顶部状态条遇底部居中圆球时激活的透明裂口区间（nil 表示完整单条态）
     public internal(set) var composerStatusBarSplitGap: ComposerStatusBarSplitGap?
     public internal(set) var composerStatusBarState: ComposerStatusBarViewState = .initial
+    /// 当前会话的后台安检消耗预警汇总
+    public internal(set) var auditSummary: BackgroundAuditSessionSummary = .empty
+    /// 设置页手动触发的警示卡预览快照（nil 表示使用真实日志数据）
+    public internal(set) var auditPreviewSummary: BackgroundAuditSessionSummary?
+    /// 展开大面板内的后台安检卡是否处于明细展开态
+    public internal(set) var isAuditCardExpandedInHUD: Bool = false
+    /// 每个会话用户已点「查看详情」暂离弹窗的告警级别（同级别不复弹，升级到更高级别可再弹）
+    public internal(set) var dismissedAuditPopupLevelBySession: [String: BackgroundAuditAlertLevel] = [:]
 
     @ObservationIgnored public let telemetryService: TelemetryService
     @ObservationIgnored public let windowTracker: AntigravityWindowTracker
@@ -99,6 +107,11 @@ public final class OverlayViewModel {
     @ObservationIgnored var lastNotifiedMenuBarIconName: String?
     @ObservationIgnored var lastStatusBarDisplayRefreshUptime: TimeInterval = 0
     @ObservationIgnored var lastTimelineSyncStats: ConversationStatsSnapshot?
+    @ObservationIgnored var auditLogMonitor = BackgroundAuditLogMonitor()
+    @ObservationIgnored var auditEventsBySession: [String: [BackgroundAuditEvent]] = [:]
+    @ObservationIgnored var auditSessionLRUOrder: [String] = []
+    @ObservationIgnored var mutedAuditSessionIds: Set<String> = []
+    @ObservationIgnored var lastAuditExpandedSessionKey: String?
 
     public init(
         telemetryService: TelemetryService = TelemetryService(),
@@ -152,9 +165,10 @@ public final class OverlayViewModel {
         syncDerivedHudSlices()
     }
 
-    /// 3D 透明水滴 MiniDot 当前计算出的发丝弧占比与球心读数
+    /// 3D 透明水滴 MiniDot 当前计算出的发丝弧占比与球心读数（叠加后台安检预警外环联动）
     public var miniDotDisplay: MiniDotRingDisplay {
-        MiniDotRingEvaluator.evaluate(stats: snapshot.stats, preferences: dropletPreferences)
+        let base = MiniDotRingEvaluator.evaluate(stats: snapshot.stats, preferences: dropletPreferences)
+        return applyingAuditSeverityIfNeeded(to: base)
     }
 
     /// 系统屏幕采样权限是否已开启（仅读取状态，不触发弹窗）
@@ -189,36 +203,6 @@ public final class OverlayViewModel {
         windowTracker.startTracking()
         handleTrackedWindowUpdate(windowTracker.state)
         notifyMenuBarIconIfNeeded()
-    }
-
-    private func makePanelController() -> FloatingPanelController {
-        let controller = FloatingPanelController(
-            anchorStore: anchorStore,
-            initialState: stateMachine
-        ) { [weak self] in
-            if let self {
-                OverlayRootView(viewModel: self)
-            } else {
-                EmptyView()
-            }
-        }
-        controller.onStateOrAnchorChanged = { [weak self] nextState, nextAnchor in
-            self?.syncFromPanelController(nextState: nextState, nextAnchor: nextAnchor)
-        }
-        controller.onHostWindowRefreshRequested = { [weak self] in
-            self?.windowTracker.refreshWindowStateFromActiveChannel()
-        }
-        controller.onFollowAnimationSettled = { [weak self] in
-            self?.scheduleBackdropLuminanceSample(force: true)
-        }
-        controller.onHoveredResizeZoneChanged = { [weak self] zone in
-            self?.hoveredResizeZone = zone
-        }
-        controller.onPointerNearTaskHintChanged = { [weak self] isNear in
-            guard let self, self.isPointerNearTaskHint != isNear else { return }
-            self.isPointerNearTaskHint = isNear
-        }
-        return controller
     }
 
     /// 停止轮询定时器、窗口监听、主题监听与面板事件监视器
@@ -350,7 +334,7 @@ public extension OverlayViewModel {
 
 // MARK: - 内部轮询调度、状态同步与 Toast 计时器
 
-private extension OverlayViewModel {
+extension OverlayViewModel {
     func applyStateMutation(_ mutate: (inout OverlayStateMachine) -> Void) {
         if let panelController {
             panelController.mutateState(mutate)

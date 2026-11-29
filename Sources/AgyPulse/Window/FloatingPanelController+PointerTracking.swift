@@ -133,9 +133,11 @@ extension FloatingPanelController {
         if panel.ignoresMouseEvents != !shouldCapture {
             panel.ignoresMouseEvents = !shouldCapture
         }
-        if !isDraggingOrResizing, shouldCapture != isPointerInsideInteractiveZone {
-            isPointerInsideInteractiveZone = shouldCapture
-            handleHoverSignal(shouldCapture)
+        // 收起态仅水滴本体触发悬停展开，防止点上方警示卡按钮时误展开大面板
+        let hitsHover = stateMachine.isExpanded ? shouldCapture : (shouldCapture && containerView.anchorHitRect.contains(pointInPanel))
+        if !isDraggingOrResizing, hitsHover != isPointerInsideInteractiveZone {
+            isPointerInsideInteractiveZone = hitsHover
+            handleHoverSignal(hitsHover)
         }
         syncHoveredResizeZone(pointInPanel: pointInPanel, shouldCapture: shouldCapture)
         syncPointerNearTaskHint(pointInPanel: isDraggingOrResizing ? nil : pointInPanel)

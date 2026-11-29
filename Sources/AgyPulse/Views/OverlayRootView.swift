@@ -86,6 +86,7 @@ public struct OverlayRootView: View {
             Color.clear
             morphingContainerContent(direction: direction)
             taskHintOverlay(direction: direction)
+            auditAlertOverlay(direction: direction)
         }
         .environment(\.liquidGlassIntensity, viewModel.dropletPreferences.glassIntensity)
         .environment(\.colorScheme, viewModel.resolvedDarkBackdrop ? .dark : .light)
@@ -141,6 +142,7 @@ public struct OverlayRootView: View {
     @ViewBuilder
     private func taskHintOverlay(direction: HUDExpandDirection) -> some View {
         if !viewModel.stateMachine.isExpanded,
+           !viewModel.shouldShowDropletAuditPopup,
            viewModel.stateMachine.toastMessage == nil,
            let hint = viewModel.displayedTaskHint {
             let upward = growsUpward(direction)
@@ -168,6 +170,32 @@ public struct OverlayRootView: View {
             .padding(.bottom, upward ? verticalOffset : 0)
             .transition(.opacity.combined(with: .offset(y: upward ? 3 : -3)))
             .allowsHitTesting(false)
+        }
+    }
+
+    // MARK: - 水滴上方后台安检高耗警示卡（零焦点可点击，周围空白穿透）
+
+    @ViewBuilder
+    private func auditAlertOverlay(direction: HUDExpandDirection) -> some View {
+        if viewModel.shouldShowDropletAuditPopup,
+           viewModel.stateMachine.toastMessage == nil {
+            let upward = growsUpward(direction)
+            let anchorTrailing = horizontalAlignment(for: direction) == .trailing
+            let bleed = DockAnchorCalculator.panelShadowBleed
+            let verticalOffset = bleed + DockAnchorCalculator.miniDotSize.height + 10
+
+            DropletAuditAlertCardView(
+                summary: viewModel.effectiveAuditSummary,
+                isDarkBackdrop: viewModel.resolvedDarkBackdrop,
+                onViewDetails: { viewModel.openAuditDetailsFromDropletPopup() },
+                onMuteSession: { viewModel.muteAuditAlertForCurrentSession() }
+            )
+            .reportInteractiveHitZone(role: .overlay)
+            .padding(.leading, anchorTrailing ? 0 : bleed)
+            .padding(.trailing, anchorTrailing ? bleed : 0)
+            .padding(.top, upward ? 0 : verticalOffset)
+            .padding(.bottom, upward ? verticalOffset : 0)
+            .transition(.scale(scale: 0.96).combined(with: .opacity))
         }
     }
 
@@ -310,14 +338,16 @@ public struct OverlayRootView: View {
                 viewModel.endDrag(screenDelta: finalDelta, clickCount: clickCount)
             }
     }
+}
 
+private extension OverlayRootView {
     // MARK: - 四角生长方向布局对齐映射
 
-    private func growsUpward(_ direction: HUDExpandDirection) -> Bool {
+    func growsUpward(_ direction: HUDExpandDirection) -> Bool {
         direction == .topLeft || direction == .topRight
     }
 
-    private func stackAlignment(for direction: HUDExpandDirection) -> Alignment {
+    func stackAlignment(for direction: HUDExpandDirection) -> Alignment {
         switch direction {
         case .topLeft:
             return .bottomTrailing
@@ -330,7 +360,7 @@ public struct OverlayRootView: View {
         }
     }
 
-    private func horizontalAlignment(for direction: HUDExpandDirection) -> HorizontalAlignment {
+    func horizontalAlignment(for direction: HUDExpandDirection) -> HorizontalAlignment {
         switch direction {
         case .topLeft, .bottomLeft:
             return .trailing

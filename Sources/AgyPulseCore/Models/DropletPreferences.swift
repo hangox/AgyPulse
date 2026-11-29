@@ -202,6 +202,14 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public static let maxHudHeight: Double = 960.0
     /// 展开大面板逻辑基准默认高度（pt）
     public static let defaultHudHeight: Double = 492.0
+    /// 后台安检占比红线预设档位（百分比）
+    public static let auditShareThresholdPresets: [Int] = [10, 20, 30]
+    /// 后台安检默认占比红线（20%）
+    public static let defaultAuditShareThresholdPercent: Int = 20
+    /// 后台安检绝对量红线预设档位（千 tokens）
+    public static let auditTokenThresholdKPresets: [Int] = [200, 300, 500]
+    /// 后台安检默认绝对量红线（300K tokens）
+    public static let defaultAuditTokenThresholdK: Int = 300
 
     public var contrastMode: DropletContrastMode
     public var contextCapMode: ContextRingCapMode
@@ -222,6 +230,12 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public var hudScale: Double
     /// 展开大面板未缩放前的逻辑基准高度（360 ... 960，默认 492pt）
     public var hudHeight: Double
+    /// 是否启用小球上方后台安检高耗提醒
+    public var backgroundAuditAlertEnabled: Bool
+    /// 后台安检占本会话总计费比例红线（10 / 20 / 30）
+    public var backgroundAuditShareThresholdPercent: Int
+    /// 后台安检累计估算 token 红线（单位 K：200 / 300 / 500）
+    public var backgroundAuditTokenThresholdK: Int
 
     public static let defaultPreferences = DropletDisplayPreferences(
         contrastMode: .auto,
@@ -236,7 +250,10 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         sessionSwitchAnimationStyle: .none,
         inactivePanelOpacity: defaultInactivePanelOpacity,
         hudScale: defaultHudScale,
-        hudHeight: defaultHudHeight
+        hudHeight: defaultHudHeight,
+        backgroundAuditAlertEnabled: true,
+        backgroundAuditShareThresholdPercent: defaultAuditShareThresholdPercent,
+        backgroundAuditTokenThresholdK: defaultAuditTokenThresholdK
     )
 
     public init(
@@ -252,7 +269,10 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         sessionSwitchAnimationStyle: SessionSwitchAnimationStyle = .none,
         inactivePanelOpacity: Double = DropletDisplayPreferences.defaultInactivePanelOpacity,
         hudScale: Double = DropletDisplayPreferences.defaultHudScale,
-        hudHeight: Double = DropletDisplayPreferences.defaultHudHeight
+        hudHeight: Double = DropletDisplayPreferences.defaultHudHeight,
+        backgroundAuditAlertEnabled: Bool = true,
+        backgroundAuditShareThresholdPercent: Int = DropletDisplayPreferences.defaultAuditShareThresholdPercent,
+        backgroundAuditTokenThresholdK: Int = DropletDisplayPreferences.defaultAuditTokenThresholdK
     ) {
         self.contrastMode = contrastMode
         self.contextCapMode = contextCapMode
@@ -267,6 +287,9 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.inactivePanelOpacity = Self.clampInactivePanelOpacity(inactivePanelOpacity)
         self.hudScale = Self.clampHudScale(hudScale)
         self.hudHeight = Self.clampHudHeight(hudHeight)
+        self.backgroundAuditAlertEnabled = backgroundAuditAlertEnabled
+        self.backgroundAuditShareThresholdPercent = Self.clampAuditShareThreshold(backgroundAuditShareThresholdPercent)
+        self.backgroundAuditTokenThresholdK = Self.clampAuditTokenThresholdK(backgroundAuditTokenThresholdK)
     }
 
     /// 向后兼容解码：历史配置缺少新字段时安全回退默认值，避免丢失既有设置
@@ -291,6 +314,9 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         let leaveOpacity = try container.decodeIfPresent(Double.self, forKey: .inactivePanelOpacity)
         let savedHudScale = try container.decodeIfPresent(Double.self, forKey: .hudScale)
         let savedHudHeight = try container.decodeIfPresent(Double.self, forKey: .hudHeight)
+        let auditEnabled = try container.decodeIfPresent(Bool.self, forKey: .backgroundAuditAlertEnabled)
+        let auditShare = try container.decodeIfPresent(Int.self, forKey: .backgroundAuditShareThresholdPercent)
+        let auditTokensK = try container.decodeIfPresent(Int.self, forKey: .backgroundAuditTokenThresholdK)
 
         self.contrastMode = contrast ?? .auto
         self.contextCapMode = cap ?? .practical500k
@@ -305,67 +331,12 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.inactivePanelOpacity = Self.clampInactivePanelOpacity(leaveOpacity ?? Self.defaultInactivePanelOpacity)
         self.hudScale = Self.clampHudScale(savedHudScale ?? Self.defaultHudScale)
         self.hudHeight = Self.clampHudHeight(savedHudHeight ?? Self.defaultHudHeight)
-    }
-
-    /// 将线宽安全夹紧在 0.5 ... 2.5 pt 区间内
-    public static func clampRingWidth(_ width: Double) -> Double {
-        guard width.isFinite else { return defaultRingWidth }
-        return min(max(width, 0.5), 2.5)
-    }
-
-    /// 将外环线宽格式化为干净的文案（如 "0.75 pt"、"1.0 pt"）
-    public static func formatRingWidth(_ width: Double) -> String {
-        let clamped = clampRingWidth(width)
-        if abs((clamped * 100).rounded() - (clamped * 10).rounded() * 10) > 0.5 {
-            return String(format: "%.2f pt", clamped)
-        }
-        return String(format: "%.1f pt", clamped)
-    }
-
-    /// 将离开不透明度安全夹紧在 0.20 ... 1.0 区间内
-    public static func clampInactivePanelOpacity(_ opacity: Double) -> Double {
-        guard opacity.isFinite else { return defaultInactivePanelOpacity }
-        return min(max(opacity, minInactivePanelOpacity), 1.0)
-    }
-
-    /// 将不透明度格式化为整数百分比标签（如 "65%"、"100%"）
-    public static func formatOpacityPercent(_ opacity: Double) -> String {
-        let percent = Int((clampInactivePanelOpacity(opacity) * 100.0).rounded())
-        return "\(percent)%"
-    }
-
-    /// 根据面板是否处于展开态以及鼠标/菜单/拖拽是否活跃，计算窗口最终生效的不透明度
-    public func resolvedPanelAlpha(isExpanded: Bool, isPointerActive: Bool) -> Double {
-        guard isExpanded else { return 1.0 }
-        return isPointerActive ? 1.0 : Self.clampInactivePanelOpacity(inactivePanelOpacity)
-    }
-
-    /// 根据鼠标/菜单/拖拽是否活跃计算展开大面板最终生效的不透明度
-    public func resolvedExpandedPanelOpacity(isPointerActive: Bool) -> Double {
-        resolvedPanelAlpha(isExpanded: true, isPointerActive: isPointerActive)
-    }
-
-    /// 将大浮窗整体缩放倍率安全夹紧在 0.65 ... 1.35 区间内
-    public static func clampHudScale(_ scale: Double) -> Double {
-        guard scale.isFinite else { return defaultHudScale }
-        return min(max(scale, minHudScale), maxHudScale)
-    }
-
-    /// 将大浮窗缩放倍率格式化为整数百分比（如 "85%"、"100%"、"125%"）
-    public static func formatScalePercent(_ scale: Double) -> String {
-        let percent = Int((clampHudScale(scale) * 100.0).rounded())
-        return "\(percent)%"
-    }
-
-    /// 将大浮窗逻辑基准高度安全夹紧在 360 ... 960 pt 区间内
-    public static func clampHudHeight(_ height: Double) -> Double {
-        guard height.isFinite else { return defaultHudHeight }
-        return min(max(height, minHudHeight), maxHudHeight)
-    }
-
-    /// 将大浮窗逻辑基准高度格式化为整数点单位（如 "492 pt"、"720 pt"）
-    public static func formatHudHeight(_ height: Double) -> String {
-        let roundedPt = Int(clampHudHeight(height).rounded())
-        return "\(roundedPt) pt"
+        self.backgroundAuditAlertEnabled = auditEnabled ?? true
+        self.backgroundAuditShareThresholdPercent = Self.clampAuditShareThreshold(
+            auditShare ?? Self.defaultAuditShareThresholdPercent
+        )
+        self.backgroundAuditTokenThresholdK = Self.clampAuditTokenThresholdK(
+            auditTokensK ?? Self.defaultAuditTokenThresholdK
+        )
     }
 }

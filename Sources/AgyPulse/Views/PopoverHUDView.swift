@@ -61,6 +61,11 @@ private struct PopoverHUDScrollBodyView: View {
                 HUDHeroSliceContainer(viewModel: viewModel, isDark: isDark)
                     .padding(.bottom, 10)
 
+                if viewModel.effectiveAuditSummary.level != .none {
+                    HUDAuditAlertSliceContainer(viewModel: viewModel, isDark: isDark)
+                        .padding(.bottom, 10)
+                }
+
                 SpeedTrendSliceContainer(viewModel: viewModel, isDark: isDark)
                     .padding(.bottom, 10)
 
@@ -113,6 +118,22 @@ private struct HUDHeroSliceContainer: View {
         HUDHeroMetricsCardView(
             slice: viewModel.hudHeroSlice,
             isDarkBackdrop: isDark
+        )
+        .equatable()
+    }
+}
+
+private struct HUDAuditAlertSliceContainer: View {
+    let viewModel: OverlayViewModel
+    let isDark: Bool
+
+    var body: some View {
+        HUDAuditAlertCardView(
+            summary: viewModel.effectiveAuditSummary,
+            isExpanded: viewModel.isAuditCardExpandedInHUD,
+            isDarkBackdrop: isDark,
+            onToggleExpand: { viewModel.toggleAuditCardExpandedInHUD() },
+            onToggleMute: { viewModel.toggleMuteAuditAlertForCurrentSession() }
         )
         .equatable()
     }

@@ -4,6 +4,36 @@ import SwiftUI
 
 /// OverlayViewModel 的 FSEvents 实时监听、切窗即时刷新、异步配额绑定与保底轮询扩展
 extension OverlayViewModel {
+    func makePanelController() -> FloatingPanelController {
+        let controller = FloatingPanelController(
+            anchorStore: anchorStore,
+            initialState: stateMachine
+        ) { [weak self] in
+            if let self {
+                OverlayRootView(viewModel: self)
+            } else {
+                EmptyView()
+            }
+        }
+        controller.onStateOrAnchorChanged = { [weak self] nextState, nextAnchor in
+            self?.syncFromPanelController(nextState: nextState, nextAnchor: nextAnchor)
+        }
+        controller.onHostWindowRefreshRequested = { [weak self] in
+            self?.windowTracker.refreshWindowStateFromActiveChannel()
+        }
+        controller.onFollowAnimationSettled = { [weak self] in
+            self?.scheduleBackdropLuminanceSample(force: true)
+        }
+        controller.onHoveredResizeZoneChanged = { [weak self] zone in
+            self?.hoveredResizeZone = zone
+        }
+        controller.onPointerNearTaskHintChanged = { [weak self] isNear in
+            guard let self, self.isPointerNearTaskHint != isNear else { return }
+            self.isPointerNearTaskHint = isNear
+        }
+        return controller
+    }
+
     /// 系统菜单栏当前应展示的 SF Symbol 图标名
     public var menuBarIconName: String {
         if isManuallyHidden {
@@ -197,6 +227,7 @@ extension OverlayViewModel {
         }
         lastObservedSessionKey = nextSessionKey
         observeActivityForRecapPregeneration(snapshot: fetched)
+        pollBackgroundAuditLogIfNeeded()
 
         // 将微条显隐动画与当前帧水滴快照/切换令牌解耦至下一主队列周期，避免同帧隐式事务串扰
         DispatchQueue.main.async { [weak self] in
