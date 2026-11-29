@@ -20,7 +20,7 @@ public struct MiniDotView: View {
         isDarkBackdrop: Bool,
         hairlineWidth: CGFloat = CGFloat(DropletDisplayPreferences.defaultRingWidth),
         ringGlowStyle: RingGlowStyle = .soft,
-        switchAnimationStyle: SessionSwitchAnimationStyle = .dialSnap,
+        switchAnimationStyle: SessionSwitchAnimationStyle = .refractSweep,
         sessionSwitchToken: Int = 0
     ) {
         self.display = display
@@ -45,7 +45,7 @@ public struct MiniDotView: View {
         self.isDarkBackdrop = false
         self.hairlineWidth = CGFloat(DropletDisplayPreferences.defaultRingWidth)
         self.ringGlowStyle = .soft
-        self.switchAnimationStyle = .dialSnap
+        self.switchAnimationStyle = .refractSweep
         self.sessionSwitchToken = 0
     }
 

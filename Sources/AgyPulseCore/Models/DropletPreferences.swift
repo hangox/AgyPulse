@@ -140,15 +140,15 @@ public enum RingGlowStyle: String, Codable, Equatable, Sendable, CaseIterable {
     }
 }
 
-/// 切换会话时 3D 水滴悬浮球的微动效方案（默认关闭，静默切换无闪烁）
+/// 切换会话时 3D 水滴悬浮球的微动效方案（默认折射掠光）
 public enum SessionSwitchAnimationStyle: String, Codable, Equatable, Sendable, CaseIterable {
-    /// 默认：静默切换（零光环闪烁、零文字压暗，仅保留平滑数字滚轮）
+    /// 静默切换（零光环闪烁、零文字压暗，仅保留平滑数字滚轮）
     case none
     /// 方案 C：球心数字微滚淡入 + 边缘晴海蓝亮环柔和收敛
     case dialSnap
     /// 方案 A：球外晴海蓝单圈水纹扩散消散 + 球内轻柔共鸣映光
     case liquidRipple
-    /// 方案 B：球内 45° 斜向清澈高光掠过
+    /// 默认方案 B：球内 45° 斜向清澈高光掠过
     case refractSweep
 
     /// 设置页菜单展示标题
@@ -247,7 +247,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         showTaskHintPill: true,
         showComposerStatusBar: true,
         statusBarMotionStyle: .defaultStyle,
-        sessionSwitchAnimationStyle: .none,
+        sessionSwitchAnimationStyle: .refractSweep,
         inactivePanelOpacity: defaultInactivePanelOpacity,
         hudScale: defaultHudScale,
         hudHeight: defaultHudHeight,
@@ -266,7 +266,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         showTaskHintPill: Bool = true,
         showComposerStatusBar: Bool = true,
         statusBarMotionStyle: ComposerStatusBarMotionStyle = .defaultStyle,
-        sessionSwitchAnimationStyle: SessionSwitchAnimationStyle = .none,
+        sessionSwitchAnimationStyle: SessionSwitchAnimationStyle = .refractSweep,
         inactivePanelOpacity: Double = DropletDisplayPreferences.defaultInactivePanelOpacity,
         hudScale: Double = DropletDisplayPreferences.defaultHudScale,
         hudHeight: Double = DropletDisplayPreferences.defaultHudHeight,
@@ -327,7 +327,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.showTaskHintPill = showHint ?? true
         self.showComposerStatusBar = showComposerBar ?? true
         self.statusBarMotionStyle = statusMotion ?? .defaultStyle
-        self.sessionSwitchAnimationStyle = switchAnim ?? .none
+        self.sessionSwitchAnimationStyle = switchAnim ?? .refractSweep
         self.inactivePanelOpacity = Self.clampInactivePanelOpacity(leaveOpacity ?? Self.defaultInactivePanelOpacity)
         self.hudScale = Self.clampHudScale(savedHudScale ?? Self.defaultHudScale)
         self.hudHeight = Self.clampHudHeight(savedHudHeight ?? Self.defaultHudHeight)
