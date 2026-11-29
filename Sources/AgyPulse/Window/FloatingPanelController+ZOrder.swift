@@ -1,8 +1,50 @@
 import AgyPulseCore
 import AppKit
 
+/// 交互区内指针微动时的遮挡判定短时缓存（非响应式，规避 120Hz WindowServer IPC）
+struct PointerOcclusionCache {
+    var point: CGPoint?
+    var uptimeNs: UInt64 = 0
+    var isCovered = false
+
+    mutating func reset() {
+        point = nil
+        uptimeNs = 0
+        isCovered = false
+    }
+}
+
 /// FloatingPanelController 动态层级、同层 Z-Order 贴附、遮挡点数探针与点击防压底重排扩展
 extension FloatingPanelController {
+    /// 结合 50ms / 6pt 节流策略判定交互区内当前坐标是否被前层窗口遮挡
+    func resolveCachedOcclusion(
+        at screenPoint: CGPoint,
+        isDraggingOrResizing: Bool,
+        hitsInteractive: Bool
+    ) -> Bool {
+        guard !isDraggingOrResizing, hitsInteractive else {
+            pointerOcclusionCache.reset()
+            return false
+        }
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+        let elapsedNs = nowNs >= pointerOcclusionCache.uptimeNs
+            ? (nowNs - pointerOcclusionCache.uptimeNs)
+            : .max
+        let canReuse = FloatingPointerPassthroughPolicy.shouldReuseCachedOcclusion(
+            isActivelyCapturing: !panel.ignoresMouseEvents && isPointerInsideInteractiveZone,
+            previousPoint: pointerOcclusionCache.point,
+            currentPoint: screenPoint,
+            elapsedNs: elapsedNs
+        )
+        if canReuse {
+            return pointerOcclusionCache.isCovered
+        }
+        let covered = isCoveredByFrontWindow(screenPoint)
+        pointerOcclusionCache.point = screenPoint
+        pointerOcclusionCache.uptimeNs = nowNs
+        pointerOcclusionCache.isCovered = covered
+        return covered
+    }
     /// 同步伴随面板的目标窗口层级与追踪宿主窗口 ID（前台/裸露悬停抬升 normal+1；失焦或遮挡降回 .normal）
     func syncPanelPresentationMode(hostWindowID: Int?, elevationMode nextMode: CompanionWindowElevationMode) {
         let targetLevel = FloatingCompanionPanel.windowLevel(for: nextMode)
@@ -11,6 +53,12 @@ extension FloatingPanelController {
 
         elevationMode = nextMode
         trackedHostWindowID = hostWindowID
+        if modeChanged || hostChanged {
+            AgyPulseLog.logPanelElevation(
+                mode: nextMode, levelRaw: targetLevel.rawValue, winID: hostWindowID,
+                isVisible: panel.isVisible, isTransitioning: isHostWindowTransitioning
+            )
+        }
         if panel.level != targetLevel {
             panel.level = targetLevel
         }
@@ -86,5 +134,36 @@ extension FloatingPanelController {
         if panel.level != .normal {
             panel.level = .normal
         }
+    }
+
+    /// 更新水滴头顶任务提示/回顾卡在 NSPanel 局部坐标中的矩形（用于窄屏重叠风险时的鼠标靠近淡出避让）
+    public func setTaskHintFrameInPanel(_ rect: CGRect?) {
+        let normalized = rect.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil }
+        guard taskHintProximity.frameInPanel != normalized else { return }
+        taskHintProximity.frameInPanel = normalized
+        if normalized == nil {
+            reportPointerNearTaskHintIfChanged(false)
+        } else {
+            syncMousePassthrough(at: NSEvent.mouseLocation)
+        }
+    }
+
+    func reportPointerNearTaskHintIfChanged(_ isNear: Bool) {
+        guard isNear != taskHintProximity.isNear else { return }
+        taskHintProximity.isNear = isNear
+        onPointerNearTaskHintChanged?(isNear)
+    }
+
+    func syncPointerNearTaskHint(pointInPanel: CGPoint?) {
+        guard let pointInPanel,
+              let rect = taskHintProximity.frameInPanel,
+              panel.isVisible,
+              !stateMachine.isExpanded,
+              !stateMachine.isDragging else {
+            reportPointerNearTaskHintIfChanged(false)
+            return
+        }
+        let proximityRect = rect.insetBy(dx: -14, dy: -14)
+        reportPointerNearTaskHintIfChanged(proximityRect.contains(pointInPanel))
     }
 }

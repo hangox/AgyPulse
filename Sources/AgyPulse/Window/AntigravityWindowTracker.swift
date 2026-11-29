@@ -175,6 +175,7 @@ public final class AntigravityWindowTracker: ObservableObject {
 extension AntigravityWindowTracker {
     func publishIfChanged(_ nextState: TrackedWindowState) {
         guard state != nextState else { return }
+        AgyPulseLog.logTrackedStateChange(previous: state, next: nextState)
         state = nextState
         onStateChange?(nextState)
     }

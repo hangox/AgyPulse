@@ -1,10 +1,15 @@
 import AgyPulseCore
 import SwiftUI
 
-/// 水滴头顶静态会话切换回顾卡片视图（支持版式 A 叙事回顾与版式 C 本地问/答兜底双形态）
+/// 水滴头顶静态会话切换回顾卡片视图（支持版式 A 叙事回顾与版式 C 本地问/答兜底，并按可用宽度自适应）
 struct DropletRecapCardView: View {
     let payload: DropletRecapPayload
     let isDarkBackdrop: Bool
+    var compactHeader: Bool = false
+    var stackedHeader: Bool = false
+    var narrativeLineLimit: Int = DropletTaskHintLayoutPlanner.defaultNarrativeLineLimit
+    var qaLineLimit: Int = 1
+    var headerAndFooterLineLimit: Int = 1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4.5) {
@@ -33,19 +38,38 @@ private extension DropletRecapCardView {
         payload.narrativeText != nil
     }
 
+    @ViewBuilder
     var headerRow: some View {
-        HStack(spacing: 5.5) {
-            badgePill
-            Text(payload.title)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(primaryTextColor)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .layoutPriority(0)
-            Spacer(minLength: 8)
-            rightStatusView
-                .fixedSize(horizontal: true, vertical: false)
-                .layoutPriority(2)
+        if stackedHeader {
+            VStack(alignment: .leading, spacing: 3.5) {
+                HStack(alignment: .center, spacing: 5.5) {
+                    badgePill
+                    Spacer(minLength: 8)
+                    rightStatusView
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                Text(payload.title)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(primaryTextColor)
+                    .lineLimit(headerAndFooterLineLimit)
+                    .lineSpacing(1.5)
+                    .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            HStack(alignment: .center, spacing: 5.5) {
+                badgePill
+                Text(payload.title)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(primaryTextColor)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(0)
+                Spacer(minLength: 8)
+                rightStatusView
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(2)
+            }
         }
     }
 
@@ -74,18 +98,32 @@ private extension DropletRecapCardView {
             .fixedSize(horizontal: true, vertical: false)
     }
 
+    /// 紧凑顶栏优先保留最后一段相对时间（如从 "AgyPulse-workspace · 3m前" 提取 "3m前"）
+    var resolvedCompactRightMeta: String {
+        let raw = payload.rightMeta.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return "" }
+        if let separatorRange = raw.range(of: "·", options: .backwards) {
+            let tail = raw[separatorRange.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !tail.isEmpty {
+                return tail
+            }
+        }
+        return raw
+    }
+
     @ViewBuilder
     var rightStatusView: some View {
+        let metaText = compactHeader ? resolvedCompactRightMeta : payload.rightMeta
         if payload.isLoading {
             HStack(spacing: 4) {
                 RecapSyncPulseDot(color: SemanticTokens.accentSpec.color(isDark: isDarkBackdrop))
-                Text("整理回顾中…")
+                Text(compactHeader ? "整理中…" : "整理回顾中…")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(secondaryTextColor)
                     .lineLimit(1)
             }
-        } else if !payload.rightMeta.isEmpty {
-            Text(payload.rightMeta)
+        } else if !metaText.isEmpty {
+            Text(metaText)
                 .font(.system(size: 10, weight: .regular, design: .monospaced))
                 .monospacedDigit()
                 .foregroundStyle(mutedTextColor)
@@ -99,7 +137,7 @@ private extension DropletRecapCardView {
             Text(narrative)
                 .font(.system(size: 11.5, weight: .regular))
                 .foregroundStyle(primaryTextColor)
-                .lineLimit(3)
+                .lineLimit(narrativeLineLimit)
                 .lineSpacing(2.2)
                 .truncationMode(.tail)
                 .fixedSize(horizontal: false, vertical: true)
@@ -116,18 +154,20 @@ private extension DropletRecapCardView {
     }
 
     func askLine(_ ask: String) -> some View {
-        HStack(alignment: .center, spacing: 5.5) {
+        HStack(alignment: qaLineLimit > 1 ? .top : .center, spacing: 5.5) {
             smallRoleTag("问", fg: secondaryTextColor, bg: subtleTagBackground)
             Text(ask)
                 .font(.system(size: 11.5, weight: .regular))
                 .foregroundStyle(primaryTextColor)
-                .lineLimit(1)
+                .lineLimit(qaLineLimit)
+                .lineSpacing(1.5)
                 .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     func answerLine(_ answer: String, badge: String?) -> some View {
-        HStack(alignment: .center, spacing: 5.5) {
+        HStack(alignment: qaLineLimit > 1 ? .top : .center, spacing: 5.5) {
             smallRoleTag(
                 "答",
                 fg: SemanticTokens.compactingSpec.color(isDark: isDarkBackdrop),
@@ -148,8 +188,10 @@ private extension DropletRecapCardView {
             Text(answer)
                 .font(.system(size: 11.5, weight: .regular))
                 .foregroundStyle(primaryTextColor)
-                .lineLimit(1)
+                .lineLimit(qaLineLimit)
+                .lineSpacing(1.5)
                 .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -171,17 +213,19 @@ private extension DropletRecapCardView {
 
     var footerRow: some View {
         let prefix = payload.footerPrefix.isEmpty ? "" : "\(payload.footerPrefix) · "
-        return HStack(spacing: 0) {
+        return (
             Text(prefix)
                 .font(.system(size: 10, weight: .regular, design: .monospaced))
                 .foregroundStyle(mutedTextColor)
-            Text(payload.contextText)
+            + Text(payload.contextText)
                 .font(.system(size: 10, weight: contextWeight, design: .monospaced))
                 .foregroundStyle(contextColor)
-        }
+        )
         .monospacedDigit()
-        .lineLimit(1)
+        .lineLimit(headerAndFooterLineLimit)
+        .lineSpacing(1.5)
         .truncationMode(.tail)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     var contextWeight: Font.Weight {

@@ -140,20 +140,24 @@ public enum RingGlowStyle: String, Codable, Equatable, Sendable, CaseIterable {
     }
 }
 
-/// 切换会话时 3D 水滴悬浮球的微动效方案（默认精密拨盘）
+/// 切换会话时 3D 水滴悬浮球的微动效方案（默认关闭，静默切换无闪烁）
 public enum SessionSwitchAnimationStyle: String, Codable, Equatable, Sendable, CaseIterable {
-    /// 方案 C · 默认：球体轻弹 + 球心数字微滚淡入 + 边缘晴海蓝亮环柔和收敛
+    /// 默认：静默切换（零光环闪烁、零文字压暗，仅保留平滑数字滚轮）
+    case none
+    /// 方案 C：球心数字微滚淡入 + 边缘晴海蓝亮环柔和收敛
     case dialSnap
-    /// 方案 A：球体微压回弹 + 球外晴海蓝单圈水纹扩散消散 + 球内轻柔共鸣映光
+    /// 方案 A：球外晴海蓝单圈水纹扩散消散 + 球内轻柔共鸣映光
     case liquidRipple
-    /// 方案 B：球体弹性起伏 + 球内 45° 斜向清澈高光掠过
+    /// 方案 B：球内 45° 斜向清澈高光掠过
     case refractSweep
 
     /// 设置页菜单展示标题
     public var displayTitle: String {
         switch self {
+        case .none:
+            return "关闭（静默切换）"
         case .dialSnap:
-            return "精密拨盘（默认）"
+            return "精密拨盘"
         case .liquidRipple:
             return "液滴涟漪"
         case .refractSweep:
@@ -164,6 +168,8 @@ public enum SessionSwitchAnimationStyle: String, Codable, Equatable, Sendable, C
     /// 紧凑短标题
     public var shortTitle: String {
         switch self {
+        case .none:
+            return "关闭"
         case .dialSnap:
             return "精密拨盘"
         case .liquidRipple:
@@ -227,7 +233,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         showTaskHintPill: true,
         showComposerStatusBar: true,
         statusBarMotionStyle: .defaultStyle,
-        sessionSwitchAnimationStyle: .dialSnap,
+        sessionSwitchAnimationStyle: .none,
         inactivePanelOpacity: defaultInactivePanelOpacity,
         hudScale: defaultHudScale,
         hudHeight: defaultHudHeight
@@ -243,7 +249,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         showTaskHintPill: Bool = true,
         showComposerStatusBar: Bool = true,
         statusBarMotionStyle: ComposerStatusBarMotionStyle = .defaultStyle,
-        sessionSwitchAnimationStyle: SessionSwitchAnimationStyle = .dialSnap,
+        sessionSwitchAnimationStyle: SessionSwitchAnimationStyle = .none,
         inactivePanelOpacity: Double = DropletDisplayPreferences.defaultInactivePanelOpacity,
         hudScale: Double = DropletDisplayPreferences.defaultHudScale,
         hudHeight: Double = DropletDisplayPreferences.defaultHudHeight
@@ -295,7 +301,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.showTaskHintPill = showHint ?? true
         self.showComposerStatusBar = showComposerBar ?? true
         self.statusBarMotionStyle = statusMotion ?? .defaultStyle
-        self.sessionSwitchAnimationStyle = switchAnim ?? .dialSnap
+        self.sessionSwitchAnimationStyle = switchAnim ?? .none
         self.inactivePanelOpacity = Self.clampInactivePanelOpacity(leaveOpacity ?? Self.defaultInactivePanelOpacity)
         self.hudScale = Self.clampHudScale(savedHudScale ?? Self.defaultHudScale)
         self.hudHeight = Self.clampHudHeight(savedHudHeight ?? Self.defaultHudHeight)

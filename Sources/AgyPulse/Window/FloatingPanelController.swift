@@ -23,6 +23,7 @@ public final class FloatingPanelController: ObservableObject {
     public var onHostWindowRefreshRequested: (() -> Void)?
     public var onFollowAnimationSettled: (() -> Void)?
     public var onPointerActiveChanged: ((Bool) -> Void)?
+    public var onPointerNearTaskHintChanged: ((Bool) -> Void)?
     public var onHoveredResizeZoneChanged: ((HudResizeZone?) -> Void)?
     public var isPointOccludedProvider: ((CGPoint) -> Bool)?
     public var shouldIgnoreOutsideClickAt: ((CGPoint) -> Bool)?
@@ -38,6 +39,7 @@ public final class FloatingPanelController: ObservableObject {
     }
 
     var customInteractiveRects: [CGRect]?
+    var taskHintProximity: (frameInPanel: CGRect?, isNear: Bool) = (nil, false)
     var trackedHostWindowID: Int?
     var elevationMode: CompanionWindowElevationMode = .attachedNormal
     var latestHostFrame: CGRect?
@@ -59,6 +61,7 @@ public final class FloatingPanelController: ObservableObject {
     var isPointerPressedOnAnchor = false
     var isPointerInsideInteractiveZone = false
     var lastReportedPointerActive = false
+    var pointerOcclusionCache = PointerOcclusionCache()
     var hoveredResizeZone: HudResizeZone?
     var activeDragResizeZone: HudResizeZone?
     var inactivePanelOpacity: Double = DropletDisplayPreferences.defaultInactivePanelOpacity
@@ -100,7 +103,7 @@ public final class FloatingPanelController: ObservableObject {
         companionPanel.onBeforeExternalGeometryCorrection = { [weak self] in
             let windows = WindowGeometryProbe.readOnScreenWindowsFrontToBack()
             if WindowGeometryProbe.isSystemDesktopOverviewActive(in: windows) {
-                self?.resetTrackingStateAndHidePanel()
+                self?.resetTrackingStateAndHidePanel(reason: "systemOverview")
                 self?.onHostZOrderCheckRequested?()
                 return false
             }
@@ -115,7 +118,7 @@ public final class FloatingPanelController: ObservableObject {
     public func applyTrackedWindowState(_ tracked: TrackedWindowState) {
         latestHostFrame = tracked.hostFrameCocoa
         guard !isManuallyHidden, tracked.shouldShowOverlay, let hostFrame = tracked.hostFrameCocoa else {
-            resetTrackingStateAndHidePanel()
+            resetTrackingStateAndHidePanel(reason: AgyPulseLog.resolveHideReason(isManuallyHidden: isManuallyHidden, tracked: tracked))
             return
         }
         syncPanelPresentationMode(
@@ -143,40 +146,13 @@ public final class FloatingPanelController: ObservableObject {
         syncMousePassthrough(at: NSEvent.mouseLocation)
     }
 
-    /// 更新鼠标离开固定/展开大面板时的目标不透明度并立即生效
-    public func setInactivePanelOpacity(_ opacity: Double, animated: Bool = false) {
-        inactivePanelOpacity = DropletDisplayPreferences.clampInactivePanelOpacity(opacity)
-        applyEffectivePanelOpacity(animated: animated)
-    }
-
-    /// 更新大浮窗整体等比缩放倍率，实时扩缩透明包络并钉死水滴锚点不漂移
-    public func setHudScale(_ scale: Double) {
-        let clamped = DropletDisplayPreferences.clampHudScale(scale)
-        guard abs(hudScale - clamped) > 0.0005 else { return }
-        hudScale = clamped
-        customInteractiveRects = nil
-        if let hostFrame = hasDeferredHostFrame ? (displayedHostFrame ?? latestHostFrame) : latestHostFrame {
-            recalculateAndPositionPanel(in: hostFrame, animated: false)
-        }
-    }
-
-    /// 更新大浮窗逻辑基准高度，实时扩缩透明包络并钉死水滴锚点不漂移
-    public func setHudHeight(_ height: Double) {
-        let clamped = DropletDisplayPreferences.clampHudHeight(height)
-        guard abs(hudHeight - clamped) > 0.5 else { return }
-        hudHeight = clamped
-        customInteractiveRects = nil
-        if let hostFrame = hasDeferredHostFrame ? (displayedHostFrame ?? latestHostFrame) : latestHostFrame {
-            recalculateAndPositionPanel(in: hostFrame, animated: false)
-        }
-    }
-
     /// 统一修改 4 态交互状态机并同步刷新面板坐标、穿透状态与监听者
     public func mutateState(_ body: (inout OverlayStateMachine) -> Void) {
         let prevPhase = stateMachine.phase
         body(&stateMachine)
         if stateMachine.phase != prevPhase {
             customInteractiveRects = nil
+            pointerOcclusionCache.reset()
         }
         if let layoutHost = hasDeferredHostFrame ? (displayedHostFrame ?? latestHostFrame) : latestHostFrame {
             recalculateAndPositionPanel(in: layoutHost, animated: false)
@@ -284,6 +260,34 @@ public final class FloatingPanelController: ObservableObject {
 }
 
 extension FloatingPanelController {
+    /// 更新鼠标离开固定/展开大面板时的目标不透明度并立即生效
+    public func setInactivePanelOpacity(_ opacity: Double, animated: Bool = false) {
+        inactivePanelOpacity = DropletDisplayPreferences.clampInactivePanelOpacity(opacity)
+        applyEffectivePanelOpacity(animated: animated)
+    }
+
+    /// 更新大浮窗整体等比缩放倍率，实时扩缩透明包络并钉死水滴锚点不漂移
+    public func setHudScale(_ scale: Double) {
+        let clamped = DropletDisplayPreferences.clampHudScale(scale)
+        guard abs(hudScale - clamped) > 0.0005 else { return }
+        hudScale = clamped
+        customInteractiveRects = nil
+        if let hostFrame = hasDeferredHostFrame ? (displayedHostFrame ?? latestHostFrame) : latestHostFrame {
+            recalculateAndPositionPanel(in: hostFrame, animated: false)
+        }
+    }
+
+    /// 更新大浮窗逻辑基准高度，实时扩缩透明包络并钉死水滴锚点不漂移
+    public func setHudHeight(_ height: Double) {
+        let clamped = DropletDisplayPreferences.clampHudHeight(height)
+        guard abs(hudHeight - clamped) > 0.5 else { return }
+        hudHeight = clamped
+        customInteractiveRects = nil
+        if let hostFrame = hasDeferredHostFrame ? (displayedHostFrame ?? latestHostFrame) : latestHostFrame {
+            recalculateAndPositionPanel(in: hostFrame, animated: false)
+        }
+    }
+
     /// 锁定缩放或调高拖拽期间的事件捕获，暂停跟手动画，并固定对应原生系统缩放光标
     public func beginHudResize(zone: HudResizeZone? = nil) {
         hoverDelayTask?.cancel()

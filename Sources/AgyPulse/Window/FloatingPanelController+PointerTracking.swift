@@ -103,20 +103,8 @@ extension FloatingPanelController {
     }
 
     func syncMousePassthrough(at screenPoint: CGPoint) {
-        guard panel.isVisible else {
-            if !panel.ignoresMouseEvents {
-                panel.ignoresMouseEvents = true
-            }
-            isPointerInsideInteractiveZone = false
-            syncHoveredResizeZone(pointInPanel: nil, shouldCapture: false)
-            syncPointerActiveState()
-            return
-        }
-        if isFollowAnimating {
-            if !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
-            isPointerInsideInteractiveZone = false
-            syncHoveredResizeZone(pointInPanel: nil, shouldCapture: false)
-            syncPointerActiveState()
+        guard panel.isVisible, !isFollowAnimating else {
+            resetPassthroughToIgnored()
             return
         }
         if isMenuTrackingActive {
@@ -135,17 +123,33 @@ extension FloatingPanelController {
             interactiveRects: containerView.interactiveRects,
             isDraggingOrPressed: false
         )
-        let shouldCapture = isDraggingOrResizing || (hitsInteractive && !isCoveredByFrontWindow(screenPoint))
+        let isCovered = resolveCachedOcclusion(
+            at: screenPoint,
+            isDraggingOrResizing: isDraggingOrResizing,
+            hitsInteractive: hitsInteractive
+        )
+        let shouldCapture = isDraggingOrResizing || (hitsInteractive && !isCovered)
 
         if panel.ignoresMouseEvents != !shouldCapture {
             panel.ignoresMouseEvents = !shouldCapture
         }
-
         if !isDraggingOrResizing, shouldCapture != isPointerInsideInteractiveZone {
             isPointerInsideInteractiveZone = shouldCapture
             handleHoverSignal(shouldCapture)
         }
         syncHoveredResizeZone(pointInPanel: pointInPanel, shouldCapture: shouldCapture)
+        syncPointerNearTaskHint(pointInPanel: isDraggingOrResizing ? nil : pointInPanel)
+        syncPointerActiveState()
+    }
+
+    private func resetPassthroughToIgnored() {
+        if !panel.ignoresMouseEvents {
+            panel.ignoresMouseEvents = true
+        }
+        pointerOcclusionCache.reset()
+        isPointerInsideInteractiveZone = false
+        syncHoveredResizeZone(pointInPanel: nil, shouldCapture: false)
+        syncPointerNearTaskHint(pointInPanel: nil)
         syncPointerActiveState()
     }
 

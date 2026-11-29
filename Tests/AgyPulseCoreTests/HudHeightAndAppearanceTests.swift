@@ -108,10 +108,11 @@ final class HudHeightAndAppearanceTests: XCTestCase {
     func testSessionSwitchAnimationStyleDefaultCodecAndBackwardCompatibility() throws {
         XCTAssertEqual(
             SessionSwitchAnimationStyle.allCases,
-            [.dialSnap, .liquidRipple, .refractSweep]
+            [.none, .dialSnap, .liquidRipple, .refractSweep]
         )
-        XCTAssertEqual(DropletDisplayPreferences.defaultPreferences.sessionSwitchAnimationStyle, .dialSnap)
-        XCTAssertEqual(SessionSwitchAnimationStyle.dialSnap.displayTitle, "精密拨盘（默认）")
+        XCTAssertEqual(DropletDisplayPreferences.defaultPreferences.sessionSwitchAnimationStyle, .none)
+        XCTAssertEqual(SessionSwitchAnimationStyle.none.displayTitle, "关闭（静默切换）")
+        XCTAssertEqual(SessionSwitchAnimationStyle.dialSnap.displayTitle, "精密拨盘")
         XCTAssertEqual(SessionSwitchAnimationStyle.liquidRipple.displayTitle, "液滴涟漪")
         XCTAssertEqual(SessionSwitchAnimationStyle.refractSweep.displayTitle, "折射掠光")
 
@@ -134,6 +135,6 @@ final class HudHeightAndAppearanceTests: XCTestCase {
         """
         let legacyData = try XCTUnwrap(legacyJSON.data(using: .utf8))
         let decodedLegacy = try JSONDecoder().decode(DropletDisplayPreferences.self, from: legacyData)
-        XCTAssertEqual(decodedLegacy.sessionSwitchAnimationStyle, .dialSnap)
+        XCTAssertEqual(decodedLegacy.sessionSwitchAnimationStyle, .none)
     }
 }

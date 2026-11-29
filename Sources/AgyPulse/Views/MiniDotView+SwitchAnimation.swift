@@ -12,7 +12,7 @@ struct DropletSwitchInnerMetricsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isAnimatingSwitch: Bool {
-        !reduceMotion && switchAnimStartDate != nil
+        !reduceMotion && switchAnimationStyle != .none && switchAnimStartDate != nil
     }
 
     var body: some View {
@@ -28,7 +28,7 @@ struct DropletSwitchInnerMetricsView: View {
     }
 
     private func resolvedFrame(at date: Date) -> DropletSwitchMotionFrame {
-        guard !reduceMotion, let startDate = switchAnimStartDate else {
+        guard !reduceMotion, switchAnimationStyle != .none, let startDate = switchAnimStartDate else {
             return .identity
         }
         return DropletSwitchMotionCurve.evaluate(
@@ -148,7 +148,7 @@ struct DropletSwitchOuterFXView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isAnimatingSwitch: Bool {
-        !reduceMotion && switchAnimStartDate != nil
+        !reduceMotion && switchAnimationStyle != .none && switchAnimStartDate != nil
     }
 
     var body: some View {
@@ -175,7 +175,7 @@ struct DropletSwitchOuterFXView: View {
     }
 
     private func resolvedFrame(at date: Date) -> DropletSwitchMotionFrame {
-        guard !reduceMotion, let startDate = switchAnimStartDate else {
+        guard !reduceMotion, switchAnimationStyle != .none, let startDate = switchAnimStartDate else {
             return .identity
         }
         return DropletSwitchMotionCurve.evaluate(
@@ -190,7 +190,7 @@ extension MiniDotView {
     func handleSessionSwitchTokenChange(nextToken: Int) {
         switchAnimClearTask?.cancel()
         switchAnimClearTask = nil
-        guard !reduceMotion, nextToken > 0 else {
+        guard !reduceMotion, switchAnimationStyle != .none, nextToken > 0 else {
             switchAnimStartDate = nil
             return
         }

@@ -2,18 +2,28 @@ import AgyPulseCore
 import SwiftUI
 
 /// 大块 Liquid Glass 面板的核心双峰 Hero 指标卡（速率 + 缓存命中率双主角，下方三列均衡呈现上下文 / 首字延迟 / 累计输出）
-public struct HUDHeroMetricsCardView: View {
-    public let stats: ConversationStatsSnapshot
-    public let miniDisplay: MiniDotRingDisplay
+public struct HUDHeroMetricsCardView: View, Equatable {
+    public let slice: HUDHeroRenderSlice
     public let isDarkBackdrop: Bool
+
+    public init(
+        slice: HUDHeroRenderSlice,
+        isDarkBackdrop: Bool
+    ) {
+        self.slice = slice
+        self.isDarkBackdrop = isDarkBackdrop
+    }
 
     public init(
         stats: ConversationStatsSnapshot,
         miniDisplay: MiniDotRingDisplay,
         isDarkBackdrop: Bool
     ) {
-        self.stats = stats
-        self.miniDisplay = miniDisplay
+        self.slice = HUDHeroRenderSlice.build(
+            from: stats,
+            contextRatio: miniDisplay.contextRatio,
+            contextSeverity: miniDisplay.severity
+        )
         self.isDarkBackdrop = isDarkBackdrop
     }
 
@@ -46,7 +56,7 @@ private extension HUDHeroMetricsCardView {
     }
 
     var hasSteps: Bool {
-        stats.totalSteps > 0
+        slice.totalSteps > 0
     }
 
     var accentColor: Color {
@@ -58,7 +68,7 @@ private extension HUDHeroMetricsCardView {
     }
 
     var cacheDisplaySpec: CacheDisplaySpec {
-        let evaluated = CacheHitEvaluator.evaluate(stats: stats)
+        let evaluated = slice.cacheDisplay
         let isTextStatus = !evaluated.showsPercentSymbol && evaluated.badgeText != nil
         let color: Color
         switch evaluated.tone {
@@ -85,10 +95,8 @@ private extension HUDHeroMetricsCardView {
     }
 
     var primarySpeedBlock: some View {
-        let summary = stats.summary
-        let latest = stats.steps.last
+        let summary = slice.summary
         let speedText = hasSteps ? String(format: "%.1f", summary.latestStreamTps) : "-"
-        let showStepModel = stats.orchestrator != nil || stats.modelsUsed.count > 1
 
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
@@ -97,8 +105,8 @@ private extension HUDHeroMetricsCardView {
                     .foregroundStyle(SemanticTokens.textMuted)
                     .lineLimit(1)
 
-                if let latest {
-                    latestStepBadge(for: latest, showStepModel: showStepModel)
+                if let badgeText = slice.latestBadgeText {
+                    latestStepBadge(badgeText: badgeText)
                 }
             }
 
@@ -135,15 +143,12 @@ private extension HUDHeroMetricsCardView {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    func latestStepBadge(for latest: StepMetrics, showStepModel: Bool) -> some View {
-        let modelTag = TelemetryCopyFormatter.stepModelTag(latest.modelLabel, in: stats.modelsUsed)
-        let shouldAppendModel = showStepModel && !modelTag.isEmpty && modelTag != "-" && modelTag != "Unknown"
-        let badgeText = shouldAppendModel ? "#\(latest.idx) · \(modelTag)" : "#\(latest.idx)"
-        let fgColor = shouldAppendModel
-            ? StepModelBadgeStyle.foreground(for: latest.orchestratorPhase, isDarkBackdrop: isDarkBackdrop)
+    func latestStepBadge(badgeText: String) -> some View {
+        let fgColor = slice.latestBadgeUsesModelColor
+            ? StepModelBadgeStyle.foreground(for: slice.latestBadgePhase, isDarkBackdrop: isDarkBackdrop)
             : accentColor
-        let bgColor = shouldAppendModel
-            ? StepModelBadgeStyle.background(for: latest.orchestratorPhase, isDarkBackdrop: isDarkBackdrop)
+        let bgColor = slice.latestBadgeUsesModelColor
+            ? StepModelBadgeStyle.background(for: slice.latestBadgePhase, isDarkBackdrop: isDarkBackdrop)
             : accentTintColor
 
         return Text(verbatim: badgeText)
@@ -155,7 +160,7 @@ private extension HUDHeroMetricsCardView {
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
             .background(Capsule(style: .continuous).fill(bgColor))
-            .help(TelemetryCopyFormatter.stepModelTooltip(for: latest))
+            .help(slice.latestBadgeTooltip ?? badgeText)
     }
 
     var primaryCacheBlock: some View {
@@ -227,12 +232,12 @@ private extension HUDHeroMetricsCardView {
     }
 
     var contextColumn: some View {
-        let summary = stats.summary
+        let summary = slice.summary
         let ctxStr = hasSteps ? TelemetryCopyFormatter.formatCompactTokens(summary.latestContextTokens) : "-"
-        let contextRatio = min(max(miniDisplay.contextRatio, hasSteps ? 0.02 : 0.0), 1.0)
+        let contextRatio = min(max(slice.contextRatio, hasSteps ? 0.02 : 0.0), 1.0)
         let contextBarColor = DropletVisualTokens.arcColor(
-            severity: miniDisplay.severity,
-            activityState: stats.liveActivity.state,
+            severity: slice.contextSeverity,
+            activityState: slice.activityState,
             isDarkBackdrop: isDarkBackdrop
         )
 
@@ -254,10 +259,9 @@ private extension HUDHeroMetricsCardView {
     }
 
     var ttftColumn: some View {
-        let summary = stats.summary
-        let latest = stats.steps.last
+        let summary = slice.summary
         let ttftStr = hasSteps ? String(format: "%.1fs", summary.latestTtftSec) : "-"
-        let streamStr = latest.map { String(format: "流式 %.1fs", $0.streamSec) } ?? "流式 -"
+        let streamStr = slice.latestStreamSec.map { String(format: "流式 %.1fs", $0) } ?? "流式 -"
 
         return VStack(alignment: .leading, spacing: 3) {
             Text("首字延迟")
@@ -280,7 +284,7 @@ private extension HUDHeroMetricsCardView {
     }
 
     var cumulativeColumn: some View {
-        let summary = stats.summary
+        let summary = slice.summary
         let outText = hasSteps ? TelemetryCopyFormatter.formatCompactTokens(summary.sumOutput) : "0"
         let thinkTok = TelemetryCopyFormatter.formatCompactTokens(summary.sumThink)
         let candTok = TelemetryCopyFormatter.formatCompactTokens(summary.sumCandidate)

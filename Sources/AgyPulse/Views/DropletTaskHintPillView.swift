@@ -1,14 +1,17 @@
 import AgyPulseCore
 import SwiftUI
 
-/// 方案 2 · 策略 α：水滴头顶三段式双行迷你时间轴液态玻璃卡（头部栏 + 双行正文 + 底部元信息 + 垂直滚动切换 + 全穿透）
+/// 方案 2 · 策略 α：水滴头顶三段式双行迷你时间轴液态玻璃卡（支持窄屏离散档位缩宽、等容量增高、交叉淡化与全穿透）
 struct DropletTaskHintPillView: View {
-    private static let timelineCardWidth: CGFloat = 360
-    private static let compactPreviewMaxWidth: CGFloat = 240
     private static let slideAnimation = Animation.spring(response: 0.36, dampingFraction: 0.88)
+    private static let widthAnimation = Animation.spring(response: 0.28, dampingFraction: 0.96)
+    private static let reflowCrossFadeAnimation = Animation.easeInOut(duration: 0.16)
+    private static let ghostOpacity: Double = 0.14
 
     let hint: DropletTaskHint
     let isDarkBackdrop: Bool
+    var layoutSpec: DropletTaskHintLayoutSpec = .defaultFull
+    var isGhosted: Bool = false
 
     @Environment(\.liquidGlassIntensity) private var intensity
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,17 +20,23 @@ struct DropletTaskHintPillView: View {
         let isCompactSingleLine = hint.metaLine == nil && hint.recapPayload == nil
         let cornerRadius: CGFloat = isCompactSingleLine ? 10 : 13
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let widthTierKey = Int(layoutSpec.cardWidth)
 
-        ZStack(alignment: .leading) {
-            cardContent(for: hint, isCompactSingleLine: isCompactSingleLine)
-                .id(hint.semanticKey)
-                .transition(slideTransition)
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                cardContent(for: hint, isCompactSingleLine: isCompactSingleLine)
+                    .id(widthTierKey)
+                    .transition(.opacity)
+            }
+            .animation(reduceMotion ? nil : Self.reflowCrossFadeAnimation, value: widthTierKey)
+            .id(hint.semanticKey)
+            .transition(slideTransition)
         }
         .padding(.horizontal, isCompactSingleLine ? 8 : 11)
         .padding(.vertical, isCompactSingleLine ? 4.5 : 7.5)
         .frame(
-            minWidth: isCompactSingleLine ? nil : Self.timelineCardWidth,
-            maxWidth: isCompactSingleLine ? Self.compactPreviewMaxWidth : Self.timelineCardWidth,
+            minWidth: isCompactSingleLine ? nil : layoutSpec.cardWidth,
+            maxWidth: isCompactSingleLine ? layoutSpec.compactPillMaxWidth : layoutSpec.cardWidth,
             alignment: .leading
         )
         .background(shape.fill(resolvedFillColor))
@@ -39,7 +48,10 @@ struct DropletTaskHintPillView: View {
         .background {
             CompactCardExternalShadowLayer(cornerRadius: cornerRadius, isDarkBackdrop: isDarkBackdrop)
         }
+        .opacity(isGhosted ? Self.ghostOpacity : 1.0)
         .animation(Self.slideAnimation, value: hint.semanticKey)
+        .animation(reduceMotion ? nil : Self.widthAnimation, value: layoutSpec)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isGhosted)
         .environment(\.colorScheme, isDarkBackdrop ? .dark : .light)
         .allowsHitTesting(false)
     }
@@ -57,7 +69,15 @@ struct DropletTaskHintPillView: View {
     @ViewBuilder
     private func cardContent(for item: DropletTaskHint, isCompactSingleLine: Bool) -> some View {
         if let recap = item.recapPayload {
-            DropletRecapCardView(payload: recap, isDarkBackdrop: isDarkBackdrop)
+            DropletRecapCardView(
+                payload: recap,
+                isDarkBackdrop: isDarkBackdrop,
+                compactHeader: layoutSpec.compactHeader,
+                stackedHeader: layoutSpec.stackedHeader,
+                narrativeLineLimit: layoutSpec.narrativeLineLimit,
+                qaLineLimit: layoutSpec.qaLineLimit,
+                headerAndFooterLineLimit: layoutSpec.headerAndFooterLineLimit
+            )
         } else if isCompactSingleLine {
             compactSingleLineRow(for: item)
         } else {
@@ -72,7 +92,7 @@ struct DropletTaskHintPillView: View {
             Text(item.text)
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(primaryTextColor)
-                .lineLimit(2)
+                .lineLimit(layoutSpec.timelineBodyLineLimit)
                 .lineSpacing(1.5)
                 .truncationMode(.tail)
                 .fixedSize(horizontal: false, vertical: true)
@@ -81,8 +101,9 @@ struct DropletTaskHintPillView: View {
                     .font(.system(size: 10, weight: .regular, design: .monospaced))
                     .monospacedDigit()
                     .foregroundStyle(mutedTextColor)
-                    .lineLimit(1)
+                    .lineLimit(layoutSpec.headerAndFooterLineLimit)
                     .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .fixedSize(horizontal: false, vertical: true)

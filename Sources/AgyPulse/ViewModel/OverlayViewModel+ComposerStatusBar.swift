@@ -182,6 +182,9 @@ extension OverlayViewModel {
             self.composerStatusBarAvailableWidth = width
             self.refreshComposerStatusBarDisplayModel()
         }
+        controller.onComposerFrameChanged = { [weak self] frame in
+            self?.handleComposerFrameChanged(frame)
+        }
         controller.onSplitGapChanged = { [weak self] gap in
             guard let self, self.composerStatusBarSplitGap != gap else { return }
             self.composerStatusBarSplitGap = gap
@@ -292,16 +295,30 @@ extension OverlayViewModel {
     ) async -> ComposerStatusBarPreviewResult {
         if let coordinator = statusBarConfigCoordinator {
             return await coordinator.evaluatePreviewAsync(
-                snapshot: previewSnapshot,
-                preferences: dropletPreferences,
-                availableWidth: availableWidth,
-                isDark: isDark
+                snapshot: previewSnapshot, preferences: dropletPreferences, availableWidth: availableWidth, isDark: isDark
             )
         }
         return evaluateComposerStatusBarPreviewSync(
-            snapshot: previewSnapshot,
-            availableWidth: availableWidth,
-            isDark: isDark
+            snapshot: previewSnapshot, availableWidth: availableWidth, isDark: isDark
         )
+    }
+
+    /// 水滴头顶浮层卡片（会话回顾卡 / 迷你时间轴卡）当前的窄屏自适应宽度与形态规格
+    public var taskHintLayoutSpec: DropletTaskHintLayoutSpec {
+        settledTaskHintLayoutSpec
+    }
+
+    /// 窄屏卡片存在与正文重叠风险且鼠标靠近时自动淡出让行
+    public var shouldGhostTaskHint: Bool {
+        taskHintLayoutSpec.mayOverlapContent && isPointerNearTaskHint
+    }
+
+    /// 将 SwiftUI 测得的水滴头顶浮层卡片矩形转换为 AppKit 局部矩形并同步给鼠标靠近避让检测
+    func updateMeasuredTaskHintSwiftUIRect(_ swiftUIRect: CGRect?, containerHeight: CGFloat) {
+        let converted = swiftUIRect.flatMap { rect -> CGRect? in
+            guard rect.width > 0, rect.height > 0 else { return nil }
+            return ScreenCoordinateConverter.swiftUIToAppKitRect(rect, containerHeight: containerHeight)
+        }
+        panelController?.setTaskHintFrameInPanel(converted)
     }
 }

@@ -50,4 +50,34 @@ enum StepModelBadgeStyle {
             return SemanticTokens.accentSpec.color(isDark: isDarkBackdrop)
         }
     }
+
+    /// 切换分割条缓存微胶囊前景色（复用全产品健康绿 / 预警琥珀 / 高危珊瑚红语义色）
+    static func cacheForeground(for tone: CacheHitTone, isDarkBackdrop: Bool) -> Color {
+        switch tone {
+        case .healthy:
+            return SemanticTokens.successSpec.color(isDark: isDarkBackdrop)
+        case .warning:
+            return SemanticTokens.warningSpec.color(isDark: isDarkBackdrop)
+        case .critical:
+            return SemanticTokens.dangerSpec.color(isDark: isDarkBackdrop)
+        case .neutral:
+            return SemanticTokens.textSecondarySpec.color(isDark: isDarkBackdrop)
+        }
+    }
+
+    /// 切换分割条缓存微胶囊浅底色（遵循域 A 明暗宿主反色规范）
+    static func cacheBackground(for tone: CacheHitTone, isDarkBackdrop: Bool) -> Color {
+        switch tone {
+        case .healthy:
+            return SemanticTokens.successTintSpec.color(isDark: isDarkBackdrop)
+        case .warning:
+            return SemanticTokens.warningTintSpec.color(isDark: isDarkBackdrop)
+        case .critical:
+            return SemanticTokens.dangerTintSpec.color(isDark: isDarkBackdrop)
+        case .neutral:
+            return isDarkBackdrop
+                ? SemanticTokens.bgSubtleSpec.dark.color.opacity(0.78)
+                : Color.black.opacity(0.055)
+        }
+    }
 }

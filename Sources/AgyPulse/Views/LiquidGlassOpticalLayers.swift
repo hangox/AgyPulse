@@ -29,6 +29,8 @@ struct PanelInnerThicknessRim: View {
             )
             .blur(radius: 2.2)
             .opacity(rimOpacity)
+            // 静态模糊内壁单独缓存为离屏纹理，避免内部 ScrollView 每帧拖动重复触发高斯模糊合成
+            .drawingGroup(opaque: false)
             .allowsHitTesting(false)
     }
 
@@ -146,6 +148,8 @@ struct PanelFresnelRimOverlay: View {
                 )
                 .blur(radius: 1.0)
         }
+        // 静态 Fresnel 折射边独立光栅化缓存，不跟随滚动每帧重算
+        .drawingGroup(opaque: false)
     }
 }
 
@@ -176,6 +180,8 @@ struct PanelExternalCutoutShadowLayer: View {
                     )
                     .fill(style: FillStyle(eoFill: true))
                 }
+                // 缓存包含 bleed 外扩区域的挖空外部阴影，防止滚动期间反复跑 radius=18 高斯模糊与 Even-Odd 遮罩
+                .drawingGroup(opaque: false)
                 .position(x: width / 2.0, y: height / 2.0)
         }
         .allowsHitTesting(false)

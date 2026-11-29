@@ -36,6 +36,7 @@ public final class ComposerStatusBarController {
     public var onOpenCustomConfig: (() -> Void)?
     public var onCopyAIPrompt: (() -> Void)?
     public var onAvailableWidthChanged: ((CGFloat) -> Void)?
+    public var onComposerFrameChanged: ((CGRect?) -> Void)?
     public var onSplitGapChanged: ((ComposerStatusBarSplitGap?) -> Void)?
     public var splitWingWidthsProvider: ((CGFloat, ComposerStatusBarSplitGap) -> (left: CGFloat, right: CGFloat))?
     public var onHostWindowRefreshRequested: (() -> Void)?
@@ -56,6 +57,7 @@ public final class ComposerStatusBarController {
 
     var currentLayout: ComposerStatusBarLayout?
     var lastComposerFrameCocoa: CGRect?
+    var lastReportedComposerFrameCocoa: CGRect?
     var lastSampledBarScreenFrame: CGRect?
     var stableHostFrameCocoa: CGRect?
     var lastReportedAvailableWidth: CGFloat = 0
@@ -279,13 +281,9 @@ extension ComposerStatusBarController {
         }
 
         guard let liveHostFrame = evaluateMotionGate(
-            hostWindowID: hostWindowID,
-            fallbackHostFrame: fallbackHostFrame,
-            hostFrameOverride: hostFrameOverride,
-            forceFadeReveal: forceFadeReveal
-        ) else {
-            return
-        }
+            hostWindowID: hostWindowID, fallbackHostFrame: fallbackHostFrame,
+            hostFrameOverride: hostFrameOverride, forceFadeReveal: forceFadeReveal
+        ) else { return }
 
         applyResolvedComposerLayout(
             resolveComposerLayout(hostWindowID: hostWindowID, liveHostFrame: liveHostFrame, forceRebind: forceRebind),
@@ -305,6 +303,7 @@ extension ComposerStatusBarController {
                 boostHotTracking(duration: Self.composerChangeBoostSec)
             }
             lastComposerFrameCocoa = composerFrame
+            reportComposerFrameIfChanged(composerFrame)
             let wasPopupHidden = isHiddenByPopup
             isHiddenByPopup = false
             syncPanelPresentationMode(
@@ -322,6 +321,7 @@ extension ComposerStatusBarController {
         case .unavailable:
             isHiddenByPopup = false
             pendingRevealWithFade = false
+            reportComposerFrameIfChanged(nil)
             hidePanelKeepingState()
         }
     }
@@ -379,9 +379,7 @@ extension ComposerStatusBarController {
         }
 
         let action = ComposerStatusBarMotionPolicy.decide(
-            isHostFrameChanged: hostFrameChanged,
-            isInHostTransition: isHostWindowTransitioning,
-            isHostSettledReveal: forceFadeReveal
+            isHostFrameChanged: hostFrameChanged, isInHostTransition: isHostWindowTransitioning, isHostSettledReveal: forceFadeReveal
         )
         switch action {
         case .hideDuringHostTransition:

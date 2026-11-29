@@ -31,6 +31,12 @@ extension FloatingPanelController {
     }
 
     func applyWindowFollowUpdate(hostFrame: CGRect, forceCommitDeferred: Bool) {
+        if panel.isVisible, !isHostWindowTransitioning, !hasDeferredHostFrame, !followAnimator.isAnimating,
+           let displayed = displayedHostFrame, currentLayout?.expandDirection == anchorPosition.preferredExpandDirection,
+           abs(displayed.minX - hostFrame.minX) <= 0.5, abs(displayed.minY - hostFrame.minY) <= 0.5,
+           abs(displayed.width - hostFrame.width) <= 0.5, abs(displayed.height - hostFrame.height) <= 0.5 {
+            return
+        }
         let decision = WindowFollowPolicy.decide(
             isPanelVisible: panel.isVisible,
             isDraggingAnchor: isPointerPressedOnAnchor || stateMachine.isDragging || isResizingHud,
@@ -84,7 +90,8 @@ extension FloatingPanelController {
         schedulePostMouseUpRecheck()
     }
 
-    func resetTrackingStateAndHidePanel() {
+    func resetTrackingStateAndHidePanel(reason: String = "unknown") {
+        AgyPulseLog.logPanelHidden(reason: reason, wasVisible: panel.isVisible, hostWindowID: trackedHostWindowID)
         followAnimator.stop()
         clearHostTransitionState(advanceGeneration: true)
         windowFollowDebounceTask?.cancel()
@@ -102,7 +109,7 @@ extension FloatingPanelController {
         lastDragScreenDelta = .zero
         isPointerPressedOnAnchor = false
         isPointerInsideInteractiveZone = false
-        isResizingHud = false
+        pointerOcclusionCache.reset(); isResizingHud = false
         syncPointerActiveState()
     }
 
@@ -260,6 +267,7 @@ private extension FloatingPanelController {
         hoverExitTask?.cancel()
 
         isHostWindowTransitioning = true
+        AgyPulseLog.logPanelTransitionFadeOut(winID: trackedHostWindowID, isVisible: panel.isVisible, displacementFrame: latestHostFrame)
         hostTransitionGeneration &+= 1
         let generation = hostTransitionGeneration
 
@@ -315,6 +323,7 @@ private extension FloatingPanelController {
     }
 
     func revealAndAnimateAfterHostTransition(in hostFrame: CGRect) {
+        AgyPulseLog.logPanelTransitionReveal(winID: trackedHostWindowID, targetHostFrame: hostFrame)
         let (solved, targetScreen) = solveDockLayout(for: hostFrame)
         applySolvedDockLayout(solved)
 
@@ -323,19 +332,13 @@ private extension FloatingPanelController {
             x: targetOrigin.x + solved.anchorFrameInPanel.midX,
             y: targetOrigin.y + solved.anchorFrameInPanel.midY
         )
-        let plan = WindowFollowEntryPlanner.planEntry(
-            WindowFollowEntryInput(
-                anchorCorner: anchorPosition.corner,
-                previousEnvelopeOrigin: preTransitionEnvelopeOrigin,
-                previousAnchorCenter: preTransitionAnchorCenter,
-                previousScreenFrame: preTransitionScreenFrame,
-                targetEnvelopeOrigin: targetOrigin,
-                targetAnchorCenter: targetAnchorCenter,
-                targetHostFrame: hostFrame,
-                targetScreenFrame: targetScreen?.frame,
-                reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            )
-        )
+        let plan = WindowFollowEntryPlanner.planEntry(WindowFollowEntryInput(
+            anchorCorner: anchorPosition.corner, previousEnvelopeOrigin: preTransitionEnvelopeOrigin,
+            previousAnchorCenter: preTransitionAnchorCenter, previousScreenFrame: preTransitionScreenFrame,
+            targetEnvelopeOrigin: targetOrigin, targetAnchorCenter: targetAnchorCenter,
+            targetHostFrame: hostFrame, targetScreenFrame: targetScreen?.frame,
+            reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        ))
 
         clearHostTransitionState(advanceGeneration: true)
         hoverDelayTask?.cancel()
@@ -364,10 +367,8 @@ private extension FloatingPanelController {
         orderPanelForCurrentMode()
         syncPointerActiveState()
 
-        let distance = hypot(
-            plan.targetEnvelopeOrigin.x - plan.startEnvelopeOrigin.x,
-            plan.targetEnvelopeOrigin.y - plan.startEnvelopeOrigin.y
-        )
+        let distance = hypot(plan.targetEnvelopeOrigin.x - plan.startEnvelopeOrigin.x,
+                             plan.targetEnvelopeOrigin.y - plan.startEnvelopeOrigin.y)
         if distance > 0.5 {
             followAnimator.animate(from: plan.startEnvelopeOrigin, to: plan.targetEnvelopeOrigin)
         } else {
@@ -392,9 +393,7 @@ private extension FloatingPanelController {
 
     func hasSignificantEnvelopeDisplacement(for hostFrame: CGRect) -> Bool {
         let candidate = solveDockLayout(for: hostFrame).layout.panelEnvelopeFrame.origin
-        let referenceOrigin = followAnimator.isAnimating
-            ? (currentLayout?.panelEnvelopeFrame.origin ?? panel.frame.origin)
-            : panel.frame.origin
-        return hypot(candidate.x - referenceOrigin.x, candidate.y - referenceOrigin.y) > 0.5
+        let ref = currentLayout?.panelEnvelopeFrame.origin ?? panel.frame.origin
+        return hypot(candidate.x - ref.x, candidate.y - ref.y) > 0.5
     }
 }

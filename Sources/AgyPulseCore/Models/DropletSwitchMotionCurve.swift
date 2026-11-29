@@ -53,6 +53,8 @@ public enum DropletSwitchMotionCurve {
     /// 各切换风格对应的完整动画总时长（秒）
     public static func totalDuration(for style: SessionSwitchAnimationStyle) -> Double {
         switch style {
+        case .none:
+            return 0.0
         case .dialSnap:
             return 0.48
         case .liquidRipple:
@@ -73,6 +75,8 @@ public enum DropletSwitchMotionCurve {
         }
 
         switch style {
+        case .none:
+            return .identity
         case .dialSnap:
             return evaluateDialSnap(elapsedSec: elapsedSec)
         case .liquidRipple:

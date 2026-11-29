@@ -69,8 +69,11 @@ extension OverlayViewModel {
         let wasActive = trackedWindow.isAntigravityActive
         let prevTitle = trackedWindow.windowTitle
         let prevRoute = trackedWindow.hostRouteSignal
+        let prevWindowID = trackedWindow.hostWindowID
+        let prevHostFrame = trackedWindow.hostFrameCocoa
 
         trackedWindow = nextTracked
+        handleHostWindowGeometryChangeForTaskHint(prevWindowID: prevWindowID, prevHostFrame: prevHostFrame)
         panelController?.applyTrackedWindowState(nextTracked)
         syncComposerStatusBarState()
 
@@ -286,6 +289,57 @@ public extension OverlayViewModel {
                 self.stepLimit = prevLimit
                 self.lastLoadMoreFailureUptime = ProcessInfo.processInfo.systemUptime
             }
+        }
+    }
+
+    /// 将高频跳变的 liveActivity.elapsedSec 与各卡片切片隔离，仅在实质内容变更时刷新对应可观测属性
+    func syncDerivedHudSlices() {
+        let stats = snapshot.stats
+        let needsTimelineRebuild = lastTimelineSyncStats.map { prev in
+            prev.steps != stats.steps
+                || prev.modelsUsed != stats.modelsUsed
+                || prev.orchestrator != stats.orchestrator
+                || prev.hasMoreSteps != stats.hasMoreSteps
+                || prev.cappedByMaxLimit != stats.cappedByMaxLimit
+                || prev.totalSteps != stats.totalSteps
+        } ?? true
+
+        if needsTimelineRebuild {
+            lastTimelineSyncStats = stats
+            let nextTimeline = TimelineRenderState.build(from: stats)
+            if timelineRenderState != nextTimeline {
+                timelineRenderState = nextTimeline
+            }
+        }
+
+        let cap = MiniDotRingEvaluator.contextCapTokens(
+            for: stats.activeModel,
+            mode: dropletPreferences.contextCapMode
+        )
+        let rawRatio: Double = (stats.totalSteps > 0 && cap > 0)
+            ? Double(stats.summary.latestContextTokens) / Double(cap)
+            : 0.0
+        let contextRatio = min(max(rawRatio, 0.0), 1.0)
+        let contextSeverity: ContextRingSeverity = contextRatio >= 0.85
+            ? .critical
+            : (contextRatio >= 0.70 ? .elevated : .normal)
+
+        let nextHero = HUDHeroRenderSlice.build(
+            from: stats,
+            contextRatio: contextRatio,
+            contextSeverity: contextSeverity
+        )
+        if hudHeroSlice != nextHero {
+            hudHeroSlice = nextHero
+        }
+
+        let nextTrend = HUDTrendRenderSlice.build(from: stats)
+        if hudTrendSlice != nextTrend {
+            hudTrendSlice = nextTrend
+        }
+
+        if hudQuotas != snapshot.quotas {
+            hudQuotas = snapshot.quotas
         }
     }
 }

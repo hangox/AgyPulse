@@ -1,0 +1,329 @@
+import Foundation
+
+/// 时间轴单步明细的预计算渲染条目（将字符串格式化、模型短标签防碰撞与交接分割线前移至数据层一次性计算）
+public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
+    public var id: Int { stepIdx }
+
+    public let stepIdx: Int
+    public let primaryKind: ToolActionKind
+    public let primaryBadge: String
+    public let primaryText: String
+    public let extraActionCount: Int
+    public let copyPayload: String?
+    public let copyButtonLabel: String?
+    public let rateText: String
+    public let isStreamRate: Bool
+    public let outputTokens: Int
+    public let contextText: String
+    public let compactTimeText: String
+    public let fullTimeText: String
+    public let orchestratorPhase: OrchestratorPhase?
+    public let modelBadgeText: String?
+    public let modelTooltip: String
+    public let transitionAfter: TimelineTransitionDisplay?
+    public let isPrefetchTrigger: Bool
+
+    public init(
+        stepIdx: Int,
+        primaryKind: ToolActionKind,
+        primaryBadge: String,
+        primaryText: String,
+        extraActionCount: Int,
+        copyPayload: String?,
+        copyButtonLabel: String?,
+        rateText: String,
+        isStreamRate: Bool,
+        outputTokens: Int,
+        contextText: String,
+        compactTimeText: String,
+        fullTimeText: String,
+        orchestratorPhase: OrchestratorPhase?,
+        modelBadgeText: String?,
+        modelTooltip: String,
+        transitionAfter: TimelineTransitionDisplay?,
+        isPrefetchTrigger: Bool
+    ) {
+        self.stepIdx = stepIdx
+        self.primaryKind = primaryKind
+        self.primaryBadge = primaryBadge
+        self.primaryText = primaryText
+        self.extraActionCount = extraActionCount
+        self.copyPayload = copyPayload
+        self.copyButtonLabel = copyButtonLabel
+        self.rateText = rateText
+        self.isStreamRate = isStreamRate
+        self.outputTokens = outputTokens
+        self.contextText = contextText
+        self.compactTimeText = compactTimeText
+        self.fullTimeText = fullTimeText
+        self.orchestratorPhase = orchestratorPhase
+        self.modelBadgeText = modelBadgeText
+        self.modelTooltip = modelTooltip
+        self.transitionAfter = transitionAfter
+        self.isPrefetchTrigger = isPrefetchTrigger
+    }
+
+    /// 根据原始步骤快照构建单条预计算时间轴渲染模型
+    public static func build(
+        step: StepMetrics,
+        showModelTag: Bool,
+        allModelsUsed: [String],
+        transitionAfter: TimelineTransitionDisplay? = nil,
+        isPrefetchTrigger: Bool = false
+    ) -> TimelineRenderItem {
+        let primary = step.actions.first ?? ToolAction(
+            kind: .think,
+            badge: "推理",
+            text: "思考与规划",
+            detail: step.thinkingPreview
+        )
+        let copyable = step.actions.first { $0.copyPayload?.isEmpty == false }
+        let totalActions = step.actions.reduce(0) { $0 + max(1, $1.count) }
+        let extraCount = max(0, totalActions - 1)
+        let rateText = step.streamTps.map { String(format: "%.1f tok/s", $0) }
+            ?? String(format: "%.1f tok/s", step.e2eTps)
+        let contextText = TelemetryCopyFormatter.formatCompactTokens(step.contextTokens)
+        let compactTimeText = String(format: "%.1fs (首 %.1fs)", step.totalSec, step.ttftSec)
+        let fullTimeText = String(format: "耗时 %.1fs (TTFT %.1fs)", step.totalSec, step.ttftSec)
+
+        let modelBadgeText: String?
+        if showModelTag {
+            let modelTag = TelemetryCopyFormatter.stepModelTag(step.modelLabel, in: allModelsUsed)
+            let prefix = phasePrefix(for: step.orchestratorPhase)
+            modelBadgeText = prefix.map { "\($0) \(modelTag)" } ?? modelTag
+        } else {
+            modelBadgeText = nil
+        }
+
+        return TimelineRenderItem(
+            stepIdx: step.idx,
+            primaryKind: primary.kind,
+            primaryBadge: primary.badge,
+            primaryText: primary.text,
+            extraActionCount: extraCount,
+            copyPayload: copyable?.copyPayload,
+            copyButtonLabel: copyable.map { TelemetryCopyFormatter.copyButtonLabel(for: $0) },
+            rateText: rateText,
+            isStreamRate: step.streamTps != nil,
+            outputTokens: step.outputTokens,
+            contextText: contextText,
+            compactTimeText: compactTimeText,
+            fullTimeText: fullTimeText,
+            orchestratorPhase: step.orchestratorPhase,
+            modelBadgeText: modelBadgeText,
+            modelTooltip: TelemetryCopyFormatter.stepModelTooltip(for: step),
+            transitionAfter: transitionAfter,
+            isPrefetchTrigger: isPrefetchTrigger
+        )
+    }
+
+    private static func phasePrefix(for phase: OrchestratorPhase?) -> String? {
+        switch phase {
+        case .planning:
+            return "规"
+        case .executing:
+            return "执"
+        case nil:
+            return nil
+        }
+    }
+}
+
+/// 时间轴底部分页哨兵所需轻量状态（避免加载开关或其它无关字段变化牵连列表重绘）
+public struct TimelinePaginationState: Equatable, Sendable {
+    public let loadedCount: Int
+    public let totalSteps: Int
+    public let hasMoreSteps: Bool
+    public let cappedByMaxLimit: Bool
+
+    public static let empty = TimelinePaginationState(
+        loadedCount: 0,
+        totalSteps: 0,
+        hasMoreSteps: false,
+        cappedByMaxLimit: false
+    )
+
+    public init(
+        loadedCount: Int,
+        totalSteps: Int,
+        hasMoreSteps: Bool,
+        cappedByMaxLimit: Bool
+    ) {
+        self.loadedCount = loadedCount
+        self.totalSteps = totalSteps
+        self.hasMoreSteps = hasMoreSteps
+        self.cappedByMaxLimit = cappedByMaxLimit
+    }
+}
+
+/// 时间轴整段预计算渲染状态（与 0.7s 活跃态计时跳动完全解耦）
+public struct TimelineRenderState: Equatable, Sendable {
+    public let items: [TimelineRenderItem]
+    public let showModelTag: Bool
+    public let subtitleText: String
+    public let pagination: TimelinePaginationState
+
+    public static let empty = TimelineRenderState(
+        items: [],
+        showModelTag: false,
+        subtitleText: "共 0 步",
+        pagination: .empty
+    )
+
+    public init(
+        items: [TimelineRenderItem],
+        showModelTag: Bool,
+        subtitleText: String,
+        pagination: TimelinePaginationState
+    ) {
+        self.items = items
+        self.showModelTag = showModelTag
+        self.subtitleText = subtitleText
+        self.pagination = pagination
+    }
+
+    /// 根据会话统计快照一次性构建倒序时间轴、阶段交接分隔条与预加载哨兵标记
+    public static func build(from stats: ConversationStatsSnapshot) -> TimelineRenderState {
+        let reversedSteps = Array(stats.steps.reversed())
+        let showModelTag = stats.modelsUsed.count > 1 || stats.orchestrator != nil
+        let prefetchIdx = TimelinePaginationPlanner.prefetchTriggerStepIdx(
+            inReversedSteps: reversedSteps,
+            hasMoreSteps: stats.hasMoreSteps
+        )
+
+        var items: [TimelineRenderItem] = []
+        items.reserveCapacity(reversedSteps.count)
+        for (index, step) in reversedSteps.enumerated() {
+            let transitionAfter: TimelineTransitionDisplay?
+            if index + 1 < reversedSteps.count {
+                transitionAfter = TimelineTransitionEvaluator.transition(
+                    from: reversedSteps[index + 1],
+                    to: step,
+                    allModelsUsed: stats.modelsUsed
+                )
+            } else {
+                transitionAfter = nil
+            }
+            items.append(
+                TimelineRenderItem.build(
+                    step: step,
+                    showModelTag: showModelTag,
+                    allModelsUsed: stats.modelsUsed,
+                    transitionAfter: transitionAfter,
+                    isPrefetchTrigger: prefetchIdx == step.idx
+                )
+            )
+        }
+
+        let pagination = TimelinePaginationState(
+            loadedCount: stats.steps.count,
+            totalSteps: stats.totalSteps,
+            hasMoreSteps: stats.hasMoreSteps,
+            cappedByMaxLimit: stats.cappedByMaxLimit
+        )
+        return TimelineRenderState(
+            items: items,
+            showModelTag: showModelTag,
+            subtitleText: buildSubtitleText(from: stats),
+            pagination: pagination
+        )
+    }
+
+    private static func buildSubtitleText(from stats: ConversationStatsSnapshot) -> String {
+        let countDesc = stats.totalSteps > stats.steps.count
+            ? "最近 \(stats.steps.count)/\(stats.totalSteps) 步"
+            : "共 \(stats.totalSteps) 步"
+        if stats.modelsUsed.count > 1 {
+            if stats.orchestrator != nil {
+                let modelDesc = stats.modelsUsed.count == 2 ? "编排双模型" : "编排 \(stats.modelsUsed.count) 模型"
+                return "\(modelDesc) · \(countDesc)"
+            }
+            return "切换 \(stats.modelsUsed.count) 模型 · \(countDesc)"
+        }
+        if stats.orchestrator != nil {
+            return "编排模式 · \(countDesc)"
+        }
+        return countDesc
+    }
+}
+
+/// Hero 主指标卡专用轻量切片（剔除 elapsedSec 等高频字段，避免每 0.7s 牵连重绘）
+public struct HUDHeroRenderSlice: Equatable, Sendable {
+    public let totalSteps: Int
+    public let summary: ConversationSummaryMetrics
+    public let latestStreamSec: Double?
+    public let latestBadgeText: String?
+    public let latestBadgePhase: OrchestratorPhase?
+    public let latestBadgeUsesModelColor: Bool
+    public let latestBadgeTooltip: String?
+    public let activityState: LiveActivityState
+    public let cacheDisplay: CacheHitDisplayModel
+    public let contextRatio: Double
+    public let contextSeverity: ContextRingSeverity
+
+    public static let empty = build(from: .empty(), contextRatio: 0, contextSeverity: .normal)
+
+    /// 按会话统计与水滴上下文进度构建 Hero 卡片独立渲染切片
+    public static func build(
+        from stats: ConversationStatsSnapshot,
+        contextRatio: Double,
+        contextSeverity: ContextRingSeverity
+    ) -> HUDHeroRenderSlice {
+        let latest = stats.steps.last
+        let showStepModel = stats.orchestrator != nil || stats.modelsUsed.count > 1
+        var badgeText: String?
+        var badgePhase: OrchestratorPhase?
+        var usesModelColor = false
+        var badgeTooltip: String?
+
+        if let latest {
+            let modelTag = TelemetryCopyFormatter.stepModelTag(latest.modelLabel, in: stats.modelsUsed)
+            let shouldAppendModel = showStepModel && !modelTag.isEmpty && modelTag != "-" && modelTag != "Unknown"
+            badgeText = shouldAppendModel ? "#\(latest.idx) · \(modelTag)" : "#\(latest.idx)"
+            badgePhase = latest.orchestratorPhase
+            usesModelColor = shouldAppendModel
+            badgeTooltip = TelemetryCopyFormatter.stepModelTooltip(for: latest)
+        }
+
+        return HUDHeroRenderSlice(
+            totalSteps: stats.totalSteps,
+            summary: stats.summary,
+            latestStreamSec: latest?.streamSec,
+            latestBadgeText: badgeText,
+            latestBadgePhase: badgePhase,
+            latestBadgeUsesModelColor: usesModelColor,
+            latestBadgeTooltip: badgeTooltip,
+            activityState: stats.liveActivity.state,
+            cacheDisplay: CacheHitEvaluator.evaluate(stats: stats),
+            contextRatio: contextRatio,
+            contextSeverity: contextSeverity
+        )
+    }
+}
+
+/// 速率趋势图卡片专用轻量切片（仅随趋势样本与模型变化更新）
+public struct HUDTrendRenderSlice: Equatable, Sendable {
+    public let trendSteps: [StepMetrics]
+    public let modelsUsed: [String]
+    public let isOrchestrator: Bool
+
+    public static let empty = HUDTrendRenderSlice(trendSteps: [], modelsUsed: [], isOrchestrator: false)
+
+    public init(
+        trendSteps: [StepMetrics],
+        modelsUsed: [String],
+        isOrchestrator: Bool
+    ) {
+        self.trendSteps = trendSteps
+        self.modelsUsed = modelsUsed
+        self.isOrchestrator = isOrchestrator
+    }
+
+    public static func build(from stats: ConversationStatsSnapshot) -> HUDTrendRenderSlice {
+        HUDTrendRenderSlice(
+            trendSteps: stats.trendSteps,
+            modelsUsed: stats.modelsUsed,
+            isOrchestrator: stats.orchestrator != nil
+        )
+    }
+}

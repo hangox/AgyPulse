@@ -308,6 +308,11 @@ extension DropletAndRingMetricsTests {
     func testSwitchMotionCurveContinuityAndBoundsAcrossAllStyles() {
         for style in SessionSwitchAnimationStyle.allCases {
             let duration = DropletSwitchMotionCurve.totalDuration(for: style)
+            if style == .none {
+                XCTAssertEqual(duration, 0.0, accuracy: 0.0001)
+                XCTAssertEqual(DropletSwitchMotionCurve.evaluate(style: style, elapsedSec: 0), .identity)
+                continue
+            }
             XCTAssertGreaterThan(duration, 0.4)
             XCTAssertEqual(DropletSwitchMotionCurve.evaluate(style: style, elapsedSec: -0.01), .identity)
             XCTAssertEqual(DropletSwitchMotionCurve.evaluate(style: style, elapsedSec: duration), .identity)
@@ -357,24 +362,15 @@ extension DropletAndRingMetricsTests {
 
     func testSamplePixelSizePreservesWideStatusBarAspectRatio() {
         let droplet = BackdropContrastEvaluator.samplePixelSize(forAspectSize: CGSize(width: 42, height: 42))
-        XCTAssertEqual(droplet.width, 8)
-        XCTAssertEqual(droplet.height, 8)
-
+        XCTAssertTrue(droplet.width == 8 && droplet.height == 8)
         let wide = BackdropContrastEvaluator.samplePixelSize(forAspectSize: CGSize(width: 760, height: 28))
-        XCTAssertEqual(wide.width, 217)
-        XCTAssertEqual(wide.height, 8)
-
+        XCTAssertTrue(wide.width == 217 && wide.height == 8)
         let extremeWide = BackdropContrastEvaluator.samplePixelSize(forAspectSize: CGSize(width: 5000, height: 10))
-        XCTAssertEqual(extremeWide.width, 256)
-        XCTAssertEqual(extremeWide.height, 8)
-
+        XCTAssertTrue(extremeWide.width == 256 && extremeWide.height == 8)
         let tall = BackdropContrastEvaluator.samplePixelSize(forAspectSize: CGSize(width: 28, height: 280))
-        XCTAssertEqual(tall.width, 8)
-        XCTAssertEqual(tall.height, 80)
-
+        XCTAssertTrue(tall.width == 8 && tall.height == 80)
         let invalid = BackdropContrastEvaluator.samplePixelSize(forAspectSize: .zero)
-        XCTAssertEqual(invalid.width, 8)
-        XCTAssertEqual(invalid.height, 8)
+        XCTAssertTrue(invalid.width == 8 && invalid.height == 8)
     }
 
     func testSplitBackdropResolutionForMixedLightComposerAndDarkDroplet() {

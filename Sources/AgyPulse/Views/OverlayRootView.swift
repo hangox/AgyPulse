@@ -22,6 +22,17 @@ private struct InteractiveHitZonesPreferenceKey: PreferenceKey {
     }
 }
 
+/// 上报水滴头顶浮层卡片在 OverlayRoot 坐标系中的实时矩形（用于窄屏鼠标靠近自动淡出避让）
+private struct TaskHintFramePreferenceKey: PreferenceKey {
+    static let defaultValue: CGRect? = nil
+
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+        if let next = nextValue() {
+            value = next
+        }
+    }
+}
+
 private extension View {
     /// 采集当前视图在 `"OverlayRoot"` 坐标系（左上角原点）下的矩形并上报给穿透层
     func reportInteractiveHitZone(role: MeasuredHitZone.Role) -> some View {
@@ -89,6 +100,12 @@ public struct OverlayRootView: View {
                 containerHeight: envelopeSize.height
             )
         }
+        .onPreferenceChange(TaskHintFramePreferenceKey.self) { taskHintRect in
+            viewModel.updateMeasuredTaskHintSwiftUIRect(
+                taskHintRect,
+                containerHeight: envelopeSize.height
+            )
+        }
     }
 
     @ViewBuilder
@@ -133,7 +150,17 @@ public struct OverlayRootView: View {
 
             DropletTaskHintPillView(
                 hint: hint,
-                isDarkBackdrop: viewModel.resolvedDarkBackdrop
+                isDarkBackdrop: viewModel.resolvedDarkBackdrop,
+                layoutSpec: viewModel.taskHintLayoutSpec,
+                isGhosted: viewModel.shouldGhostTaskHint
+            )
+            .background(
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: TaskHintFramePreferenceKey.self,
+                        value: proxy.frame(in: .named(OverlayRootView.coordinateSpaceName))
+                    )
+                }
             )
             .padding(.leading, anchorTrailing ? 0 : bleed)
             .padding(.trailing, anchorTrailing ? bleed : 0)

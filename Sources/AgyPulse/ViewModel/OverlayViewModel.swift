@@ -13,7 +13,15 @@ public final class OverlayViewModel {
     public static let toastDismissNs: UInt64 = 1_600_000_000
     public static let pageStepIncrement: Int = 40
 
-    public internal(set) var snapshot: TelemetrySnapshot
+    public internal(set) var snapshot: TelemetrySnapshot {
+        didSet {
+            syncDerivedHudSlices()
+        }
+    }
+    public internal(set) var timelineRenderState: TimelineRenderState = .empty
+    public internal(set) var hudHeroSlice: HUDHeroRenderSlice = .empty
+    public internal(set) var hudTrendSlice: HUDTrendRenderSlice = .empty
+    public internal(set) var hudQuotas: [QuotaBucket] = []
     public private(set) var stateMachine: OverlayStateMachine
     public internal(set) var anchorPosition: DockAnchorPosition
     public internal(set) var trackedWindow: TrackedWindowState = .initial
@@ -21,7 +29,11 @@ public final class OverlayViewModel {
     public internal(set) var stepLimit: Int = ConversationSQLiteReader.defaultStepLimit
     public internal(set) var isLoadingMoreSteps: Bool = false
     public private(set) var isManuallyHidden: Bool = false
-    public internal(set) var dropletPreferences: DropletDisplayPreferences
+    public internal(set) var dropletPreferences: DropletDisplayPreferences {
+        didSet {
+            syncDerivedHudSlices()
+        }
+    }
     public internal(set) var recapPreferences: SessionRecapPreferences
     public internal(set) var recapOpenAIAPIKey: String
     public internal(set) var recapCachedCount: Int
@@ -41,6 +53,10 @@ public final class OverlayViewModel {
     public internal(set) var sessionSwitchToken: Int = 0
     /// 输入框顶部状态条当前可用逻辑宽度（驱动响应式分段裁剪）
     public internal(set) var composerStatusBarAvailableWidth: CGFloat = 756
+    public internal(set) var composerFrameCocoa: CGRect?
+    public internal(set) var isPointerNearTaskHint: Bool = false
+    /// 经同窗口稳态缓存与 120ms 防抖后的水滴头顶浮层卡片布局规格
+    public internal(set) var settledTaskHintLayoutSpec: DropletTaskHintLayoutSpec = .defaultFull
     /// 输入框顶部状态条遇底部居中圆球时激活的透明裂口区间（nil 表示完整单条态）
     public internal(set) var composerStatusBarSplitGap: ComposerStatusBarSplitGap?
     public internal(set) var composerStatusBarState: ComposerStatusBarViewState = .initial
@@ -65,6 +81,8 @@ public final class OverlayViewModel {
     @ObservationIgnored private var toastDismissTask: Task<Void, Never>?
     @ObservationIgnored var taskHintFeed = DropletTaskHintFeedCoordinator()
     @ObservationIgnored var taskHintWakeTask: Task<Void, Never>?
+    @ObservationIgnored var taskHintLayoutDebounceTask: Task<Void, Never>?
+    @ObservationIgnored var composerFrameWindowID: Int?
     @ObservationIgnored var recapGenerationTask: Task<Void, Never>?
     @ObservationIgnored var recapIdlePregenTask: Task<Void, Never>?
     @ObservationIgnored var failedRecapAttemptByKey: [String: Date] = [:]
@@ -81,6 +99,7 @@ public final class OverlayViewModel {
     @ObservationIgnored public var onMenuBarIconNameChanged: ((String) -> Void)?
     @ObservationIgnored var lastNotifiedMenuBarIconName: String?
     @ObservationIgnored var lastStatusBarDisplayRefreshUptime: TimeInterval = 0
+    @ObservationIgnored var lastTimelineSyncStats: ConversationStatsSnapshot?
 
     public init(
         telemetryService: TelemetryService = TelemetryService(),
@@ -131,6 +150,7 @@ public final class OverlayViewModel {
             quotas: [],
             timestampMs: 0
         )
+        syncDerivedHudSlices()
     }
 
     /// 3D 透明水滴 MiniDot 当前计算出的发丝弧占比与球心读数
@@ -195,6 +215,10 @@ public final class OverlayViewModel {
         controller.onHoveredResizeZoneChanged = { [weak self] zone in
             self?.hoveredResizeZone = zone
         }
+        controller.onPointerNearTaskHintChanged = { [weak self] isNear in
+            guard let self, self.isPointerNearTaskHint != isNear else { return }
+            self.isPointerNearTaskHint = isNear
+        }
         return controller
     }
 
@@ -206,6 +230,7 @@ public final class OverlayViewModel {
         telemetryService.setBackgroundQuotaRefreshedHandler(nil)
         toastDismissTask?.cancel()
         taskHintWakeTask?.cancel()
+        taskHintLayoutDebounceTask?.cancel()
         recapGenerationTask?.cancel()
         recapIdlePregenTask?.cancel()
         recapModelFetchTasks.cancelAll()
@@ -349,6 +374,7 @@ private extension OverlayViewModel {
         let prevPhase = stateMachine.phase
         if anchorPosition != nextAnchor {
             anchorPosition = nextAnchor
+            scheduleTaskHintLayoutRefresh(immediate: false)
         }
         guard stateMachine != nextState else { return }
         if nextState.isDragging {

@@ -1,17 +1,34 @@
 import AgyPulseCore
 import SwiftUI
 
-/// 时间轴单步明细行组件：通透玻璃悬停高亮、展开等宽命令/路径预览与一键写入剪贴板反馈
-public struct TimelineRowView: View {
-    public let step: StepMetrics
+/// 时间轴单步明细行组件：直接消费预计算渲染条目，滚动期间屏蔽 Hover 动画风暴，稳态悬停零重排叠出复制按钮
+public struct TimelineRowView: View, Equatable {
+    public let item: TimelineRenderItem
     public let showModelTag: Bool
-    public let allModelsUsed: [String]
     public let isDarkBackdrop: Bool
+    public let scrollHoverCoordinator: TimelineScrollHoverCoordinator?
     public let onCopyPayload: (String) -> Void
 
     @State private var isHovered = false
+    @State private var isExpanded = false
     @State private var didJustCopy = false
+    @State private var copyResetTask: Task<Void, Never>?
 
+    public init(
+        item: TimelineRenderItem,
+        showModelTag: Bool,
+        isDarkBackdrop: Bool = false,
+        scrollHoverCoordinator: TimelineScrollHoverCoordinator? = nil,
+        onCopyPayload: @escaping (String) -> Void
+    ) {
+        self.item = item
+        self.showModelTag = showModelTag
+        self.isDarkBackdrop = isDarkBackdrop
+        self.scrollHoverCoordinator = scrollHoverCoordinator
+        self.onCopyPayload = onCopyPayload
+    }
+
+    /// 兼容原始 StepMetrics 入参的便捷构造器（供独立预览或单组件调试使用）
     public init(
         step: StepMetrics,
         showModelTag: Bool,
@@ -19,25 +36,34 @@ public struct TimelineRowView: View {
         isDarkBackdrop: Bool = false,
         onCopyPayload: @escaping (String) -> Void
     ) {
-        self.step = step
+        self.item = TimelineRenderItem.build(
+            step: step,
+            showModelTag: showModelTag,
+            allModelsUsed: allModelsUsed
+        )
         self.showModelTag = showModelTag
-        self.allModelsUsed = allModelsUsed
         self.isDarkBackdrop = isDarkBackdrop
+        self.scrollHoverCoordinator = nil
         self.onCopyPayload = onCopyPayload
     }
 
+    nonisolated public static func == (lhs: TimelineRowView, rhs: TimelineRowView) -> Bool {
+        lhs.item == rhs.item
+            && lhs.showModelTag == rhs.showModelTag
+            && lhs.isDarkBackdrop == rhs.isDarkBackdrop
+    }
+
     public var body: some View {
-        let primary = primaryAction
-        let copyPayload = copyableAction?.copyPayload
+        let hasExpandableDetail = item.copyPayload.map { !$0.isEmpty } ?? false
         let hoverFill = isDarkBackdrop
             ? SemanticTokens.bgSubtleSpec.dark.color.opacity(0.72)
             : Color.white.opacity(0.32)
 
         VStack(alignment: .leading, spacing: SemanticTokens.space4) {
-            topMainRow(primary: primary, copyPayload: copyPayload)
+            topMainRow
             subMetadataRow
 
-            if isHovered, let copyPayload, !copyPayload.isEmpty {
+            if isExpanded, let copyPayload = item.copyPayload, !copyPayload.isEmpty {
                 codePreviewBox(copyPayload)
             }
         }
@@ -45,12 +71,34 @@ public struct TimelineRowView: View {
         .padding(.vertical, SemanticTokens.space6)
         .background(
             RoundedRectangle(cornerRadius: SemanticTokens.radiusSm, style: .continuous)
-                .fill(isHovered ? hoverFill : Color.clear)
+                .fill(isHovered || isExpanded ? hoverFill : Color.clear)
         )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard hasExpandableDetail else { return }
+            withAnimation(.easeOut(duration: 0.16)) {
+                isExpanded.toggle()
+            }
+        }
         .onHover { hovering in
-            withAnimation(.easeOut(duration: 0.12)) {
+            if let coordinator = scrollHoverCoordinator {
+                coordinator.handleHoverChanged(
+                    rowId: item.id,
+                    hovering: hovering,
+                    activate: { isHovered = true },
+                    clear: { isHovered = false }
+                )
+            } else {
                 isHovered = hovering
             }
+        }
+        .onDisappear {
+            copyResetTask?.cancel()
+            copyResetTask = nil
+            if isHovered {
+                isHovered = false
+            }
+            scrollHoverCoordinator?.unregisterRow(rowId: item.id)
         }
     }
 
@@ -79,9 +127,9 @@ public struct TimelineRowView: View {
             .padding(.leading, 44)
     }
 
-    private func topMainRow(primary: ToolAction, copyPayload: String?) -> some View {
+    private var topMainRow: some View {
         HStack(spacing: SemanticTokens.space6) {
-            Text(verbatim: "#\(step.idx)")
+            Text(verbatim: "#\(item.stepIdx)")
                 .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                 .monospacedDigit()
                 .foregroundStyle(SemanticTokens.textMuted)
@@ -89,9 +137,9 @@ public struct TimelineRowView: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(minWidth: 38, alignment: .leading)
 
-            Text(primary.badge)
+            Text(item.primaryBadge)
                 .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(ToolActionBadgeStyle.foreground(for: primary.kind, isDarkBackdrop: isDarkBackdrop))
+                .foregroundStyle(ToolActionBadgeStyle.foreground(for: item.primaryKind, isDarkBackdrop: isDarkBackdrop))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .fixedSize(horizontal: true, vertical: false)
@@ -99,16 +147,16 @@ public struct TimelineRowView: View {
                 .padding(.vertical, 1.5)
                 .background(
                     Capsule(style: .continuous)
-                        .fill(ToolActionBadgeStyle.background(for: primary.kind, isDarkBackdrop: isDarkBackdrop))
+                        .fill(ToolActionBadgeStyle.background(for: item.primaryKind, isDarkBackdrop: isDarkBackdrop))
                 )
 
-            Text(primary.text)
+            Text(item.primaryText)
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(SemanticTokens.textPrimary)
                 .lineLimit(1)
 
-            if extraActionCount > 0 {
-                Text("+\(extraActionCount)")
+            if item.extraActionCount > 0 {
+                Text("+\(item.extraActionCount)")
                     .font(.system(size: 9.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(SemanticTokens.textMuted)
                     .lineLimit(1)
@@ -127,74 +175,74 @@ public struct TimelineRowView: View {
 
             Spacer(minLength: SemanticTokens.space4)
 
-            trailingSpeedOrCopyButton(copyPayload: copyPayload)
+            trailingSpeedOrCopyButton
         }
     }
 
-    @ViewBuilder
-    private func trailingSpeedOrCopyButton(copyPayload: String?) -> some View {
-        if let copyPayload, isHovered || didJustCopy, let targetAction = copyableAction {
-            Button {
-                onCopyPayload(copyPayload)
-                withAnimation(.easeOut(duration: 0.15)) {
-                    didJustCopy = true
-                }
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 1_200_000_000)
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        didJustCopy = false
+    private var trailingSpeedOrCopyButton: some View {
+        let showsCopyButton = item.copyPayload != nil && (isHovered || isExpanded || didJustCopy)
+
+        return Text(item.rateText)
+            .font(.system(size: 11, weight: item.isStreamRate ? .bold : .semibold, design: .monospaced))
+            .monospacedDigit()
+            .foregroundStyle(item.isStreamRate ? SemanticTokens.accent : SemanticTokens.textSecondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .opacity(showsCopyButton ? 0 : 1)
+            .overlay(alignment: .trailing) {
+                if showsCopyButton,
+                   let copyPayload = item.copyPayload,
+                   let buttonLabel = item.copyButtonLabel {
+                    Button {
+                        triggerCopy(payload: copyPayload)
+                    } label: {
+                        let buttonTitle = didJustCopy ? "✓ 已复制" : buttonLabel
+                        Text(buttonTitle)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(didJustCopy ? SemanticTokens.success : SemanticTokens.accent)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(didJustCopy ? SemanticTokens.successTint : SemanticTokens.accentTint)
+                            )
                     }
+                    .buttonStyle(.plain)
                 }
-            } label: {
-                let buttonTitle = didJustCopy
-                    ? "✓ 已复制"
-                    : TelemetryCopyFormatter.copyButtonLabel(for: targetAction)
-                Text(buttonTitle)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(didJustCopy ? SemanticTokens.success : SemanticTokens.accent)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(didJustCopy ? SemanticTokens.successTint : SemanticTokens.accentTint)
-                    )
             }
-            .buttonStyle(.plain)
-        } else if let streamTps = step.streamTps {
-            Text(String(format: "%.1f tok/s", streamTps))
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                .monospacedDigit()
-                .foregroundStyle(SemanticTokens.accent)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-        } else {
-            Text(String(format: "%.1f tok/s", step.e2eTps))
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .monospacedDigit()
-                .foregroundStyle(SemanticTokens.textSecondary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func triggerCopy(payload: String) {
+        onCopyPayload(payload)
+        withAnimation(.easeOut(duration: 0.15)) {
+            didJustCopy = true
+        }
+        copyResetTask?.cancel()
+        copyResetTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.15)) {
+                didJustCopy = false
+            }
         }
     }
 
     private var subMetadataRow: some View {
-        let ctxText = TelemetryCopyFormatter.formatCompactTokens(step.contextTokens)
-        let compactTimeText = String(format: "%.1fs (首 %.1fs)", step.totalSec, step.ttftSec)
-        return HStack(spacing: 4) {
-            if showModelTag {
-                stepModelCapsule
-                Text(verbatim: "出 \(step.outputTokens) · Ctx \(ctxText) · \(compactTimeText)")
+        HStack(spacing: 4) {
+            if showModelTag, let badgeText = item.modelBadgeText {
+                stepModelCapsule(badgeText: badgeText)
+                Text(verbatim: "出 \(item.outputTokens) · Ctx \(item.contextText) · \(item.compactTimeText)")
                     .minimumScaleFactor(0.84)
             } else {
-                Text(verbatim: "输出 \(step.outputTokens)")
+                Text(verbatim: "输出 \(item.outputTokens)")
                 Text("·")
                     .foregroundStyle(SemanticTokens.textMuted.opacity(0.6))
-                Text("上下文 \(ctxText)")
+                Text("上下文 \(item.contextText)")
                 Text("·")
                     .foregroundStyle(SemanticTokens.textMuted.opacity(0.6))
-                Text(String(format: "耗时 %.1fs (TTFT %.1fs)", step.totalSec, step.ttftSec))
+                Text(item.fullTimeText)
             }
         }
         .font(.system(size: 10, weight: .regular, design: .monospaced))
@@ -204,12 +252,9 @@ public struct TimelineRowView: View {
         .padding(.leading, 44)
     }
 
-    private var stepModelCapsule: some View {
-        let modelTag = TelemetryCopyFormatter.stepModelTag(step.modelLabel, in: allModelsUsed)
-        let prefix = StepModelBadgeStyle.phasePrefix(for: step.orchestratorPhase)
-        let badgeText = prefix.map { "\($0) \(modelTag)" } ?? modelTag
-        let fgColor = StepModelBadgeStyle.foreground(for: step.orchestratorPhase, isDarkBackdrop: isDarkBackdrop)
-        let bgColor = StepModelBadgeStyle.background(for: step.orchestratorPhase, isDarkBackdrop: isDarkBackdrop)
+    private func stepModelCapsule(badgeText: String) -> some View {
+        let fgColor = StepModelBadgeStyle.foreground(for: item.orchestratorPhase, isDarkBackdrop: isDarkBackdrop)
+        let bgColor = StepModelBadgeStyle.background(for: item.orchestratorPhase, isDarkBackdrop: isDarkBackdrop)
 
         return Text(verbatim: badgeText)
             .font(.system(size: 9, weight: .semibold, design: .monospaced))
@@ -219,25 +264,7 @@ public struct TimelineRowView: View {
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
             .background(Capsule(style: .continuous).fill(bgColor))
-            .help(TelemetryCopyFormatter.stepModelTooltip(for: step))
-    }
-
-    private var primaryAction: ToolAction {
-        step.actions.first ?? ToolAction(
-            kind: .think,
-            badge: "推理",
-            text: "思考与规划",
-            detail: step.thinkingPreview
-        )
-    }
-
-    private var copyableAction: ToolAction? {
-        step.actions.first { $0.copyPayload?.isEmpty == false }
-    }
-
-    private var extraActionCount: Int {
-        let total = step.actions.reduce(0) { $0 + max(1, $1.count) }
-        return max(0, total - 1)
+            .help(item.modelTooltip)
     }
 }
 

@@ -36,6 +36,27 @@ public struct OutsideClickContext: Equatable, Sendable {
 public enum FloatingPointerPassthroughPolicy {
     /// 菜单栏控制中心关闭后的外部点击保护宽限期（150ms，屏蔽关窗与全局监听派发时序差）
     public static let controlCenterDismissGraceNs: UInt64 = 150_000_000
+    /// 指针已在交互区内微动时复用遮挡判定结果的时间窗口（50ms）与曼哈顿位移阈值（6pt）
+    public static let occlusionCheckThrottleNs: UInt64 = 50_000_000
+    public static let occlusionCheckReuseDistancePt: CGFloat = 6.0
+
+    /// 判断面板内部指针微动时是否可直接复用近期遮挡判定结果，避免滚动伴随手抖触发 120Hz WindowServer 同步 IPC
+    public static func shouldReuseCachedOcclusion(
+        isActivelyCapturing: Bool,
+        previousPoint: CGPoint?,
+        currentPoint: CGPoint,
+        elapsedNs: UInt64,
+        maxAgeNs: UInt64 = occlusionCheckThrottleNs,
+        maxManhattanDistancePt: CGFloat = occlusionCheckReuseDistancePt
+    ) -> Bool {
+        guard isActivelyCapturing,
+              let previousPoint,
+              elapsedNs < maxAgeNs else {
+            return false
+        }
+        let manhattanDistance = abs(currentPoint.x - previousPoint.x) + abs(currentPoint.y - previousPoint.y)
+        return manhattanDistance < maxManhattanDistancePt
+    }
 
     /// 判断指定面板局部坐标（左下角原点）是否应当由 AgyPulse 捕获鼠标事件（false 时整窗切为内核穿透）
     public static func shouldCapturePointer(

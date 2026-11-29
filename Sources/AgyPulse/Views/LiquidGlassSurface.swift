@@ -278,6 +278,54 @@ private struct LiquidGlassPanelModifier: ViewModifier {
     }
 }
 
+/// 蚀刻玻璃槽通用填色与折射边框样式（供标准整卡槽与切片化长列表槽共同复用，消除重复色板）
+struct LiquidGlassWellStyle {
+    let fillColor: Color
+    let rimGradient: LinearGradient
+
+    static func resolve(
+        intensity: LiquidGlassIntensity,
+        isDarkBackdrop: Bool,
+        borderTint: Color? = nil
+    ) -> LiquidGlassWellStyle {
+        let params = GlassIntensityVisualParams.resolve(
+            intensity: intensity,
+            isDarkBackdrop: isDarkBackdrop
+        )
+        let rimGradient: LinearGradient
+        if let borderTint {
+            let tinted = borderTint.opacity(0.42)
+            rimGradient = LinearGradient(
+                colors: [tinted, tinted],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        } else {
+            let coolEdge = SemanticTokens.darkCoolEdgeBase.color
+            let coolMiddleStroke = Color(red: 0.118, green: 0.220, blue: 0.384, opacity: 0.10)
+            rimGradient = LinearGradient(
+                stops: isDarkBackdrop
+                    ? [
+                        .init(color: coolEdge.opacity(0.14), location: 0.0),
+                        .init(color: coolEdge.opacity(0.06), location: 0.5),
+                        .init(color: coolEdge.opacity(0.10), location: 1.0),
+                    ]
+                    : [
+                        .init(color: Color.white.opacity(0.84), location: 0.0),
+                        .init(color: coolMiddleStroke, location: 0.5),
+                        .init(color: Color.white.opacity(0.52), location: 1.0),
+                    ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+        return LiquidGlassWellStyle(
+            fillColor: params.wellFillColor,
+            rimGradient: rimGradient
+        )
+    }
+}
+
 private struct LiquidGlassWellModifier: ViewModifier {
     @Environment(\.liquidGlassIntensity) private var intensity
     let cornerRadius: CGFloat
@@ -285,40 +333,17 @@ private struct LiquidGlassWellModifier: ViewModifier {
     let borderTint: Color?
 
     func body(content: Content) -> some View {
-        let params = GlassIntensityVisualParams.resolve(
+        let style = LiquidGlassWellStyle.resolve(
             intensity: intensity,
-            isDarkBackdrop: isDarkBackdrop
+            isDarkBackdrop: isDarkBackdrop,
+            borderTint: borderTint
         )
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let coolEdge = SemanticTokens.darkCoolEdgeBase.color
-        let coolMiddleStroke = Color(red: 0.118, green: 0.220, blue: 0.384, opacity: 0.10)
-        let rimGradient = LinearGradient(
-            stops: isDarkBackdrop
-                ? [
-                    .init(color: coolEdge.opacity(0.14), location: 0.0),
-                    .init(color: coolEdge.opacity(0.06), location: 0.5),
-                    .init(color: coolEdge.opacity(0.10), location: 1.0),
-                ]
-                : [
-                    .init(color: Color.white.opacity(0.84), location: 0.0),
-                    .init(color: coolMiddleStroke, location: 0.5),
-                    .init(color: Color.white.opacity(0.52), location: 1.0),
-                ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
 
         content
-            .background(shape.fill(params.wellFillColor))
+            .background(shape.fill(style.fillColor))
             .overlay {
-                if let borderTint {
-                    shape.strokeBorder(
-                        borderTint.opacity(isDarkBackdrop ? 0.42 : 0.42),
-                        lineWidth: 0.65
-                    )
-                } else {
-                    shape.strokeBorder(rimGradient, lineWidth: 0.65)
-                }
+                shape.strokeBorder(style.rimGradient, lineWidth: 0.65)
             }
     }
 }

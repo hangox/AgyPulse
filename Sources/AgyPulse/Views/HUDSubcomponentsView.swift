@@ -2,7 +2,7 @@ import AgyPulseCore
 import SwiftUI
 
 /// 最近 24 步速率液态光柱趋势图组件（固定 24 槽位等宽网格、悬停实时读数、通透玻璃蚀刻槽容器）
-public struct SpeedTrendChartView: View {
+public struct SpeedTrendChartView: View, Equatable {
     private static let maxSlotCount = ConversationSQLiteReader.trendBarCount
     private static let chartHeight: CGFloat = 44
     private static let maxBarHeight: CGFloat = 40
@@ -13,6 +13,13 @@ public struct SpeedTrendChartView: View {
     public let isDarkBackdrop: Bool
 
     @State private var hoveredStepId: Int?
+
+    nonisolated public static func == (lhs: SpeedTrendChartView, rhs: SpeedTrendChartView) -> Bool {
+        lhs.trendSteps == rhs.trendSteps
+            && lhs.modelsUsed == rhs.modelsUsed
+            && lhs.isOrchestrator == rhs.isOrchestrator
+            && lhs.isDarkBackdrop == rhs.isDarkBackdrop
+    }
 
     public init(
         trendSteps: [StepMetrics],
@@ -208,9 +215,13 @@ public struct SpeedTrendChartView: View {
 }
 
 /// 双列模型配额剩余进度条区块组件（玻璃蚀刻槽 + 发光胶囊进度条）
-public struct QuotaSectionView: View {
+public struct QuotaSectionView: View, Equatable {
     public let quotas: [QuotaBucket]
     public let isDarkBackdrop: Bool
+
+    nonisolated public static func == (lhs: QuotaSectionView, rhs: QuotaSectionView) -> Bool {
+        lhs.quotas == rhs.quotas && lhs.isDarkBackdrop == rhs.isDarkBackdrop
+    }
 
     public init(quotas: [QuotaBucket], isDarkBackdrop: Bool = false) {
         self.quotas = quotas

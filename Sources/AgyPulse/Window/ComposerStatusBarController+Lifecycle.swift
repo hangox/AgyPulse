@@ -77,10 +77,26 @@ extension ComposerStatusBarController {
         isFadingOutForTransition = false
         stableHostFrameCocoa = nil
         lastComposerFrameCocoa = nil
+        reportComposerFrameIfChanged(nil)
         activeFloatingControlFrameCocoa = nil
         updateReportedSplitGap(nil)
         currentLayout = nil
         trackedHostPID = 0
         trackedHostWindowID = nil
+    }
+
+    func reportComposerFrameIfChanged(_ nextFrame: CGRect?) {
+        switch (lastReportedComposerFrameCocoa, nextFrame) {
+        case (nil, nil):
+            return
+        case let (prev?, next?) where abs(prev.minX - next.minX) <= 1.0
+            && abs(prev.maxX - next.maxX) <= 1.0
+            && abs(prev.minY - next.minY) <= 1.0
+            && abs(prev.maxY - next.maxY) <= 1.0:
+            return
+        default:
+            lastReportedComposerFrameCocoa = nextFrame
+            onComposerFrameChanged?(nextFrame)
+        }
     }
 }
