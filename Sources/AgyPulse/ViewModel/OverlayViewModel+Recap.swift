@@ -95,6 +95,7 @@ public extension OverlayViewModel {
     /// 清空所有落盘 Recap 缓存
     func clearRecapCache() {
         recapCacheStore.clearAll()
+        recapRuntimeState.lastSuccessUptimeBySession.removeAll()
         recapCachedCount = recapCacheStore.entryCount()
     }
 
@@ -175,12 +176,19 @@ extension OverlayViewModel {
             return
         }
 
+        let isExplicitSelection = selectedConversationId != "auto" && !selectedConversationId.isEmpty
+        let isEligibleForAsyncRecap = fetched.stats.liveActivity.state == .idle
+            && (fetched.matchedByWindowTitle || isExplicitSelection)
+
         presentInitialRecapOrFallback(
             context: context,
-            sessionKey: sessionKey,
-            token: token,
-            baselineStepIdx: max(context.lastStepIdx, fetched.stats.liveActivity.stepIdx ?? -1),
-            nowEpoch: nowEpoch
+            request: SwitchRecapPresentationRequest(
+                sessionKey: sessionKey,
+                token: token,
+                baselineStepIdx: max(context.lastStepIdx, fetched.stats.liveActivity.stepIdx ?? -1),
+                nowEpoch: nowEpoch,
+                allowAsyncGeneration: isEligibleForAsyncRecap
+            )
         )
     }
 
@@ -189,11 +197,11 @@ extension OverlayViewModel {
         let convId = current.conversationId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !convId.isEmpty, current.stats.exists else { return }
 
-        let prevState = lastObservedActivityStateBySession[convId]
+        let prevState = recapRuntimeState.lastObservedActivityStateBySession[convId]
         let nextState = current.stats.liveActivity.state
-        lastObservedActivityStateBySession[convId] = nextState
-        if lastObservedActivityStateBySession.count > 30 {
-            lastObservedActivityStateBySession = [convId: nextState]
+        recapRuntimeState.lastObservedActivityStateBySession[convId] = nextState
+        if recapRuntimeState.lastObservedActivityStateBySession.count > 30 {
+            recapRuntimeState.lastObservedActivityStateBySession = [convId: nextState]
         }
 
         guard recapPreferences.isEnabled,
@@ -210,6 +218,13 @@ extension OverlayViewModel {
 }
 
 private extension OverlayViewModel {
+    struct SwitchRecapPresentationRequest {
+        let sessionKey: String
+        let token: Int
+        let baselineStepIdx: Int
+        let nowEpoch: Double
+        let allowAsyncGeneration: Bool
+    }
     func resolveCompactSwitchTitle(snapshot fetched: TelemetrySnapshot) -> String {
         guard fetched.conversationId.isEmpty else {
             return fetched.conversationTitle
@@ -225,10 +240,7 @@ private extension OverlayViewModel {
 
     func presentInitialRecapOrFallback(
         context: SessionRecapContext,
-        sessionKey: String,
-        token: Int,
-        baselineStepIdx: Int,
-        nowEpoch: Double
+        request: SwitchRecapPresentationRequest
     ) {
         let nowUptime = ProcessInfo.processInfo.systemUptime
         let holdSec = recapPreferences.effectiveHoldDurationSec
@@ -237,45 +249,45 @@ private extension OverlayViewModel {
             let payload = SessionRecapContextExtractor.makeNarrativePayload(
                 from: context,
                 summary: cached.summary,
-                nowEpochSec: nowEpoch
+                nowEpochSec: request.nowEpoch
             )
             taskHintFeed.triggerSessionSwitchHint(
-                sessionKey: sessionKey,
+                sessionKey: request.sessionKey,
                 title: context.title,
-                token: token,
+                token: request.token,
                 nowSec: nowUptime,
                 recapPayload: payload,
                 holdSec: holdSec,
-                baselineStepIdx: baselineStepIdx
+                baselineStepIdx: request.baselineStepIdx
             )
             return
         }
 
-        let shouldGenerateAsync = shouldLaunchAsyncRecap(
+        let shouldGenerateAsync = request.allowAsyncGeneration && shouldLaunchAsyncRecap(
             conversationId: context.conversationId,
             lastStepIdx: context.lastStepIdx
         )
         let fallbackPayload = SessionRecapContextExtractor.makeLocalFallbackPayload(
             from: context,
-            nowEpochSec: nowEpoch,
+            nowEpochSec: request.nowEpoch,
             isLoading: shouldGenerateAsync
         )
         taskHintFeed.triggerSessionSwitchHint(
-            sessionKey: sessionKey,
+            sessionKey: request.sessionKey,
             title: context.title,
-            token: token,
+            token: request.token,
             nowSec: nowUptime,
             recapPayload: fallbackPayload,
             holdSec: holdSec,
-            baselineStepIdx: baselineStepIdx
+            baselineStepIdx: request.baselineStepIdx
         )
         if shouldGenerateAsync {
-            launchAsyncRecapGeneration(context: context, sessionKey: sessionKey)
+            launchAsyncRecapGeneration(context: context, sessionKey: request.sessionKey)
         }
     }
 
-    private static let sessionSwitchRecapDebounceNs: UInt64 = 900_000_000
-    private static let idlePregenerationDelayNs: UInt64 = 10_000_000_000
+    private static let sessionSwitchRecapDebounceNs: UInt64 = 1_500_000_000
+    private static let idlePregenerationDelayNs: UInt64 = 45_000_000_000
 
     func launchAsyncRecapGeneration(context: SessionRecapContext, sessionKey: String) {
         let prefs = recapPreferences
@@ -284,7 +296,7 @@ private extension OverlayViewModel {
         let quotas = snapshot.quotas
         recapGenerationTask = Task { @MainActor [weak self] in
             defer { self?.recapGenerationTask = nil }
-            // 切会话驻留 900ms 防抖：快速连点翻找会话时只展示 0ms 本地兜底，不连续冷启动 agy 子进程
+            // 切会话驻留 1.5s 防抖：快速连点翻找会话时只展示 0ms 本地兜底，不连续冷启动 agy 子进程
             try? await Task.sleep(nanoseconds: Self.sessionSwitchRecapDebounceNs)
             guard !Task.isCancelled, let self, self.lastObservedSessionKey == sessionKey else { return }
             do {
@@ -322,6 +334,7 @@ private extension OverlayViewModel {
         sessionKey: String
     ) {
         applyRuntimeAgyFallbackResult(result)
+        recordSuccessfulRecap(conversationId: context.conversationId)
         let nowEpoch = Date().timeIntervalSince1970
         let entry = SessionRecapCacheEntry(
             conversationId: context.conversationId,

@@ -91,7 +91,7 @@ public enum SessionRecapGenerator {
         return suffixes.contains { lower.hasSuffix($0) }
     }
 
-    /// 构造调用 `agy` 摘要生成时的标准命令行参数
+    /// 构造调用 `agy` 摘要生成时的标准命令行参数（启用 JSON 输出便于用后即删，并关闭日志落盘）
     public static func buildAgyArguments(prompt: String, model: String) -> [String] {
         var args = ["-p", prompt, "--model", model]
         if !modelHasExplicitEffortSuffix(model) {
@@ -100,10 +100,45 @@ public enum SessionRecapGenerator {
         args.append(contentsOf: [
             "--disable-slash-commands",
             "--settings", #"{"notifications":false,"statusLine":{"enabled":false}}"#,
-            "--output-format", "text",
+            "--output-format", "json",
+            "--log-file", "/dev/null",
             "--print-timeout", "25s",
         ])
         return args
+    }
+
+    /// 解析 `agy -p --output-format json` 的输出，提取正文与待清理的临时 `conversation_id`（非 JSON 时回退原文本）
+    public static func parseAgyPrintJSONOutput(_ raw: String) -> (text: String, conversationId: String?) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return (raw, nil) }
+
+        if let parsed = decodeAgyPrintJSONLine(trimmed) {
+            return parsed
+        }
+        for line in trimmed.components(separatedBy: .newlines).reversed() {
+            let candidate = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard candidate.hasPrefix("{"), candidate.hasSuffix("}"),
+                  let parsed = decodeAgyPrintJSONLine(candidate) else {
+                continue
+            }
+            return parsed
+        }
+        return (raw, nil)
+    }
+
+    private static func decodeAgyPrintJSONLine(_ jsonLine: String) -> (text: String, conversationId: String?)? {
+        guard let data = jsonLine.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        let convId = (obj["conversation_id"] as? String ?? obj["session_id"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedConvId = (convId?.isEmpty == false) ? convId : nil
+        let body = (obj["response"] as? String)
+            ?? (obj["result"] as? String)
+            ?? (obj["text"] as? String)
+            ?? ""
+        return (body, normalizedConvId)
     }
 
     /// 清洗模型返回正文：剥离 Markdown 标记与常见前缀并限长 120 字符
@@ -268,75 +303,44 @@ private extension SessionRecapGenerator {
         model: String,
         acquirePolicy: AgySubprocessAcquirePolicy = .wait
     ) async throws -> String {
-        try await runAgySubprocess(
+        let rawOutput = try await runAgySubprocess(
             configuredPath: configuredPath,
             arguments: buildAgyArguments(prompt: prompt, model: model),
             acquirePolicy: acquirePolicy
         )
+        let parsed = parseAgyPrintJSONOutput(rawOutput)
+        if let conversationId = parsed.conversationId {
+            Task.detached(priority: .utility) {
+                await cleanupAgyConversationIfNeeded(
+                    configuredPath: configuredPath,
+                    conversationId: conversationId
+                )
+            }
+        }
+        return parsed.text
     }
 
-    static func callOpenAICompatible(
-        prompt: String,
-        preferences: SessionRecapPreferences,
-        apiKey: String
-    ) async throws -> String {
-        let rawBase = preferences.openAIBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !rawBase.isEmpty else { throw SessionRecapError.missingBaseURL }
-        guard let endpoint = normalizeOpenAIChatCompletionsURL(rawBase) else {
-            throw SessionRecapError.invalidBaseURL
+    /// 静默清理 Recap 生成的一次性临时会话（不占用并发闸门，失败静默忽略）
+    static func cleanupAgyConversationIfNeeded(
+        configuredPath: String,
+        conversationId: String?
+    ) async {
+        let cleanId = conversationId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard ConversationSQLiteReader.isValidConversationId(cleanId),
+              let execPath = resolveAgyExecutablePath(configuredPath: configuredPath) else {
+            return
         }
-        let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanKey.isEmpty else { throw SessionRecapError.missingAPIKey }
-        let model = preferences.openAIModel.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !model.isEmpty else { throw SessionRecapError.missingModel }
-
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 15.0
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(cleanKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(
-            withJSONObject: makeOpenAIRequestBody(model: model, prompt: prompt)
+        let box = AgyProcessRunnerBox(
+            executablePath: execPath,
+            arguments: ["--log-file", "/dev/null", "conversations", "clean", "--yes", cleanId],
+            hardTimeoutSec: 5.0
         )
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        if let http = response as? HTTPURLResponse, !(200 ..< 300).contains(http.statusCode) {
-            let bodyPreview = String(data: data.prefix(160), encoding: .utf8) ?? ""
-            throw SessionRecapError.networkFailure("HTTP \(http.statusCode) \(bodyPreview)")
+        _ = try? await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                box.start(continuation: continuation)
+            }
+        } onCancel: {
+            box.cancel()
         }
-        guard let content = parseOpenAIContent(from: data) else {
-            throw SessionRecapError.emptyResponse
-        }
-        let cleaned = sanitizeRecapOutput(content)
-        guard !cleaned.isEmpty else { throw SessionRecapError.emptyResponse }
-        return cleaned
-    }
-
-    static func makeOpenAIRequestBody(model: String, prompt: String) -> [String: Any] {
-        [
-            "model": model,
-            "temperature": 0.2,
-            "max_tokens": 180,
-            "messages": [
-                ["role": "system", "content": "你是一个简练准确的技术会话助手，只输出纯文本总结。"],
-                ["role": "user", "content": prompt],
-            ],
-        ]
-    }
-
-    static func parseOpenAIContent(from data: Data) -> String? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choices = json["choices"] as? [[String: Any]],
-              let firstChoice = choices.first,
-              let message = firstChoice["message"] as? [String: Any] else {
-            return nil
-        }
-        if let text = message["content"] as? String {
-            return text
-        }
-        if let parts = message["content"] as? [[String: Any]] {
-            return parts.compactMap { $0["text"] as? String }.joined(separator: " ")
-        }
-        return nil
     }
 }

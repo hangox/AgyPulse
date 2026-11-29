@@ -192,6 +192,30 @@ final class SessionRecapTests: XCTestCase {
         XCTAssertTrue(agyArgs.contains("--disable-slash-commands"))
         XCTAssertTrue(agyArgs.contains("--settings"))
         XCTAssertTrue(agyArgs.contains(#"{"notifications":false,"statusLine":{"enabled":false}}"#))
+        XCTAssertTrue(agyArgs.contains("--output-format"))
+        XCTAssertTrue(agyArgs.contains("json"))
+        XCTAssertTrue(agyArgs.contains("--log-file"))
+        XCTAssertTrue(agyArgs.contains("/dev/null"))
+    }
+
+    func testParseAgyPrintJSONOutputExtractsTextAndConversationIdAndFallsBackToPlainText() {
+        let jsonRaw = #"{"conversation_id":"e9625f40-4482-42b2-a7c0-d0f9617cdcf1","status":"SUCCESS","response":"已完成修复。请验证。\n"}"#
+        let parsed = SessionRecapGenerator.parseAgyPrintJSONOutput(jsonRaw)
+        XCTAssertEqual(parsed.text, "已完成修复。请验证。\n")
+        XCTAssertEqual(parsed.conversationId, "e9625f40-4482-42b2-a7c0-d0f9617cdcf1")
+
+        let noisyRaw = """
+        warning: something minor
+        {"session_id":"11111111-2222-3333-4444-555555555555","result":"降级结果"}
+        """
+        let parsedNoisy = SessionRecapGenerator.parseAgyPrintJSONOutput(noisyRaw)
+        XCTAssertEqual(parsedNoisy.text, "降级结果")
+        XCTAssertEqual(parsedNoisy.conversationId, "11111111-2222-3333-4444-555555555555")
+
+        let plain = "纯文本摘要输出"
+        let parsedPlain = SessionRecapGenerator.parseAgyPrintJSONOutput(plain)
+        XCTAssertEqual(parsedPlain.text, plain)
+        XCTAssertNil(parsedPlain.conversationId)
     }
 
     func testFeedCoordinatorUpgradesHoldDurationAndYieldsOnLiveActivity() {

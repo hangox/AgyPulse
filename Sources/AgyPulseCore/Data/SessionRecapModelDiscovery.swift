@@ -171,7 +171,7 @@ public enum SessionRecapModelDiscovery {
             group.addTask {
                 try await SessionRecapGenerator.runAgySubprocess(
                     configuredPath: configuredPath,
-                    arguments: ["models"]
+                    arguments: ["--log-file", "/dev/null", "models"]
                 )
             }
             group.addTask {

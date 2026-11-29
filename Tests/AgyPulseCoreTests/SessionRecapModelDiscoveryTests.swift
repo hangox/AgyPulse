@@ -172,7 +172,8 @@ final class SessionRecapModelDiscoveryTests: XCTestCase {
                 "--effort", "low",
                 "--disable-slash-commands",
                 "--settings", #"{"notifications":false,"statusLine":{"enabled":false}}"#,
-                "--output-format", "text",
+                "--output-format", "json",
+                "--log-file", "/dev/null",
                 "--print-timeout", "25s",
             ]
         )
@@ -245,7 +246,7 @@ final class SessionRecapModelDiscoveryTests: XCTestCase {
         let scriptURL = tmpDir.appendingPathComponent("agy")
         let script = """
         #!/bin/sh
-        if [ "$1" = "models" ]; then
+        if [ "$1" = "--log-file" ] && [ "$2" = "/dev/null" ] && [ "$3" = "models" ]; then
           printf "gemini-2.5-flash-low\\tGemini 2.5 Flash (Low)\\n"
           printf "gemini-2.5-pro-medium\\tGemini 2.5 Pro (Medium)\\n"
           exit 0

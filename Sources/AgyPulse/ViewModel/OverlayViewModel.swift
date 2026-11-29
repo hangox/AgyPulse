@@ -85,9 +85,8 @@ public final class OverlayViewModel {
     @ObservationIgnored var composerFrameWindowID: Int?
     @ObservationIgnored var recapGenerationTask: Task<Void, Never>?
     @ObservationIgnored var recapIdlePregenTask: Task<Void, Never>?
-    @ObservationIgnored var failedRecapAttemptByKey: [String: Date] = [:]
+    @ObservationIgnored var recapRuntimeState = RecapRuntimeState()
     @ObservationIgnored var recapModelFetchTasks = RecapModelFetchTasks()
-    @ObservationIgnored var lastObservedActivityStateBySession: [String: LiveActivityState] = [:]
     @ObservationIgnored var backdropSampling = BackdropSamplingState()
     @ObservationIgnored let hostThemeReader: AntigravityThemeReader
     @ObservationIgnored var latestHostTheme: AntigravityThemeSnapshot?
