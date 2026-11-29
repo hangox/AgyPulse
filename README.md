@@ -92,10 +92,12 @@ AgyPulse 严格遵循最小权限与纯本地原则（详见 [SECURITY.md](SECUR
 ├── scripts/
 │   └── build-app.ts              # 通用 Release 构建、逐层签名与可选公证/appcast 脚本
 └── docs/
-    └── architecture.md           # 系统架构、Liquid Glass 避坑与本地协议说明
+    ├── architecture.md           # 系统架构、Liquid Glass 避坑与本地协议说明
+    └── product/                  # 产品功能与界面指标说明文档（水滴、面板、时间轴与缓存命中）
 ```
 
-更多工程协作细节与贡献流程请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [docs/architecture.md](docs/architecture.md)。
+- 产品功能与界面指标速查：[docs/product/README.md](docs/product/README.md)（含 [步骤时间轴与缓存命中说明](docs/product/timeline-and-cache.md)）
+- 工程协作细节与架构说明：[CONTRIBUTING.md](CONTRIBUTING.md) 与 [docs/architecture.md](docs/architecture.md)
 
 ---
 
