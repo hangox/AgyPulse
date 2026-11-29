@@ -8,6 +8,8 @@ struct SettingsRecapSectionView: View {
     var body: some View {
         let prefs = viewModel.recapPreferences
         Section {
+            SettingsRecapPreviewStageView(preferences: viewModel.dropletPreferences)
+
             Toggle(isOn: enabledBinding) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("切会话静态回顾气泡（Recap）")

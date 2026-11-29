@@ -9,6 +9,8 @@ struct SettingsAuditAlertSectionView: View {
         let prefs = viewModel.dropletPreferences
 
         Section {
+            SettingsAuditAlertPreviewStageView(preferences: prefs)
+
             Toggle("小球上方高耗提醒", isOn: enabledBinding)
 
             if prefs.backgroundAuditAlertEnabled {
@@ -27,7 +29,7 @@ struct SettingsAuditAlertSectionView: View {
                 .pickerStyle(.segmented)
             }
 
-            LabeledContent("预览警示卡") {
+            LabeledContent("在宿主窗口预览") {
                 HStack(spacing: 6) {
                     Button("琥珀预警") {
                         viewModel.presentAuditAlertPreview(level: .warning)

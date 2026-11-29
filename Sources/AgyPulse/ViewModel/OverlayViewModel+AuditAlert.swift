@@ -187,7 +187,7 @@ extension OverlayViewModel {
         )
     }
 
-    private static func makePreviewSummary(level: BackgroundAuditAlertLevel) -> BackgroundAuditSessionSummary {
+    static func makePreviewSummary(level: BackgroundAuditAlertLevel) -> BackgroundAuditSessionSummary {
         level == .critical ? makeCriticalPreviewSummary() : makeWarningPreviewSummary()
     }
 
