@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import XCTest
 @testable import AgyPulseCore
@@ -147,5 +148,81 @@ final class AntigravityThemeReaderTests: XCTestCase {
                 previousIsDark: true
             )
         )
+    }
+
+    func testBackdropLuminanceIgnoresTransparentPixelsAndUnpremultiplies() {
+        // 全透明缓冲区应返回 nil，防止空窗被误判为纯黑底板
+        let fullyTransparent: [UInt8] = [0, 0, 0, 0, 10, 10, 10, 127]
+        XCTAssertNil(fullyTransparent.withUnsafeBufferPointer {
+            BackdropContrastEvaluator.averageLuminance(rgba8Bytes: $0)
+        })
+
+        // 透明像素 (0,0,0,0) 与低 alpha 像素不应拉低纯白像素的亮度
+        let mixedWhiteAndTransparent: [UInt8] = [
+            0, 0, 0, 0,
+            255, 255, 255, 255,
+            0, 0, 0, 64,
+        ]
+        let whiteAvg = mixedWhiteAndTransparent.withUnsafeBufferPointer {
+            BackdropContrastEvaluator.averageLuminance(rgba8Bytes: $0)
+        }
+        XCTAssertEqual(whiteAvg ?? -1, 1.0, accuracy: 0.001)
+
+        // premultiplied 半透明纯白 (200, 200, 200, 200) 反预乘后应接近 1.0
+        let premultipliedWhite: [UInt8] = [200, 200, 200, 200]
+        let unpremultipliedLum = premultipliedWhite.withUnsafeBufferPointer {
+            BackdropContrastEvaluator.averageLuminance(rgba8Bytes: $0)
+        }
+        XCTAssertEqual(unpremultipliedLum ?? -1, 1.0, accuracy: 0.001)
+
+        // premultiplied 半透明中灰 (100, 100, 100, 200) 反预乘后应接近 0.5
+        let premultipliedGray: [UInt8] = [100, 100, 100, 200]
+        let grayLum = premultipliedGray.withUnsafeBufferPointer {
+            BackdropContrastEvaluator.averageLuminance(rgba8Bytes: $0)
+        }
+        XCTAssertEqual(grayLum ?? -1, 0.5, accuracy: 0.001)
+    }
+
+    func testHostLocalSampleRectClampsToHostWindowAndDisplay() {
+        let primaryDisplay = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+        let hostOnPrimary = CGRect(x: 200, y: 100, width: 1000, height: 800)
+
+        // 采样框完全位于宿主窗口与主屏内
+        let insideRect = BackdropContrastEvaluator.hostLocalSampleRect(
+            targetQuartzRect: CGRect(x: 1140, y: 840, width: 42, height: 42),
+            hostWindowQuartzRect: hostOnPrimary,
+            displayQuartzRect: primaryDisplay
+        )
+        XCTAssertEqual(insideRect, CGRect(x: 1140, y: 840, width: 42, height: 42))
+
+        // 采样框部分超出宿主窗口右边缘时，仅保留宿主窗口内部交集
+        let partialRect = BackdropContrastEvaluator.hostLocalSampleRect(
+            targetQuartzRect: CGRect(x: 1180, y: 500, width: 42, height: 42),
+            hostWindowQuartzRect: hostOnPrimary,
+            displayQuartzRect: primaryDisplay
+        )
+        XCTAssertEqual(partialRect, CGRect(x: 1180, y: 500, width: 20, height: 42))
+
+        // 采样框完全在宿主窗口外，或交集宽度不足 2pt 时返回 nil
+        XCTAssertNil(BackdropContrastEvaluator.hostLocalSampleRect(
+            targetQuartzRect: CGRect(x: 1300, y: 500, width: 42, height: 42),
+            hostWindowQuartzRect: hostOnPrimary,
+            displayQuartzRect: primaryDisplay
+        ))
+        XCTAssertNil(BackdropContrastEvaluator.hostLocalSampleRect(
+            targetQuartzRect: CGRect(x: 1199, y: 500, width: 42, height: 42),
+            hostWindowQuartzRect: hostOnPrimary,
+            displayQuartzRect: primaryDisplay
+        ))
+
+        // 位于主屏左侧的负坐标副屏应正确平移至显示器局部坐标
+        let secondaryDisplay = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
+        let hostOnSecondary = CGRect(x: -1600, y: 120, width: 1200, height: 800)
+        let secondaryRect = BackdropContrastEvaluator.hostLocalSampleRect(
+            targetQuartzRect: CGRect(x: -500, y: 860, width: 42, height: 42),
+            hostWindowQuartzRect: hostOnSecondary,
+            displayQuartzRect: secondaryDisplay
+        )
+        XCTAssertEqual(secondaryRect, CGRect(x: 1420, y: 860, width: 42, height: 42))
     }
 }

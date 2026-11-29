@@ -89,7 +89,7 @@ extension OverlayViewModel {
                 Task { await self.refreshTelemetry(force: true) }
             }
             refreshHostThemeIfNeeded()
-            scheduleBackdropLuminanceSample(force: !wasShowing)
+            scheduleBackdropLuminanceSample(force: !wasShowing || prevWindowID != nextTracked.hostWindowID)
         } else {
             stopPollingLoop()
             stopStateFileWatcher()

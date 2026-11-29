@@ -147,19 +147,48 @@ public enum BackdropContrastEvaluator {
         0.2126 * red + 0.7152 * green + 0.0722 * blue
     }
 
-    /// 统计 RGBA8 像素缓冲区的平均相对亮度；缓冲区不足 1 像素返回 nil
+    /// 统计 premultiplied RGBA8 像素缓冲区的有效不透明区域平均相对亮度；跳过低不透明度像素，有效像素为 0 返回 nil
     public static func averageLuminance(rgba8Bytes: UnsafeBufferPointer<UInt8>) -> Double? {
         let pixelCount = rgba8Bytes.count / 4
         guard pixelCount > 0 else { return nil }
 
         var totalLuminance = 0.0
+        var validPixelCount = 0
         for offset in stride(from: 0, to: pixelCount * 4, by: 4) {
-            let r = Double(rgba8Bytes[offset]) / 255.0
-            let g = Double(rgba8Bytes[offset + 1]) / 255.0
-            let b = Double(rgba8Bytes[offset + 2]) / 255.0
+            let alphaByte = rgba8Bytes[offset + 3]
+            // 跳过低不透明度像素（如窗口圆角外空白区），避免 (0,0,0,0) 拉低采样亮度
+            guard alphaByte >= 128 else { continue }
+            let alpha = Double(alphaByte)
+            let r = min(1.0, Double(rgba8Bytes[offset]) / alpha)
+            let g = min(1.0, Double(rgba8Bytes[offset + 1]) / alpha)
+            let b = min(1.0, Double(rgba8Bytes[offset + 2]) / alpha)
             totalLuminance += relativeLuminance(red: r, green: g, blue: b)
+            validPixelCount += 1
         }
-        return totalLuminance / Double(pixelCount)
+        guard validPixelCount > 0 else { return nil }
+        return totalLuminance / Double(validPixelCount)
+    }
+
+    /// 计算采样目标与 Antigravity 宿主窗口交集后，在目标显示器局部坐标系中的有效抓拍矩形
+    public static func hostLocalSampleRect(
+        targetQuartzRect: CGRect,
+        hostWindowQuartzRect: CGRect,
+        displayQuartzRect: CGRect
+    ) -> CGRect? {
+        let hostOverlap = targetQuartzRect.intersection(hostWindowQuartzRect)
+        guard !hostOverlap.isNull, hostOverlap.width >= 2, hostOverlap.height >= 2 else {
+            return nil
+        }
+        let localRect = CGRect(
+            x: hostOverlap.minX - displayQuartzRect.minX,
+            y: hostOverlap.minY - displayQuartzRect.minY,
+            width: hostOverlap.width,
+            height: hostOverlap.height
+        ).intersection(CGRect(origin: .zero, size: displayQuartzRect.size))
+        guard !localRect.isNull, localRect.width >= 2, localRect.height >= 2 else {
+            return nil
+        }
+        return localRect
     }
 
     /// 按采样区域实际宽高比计算无 letterbox 黑边失真的下采样像素尺寸（最短边至少 8px，最长边封顶 256px）

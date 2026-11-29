@@ -177,18 +177,11 @@ public extension OverlayViewModel {
     }
 
     func updateDrag(screenDelta: CGPoint) {
-        panelController?.updateAnchorDrag(
-            screenDeltaX: screenDelta.x,
-            screenDeltaY: screenDelta.y
-        )
+        panelController?.updateAnchorDrag(screenDeltaX: screenDelta.x, screenDeltaY: screenDelta.y)
     }
 
     func endDrag(screenDelta: CGPoint, clickCount: Int? = nil) {
-        panelController?.endAnchorDrag(
-            screenDeltaX: screenDelta.x,
-            screenDeltaY: screenDelta.y,
-            clickCount: clickCount
-        )
+        panelController?.endAnchorDrag(screenDeltaX: screenDelta.x, screenDeltaY: screenDelta.y, clickCount: clickCount)
         scheduleBackdropLuminanceSample(force: true)
     }
 
@@ -355,7 +348,8 @@ extension OverlayViewModel {
     func scheduleBackdropLuminanceSample(force: Bool) {
         guard shouldShowPanel,
               dropletPreferences.contrastMode == .auto,
-              BackdropLuminanceSampler.hasScreenCapturePermission else {
+              BackdropLuminanceSampler.hasScreenCapturePermission,
+              let hostWindowID = trackedWindow.hostWindowID, hostWindowID > 0 else {
             return
         }
 
@@ -377,9 +371,11 @@ extension OverlayViewModel {
         backdropSampling.sampleTask = Task { @MainActor [weak self] in
             let sample = await BackdropLuminanceSampler.sampleLuminances(
                 dropletAnchorCocoaFrame: dropletFrame,
-                composerBarCocoaFrame: composerBarFrame
+                composerBarCocoaFrame: composerBarFrame,
+                hostWindowID: hostWindowID
             )
             guard !Task.isCancelled, let self else { return }
+            guard self.trackedWindow.hostWindowID == hostWindowID else { return }
             if let dropletLum = sample.dropletLuminance {
                 self.backdropSampling.dropletLuminance = dropletLum
             }

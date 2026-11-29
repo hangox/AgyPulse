@@ -28,27 +28,28 @@ public enum BackdropLuminanceSampler {
         CGRequestScreenCaptureAccess()
     }
 
-    /// 仅采样单一锚点正下方画面亮度的兼容入口
+    /// 仅采样单一锚点正下方 Antigravity 宿主窗口画面亮度的兼容入口
     @MainActor
     public static func sampleLuminance(
         belowAnchorCocoaFrame anchorFrame: CGRect,
-        excludingBundleId: String? = Bundle.main.bundleIdentifier
+        hostWindowID: Int
     ) async -> Double? {
         await sampleLuminances(
             dropletAnchorCocoaFrame: anchorFrame,
             composerBarCocoaFrame: nil,
-            excludingBundleId: excludingBundleId
+            hostWindowID: hostWindowID
         ).dropletLuminance
     }
 
-    /// 单次枚举屏幕共享内容，分别为水滴球与输入框状态条按实际宽高比采集正下方 BT.709 亮度（0.0...1.0）
+    /// 单次枚举屏幕共享内容，分别为水滴球与输入框状态条按实际宽高比仅采样 Antigravity 宿主窗口局部 BT.709 亮度（0.0...1.0）
     @MainActor
     public static func sampleLuminances(
         dropletAnchorCocoaFrame: CGRect?,
         composerBarCocoaFrame: CGRect?,
-        excludingBundleId: String? = Bundle.main.bundleIdentifier
+        hostWindowID: Int
     ) async -> DualBackdropLuminanceSample {
         guard hasScreenCapturePermission,
+              hostWindowID > 0,
               let primaryHeight = NSScreen.screens.first?.frame.height,
               primaryHeight > 0 else {
             return DualBackdropLuminanceSample(dropletLuminance: nil, composerBarLuminance: nil)
@@ -64,12 +65,10 @@ public enum BackdropLuminanceSampler {
             return DualBackdropLuminanceSample(dropletLuminance: nil, composerBarLuminance: nil)
         }
 
-        let currentPID = ProcessInfo.processInfo.processIdentifier
         return await captureDualLuminances(
             dropletTarget: dropletTarget,
             composerBarTarget: barTarget,
-            currentPID: currentPID,
-            excludingBundleId: excludingBundleId
+            hostWindowID: hostWindowID
         )
     }
 
@@ -95,20 +94,22 @@ public enum BackdropLuminanceSampler {
     private static func captureDualLuminances(
         dropletTarget: CaptureTarget?,
         composerBarTarget: CaptureTarget?,
-        currentPID: pid_t,
-        excludingBundleId: String?
+        hostWindowID: Int
     ) async -> DualBackdropLuminanceSample {
+        guard let targetWindowID = CGWindowID(exactly: hostWindowID), targetWindowID > 0 else {
+            return DualBackdropLuminanceSample(dropletLuminance: nil, composerBarLuminance: nil)
+        }
         do {
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            let excludedApps = content.applications.filter { app in
-                app.processID == currentPID
-                    || (excludingBundleId != nil && app.bundleIdentifier == excludingBundleId)
+            let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+            // 仅白名单匹配当前追踪的 Antigravity 宿主窗口，未命中时直接返回 nil 交由主题配置兜底，绝不退回整屏抓拍
+            guard let hostWindow = content.windows.first(where: { $0.windowID == targetWindowID }) else {
+                return DualBackdropLuminanceSample(dropletLuminance: nil, composerBarLuminance: nil)
             }
             let dropletLum: Double? = if let dropletTarget {
                 try? await captureRegionLuminance(
                     target: dropletTarget,
-                    displays: content.displays,
-                    excludedApps: excludedApps
+                    hostWindow: hostWindow,
+                    displays: content.displays
                 )
             } else {
                 nil
@@ -116,8 +117,8 @@ public enum BackdropLuminanceSampler {
             let barLum: Double? = if let composerBarTarget {
                 try? await captureRegionLuminance(
                     target: composerBarTarget,
-                    displays: content.displays,
-                    excludedApps: excludedApps
+                    hostWindow: hostWindow,
+                    displays: content.displays
                 )
             } else {
                 nil
@@ -130,35 +131,32 @@ public enum BackdropLuminanceSampler {
 
     private static func captureRegionLuminance(
         target: CaptureTarget,
-        displays: [SCDisplay],
-        excludedApps: [SCRunningApplication]
+        hostWindow: SCWindow,
+        displays: [SCDisplay]
     ) async throws -> Double? {
         let display = selectDisplay(
             from: displays,
             preferredDisplayID: target.preferredDisplayID,
             quartzCenter: CGPoint(x: target.quartzRect.midX, y: target.quartzRect.midY)
         )
-        guard let display else { return nil }
-
-        let localRect = CGRect(
-            x: target.quartzRect.minX - display.frame.minX,
-            y: target.quartzRect.minY - display.frame.minY,
-            width: target.quartzRect.width,
-            height: target.quartzRect.height
-        ).intersection(CGRect(origin: .zero, size: display.frame.size))
-
-        guard !localRect.isNull, localRect.width >= 2, localRect.height >= 2 else {
+        guard let display,
+              let localRect = BackdropContrastEvaluator.hostLocalSampleRect(
+                  targetQuartzRect: target.quartzRect,
+                  hostWindowQuartzRect: hostWindow.frame,
+                  displayQuartzRect: display.frame
+              ) else {
             return nil
         }
 
         let pixelSize = BackdropContrastEvaluator.samplePixelSize(forAspectSize: localRect.size)
-        let filter = SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: [])
+        let filter = SCContentFilter(display: display, including: [hostWindow])
         let config = SCStreamConfiguration()
         config.sourceRect = localRect
         config.width = pixelSize.width
         config.height = pixelSize.height
         config.showsCursor = false
         config.scalesToFit = true
+        config.ignoreShadowsDisplay = true
 
         let cgImage = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         return computeAverageLuminance(from: cgImage)
