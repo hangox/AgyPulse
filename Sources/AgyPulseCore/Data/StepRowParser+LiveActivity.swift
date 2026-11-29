@@ -35,14 +35,18 @@ extension StepRowParser {
         isManualCompactText(extractUserInputText(payload: payload))
     }
 
-    /// 根据最近 6 条原始步骤与上下文 Token 用量推断当前实时运行状态（遇到本轮起点 15/14 即截断，避免跨轮次误捞历史步骤）
+    /// 根据最近 6 条原始步骤、上下文 Token 用量与全局摘要运行态推断当前实时运行状态（遇到本轮起点 15/14 即截断，避免跨轮次误捞历史步骤）
     static func detectLiveActivity(
         recentRows: [RawRecentStatusRow],
         nowSec: Double,
-        latestContextTokens: Int = 0
+        latestContextTokens: Int = 0,
+        summaryRunStatus: ConversationSummaryRunStatus? = nil
     ) -> LiveActivity {
         guard let lastRow = recentRows.first else {
             return .idleWaiting
+        }
+        if isSummaryConfirmedIdle(summary: summaryRunStatus, lastRow: lastRow) {
+            return idleActivity(stepIdx: lastRow.idx)
         }
         // 通道 3：循环扫描当前轮次尚未落盘终态的活跃步骤（含运行中的 step_type = 23）
         for row in recentRows {
@@ -272,6 +276,36 @@ private extension StepRowParser {
             )
         }
         return nil
+    }
+
+    static func isSummaryConfirmedIdle(
+        summary: ConversationSummaryRunStatus?,
+        lastRow: RawRecentStatusRow
+    ) -> Bool {
+        guard let summary else { return false }
+        if summary.killed {
+            return true
+        }
+        guard summary.status == "CASCADE_RUN_STATUS_IDLE", !summary.notFullyIdle else {
+            return false
+        }
+        if summary.stepCount >= lastRow.idx + 1 {
+            return true
+        }
+        let stepRefSec = latestStepTimestampSec(from: lastRow.metadata)
+        return stepRefSec > 0 && summary.lastModifiedSec >= stepRefSec + 0.1
+    }
+
+    static func latestStepTimestampSec(from metadata: Data?) -> Double {
+        guard let metadata, !metadata.isEmpty else { return 0 }
+        let meta = ProtobufWireDecoder.decode(metadata)
+        let candidates = [
+            ProtobufWireDecoder.parseTimestamp(from: meta.getData(8)),
+            ProtobufWireDecoder.parseTimestamp(from: meta.getData(7)),
+            ProtobufWireDecoder.parseTimestamp(from: meta.getData(6)),
+            ProtobufWireDecoder.parseTimestamp(from: meta.getData(1)),
+        ]
+        return candidates.filter { $0 > 0 }.max() ?? 0
     }
 
     static func idleActivity(stepIdx: Int) -> LiveActivity {

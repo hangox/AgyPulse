@@ -51,6 +51,48 @@ final class ConversationSQLiteCacheTests: XCTestCase {
         XCTAssertEqual(snap3.totalSteps, 2)
         XCTAssertEqual(reader.parsedPayloadCount(for: convId), 2)
     }
+
+    func testSummaryRunStatusStopsAnimationWithoutConversationDBChange() throws {
+        let convId = "conv-summary-abort-01"
+        let fixedNow = Date(timeIntervalSince1970: 1_795_944_600)
+        let dbURL = try createConversationDB(id: convId)
+        try insertUserInputStep(dbURL: dbURL, idx: 0, timestampSec: Int64(fixedNow.timeIntervalSince1970 - 2))
+
+        let summaryURL = tempRootURL.appendingPathComponent("conversation_summaries.db")
+        try createSummariesTable(at: summaryURL)
+        try upsertSummaryRow(
+            at: summaryURL,
+            spec: SummaryRowSpec(
+                convId: convId,
+                status: "CASCADE_RUN_STATUS_RUNNING",
+                notFullyIdle: 1,
+                killed: 0,
+                stepCount: 1,
+                lastModified: "2026-11-29T09:29:58Z"
+            )
+        )
+
+        let reader = ConversationSQLiteReader(antigravityDir: tempRootURL, nowProvider: { fixedNow })
+        let runningSnap = reader.parseConversationStats(conversationId: convId, stepLimit: 40)
+        XCTAssertEqual(runningSnap.liveActivity.state, .thinking)
+
+        // 不改动单会话 DB，仅更新 conversation_summaries.db 为强行终止后的 IDLE
+        try upsertSummaryRow(
+            at: summaryURL,
+            spec: SummaryRowSpec(
+                convId: convId,
+                status: "CASCADE_RUN_STATUS_IDLE",
+                notFullyIdle: 0,
+                killed: 0,
+                stepCount: 1,
+                lastModified: "2026-11-29T09:30:01.123456Z"
+            )
+        )
+
+        let stoppedSnap = reader.parseConversationStats(conversationId: convId, stepLimit: 40)
+        XCTAssertEqual(stoppedSnap.liveActivity.state, .idle)
+        XCTAssertEqual(stoppedSnap.liveActivity.stepIdx, 0)
+    }
 }
 
 private extension ConversationSQLiteCacheTests {
@@ -107,6 +149,92 @@ private extension ConversationSQLiteCacheTests {
         _ = payload.withUnsafeBytes { sqlite3_bind_blob(validStmt, 3, $0.baseAddress, Int32(payload.count), transient) }
         guard sqlite3_step(validStmt) == SQLITE_DONE else {
             throw NSError(domain: "TestSQLite", code: 5)
+        }
+    }
+
+    func insertUserInputStep(dbURL: URL, idx: Int, timestampSec: Int64) throws {
+        var db: OpaquePointer?
+        guard sqlite3_open(dbURL.path, &db) == SQLITE_OK, let validDb = db else {
+            if let validDb = db { sqlite3_close(validDb) }
+            throw NSError(domain: "TestSQLite", code: 6)
+        }
+        defer { sqlite3_close(validDb) }
+
+        let metadata = TestProtoEncoder.timestampField(1, seconds: timestampSec)
+        let payload = TestProtoEncoder.dataField(19, TestProtoEncoder.stringField(2, "中断测试消息"))
+        let sql = "INSERT INTO steps (idx, step_type, status, metadata, step_payload) VALUES (?, 14, 3, ?, ?);"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(validDb, sql, -1, &stmt, nil) == SQLITE_OK, let validStmt = stmt else {
+            throw NSError(domain: "TestSQLite", code: 7)
+        }
+        defer { sqlite3_finalize(validStmt) }
+        sqlite3_bind_int64(validStmt, 1, sqlite3_int64(idx))
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        _ = metadata.withUnsafeBytes { sqlite3_bind_blob(validStmt, 2, $0.baseAddress, Int32(metadata.count), transient) }
+        _ = payload.withUnsafeBytes { sqlite3_bind_blob(validStmt, 3, $0.baseAddress, Int32(payload.count), transient) }
+        guard sqlite3_step(validStmt) == SQLITE_DONE else {
+            throw NSError(domain: "TestSQLite", code: 8)
+        }
+    }
+
+    func createSummariesTable(at summaryURL: URL) throws {
+        var db: OpaquePointer?
+        guard sqlite3_open(summaryURL.path, &db) == SQLITE_OK, let validDb = db else {
+            if let validDb = db { sqlite3_close(validDb) }
+            throw NSError(domain: "TestSQLite", code: 9)
+        }
+        defer { sqlite3_close(validDb) }
+        let sql = """
+            CREATE TABLE conversation_summaries (
+                conversation_id text PRIMARY KEY,
+                title text NOT NULL DEFAULT "",
+                status text NOT NULL DEFAULT "",
+                not_fully_idle integer NOT NULL DEFAULT 0,
+                killed integer NOT NULL DEFAULT 0,
+                step_count integer NOT NULL DEFAULT 0,
+                last_modified_time text NOT NULL DEFAULT ""
+            );
+            """
+        guard sqlite3_exec(validDb, sql, nil, nil, nil) == SQLITE_OK else {
+            throw NSError(domain: "TestSQLite", code: 10)
+        }
+    }
+
+    struct SummaryRowSpec {
+        let convId: String
+        let status: String
+        let notFullyIdle: Int
+        let killed: Int
+        let stepCount: Int
+        let lastModified: String
+    }
+
+    func upsertSummaryRow(at summaryURL: URL, spec: SummaryRowSpec) throws {
+        var db: OpaquePointer?
+        guard sqlite3_open(summaryURL.path, &db) == SQLITE_OK, let validDb = db else {
+            if let validDb = db { sqlite3_close(validDb) }
+            throw NSError(domain: "TestSQLite", code: 11)
+        }
+        defer { sqlite3_close(validDb) }
+        let sql = """
+            INSERT OR REPLACE INTO conversation_summaries
+                (conversation_id, title, status, not_fully_idle, killed, step_count, last_modified_time)
+            VALUES (?, '测试会话', ?, ?, ?, ?, ?);
+            """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(validDb, sql, -1, &stmt, nil) == SQLITE_OK, let validStmt = stmt else {
+            throw NSError(domain: "TestSQLite", code: 12)
+        }
+        defer { sqlite3_finalize(validStmt) }
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        sqlite3_bind_text(validStmt, 1, spec.convId, -1, transient)
+        sqlite3_bind_text(validStmt, 2, spec.status, -1, transient)
+        sqlite3_bind_int64(validStmt, 3, sqlite3_int64(spec.notFullyIdle))
+        sqlite3_bind_int64(validStmt, 4, sqlite3_int64(spec.killed))
+        sqlite3_bind_int64(validStmt, 5, sqlite3_int64(spec.stepCount))
+        sqlite3_bind_text(validStmt, 6, spec.lastModified, -1, transient)
+        guard sqlite3_step(validStmt) == SQLITE_DONE else {
+            throw NSError(domain: "TestSQLite", code: 13)
         }
     }
 }

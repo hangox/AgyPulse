@@ -38,6 +38,36 @@ extension ConversationSQLiteReader {
             limit: clampedCount
         )
     }
+    /// 读取并按 `FileStamp` 缓存单会话全局运行态，确保无单库改动时也能实时感知强行终止
+    func resolveSummaryRunStatus(for conversationId: String) -> ConversationSummaryRunStatus? {
+        let stamps = readSummaryStamps()
+        guard stamps.db != nil else {
+            cacheLock.withLock { state in
+                state.cachedRunStatusDbStamp = nil
+                state.cachedRunStatusWalStamp = nil
+                state.cachedSummaryRunStatuses = [:]
+            }
+            return nil
+        }
+
+        if let cached = cacheLock.withLock({ state -> [String: ConversationSummaryRunStatus]? in
+            guard state.cachedRunStatusDbStamp == stamps.db,
+                  state.cachedRunStatusWalStamp == stamps.wal else {
+                return nil
+            }
+            return state.cachedSummaryRunStatuses
+        }) {
+            return cached[conversationId]
+        }
+
+        let fresh = SQLiteDatabaseHelper.readSummaryRunStatuses(in: antigravityDir)
+        cacheLock.withLock { state in
+            state.cachedRunStatusDbStamp = stamps.db
+            state.cachedRunStatusWalStamp = stamps.wal
+            state.cachedSummaryRunStatuses = fresh
+        }
+        return fresh[conversationId]
+    }
 }
 
 private extension ConversationSQLiteReader {

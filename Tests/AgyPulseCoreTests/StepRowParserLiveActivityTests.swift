@@ -220,6 +220,117 @@ final class StepRowParserLiveActivityTests: XCTestCase {
     }
 }
 
+extension StepRowParserLiveActivityTests {
+    func testSummaryConfirmedIdleStopsPostStepAndRunningAnimations() {
+        let nowSec: Double = 20_000
+        let userMeta = TestProtoEncoder.timestampField(1, seconds: Int64(nowSec - 2))
+        let rows: [RawRecentStatusRow] = [
+            RawRecentStatusRow(idx: 209, stepType: 14, status: 3, metadata: userMeta),
+            makeCompletedToolRow(idx: 210, endSec: Int64(nowSec - 2)),
+            RawRecentStatusRow(
+                idx: 211,
+                stepType: 101,
+                status: 3,
+                metadata: TestProtoEncoder.timestampField(1, seconds: Int64(nowSec - 2))
+            ),
+            RawRecentStatusRow(idx: 212, stepType: 14, status: 3, metadata: userMeta, isManualCompactCommand: true),
+            makePlannerRow(idx: 213, status: 2, startSec: Int64(nowSec - 4)),
+            makeRunningToolRow(idx: 214, startSec: Int64(nowSec - 4), summary: "仍在跑"),
+        ]
+
+        let idleByStepCount = ConversationSummaryRunStatus(
+            status: "CASCADE_RUN_STATUS_IDLE",
+            notFullyIdle: false,
+            killed: false,
+            stepCount: 215,
+            lastModifiedSec: nowSec - 10
+        )
+        for row in rows {
+            let activity = StepRowParser.detectLiveActivity(
+                recentRows: [row],
+                nowSec: nowSec,
+                summaryRunStatus: idleByStepCount
+            )
+            XCTAssertEqual(activity.state, .idle)
+            XCTAssertEqual(activity.stepIdx, row.idx)
+        }
+    }
+
+    func testSummaryIdleByTimestampOrKilledStopsAnimation() {
+        let nowSec: Double = 20_000
+        let userMeta = TestProtoEncoder.timestampField(1, seconds: Int64(nowSec - 2))
+        let afterUserRow = RawRecentStatusRow(idx: 209, stepType: 14, status: 3, metadata: userMeta)
+        let runningTool = makeRunningToolRow(idx: 214, startSec: Int64(nowSec - 4), summary: "仍在跑")
+
+        let idleByTimestamp = ConversationSummaryRunStatus(
+            status: "CASCADE_RUN_STATUS_IDLE",
+            notFullyIdle: false,
+            killed: false,
+            stepCount: 0,
+            lastModifiedSec: nowSec - 1.5
+        )
+        XCTAssertEqual(
+            StepRowParser.detectLiveActivity(recentRows: [afterUserRow], nowSec: nowSec, summaryRunStatus: idleByTimestamp).state,
+            .idle
+        )
+
+        let killedSummary = ConversationSummaryRunStatus(
+            status: "CASCADE_RUN_STATUS_RUNNING",
+            notFullyIdle: true,
+            killed: true,
+            stepCount: 1,
+            lastModifiedSec: 0
+        )
+        XCTAssertEqual(
+            StepRowParser.detectLiveActivity(recentRows: [runningTool], nowSec: nowSec, summaryRunStatus: killedSummary).state,
+            .idle
+        )
+    }
+
+    func testSummaryStaleIdleOrRunningDoesNotSuppressLiveActivity() {
+        let nowSec: Double = 20_000
+        let userMeta = TestProtoEncoder.timestampField(1, seconds: Int64(nowSec - 2))
+        let newUserRow = RawRecentStatusRow(idx: 209, stepType: 14, status: 3, metadata: userMeta)
+
+        // 上一轮遗留的旧 IDLE（stepCount=209 < 210 且 lastModifiedSec < stepRefSec）不得误杀新轮思考态
+        let staleIdle = ConversationSummaryRunStatus(
+            status: "CASCADE_RUN_STATUS_IDLE",
+            notFullyIdle: false,
+            killed: false,
+            stepCount: 209,
+            lastModifiedSec: nowSec - 3.0
+        )
+        XCTAssertEqual(
+            StepRowParser.detectLiveActivity(recentRows: [newUserRow], nowSec: nowSec, summaryRunStatus: staleIdle).state,
+            .thinking
+        )
+
+        let runningSummary = ConversationSummaryRunStatus(
+            status: "CASCADE_RUN_STATUS_RUNNING",
+            notFullyIdle: true,
+            killed: false,
+            stepCount: 210,
+            lastModifiedSec: nowSec
+        )
+        XCTAssertEqual(
+            StepRowParser.detectLiveActivity(recentRows: [newUserRow], nowSec: nowSec, summaryRunStatus: runningSummary).state,
+            .thinking
+        )
+
+        let notFullyIdleSummary = ConversationSummaryRunStatus(
+            status: "CASCADE_RUN_STATUS_IDLE",
+            notFullyIdle: true,
+            killed: false,
+            stepCount: 210,
+            lastModifiedSec: nowSec
+        )
+        XCTAssertEqual(
+            StepRowParser.detectLiveActivity(recentRows: [newUserRow], nowSec: nowSec, summaryRunStatus: notFullyIdleSummary).state,
+            .thinking
+        )
+    }
+}
+
 private extension StepRowParserLiveActivityTests {
     func makeUserInputPayload(_ text: String) -> Data {
         let inner = TestProtoEncoder.stringField(2, text)

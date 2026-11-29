@@ -41,6 +41,9 @@ struct SQLiteReaderCacheState {
     var cachedSummaryDbStamp: FileStamp?
     var cachedSummaryWalStamp: FileStamp?
     var cachedSummaryTitles: [String: String] = [:]
+    var cachedRunStatusDbStamp: FileStamp?
+    var cachedRunStatusWalStamp: FileStamp?
+    var cachedSummaryRunStatuses: [String: ConversationSummaryRunStatus] = [:]
     var cachedAnnotationTitles: [String: (stamp: FileStamp, title: String?)] = [:]
 }
 
@@ -189,10 +192,12 @@ private extension ConversationSQLiteReader {
         entry: CachedConversationEntry,
         sliceOptions: SnapshotSliceOptions
     ) -> ConversationStatsSnapshot {
+        let summaryRunStatus = resolveSummaryRunStatus(for: conversationId)
         let liveActivity = StepRowParser.detectLiveActivity(
             recentRows: entry.lastRecentRows,
             nowSec: nowProvider().timeIntervalSince1970,
-            latestContextTokens: entry.lastAllSteps.last?.contextTokens ?? 0
+            latestContextTokens: entry.lastAllSteps.last?.contextTokens ?? 0,
+            summaryRunStatus: summaryRunStatus
         )
         return StepRowParser.buildStatsSnapshot(
             conversationId: conversationId,
@@ -247,10 +252,12 @@ private extension ConversationSQLiteReader {
         var allSteps = Array(working.doneSteps.values) + batch.transientSteps
         allSteps.sort { $0.idx < $1.idx }
 
+        let summaryRunStatus = resolveSummaryRunStatus(for: request.conversationId)
         let liveActivity = StepRowParser.detectLiveActivity(
             recentRows: batch.recentRows,
             nowSec: nowProvider().timeIntervalSince1970,
-            latestContextTokens: allSteps.last?.contextTokens ?? 0
+            latestContextTokens: allSteps.last?.contextTokens ?? 0,
+            summaryRunStatus: summaryRunStatus
         )
         let orchestrator = StepRowParser.resolveOrchestratorSession(
             allSteps: &allSteps,
