@@ -12,9 +12,14 @@ struct AXWindowDescriptorContext {
 }
 
 extension WindowGeometryProbe {
-    /// 判断指定无障碍窗口子树中是否存在 Antigravity 页面容器 `AXWebArea`（原生文件选择框不含该节点）
+    /// 探测指定无障碍窗口的 `AXWebArea` 归属分类（区分本地宿主页与外站浏览器弹窗）
+    static func probeHostWebAreaMatch(in windowElement: AXUIElement) -> HostWebAreaMatch {
+        classifyCandidateAXWebAreas(from: windowElement).match
+    }
+
+    /// 判断指定无障碍窗口子树中是否存在有效 `AXWebArea`（原生文件选择框不含该节点）
     static func hasAXWebArea(in windowElement: AXUIElement) -> Bool {
-        !collectCandidateAXWebAreas(from: windowElement).isEmpty
+        probeHostWebAreaMatch(in: windowElement) != .absent
     }
 
     /// 收集去重并严格过滤 `NSOpenPanel` / 无 `AXWebArea` 子窗口后的合法宿主主窗口有序列表
@@ -61,7 +66,7 @@ extension WindowGeometryProbe {
                   desc.frameQuartz.height >= minMainWindowHeight else {
                 continue
             }
-            enrichedDescriptors.append(desc.withHasWebArea(hasAXWebArea(in: pair.element)))
+            enrichedDescriptors.append(desc.withWebAreaMatch(probeHostWebAreaMatch(in: pair.element)))
         }
 
         let orderedIndices = HostWindowCandidateEvaluator.orderedHostCandidateIndices(from: enrichedDescriptors)
@@ -89,7 +94,8 @@ extension WindowGeometryProbe {
         let windowID = context.pid > 0
             ? resolveHostWindowID(pid: context.pid, preferredQuartzRect: bounds, in: context.onScreenWindows)
             : nil
-        let hasWebArea: Bool? = probeWebArea ? hasAXWebArea(in: element) : nil
+        let webAreaMatch: HostWebAreaMatch? = probeWebArea ? probeHostWebAreaMatch(in: element) : nil
+        let hasWebArea = webAreaMatch.map { $0 != .absent }
 
         return HostAXWindowDescriptor(
             index: index,
@@ -103,7 +109,8 @@ extension WindowGeometryProbe {
             isModal: isModal,
             isFocusedWindow: isFocused,
             isMainWindow: isMain,
-            hasWebArea: hasWebArea
+            hasWebArea: hasWebArea,
+            webAreaMatch: webAreaMatch
         )
     }
 

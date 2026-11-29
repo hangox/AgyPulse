@@ -219,14 +219,9 @@ enum WindowGeometryProbe {
     }
 }
 
-// MARK: - Accessibility AXWebArea.AXURL 路由提取与属性读取
+// MARK: - Accessibility 属性读取
 
 extension WindowGeometryProbe {
-    private static let ignoredSubtreeRoles: Set<String> = [
-        "AXOutline", "AXTable", "AXMenu", "AXMenuBar",
-        "AXToolbar", "AXStaticText", "AXImage", "AXButton",
-    ]
-
     static func readAXElementAttribute(_ element: AXUIElement, attribute: String) -> AXUIElement? {
         var valueRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &valueRef) == .success,
@@ -273,62 +268,6 @@ extension WindowGeometryProbe {
         }
         let trimmed = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
-    }
-
-    /// 浅层有界 BFS 收集全部候选 AXWebArea（本地 127.0.0.1/localhost 主宿主页优先，避免被内嵌浏览器页面截胡）
-    static func collectCandidateAXWebAreas(from windowElement: AXUIElement) -> [AXUIElement] {
-        let maxDepth = 12
-        let maxVisitedNodes = 150
-        var queue: [(element: AXUIElement, depth: Int)] = [(windowElement, 0)]
-        var cursor = 0
-        var primaryHostAreas: [AXUIElement] = []
-        var secondaryHttpAreas: [AXUIElement] = []
-        var fallbackAreas: [AXUIElement] = []
-
-        while cursor < queue.count && cursor < maxVisitedNodes {
-            let current = queue[cursor]
-            cursor += 1
-            let role = readAXStringAttribute(current.element, attribute: kAXRoleAttribute)
-            if role == "AXWebArea" {
-                let urlText = readAXURLStringAttribute(current.element) ?? ""
-                if isLoopbackHostURL(urlText) {
-                    primaryHostAreas.append(current.element)
-                } else if urlText.hasPrefix("http://") || urlText.hasPrefix("https://") {
-                    secondaryHttpAreas.append(current.element)
-                } else if !readAXChildrenAttribute(current.element).isEmpty {
-                    fallbackAreas.append(current.element)
-                }
-                continue
-            }
-            if let role, ignoredSubtreeRoles.contains(role) {
-                continue
-            }
-            guard current.depth < maxDepth else { continue }
-            for child in readAXChildrenAttribute(current.element) {
-                if queue.count >= maxVisitedNodes { break }
-                queue.append((child, current.depth + 1))
-            }
-        }
-        return primaryHostAreas + secondaryHttpAreas + fallbackAreas
-    }
-
-    /// 从主窗口 AXWebArea.AXURL 提取当前活跃会话路由信号
-    static func readAXWebAreaRouteSignal(from windowElement: AXUIElement) -> HostRouteSignal? {
-        for webArea in collectCandidateAXWebAreas(from: windowElement) {
-            if let urlText = readAXURLStringAttribute(webArea),
-               let signal = ActiveSessionResolver.parseHostRouteSignal(fromAXURL: urlText) {
-                return signal
-            }
-        }
-        return nil
-    }
-
-    private static func isLoopbackHostURL(_ rawURL: String) -> Bool {
-        let lower = rawURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return lower.hasPrefix("https://127.0.0.1")
-            || lower.hasPrefix("http://127.0.0.1")
-            || lower.hasPrefix("https://localhost")
-            || lower.hasPrefix("http://localhost")
     }
 
     static func readAXURLStringAttribute(_ element: AXUIElement) -> String? {

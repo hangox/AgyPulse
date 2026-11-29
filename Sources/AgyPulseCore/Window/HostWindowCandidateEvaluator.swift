@@ -1,6 +1,14 @@
 import CoreGraphics
 import Foundation
 
+/// 宿主无障碍窗口内 `AXWebArea` 归属分类（区分本地宿主页与第三方外站弹窗）
+public enum HostWebAreaMatch: Equatable, Sendable {
+    case primaryHost
+    case fallbackOnly
+    case externalWebOnly
+    case absent
+}
+
 /// 宿主应用单个无障碍窗口的候选描述符（用于主窗口筛选与原生文件弹窗判定，零 AppKit 副作用）
 public struct HostAXWindowDescriptor: Equatable, Sendable {
     public let index: Int
@@ -16,6 +24,8 @@ public struct HostAXWindowDescriptor: Equatable, Sendable {
     public let isMainWindow: Bool
     /// `nil` 表示单窗口快路径尚未深扫；`true`/`false` 表示已实测内部是否含 `AXWebArea`
     public let hasWebArea: Bool?
+    /// `nil` 表示尚未完成细粒度分类；用于区分本地宿主页与外站浏览器弹窗
+    public let webAreaMatch: HostWebAreaMatch?
 
     public init(
         index: Int,
@@ -29,7 +39,8 @@ public struct HostAXWindowDescriptor: Equatable, Sendable {
         isModal: Bool = false,
         isFocusedWindow: Bool = false,
         isMainWindow: Bool = false,
-        hasWebArea: Bool? = nil
+        hasWebArea: Bool? = nil,
+        webAreaMatch: HostWebAreaMatch? = nil
     ) {
         self.index = index
         self.windowID = windowID
@@ -43,9 +54,10 @@ public struct HostAXWindowDescriptor: Equatable, Sendable {
         self.isFocusedWindow = isFocusedWindow
         self.isMainWindow = isMainWindow
         self.hasWebArea = hasWebArea
+        self.webAreaMatch = webAreaMatch
     }
 
-    /// 复制当前描述符并覆写 `hasWebArea` 探测结果，消除多处逐字段重构造重复
+    /// 复制当前描述符并覆写 `hasWebArea` 探测结果，保留既有 `webAreaMatch`
     public func withHasWebArea(_ value: Bool?) -> HostAXWindowDescriptor {
         HostAXWindowDescriptor(
             index: index,
@@ -59,7 +71,27 @@ public struct HostAXWindowDescriptor: Equatable, Sendable {
             isModal: isModal,
             isFocusedWindow: isFocusedWindow,
             isMainWindow: isMainWindow,
-            hasWebArea: value
+            hasWebArea: value,
+            webAreaMatch: webAreaMatch
+        )
+    }
+
+    /// 复制当前描述符并覆写细粒度 `webAreaMatch` 分类（同步推导 `hasWebArea`）
+    public func withWebAreaMatch(_ value: HostWebAreaMatch?) -> HostAXWindowDescriptor {
+        HostAXWindowDescriptor(
+            index: index,
+            frameQuartz: frameQuartz,
+            role: role,
+            subrole: subrole,
+            windowID: windowID,
+            identifier: identifier,
+            title: title,
+            isMinimized: isMinimized,
+            isModal: isModal,
+            isFocusedWindow: isFocusedWindow,
+            isMainWindow: isMainWindow,
+            hasWebArea: value.map { $0 != .absent },
+            webAreaMatch: value
         )
     }
 }
@@ -94,7 +126,37 @@ public enum HostWindowCandidateEvaluator: Sendable {
         return owner.contains("open and save panel") || owner.contains("openandsavepanel")
     }
 
-    /// 判断候选无障碍窗口是否允许作为 Antigravity 宿主主窗口（拒绝 `subrole == nil`、模态框、文件面板及无 `AXWebArea` 窗）
+    /// 判断 URL 是否指向 Antigravity 本地环回宿主服务（`127.0.0.1` / `localhost` / `::1`）
+    public static func isLoopbackHostURL(_ rawURL: String) -> Bool {
+        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let rawHost = components.host?.lowercased() else {
+            return false
+        }
+        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        return host == "127.0.0.1" || host == "localhost" || host == "::1"
+    }
+
+    /// 识别 Chromium/Electron 内置浏览器弹出的第三方网页独立窗标题（如 `[https://accounts.google.com] 登录`）
+    public static func isExternalBrowserPopupTitle(_ title: String?) -> Bool {
+        guard let rawTitle = title else { return false }
+        let trimmed = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("["),
+              let closingIndex = trimmed.firstIndex(of: "]") else {
+            return false
+        }
+        let originStart = trimmed.index(after: trimmed.startIndex)
+        let origin = String(trimmed[originStart..<closingIndex]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowerOrigin = origin.lowercased()
+        guard lowerOrigin.hasPrefix("http://") || lowerOrigin.hasPrefix("https://") else {
+            return false
+        }
+        return !isLoopbackHostURL(origin)
+    }
+
+    /// 判断候选无障碍窗口是否允许作为 Antigravity 宿主主窗口（拒绝外站浏览器弹窗、`subrole == nil`、模态框、文件面板及无本地宿主 `AXWebArea` 窗）
     public static func isEligibleHostAXWindow(_ desc: HostAXWindowDescriptor) -> Bool {
         if desc.isMinimized || desc.isModal {
             return false
@@ -105,24 +167,26 @@ public enum HostWindowCandidateEvaluator: Sendable {
         guard desc.subrole == "AXStandardWindow" else {
             return false
         }
-        if isSystemFilePanelIdentifier(desc.identifier) {
+        if isSystemFilePanelIdentifier(desc.identifier) || isExternalBrowserPopupTitle(desc.title) {
             return false
         }
-        if desc.hasWebArea == false {
+        if desc.hasWebArea == false
+            || desc.webAreaMatch == .externalWebOnly
+            || desc.webAreaMatch == .absent {
             return false
         }
         return true
     }
 
-    /// 过滤不合法子窗/文件面板后按「已含 AXWebArea > 当前焦点 > 主窗标记 > 最大面积」排列宿主候选索引
+    /// 过滤不合法子窗/文件面板/外站弹窗后按「本地宿主 AXWebArea 优先级 > 当前焦点 > 主窗标记 > 最大面积」排列宿主候选索引
     public static func orderedHostCandidateIndices(from descriptors: [HostAXWindowDescriptor]) -> [Int] {
         descriptors
             .filter { isEligibleHostAXWindow($0) }
             .sorted { lhs, rhs in
-                let lhsHasWeb = lhs.hasWebArea == true
-                let rhsHasWeb = rhs.hasWebArea == true
-                if lhsHasWeb != rhsHasWeb {
-                    return lhsHasWeb
+                let lhsRank = webAreaPriorityRank(lhs)
+                let rhsRank = webAreaPriorityRank(rhs)
+                if lhsRank != rhsRank {
+                    return lhsRank > rhsRank
                 }
                 if lhs.isFocusedWindow != rhs.isFocusedWindow {
                     return lhs.isFocusedWindow
@@ -138,6 +202,19 @@ public enum HostWindowCandidateEvaluator: Sendable {
                 return lhs.index < rhs.index
             }
             .map(\.index)
+    }
+
+    private static func webAreaPriorityRank(_ desc: HostAXWindowDescriptor) -> Int {
+        switch desc.webAreaMatch {
+        case .primaryHost:
+            return 3
+        case .fallbackOnly:
+            return 2
+        case .externalWebOnly, .absent:
+            return 0
+        case nil:
+            return desc.hasWebArea == true ? 2 : 0
+        }
     }
 
     /// 判断同进程其他 AX 窗口是否为需自动隐身避让的原生模态框或文件选择面板
