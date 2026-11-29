@@ -105,6 +105,7 @@ enum StepRowParser {
     static func buildStatsSnapshot(
         conversationId: String,
         allSteps: [StepMetrics],
+        allUserInputs: [UserInputEntry] = [],
         liveActivity: LiveActivity,
         options: SnapshotSliceOptions,
         orchestrator: OrchestratorSessionInfo? = nil,
@@ -123,10 +124,18 @@ enum StepRowParser {
             && slicedSteps.count >= options.maxStepLimit
         let hasMoreSteps = allSteps.count > slicedSteps.count
             && slicedSteps.count < options.maxStepLimit
+        let slicedUserInputs = sliceUserInputsForWindow(
+            allSteps: allSteps,
+            slicedSteps: slicedSteps,
+            allUserInputs: allUserInputs,
+            clampedLimit: options.clampedLimit,
+            isFullyLoaded: !hasMoreSteps && !cappedByMaxLimit
+        )
         let orchPhase = orchestrator?.phase.rawValue ?? "none"
         let orchPrimary = orchestrator?.primaryModelLabel ?? ""
         let baseFingerprint = "\(conversationId):\(allSteps.count):\(latest?.idx ?? -1):\(latest?.outputTokens ?? 0):\(slicedSteps.count)"
-        let fingerprint = "\(baseFingerprint):\(orchPhase):\(orchPrimary)"
+        let userInputFp = "\(slicedUserInputs.count):\(slicedUserInputs.last?.idx ?? -1)"
+        let fingerprint = "\(baseFingerprint):\(orchPhase):\(orchPrimary):\(userInputFp)"
 
         return ConversationStatsSnapshot(
             conversationId: conversationId,
@@ -143,7 +152,8 @@ enum StepRowParser {
             maxStepLimit: options.maxStepLimit,
             stepsFingerprint: fingerprint,
             summary: summary,
-            orchestrator: orchestrator
+            orchestrator: orchestrator,
+            userInputs: slicedUserInputs
         )
     }
 }
@@ -151,6 +161,28 @@ enum StepRowParser {
 // MARK: - 汇总与实时活动内部推导扩展
 
 private extension StepRowParser {
+    static func sliceUserInputsForWindow(
+        allSteps: [StepMetrics],
+        slicedSteps: [StepMetrics],
+        allUserInputs: [UserInputEntry],
+        clampedLimit: Int,
+        isFullyLoaded: Bool
+    ) -> [UserInputEntry] {
+        guard !allUserInputs.isEmpty else { return [] }
+        if slicedSteps.isEmpty {
+            return Array(allUserInputs.suffix(clampedLimit))
+        }
+        if isFullyLoaded {
+            return allUserInputs
+        }
+        let firstExcludedIndex = allSteps.count - slicedSteps.count - 1
+        guard firstExcludedIndex >= 0, firstExcludedIndex < allSteps.count else {
+            return allUserInputs
+        }
+        let boundaryIdx = allSteps[firstExcludedIndex].idx
+        return allUserInputs.filter { $0.idx > boundaryIdx }
+    }
+
     struct StepAccumulation {
         var modelsOrdered: [String] = []
         var modelsSeen = Set<String>()

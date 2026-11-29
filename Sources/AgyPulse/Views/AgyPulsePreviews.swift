@@ -146,6 +146,22 @@ enum AgyPulsePreviewFixtures {
             primaryModelLabel: "Gemini 2.5 Pro (High)",
             currentStepModelLabel: "Gemini 2.5 Flash (Med)"
         )
+        stats.userInputs = [
+            UserInputEntry(
+                idx: 1078,
+                timestampSec: 1_795_278_420,
+                previewText: "把水滴头顶卡片改成双行摘要并对齐时间轴格式",
+                fullText: "把水滴头顶卡片改成双行摘要并对齐时间轴格式",
+                attachmentCount: 1
+            ),
+            UserInputEntry(
+                idx: 1082,
+                timestampSec: 1_795_278_540,
+                previewText: "/compact 保留当前设计约束",
+                fullText: "/compact 保留当前设计约束",
+                isManualCompact: true
+            ),
+        ]
         return stats
     }
 

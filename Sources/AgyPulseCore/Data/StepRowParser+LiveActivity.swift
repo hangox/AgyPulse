@@ -17,17 +17,22 @@ extension StepRowParser {
         return userInputMsg.getString(2).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// 解析 step_type = 14 的 step_payload（f19.f2），判断是否为手动 `/compact` 指令
-    static func isManualCompactUserInput(payload: Data?) -> Bool {
-        let trimmed = extractUserInputText(payload: payload).lowercased()
-        guard !trimmed.isEmpty else { return false }
-        if trimmed == "/compact" {
+    /// 判断已清洗的首尾空白字符串是否为手动 `/compact` 指令
+    static func isManualCompactText(_ trimmedText: String) -> Bool {
+        let lowercased = trimmedText.lowercased()
+        guard !lowercased.isEmpty else { return false }
+        if lowercased == "/compact" {
             return true
         }
-        return trimmed.hasPrefix("/compact ")
-            || trimmed.hasPrefix("/compact\n")
-            || trimmed.hasPrefix("/compact\t")
-            || trimmed.hasPrefix("/compact\r")
+        return lowercased.hasPrefix("/compact ")
+            || lowercased.hasPrefix("/compact\n")
+            || lowercased.hasPrefix("/compact\t")
+            || lowercased.hasPrefix("/compact\r")
+    }
+
+    /// 解析 step_type = 14 的 step_payload（f19.f2），判断是否为手动 `/compact` 指令
+    static func isManualCompactUserInput(payload: Data?) -> Bool {
+        isManualCompactText(extractUserInputText(payload: payload))
     }
 
     /// 根据最近 6 条原始步骤与上下文 Token 用量推断当前实时运行状态（遇到本轮起点 15/14 即截断，避免跨轮次误捞历史步骤）

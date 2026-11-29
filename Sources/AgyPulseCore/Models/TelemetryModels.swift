@@ -308,8 +308,8 @@ public struct ConversationSummaryMetrics: Codable, Equatable, Sendable {
     }
 }
 
-/// 单个会话解析后的完整快照（含分页步骤、24 步趋势与全量汇总）
-public struct ConversationStatsSnapshot: Codable, Equatable, Sendable {
+/// 单个会话解析后的完整快照（含分页步骤、24 步趋势、全量汇总与窗口用户输入；Codable 实现见 UserInputEntry.swift）
+public struct ConversationStatsSnapshot: Equatable, Sendable {
     public var conversationId: String
     public var exists: Bool
     public var activeModel: String
@@ -325,6 +325,7 @@ public struct ConversationStatsSnapshot: Codable, Equatable, Sendable {
     public var stepsFingerprint: String
     public var summary: ConversationSummaryMetrics
     public var orchestrator: OrchestratorSessionInfo?
+    public var userInputs: [UserInputEntry]
 
     public init(
         conversationId: String,
@@ -341,7 +342,8 @@ public struct ConversationStatsSnapshot: Codable, Equatable, Sendable {
         maxStepLimit: Int,
         stepsFingerprint: String,
         summary: ConversationSummaryMetrics,
-        orchestrator: OrchestratorSessionInfo? = nil
+        orchestrator: OrchestratorSessionInfo? = nil,
+        userInputs: [UserInputEntry] = []
     ) {
         self.conversationId = conversationId
         self.exists = exists
@@ -358,6 +360,7 @@ public struct ConversationStatsSnapshot: Codable, Equatable, Sendable {
         self.stepsFingerprint = stepsFingerprint
         self.summary = summary
         self.orchestrator = orchestrator
+        self.userInputs = userInputs
     }
 
     public static func empty(
@@ -381,7 +384,8 @@ public struct ConversationStatsSnapshot: Codable, Equatable, Sendable {
             maxStepLimit: maxStepLimit,
             stepsFingerprint: "\(fpPrefix):0:-1:0:0",
             summary: .empty,
-            orchestrator: nil
+            orchestrator: nil,
+            userInputs: []
         )
     }
 }

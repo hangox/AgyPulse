@@ -131,17 +131,28 @@ struct TimelineWellRowSlice: View, Equatable {
 
     var body: some View {
         VStack(spacing: 2) {
-            TimelineRowView(
-                item: item,
-                showModelTag: showModelTag,
-                isDarkBackdrop: isDarkBackdrop,
-                scrollHoverCoordinator: scrollHoverCoordinator,
-                onCopyPayload: onCopyPayload
-            )
-            .equatable()
-            .onAppear {
-                if item.isPrefetchTrigger {
-                    onLoadMore(false)
+            if item.kind == .userInput {
+                TimelineUserInputRowView(
+                    item: item,
+                    isDarkBackdrop: isDarkBackdrop,
+                    scrollHoverCoordinator: scrollHoverCoordinator,
+                    onCopyPayload: onCopyPayload
+                )
+                .equatable()
+                .padding(.vertical, 2)
+            } else {
+                TimelineRowView(
+                    item: item,
+                    showModelTag: showModelTag,
+                    isDarkBackdrop: isDarkBackdrop,
+                    scrollHoverCoordinator: scrollHoverCoordinator,
+                    onCopyPayload: onCopyPayload
+                )
+                .equatable()
+                .onAppear {
+                    if item.isPrefetchTrigger {
+                        onLoadMore(false)
+                    }
                 }
             }
 

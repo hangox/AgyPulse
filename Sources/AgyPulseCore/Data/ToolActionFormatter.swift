@@ -23,6 +23,13 @@ public enum ToolActionFormatter {
         return truncateByUTF16(normalized, maxLen: maxLen)
     }
 
+    /// 折叠连续空白与换行为单空格并按 UTF-16 长度上限截断（保留 `#`、`_`、`` ` `` 等用户输入原字符）
+    public static func collapseSingleLine(_ raw: String?, maxLen: Int = 120) -> String {
+        guard let raw, !raw.isEmpty else { return "" }
+        let normalized = collapseWhitespace(raw)
+        return truncateByUTF16(normalized, maxLen: maxLen)
+    }
+
     /// 格式化单个工具调用记录，提取悬停复制所需的完整命令或文件路径（限长 2048）
     public static func formatToolAction(toolName: String, rawArgs: String) -> ToolAction {
         let args = parseJSONDictionary(rawArgs)

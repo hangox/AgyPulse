@@ -1,10 +1,17 @@
 import Foundation
 
+/// 时间轴渲染条目类型（模型响应步骤或用户输入轮次锚点）
+public enum TimelineItemKind: Equatable, Sendable {
+    case modelStep
+    case userInput
+}
+
 /// 时间轴单步明细的预计算渲染条目（将字符串格式化、模型短标签防碰撞与交接分割线前移至数据层一次性计算）
 public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
     public var id: Int { stepIdx }
 
     public let stepIdx: Int
+    public let kind: TimelineItemKind
     public let primaryKind: ToolActionKind
     public let primaryBadge: String
     public let primaryText: String
@@ -17,6 +24,9 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
     public let contextText: String
     public let compactTimeText: String
     public let fullTimeText: String
+    public let timestampText: String?
+    public let attachmentCount: Int
+    public let isManualCompact: Bool
     public let orchestratorPhase: OrchestratorPhase?
     public let modelBadgeText: String?
     public let modelTooltip: String
@@ -25,6 +35,7 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
 
     public init(
         stepIdx: Int,
+        kind: TimelineItemKind = .modelStep,
         primaryKind: ToolActionKind,
         primaryBadge: String,
         primaryText: String,
@@ -37,6 +48,9 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
         contextText: String,
         compactTimeText: String,
         fullTimeText: String,
+        timestampText: String? = nil,
+        attachmentCount: Int = 0,
+        isManualCompact: Bool = false,
         orchestratorPhase: OrchestratorPhase?,
         modelBadgeText: String?,
         modelTooltip: String,
@@ -44,6 +58,7 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
         isPrefetchTrigger: Bool
     ) {
         self.stepIdx = stepIdx
+        self.kind = kind
         self.primaryKind = primaryKind
         self.primaryBadge = primaryBadge
         self.primaryText = primaryText
@@ -56,6 +71,9 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
         self.contextText = contextText
         self.compactTimeText = compactTimeText
         self.fullTimeText = fullTimeText
+        self.timestampText = timestampText
+        self.attachmentCount = attachmentCount
+        self.isManualCompact = isManualCompact
         self.orchestratorPhase = orchestratorPhase
         self.modelBadgeText = modelBadgeText
         self.modelTooltip = modelTooltip
@@ -63,7 +81,7 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
         self.isPrefetchTrigger = isPrefetchTrigger
     }
 
-    /// 根据原始步骤快照构建单条预计算时间轴渲染模型
+    /// 根据原始步骤快照构建单条模型步骤渲染条目
     public static func build(
         step: StepMetrics,
         showModelTag: Bool,
@@ -97,6 +115,7 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
 
         return TimelineRenderItem(
             stepIdx: step.idx,
+            kind: .modelStep,
             primaryKind: primary.kind,
             primaryBadge: primary.badge,
             primaryText: primary.text,
@@ -182,7 +201,7 @@ public struct TimelineRenderState: Equatable, Sendable {
         self.pagination = pagination
     }
 
-    /// 根据会话统计快照一次性构建倒序时间轴、阶段交接分隔条与预加载哨兵标记
+    /// 根据会话统计快照一次性构建倒序时间轴、用户输入轮次归并、阶段交接分隔条与预加载哨兵标记
     public static func build(from stats: ConversationStatsSnapshot) -> TimelineRenderState {
         let reversedSteps = Array(stats.steps.reversed())
         let showModelTag = stats.modelsUsed.count > 1 || stats.orchestrator != nil
@@ -191,8 +210,8 @@ public struct TimelineRenderState: Equatable, Sendable {
             hasMoreSteps: stats.hasMoreSteps
         )
 
-        var items: [TimelineRenderItem] = []
-        items.reserveCapacity(reversedSteps.count)
+        var modelItems: [TimelineRenderItem] = []
+        modelItems.reserveCapacity(reversedSteps.count)
         for (index, step) in reversedSteps.enumerated() {
             let transitionAfter: TimelineTransitionDisplay?
             if index + 1 < reversedSteps.count {
@@ -204,7 +223,7 @@ public struct TimelineRenderState: Equatable, Sendable {
             } else {
                 transitionAfter = nil
             }
-            items.append(
+            modelItems.append(
                 TimelineRenderItem.build(
                     step: step,
                     showModelTag: showModelTag,
@@ -214,6 +233,11 @@ public struct TimelineRenderState: Equatable, Sendable {
                 )
             )
         }
+
+        let userItems = stats.userInputs
+            .sorted { $0.idx > $1.idx }
+            .map { TimelineRenderItem.build(userInput: $0) }
+        let items = mergeDescendingItems(modelItems: modelItems, userItems: userItems)
 
         let pagination = TimelinePaginationState(
             loadedCount: stats.steps.count,

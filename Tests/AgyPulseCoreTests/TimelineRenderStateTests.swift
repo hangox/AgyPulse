@@ -96,6 +96,87 @@ final class TimelineRenderStateTests: XCTestCase {
         )
     }
 
+    func testUserInputsMergeInDescendingOrderWithoutBreakingTransitions() {
+        var stats = makeOrchestratorFixtureStats()
+        stats.userInputs = [
+            UserInputEntry(
+                idx: 45,
+                timestampSec: 1_795_934_033,
+                previewText: "请执行 #45 方案",
+                fullText: "请执行 #45 方案\n补充细节",
+                attachmentCount: 2,
+                isManualCompact: false
+            ),
+            UserInputEntry(
+                idx: 85,
+                timestampSec: 1_795_934_120,
+                previewText: "/compact 精简上下文",
+                fullText: "/compact 精简上下文",
+                attachmentCount: 0,
+                isManualCompact: true
+            ),
+        ]
+
+        let state = TimelineRenderState.build(from: stats)
+        // 倒序预期：85(用户输入) -> 80..50(执行步，其中 50 带交接分割线) -> 45(用户输入) -> 40..10(规划步)
+        XCTAssertEqual(state.items.map(\.stepIdx), [85, 80, 70, 60, 50, 45, 40, 30, 20, 10])
+        XCTAssertEqual(state.items[0].kind, .userInput)
+        XCTAssertEqual(state.items[0].primaryBadge, "指令")
+        XCTAssertEqual(state.items[0].copyButtonLabel, "复制指令")
+        XCTAssertTrue(state.items[0].isManualCompact)
+
+        XCTAssertEqual(state.items[4].stepIdx, 50)
+        XCTAssertEqual(state.items[4].kind, .modelStep)
+        XCTAssertEqual(state.items[4].transitionAfter?.toPhase, .executing)
+
+        XCTAssertEqual(state.items[5].stepIdx, 45)
+        XCTAssertEqual(state.items[5].kind, .userInput)
+        XCTAssertEqual(state.items[5].primaryBadge, "用户")
+        XCTAssertEqual(state.items[5].attachmentCount, 2)
+        XCTAssertEqual(state.items[5].copyButtonLabel, "复制提问")
+        XCTAssertNotNil(state.items[5].timestampText)
+        XCTAssertNil(state.items[5].transitionAfter)
+
+        // 标题统计口径不被用户输入污染
+        XCTAssertEqual(state.subtitleText, "编排双模型 · 最近 8/20 步")
+    }
+
+    func testUserInputAttachmentOnlyFallbackAndNewConversationWithoutModelStep() {
+        var stats = ConversationStatsSnapshot.empty(conversationId: "new-conv")
+        stats.exists = true
+        stats.userInputs = [
+            UserInputEntry(
+                idx: 0,
+                timestampSec: 0,
+                previewText: "",
+                fullText: "",
+                attachmentCount: 2,
+                isManualCompact: false
+            ),
+        ]
+
+        let state = TimelineRenderState.build(from: stats)
+        XCTAssertEqual(state.items.count, 1)
+        XCTAssertEqual(state.items[0].kind, .userInput)
+        XCTAssertEqual(state.items[0].primaryText, "发送了 2 个附件")
+        XCTAssertNil(state.items[0].copyPayload)
+        XCTAssertNil(state.items[0].copyButtonLabel)
+        XCTAssertNil(state.items[0].timestampText)
+    }
+
+    func testConversationStatsSnapshotDecodesLegacyJSONWithoutUserInputs() throws {
+        let stats = makeSingleStepStats(elapsedSec: 1.0)
+        let data = try JSONEncoder().encode(stats)
+        var rawObj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        rawObj.removeValue(forKey: "userInputs")
+        let legacyData = try JSONSerialization.data(withJSONObject: rawObj)
+
+        let decoded = try JSONDecoder().decode(ConversationStatsSnapshot.self, from: legacyData)
+        XCTAssertEqual(decoded.conversationId, "conv-1")
+        XCTAssertEqual(decoded.steps.count, 1)
+        XCTAssertTrue(decoded.userInputs.isEmpty)
+    }
+
     private func makeOrchestratorFixtureStats() -> ConversationStatsSnapshot {
         let models = ["Gemini 2.5 Pro (XHigh)", "Gemini 2.5 Pro (High)"]
         let steps = (1 ... 8).map { idx -> StepMetrics in

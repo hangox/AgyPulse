@@ -38,6 +38,43 @@ extension StepRowParser {
         return nil
     }
 
+    /// 解析单条 `step_type = 14` 的用户输入摘要、限长原文、附件计数与发送时间戳
+    static func parseUserInputRow(
+        idx: Int,
+        metadata: Data?,
+        payload: Data?
+    ) -> UserInputEntry? {
+        guard let payload, !payload.isEmpty,
+              let userInputMsg = ProtobufWireDecoder.decode(payload).getSubmessage(19) else {
+            return nil
+        }
+        let rawText = userInputMsg.getString(2).trimmingCharacters(in: .whitespacesAndNewlines)
+        let attachmentCount = userInputMsg.getDataList(9).count
+        guard !rawText.isEmpty || attachmentCount > 0 else {
+            return nil
+        }
+
+        let isManualCompact = isManualCompactText(rawText)
+        let previewText = ToolActionFormatter.collapseSingleLine(rawText, maxLen: 120)
+        let fullText = ToolAction.clampCopyPayload(rawText) ?? ""
+        let timestampSec: Double
+        if let metadata, !metadata.isEmpty {
+            let parsed = ProtobufWireDecoder.parseTimestamp(from: ProtobufWireDecoder.decode(metadata).getData(1))
+            timestampSec = parsed > 0 ? parsed : 0
+        } else {
+            timestampSec = 0
+        }
+
+        return UserInputEntry(
+            idx: idx,
+            timestampSec: timestampSec,
+            previewText: previewText,
+            fullText: fullText,
+            attachmentCount: attachmentCount,
+            isManualCompact: isManualCompact
+        )
+    }
+
     /// 线性归并用户轮次、阶段交接事件与全量步骤，为每步回填编排阶段并推导主/执行模型
     static func resolveOrchestratorSession(
         allSteps: inout [StepMetrics],

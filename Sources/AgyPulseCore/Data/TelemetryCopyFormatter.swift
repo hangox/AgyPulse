@@ -199,6 +199,18 @@ public enum TelemetryCopyFormatter {
         return remMinutes > 0 ? "\(hours)h\(remMinutes)m" : "\(hours)h"
     }
 
+    /// 格式化步骤发送时刻为 `HH:mm`（无效或非正时间戳返回 nil）
+    public static func formatStepClockTime(
+        timestampSec: Double,
+        calendar: Calendar = .current
+    ) -> String? {
+        guard timestampSec.isFinite, timestampSec > 0 else { return nil }
+        let date = Date(timeIntervalSince1970: timestampSec)
+        let comps = calendar.dateComponents([.hour, .minute], from: date)
+        guard let hour = comps.hour, let minute = comps.minute else { return nil }
+        return String(format: "%02d:%02d", hour, minute)
+    }
+
     /// 简化时间轴步骤行内联模型短标签（如 `Gemini 2.5 Pro (Med)` -> `2.5 Pro`）
     public static func shortModelTag(_ rawLabel: String) -> String {
         var text = rawLabel

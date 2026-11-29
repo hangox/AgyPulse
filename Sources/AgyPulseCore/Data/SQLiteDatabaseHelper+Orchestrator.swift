@@ -1,10 +1,12 @@
 import Foundation
 import SQLite3
 
-/// 增量扫描到的编排阶段事件批结果（终态事件、未决瞬态事件及连续终态游标）
+/// 增量扫描到的编排阶段事件与用户输入批结果（终态、未决瞬态及连续终态游标）
 struct OrchestratorEventBatch {
     let terminalEvents: [OrchestratorPhaseEvent]
     let transientEvents: [OrchestratorPhaseEvent]
+    let terminalUserInputs: [UserInputEntry]
+    let transientUserInputs: [UserInputEntry]
     let maxTerminalIdx: Int
 }
 
@@ -30,12 +32,12 @@ extension SQLiteDatabaseHelper {
         throw SQLiteReaderError.stepFailed(code: stepRc)
     }
 
-    /// 增量扫描 idx > afterIdx 的编排相关事件（step_type = 14 用户输入与 step_type = 101 阶段交接），仅推进连续终态游标
+    /// 增量扫描 idx > afterIdx 的编排事件与用户输入（step_type = 14 用户输入与 step_type = 101 阶段交接），仅推进连续终态游标
     static func queryOrchestratorEvents(
         db: OpaquePointer,
         afterIdx: Int
     ) throws -> OrchestratorEventBatch {
-        let sql = "SELECT idx, step_type, status, step_payload FROM steps "
+        let sql = "SELECT idx, step_type, status, metadata, step_payload FROM steps "
             + "WHERE step_type IN (14, 101) AND idx > ? ORDER BY idx ASC"
         var stmt: OpaquePointer?
         let prepRc = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
@@ -45,30 +47,12 @@ extension SQLiteDatabaseHelper {
         defer { sqlite3_finalize(validStmt) }
         sqlite3_bind_int64(validStmt, 1, sqlite3_int64(afterIdx))
 
-        var terminalEvents: [OrchestratorPhaseEvent] = []
-        var transientEvents: [OrchestratorPhaseEvent] = []
-        var maxTerminalIdx = afterIdx
-        var canAdvanceMaxTerminal = true
-
+        var acc = OrchestratorScanAccumulator(maxTerminalIdx: afterIdx)
         while true {
             let rc = sqlite3_step(validStmt)
             if rc == SQLITE_ROW {
                 autoreleasepool {
-                    let idx = Int(sqlite3_column_int64(validStmt, 0))
-                    let stepType = Int(sqlite3_column_int64(validStmt, 1))
-                    let status = Int(sqlite3_column_int64(validStmt, 2))
-                    let event = StepRowParser.parseOrchestratorEvent(
-                        idx: idx,
-                        stepType: stepType,
-                        payload: readBlobColumn(validStmt, index: 3)
-                    )
-                    if StepRowParser.isTerminalStatus(status) && canAdvanceMaxTerminal {
-                        maxTerminalIdx = idx
-                        if let event { terminalEvents.append(event) }
-                    } else {
-                        canAdvanceMaxTerminal = false
-                        if let event { transientEvents.append(event) }
-                    }
+                    acc.consumeRow(stmt: validStmt)
                 }
             } else if rc == SQLITE_DONE {
                 break
@@ -76,11 +60,7 @@ extension SQLiteDatabaseHelper {
                 throw SQLiteReaderError.stepFailed(code: rc)
             }
         }
-        return OrchestratorEventBatch(
-            terminalEvents: terminalEvents,
-            transientEvents: transientEvents,
-            maxTerminalIdx: maxTerminalIdx
-        )
+        return acc.buildBatch()
     }
 
     /// 容错读取 gen_metadata 表中服务端下发的 modelId 与可读名称映射（无此表或为空时返回空字典）
@@ -109,5 +89,46 @@ extension SQLiteDatabaseHelper {
             }
         }
         return labels
+    }
+}
+
+private struct OrchestratorScanAccumulator {
+    var terminalEvents: [OrchestratorPhaseEvent] = []
+    var transientEvents: [OrchestratorPhaseEvent] = []
+    var terminalUserInputs: [UserInputEntry] = []
+    var transientUserInputs: [UserInputEntry] = []
+    var maxTerminalIdx: Int
+    var canAdvanceMaxTerminal = true
+
+    mutating func consumeRow(stmt: OpaquePointer) {
+        let idx = Int(sqlite3_column_int64(stmt, 0))
+        let stepType = Int(sqlite3_column_int64(stmt, 1))
+        let status = Int(sqlite3_column_int64(stmt, 2))
+        let metadata = stepType == 14 ? SQLiteDatabaseHelper.readBlobColumn(stmt, index: 3) : nil
+        let payload = SQLiteDatabaseHelper.readBlobColumn(stmt, index: 4)
+        let event = StepRowParser.parseOrchestratorEvent(idx: idx, stepType: stepType, payload: payload)
+        let userInput = stepType == 14
+            ? StepRowParser.parseUserInputRow(idx: idx, metadata: metadata, payload: payload)
+            : nil
+
+        if StepRowParser.isTerminalStatus(status) && canAdvanceMaxTerminal {
+            maxTerminalIdx = idx
+            if let event { terminalEvents.append(event) }
+            if let userInput { terminalUserInputs.append(userInput) }
+        } else {
+            canAdvanceMaxTerminal = false
+            if let event { transientEvents.append(event) }
+            if let userInput { transientUserInputs.append(userInput) }
+        }
+    }
+
+    func buildBatch() -> OrchestratorEventBatch {
+        OrchestratorEventBatch(
+            terminalEvents: terminalEvents,
+            transientEvents: transientEvents,
+            terminalUserInputs: terminalUserInputs,
+            transientUserInputs: transientUserInputs,
+            maxTerminalIdx: maxTerminalIdx
+        )
     }
 }

@@ -10,13 +10,15 @@ enum SQLiteReaderError: Error {
     case stepFailed(code: Int32)
 }
 
-/// 单个会话的增量缓存槽位（仅存轻量级 StepMetrics 与编排事件，不保留原始 BLOB）
+/// 单个会话的增量缓存槽位（仅存轻量级 StepMetrics、用户输入与编排事件，不保留原始 BLOB）
 struct CachedConversationEntry {
     var doneSteps: [Int: StepMetrics] = [:]
     var maxDoneIdx: Int = -1
+    var doneUserInputs: [Int: UserInputEntry] = [:]
     var orchestratorEvents: [OrchestratorPhaseEvent] = []
     var maxOrchestratorIdx: Int = -1
     var lastAllSteps: [StepMetrics] = []
+    var lastAllUserInputs: [UserInputEntry] = []
     var lastLiveActivity: LiveActivity = .waitingForData
     var lastOrchestrator: OrchestratorSessionInfo?
     var lastCompactCount: Int = 0
@@ -164,6 +166,7 @@ private extension ConversationSQLiteReader {
             return StepRowParser.buildStatsSnapshot(
                 conversationId: request.conversationId,
                 allSteps: initialEntry.lastAllSteps,
+                allUserInputs: initialEntry.lastAllUserInputs,
                 liveActivity: initialEntry.lastLiveActivity,
                 options: request.sliceOptions,
                 orchestrator: initialEntry.lastOrchestrator,
@@ -194,6 +197,7 @@ private extension ConversationSQLiteReader {
         return StepRowParser.buildStatsSnapshot(
             conversationId: conversationId,
             allSteps: entry.lastAllSteps,
+            allUserInputs: entry.lastAllUserInputs,
             liveActivity: liveActivity,
             options: sliceOptions,
             orchestrator: entry.lastOrchestrator,
@@ -224,6 +228,7 @@ private extension ConversationSQLiteReader {
     struct DatabaseIncrementalBatch {
         let transientSteps: [StepMetrics]
         let allOrchestratorEvents: [OrchestratorPhaseEvent]
+        let allUserInputs: [UserInputEntry]
         let recentRows: [RawRecentStatusRow]
         let compactStats: SQLiteDatabaseHelper.CompletedCompactStats
         let streamedRowCount: Int
@@ -253,6 +258,7 @@ private extension ConversationSQLiteReader {
             annotationPlanExecute: request.annotationPlanExecute
         )
         working.lastAllSteps = allSteps
+        working.lastAllUserInputs = batch.allUserInputs
         working.lastLiveActivity = liveActivity
         working.lastOrchestrator = orchestrator
         working.lastCompactCount = batch.compactStats.count
@@ -267,6 +273,7 @@ private extension ConversationSQLiteReader {
         return StepRowParser.buildStatsSnapshot(
             conversationId: request.conversationId,
             allSteps: allSteps,
+            allUserInputs: batch.allUserInputs,
             liveActivity: liveActivity,
             options: request.sliceOptions,
             orchestrator: orchestrator,
@@ -291,6 +298,7 @@ private extension ConversationSQLiteReader {
         }
         if shouldReset || latestAnyIdx < working.maxOrchestratorIdx {
             working.orchestratorEvents.removeAll()
+            working.doneUserInputs.removeAll()
             working.maxOrchestratorIdx = -1
         }
 
@@ -318,43 +326,16 @@ private extension ConversationSQLiteReader {
         )
         working.orchestratorEvents.append(contentsOf: eventBatch.terminalEvents)
         working.maxOrchestratorIdx = eventBatch.maxTerminalIdx
+        let allUserInputs = mergeUserInputs(into: &working, eventBatch: eventBatch)
 
         return DatabaseIncrementalBatch(
             transientSteps: transientSteps,
             allOrchestratorEvents: working.orchestratorEvents + eventBatch.transientEvents,
+            allUserInputs: allUserInputs,
             recentRows: try SQLiteDatabaseHelper.queryRecentStatusRows(db: dbHandle),
             compactStats: SQLiteDatabaseHelper.queryCompletedCompactStats(db: dbHandle),
             streamedRowCount: streamedRowCount
         )
-    }
-
-    func enrichUnknownModelLabels(
-        db: OpaquePointer,
-        working: inout CachedConversationEntry,
-        transientSteps: inout [StepMetrics]
-    ) {
-        let hasUnknown = working.doneSteps.values.contains {
-            $0.modelId > 0 && !modelCatalog.hasKnownLabel(for: $0.modelId)
-        } || transientSteps.contains {
-            $0.modelId > 0 && !modelCatalog.hasKnownLabel(for: $0.modelId)
-        }
-        guard hasUnknown else { return }
-
-        let learned = SQLiteDatabaseHelper.queryGenMetadataModelLabels(db: db)
-        guard !learned.isEmpty else { return }
-        for (modelId, label) in learned {
-            modelCatalog.register(modelId: modelId, label: label)
-        }
-        for key in working.doneSteps.keys {
-            if let step = working.doneSteps[key], learned[step.modelId] != nil {
-                var updated = step
-                updated.modelLabel = modelCatalog.label(for: step.modelId)
-                working.doneSteps[key] = updated
-            }
-        }
-        for idx in transientSteps.indices where learned[transientSteps[idx].modelId] != nil {
-            transientSteps[idx].modelLabel = modelCatalog.label(for: transientSteps[idx].modelId)
-        }
     }
 
     func saveCachedEntry(_ entry: CachedConversationEntry, for conversationId: String) {
