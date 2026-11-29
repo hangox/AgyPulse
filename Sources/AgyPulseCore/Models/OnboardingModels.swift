@@ -17,13 +17,13 @@ public enum OnboardingStep: Int, CaseIterable, Codable, Equatable, Sendable, Ide
     public var displayTitle: String {
         switch self {
         case .welcome:
-            return "欢迎与自检"
+            return L10n.tr("欢迎与自检", en: "Welcome & Check")
         case .permissions:
-            return "系统权限"
+            return L10n.tr("系统权限", en: "Permissions")
         case .customize:
-            return "形态与质感"
+            return L10n.tr("形态与质感", en: "Style & Glass")
         case .ready:
-            return "准备就绪"
+            return L10n.tr("准备就绪", en: "Ready")
         }
     }
 
@@ -31,11 +31,11 @@ public enum OnboardingStep: Int, CaseIterable, Codable, Equatable, Sendable, Ide
     public var primaryButtonTitle: String {
         switch self {
         case .welcome:
-            return "开始配置"
+            return L10n.tr("开始配置", en: "Get Started")
         case .permissions, .customize:
-            return "继续"
+            return L10n.tr("继续", en: "Continue")
         case .ready:
-            return "完成并启动"
+            return L10n.tr("完成并启动", en: "Finish & Launch")
         }
     }
 

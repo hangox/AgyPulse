@@ -13,11 +13,11 @@ public enum SessionRecapEngineMode: String, Codable, Equatable, Sendable, CaseIt
     public var displayTitle: String {
         switch self {
         case .antigravityCLI:
-            return "Antigravity CLI (agy · 免 Key)"
+            return L10n.tr("Antigravity CLI (agy · 免 Key)", en: "Antigravity CLI (agy · No Key)")
         case .openAICompatible:
-            return "OpenAI 兼容接口"
+            return L10n.tr("OpenAI 兼容接口", en: "OpenAI-Compatible API")
         case .localOnly:
-            return "仅本地摘要（免模型）"
+            return L10n.tr("仅本地摘要（免模型）", en: "Local Summary Only")
         }
     }
 
@@ -29,7 +29,7 @@ public enum SessionRecapEngineMode: String, Codable, Equatable, Sendable, CaseIt
         case .openAICompatible:
             return "OpenAI API"
         case .localOnly:
-            return "仅本地"
+            return L10n.tr("仅本地", en: "Local")
         }
     }
 }
@@ -53,7 +53,7 @@ public enum SessionRecapHoldOption: String, Equatable, Hashable, Sendable, CaseI
     public var displayTitle: String {
         switch self {
         case .untilFirstMessage:
-            return "直到发出新消息（默认）"
+            return L10n.tr("直到发出新消息（默认）", en: "Until Next Message (Default)")
         case .seconds3:
             return "3.0s"
         case .seconds4Point5:

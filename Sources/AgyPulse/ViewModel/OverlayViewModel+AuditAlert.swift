@@ -193,6 +193,11 @@ extension OverlayViewModel {
 
     private static func makeCriticalPreviewSummary() -> BackgroundAuditSessionSummary {
         let now = Date()
+        let latestReason = L10n.tr(
+            "高频 SSH 容器巡检 / 读取本地配置",
+            en: "Frequent SSH container checks / local config read"
+        )
+        let remoteReason = L10n.tr("SSH/远程主机操作", en: "SSH / remote host action")
         let events = (1...8).map { idx in
             BackgroundAuditEvent(
                 timestamp: now.addingTimeInterval(Double((idx - 8) * 45)),
@@ -200,7 +205,7 @@ extension OverlayViewModel {
                 trajectoryChars: 296_000,
                 estimatedTokens: 92_500,
                 stepNumber: idx * 3,
-                reasonSummary: idx >= 7 ? "高频 SSH 容器巡检 / 读取本地配置" : "SSH/远程主机操作"
+                reasonSummary: idx >= 7 ? latestReason : remoteReason
             )
         }
         return BackgroundAuditSessionSummary(
@@ -211,12 +216,16 @@ extension OverlayViewModel {
             shareRatio: 0.58,
             level: .critical,
             isMuted: false,
-            latestReason: "高频 SSH 容器巡检 / 读取本地配置"
+            latestReason: latestReason
         )
     }
 
     private static func makeWarningPreviewSummary() -> BackgroundAuditSessionSummary {
         let now = Date()
+        let latestReason = L10n.tr(
+            "SSH/远程主机操作 / 读取本地配置或监控日志",
+            en: "SSH / remote host action / local config or log read"
+        )
         let events = [
             BackgroundAuditEvent(
                 timestamp: now.addingTimeInterval(-420),
@@ -224,7 +233,7 @@ extension OverlayViewModel {
                 trajectoryChars: 310_400,
                 estimatedTokens: 97_000,
                 stepNumber: 6,
-                reasonSummary: "凭据/密钥访问"
+                reasonSummary: L10n.tr("凭据/密钥访问", en: "Credential / key access")
             ),
             BackgroundAuditEvent(
                 timestamp: now.addingTimeInterval(-180),
@@ -232,7 +241,7 @@ extension OverlayViewModel {
                 trajectoryChars: 307_200,
                 estimatedTokens: 96_000,
                 stepNumber: 9,
-                reasonSummary: "SSH/远程主机操作"
+                reasonSummary: L10n.tr("SSH/远程主机操作", en: "SSH / remote host action")
             ),
             BackgroundAuditEvent(
                 timestamp: now,
@@ -240,7 +249,7 @@ extension OverlayViewModel {
                 trajectoryChars: 294_400,
                 estimatedTokens: 92_000,
                 stepNumber: 12,
-                reasonSummary: "SSH/远程主机操作 / 读取本地配置或监控日志"
+                reasonSummary: latestReason
             ),
         ]
         return BackgroundAuditSessionSummary(
@@ -251,7 +260,7 @@ extension OverlayViewModel {
             shareRatio: 0.34,
             level: .warning,
             isMuted: false,
-            latestReason: "SSH/远程主机操作 / 读取本地配置或监控日志"
+            latestReason: latestReason
         )
     }
 

@@ -41,6 +41,7 @@ struct OnboardingWizardView: View {
                 onSecondaryAction: { handleSheetSecondaryAction(for: plan) }
             )
         }
+        .id(viewModel.languageRevision)
     }
 }
 
@@ -83,12 +84,12 @@ private extension OnboardingWizardView {
     @ViewBuilder
     var leftFooterSlot: some View {
         if flowState.currentStep == .welcome {
-            Button("跳过引导", action: handleSkipRequested)
+            Button(L10n.tr("跳过引导", en: "Skip Setup"), action: handleSkipRequested)
                 .buttonStyle(.plain)
                 .font(.system(size: 12.5))
                 .foregroundStyle(.secondary)
         } else {
-            Button("返回") {
+            Button(L10n.tr("返回", en: "Back")) {
                 flowState.goPrevious()
             }
             .buttonStyle(.bordered)
@@ -103,7 +104,12 @@ private extension OnboardingWizardView {
                 Circle()
                     .fill(isCurrent ? Color.accentColor : Color.primary.opacity(0.18))
                     .frame(width: 6, height: 6)
-                    .accessibilityLabel("第 \(step.rawValue + 1) 步：\(step.displayTitle)")
+                    .accessibilityLabel(
+                        L10n.tr(
+                            "第 \(step.rawValue + 1) 步：\(step.displayTitle)",
+                            en: "Step \(step.rawValue + 1): \(step.displayTitle)"
+                        )
+                    )
             }
         }
     }

@@ -16,9 +16,14 @@ struct OnboardingWelcomeStepView: View {
             OnboardingGroupedSection {
                 WelcomeCheckRowView(
                     symbolName: "externaldrive.fill",
-                    title: "Antigravity 会话目录",
-                    subtitle: "只读接入 ~/.gemini/antigravity（免授权）",
-                    statusText: viewModel.hasAntigravityDataDirectory ? "已检测到" : "未发现目录",
+                    title: L10n.tr("Antigravity 会话目录", en: "Antigravity Session Folder"),
+                    subtitle: L10n.tr(
+                        "只读接入 ~/.gemini/antigravity（免授权）",
+                        en: "Read-only access to ~/.gemini/antigravity (no permission needed)"
+                    ),
+                    statusText: viewModel.hasAntigravityDataDirectory
+                        ? L10n.tr("已检测到", en: "Detected")
+                        : L10n.tr("未发现目录", en: "Not Found"),
                     tintColor: viewModel.hasAntigravityDataDirectory ? SemanticTokens.success : SemanticTokens.warning
                 )
 
@@ -27,23 +32,36 @@ struct OnboardingWelcomeStepView: View {
                     symbolName: "terminal.fill",
                     title: "Antigravity CLI (agy)",
                     subtitle: hasAgyCLI
-                        ? "切会话智能回顾引擎（缺失时自动回退本地）"
-                        : "未找到 agy，切会话回顾将自动使用纯本地摘要",
-                    statusText: hasAgyCLI ? "已就绪" : "本地降级",
+                        ? L10n.tr(
+                            "切会话智能回顾引擎（缺失时自动回退本地）",
+                            en: "Smart recap engine (auto-falls back locally if missing)"
+                        )
+                        : L10n.tr(
+                            "未找到 agy，切会话回顾将自动使用纯本地摘要",
+                            en: "agy not found; session recap will use local summary"
+                        ),
+                    statusText: hasAgyCLI ? L10n.tr("已就绪", en: "Ready") : L10n.tr("本地降级", en: "Local Only"),
                     tintColor: hasAgyCLI ? SemanticTokens.success : SemanticTokens.warning
                 )
 
                 let missingCount = missingPermissionCount
                 WelcomeCheckRowView(
                     symbolName: "checkmark.shield.fill",
-                    title: "系统隐私权限",
-                    subtitle: "窗口精准跟随与水滴背景自动反色",
-                    statusText: missingCount == 0 ? "全部就绪" : "待开启 \(missingCount) 项",
+                    title: L10n.tr("系统隐私权限", en: "System Privacy Permissions"),
+                    subtitle: L10n.tr("窗口精准跟随与水滴背景自动反色", en: "Precise window tracking & adaptive droplet contrast"),
+                    statusText: missingCount == 0
+                        ? L10n.tr("全部就绪", en: "All Ready")
+                        : L10n.tr("待开启 \(missingCount) 项", en: "\(missingCount) Needed"),
                     tintColor: missingCount == 0 ? SemanticTokens.success : SemanticTokens.warning
                 )
             }
 
-            Text("所有会话读取与渲染均在本地完成，不上传任何数据。")
+            Text(
+                L10n.tr(
+                    "所有会话读取与渲染均在本地完成，不上传任何数据。",
+                    en: "All reading and rendering run locally. Nothing is ever uploaded."
+                )
+            )
                 .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
 
@@ -71,11 +89,11 @@ private extension OnboardingWelcomeStepView {
                 .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                 .shadow(color: Color.black.opacity(0.14), radius: 8, x: 0, y: 3)
 
-            Text("欢迎使用 AgyPulse")
+            Text(L10n.tr("欢迎使用 AgyPulse", en: "Welcome to AgyPulse"))
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(.primary)
 
-            Text("Antigravity 2.0 原生液态玻璃伴随仪")
+            Text(L10n.tr("Antigravity 2.0 原生液态玻璃伴随仪", en: "Native Liquid Glass Companion for Antigravity 2.0"))
                 .font(.system(size: 12.5))
                 .foregroundStyle(.secondary)
         }

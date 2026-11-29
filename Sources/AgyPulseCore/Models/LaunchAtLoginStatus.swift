@@ -49,13 +49,13 @@ public enum LaunchAtLoginEvaluator {
     public static func menuTitle(for state: LaunchAtLoginState) -> String {
         switch state {
         case .enabled:
-            return "开机自启（已开启）"
+            return L10n.tr("开机自启（已开启）", en: "Launch at Login (On)")
         case .disabled:
-            return "开机自启"
+            return L10n.tr("开机自启", en: "Launch at Login")
         case .requiresApproval:
-            return "开机自启（待系统设置批准）"
+            return L10n.tr("开机自启（待系统设置批准）", en: "Launch at Login (Approval Required)")
         case .unavailableInDevMode:
-            return "开机自启（需从 .app 启动）"
+            return L10n.tr("开机自启（需从 .app 启动）", en: "Launch at Login (Requires .app)")
         }
     }
 
@@ -69,13 +69,22 @@ public enum LaunchAtLoginEvaluator {
         }
         switch state {
         case .enabled:
-            return "登录 macOS 时自动在后台启动 AgyPulse"
+            return L10n.tr(
+                "登录 macOS 时自动在后台启动 AgyPulse",
+                en: "Automatically starts AgyPulse in the background at login"
+            )
         case .disabled:
-            return "未开启开机自动启动"
+            return L10n.tr("未开启开机自动启动", en: "Launch at login is disabled")
         case .requiresApproval:
-            return "请在「系统设置 -> 通用 -> 登录项」中允许 AgyPulse"
+            return L10n.tr(
+                "请在「系统设置 -> 通用 -> 登录项」中允许 AgyPulse",
+                en: "Allow AgyPulse in System Settings -> General -> Login Items"
+            )
         case .unavailableInDevMode:
-            return "当前为命令行调试模式，打包为 AgyPulse.app 后可启用开机自启"
+            return L10n.tr(
+                "当前为命令行调试模式，打包为 AgyPulse.app 后可启用开机自启",
+                en: "Running in CLI debug mode; package as AgyPulse.app to enable Launch at Login"
+            )
         }
     }
 }

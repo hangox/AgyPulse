@@ -287,7 +287,11 @@ public struct TimelinePaginationFooterView: View {
                     }
                 }
         } else if pagination.cappedByMaxLimit && pagination.totalSteps > pagination.loadedCount {
-            Text("已达加载上限 (\(pagination.loadedCount) / \(pagination.totalSteps) 步)")
+            let capText = L10n.tr(
+                "已达加载上限 (\(pagination.loadedCount) / \(pagination.totalSteps) 步)",
+                en: "Load limit reached (\(pagination.loadedCount) / \(pagination.totalSteps) steps)"
+            )
+            Text(capText)
                 .font(.system(size: 10.5))
                 .foregroundStyle(SemanticTokens.textMuted)
                 .frame(maxWidth: .infinity)
@@ -307,9 +311,13 @@ public struct TimelinePaginationFooterView: View {
                 if isLoadingMore {
                     ProgressView()
                         .controlSize(.mini)
-                    Text("正在加载更多历史步骤…")
+                    Text(L10n.tr("正在加载更多历史步骤…", en: "Loading more history steps…"))
                 } else {
-                    Text("继续下滑或点击加载更多 (\(pagination.loadedCount) / \(pagination.totalSteps) 步)")
+                    let moreText = L10n.tr(
+                        "继续下滑或点击加载更多 (\(pagination.loadedCount) / \(pagination.totalSteps) 步)",
+                        en: "Scroll or click to load more (\(pagination.loadedCount) / \(pagination.totalSteps) steps)"
+                    )
+                    Text(moreText)
                 }
             }
             .font(.system(size: 10.5, weight: .medium))

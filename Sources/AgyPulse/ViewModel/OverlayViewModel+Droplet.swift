@@ -106,6 +106,14 @@ public extension OverlayViewModel {
         setShowComposerStatusBar(!dropletPreferences.showComposerStatusBar)
     }
 
+    /// 切换是否将配额剩余百分比精确显示到 1 位小数（关闭后显示整数）
+    func setShowQuotaDecimals(_ enabled: Bool) {
+        guard dropletPreferences.showQuotaDecimals != enabled else { return }
+        dropletPreferences.showQuotaDecimals = enabled
+        preferencesStore.save(dropletPreferences)
+        refreshComposerStatusBarDisplayModel()
+    }
+
     /// 切换输入框顶部状态条的运行态光学动画样式并持久化
     func setStatusBarMotionStyle(_ style: ComposerStatusBarMotionStyle) {
         guard dropletPreferences.statusBarMotionStyle != style else { return }
@@ -136,8 +144,8 @@ public extension OverlayViewModel {
     /// 将水滴与液态玻璃视觉偏好一键恢复为默认设置
     func resetDropletPreferencesToDefault() {
         dropletPreferences = preferencesStore.resetToDefault()
+        applyActiveLanguageRefresh()
         recomputeResolvedBackdrop()
-        syncTaskHintDisplay()
         syncComposerStatusBarState()
         panelController?.setInactivePanelOpacity(dropletPreferences.inactivePanelOpacity, animated: false)
         panelController?.setHudScale(dropletPreferences.hudScale)
@@ -324,14 +332,10 @@ extension OverlayViewModel {
         composerStatusBarController?.setBackdropAppearance(isDark: nextBar)
 
         if nextDroplet != resolvedDarkBackdrop {
-            withAnimation(.easeInOut(duration: 0.22)) {
-                resolvedDarkBackdrop = nextDroplet
-            }
+            withAnimation(.easeInOut(duration: 0.22)) { resolvedDarkBackdrop = nextDroplet }
         }
         if nextBar != resolvedComposerStatusBarDarkBackdrop {
-            withAnimation(.easeInOut(duration: 0.22)) {
-                resolvedComposerStatusBarDarkBackdrop = nextBar
-            }
+            withAnimation(.easeInOut(duration: 0.22)) { resolvedComposerStatusBarDarkBackdrop = nextBar }
             refreshComposerStatusBarDisplayModel()
         }
     }
@@ -376,12 +380,8 @@ extension OverlayViewModel {
             )
             guard !Task.isCancelled, let self else { return }
             guard self.trackedWindow.hostWindowID == hostWindowID else { return }
-            if let dropletLum = sample.dropletLuminance {
-                self.backdropSampling.dropletLuminance = dropletLum
-            }
-            if let barLum = sample.composerBarLuminance {
-                self.backdropSampling.composerBarLuminance = barLum
-            }
+            if let dropletLum = sample.dropletLuminance { self.backdropSampling.dropletLuminance = dropletLum }
+            if let barLum = sample.composerBarLuminance { self.backdropSampling.composerBarLuminance = barLum }
             self.recomputeResolvedBackdrop()
         }
     }

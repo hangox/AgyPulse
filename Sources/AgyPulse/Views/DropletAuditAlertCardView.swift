@@ -19,7 +19,7 @@ struct DropletAuditAlertCardView: View {
             headerRow(isCritical: isCritical)
             metricRow(isCritical: isCritical)
             if let reason = summary.latestReason, !reason.isEmpty {
-                Text("最近触发：\(reason)")
+                Text(L10n.tr("最近触发：\(reason)", en: "Latest trigger: \(reason)"))
                     .font(.system(size: 11, weight: .regular))
                     .foregroundStyle(secondaryTextColor)
                     .lineLimit(2)
@@ -90,8 +90,15 @@ private extension DropletAuditAlertCardView {
         let fg = statusColor(isCritical: isCritical)
         let bg = statusTintColor(isCritical: isCritical)
 
+        let headerBadge = isCritical
+            ? L10n.tr("持续高耗", en: "Critical Overhead")
+            : L10n.tr("安检高耗", en: "Audit Overhead")
+        let countText = L10n.isEnglish
+            ? (summary.eventCount == 1 ? "1 review" : "\(summary.eventCount) reviews")
+            : "复审 \(summary.eventCount) 次"
+
         return HStack(alignment: .center, spacing: 6) {
-            Text(isCritical ? "持续高耗" : "安检高耗")
+            Text(headerBadge)
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(fg)
                 .padding(.horizontal, 7)
@@ -100,7 +107,7 @@ private extension DropletAuditAlertCardView {
 
             Spacer(minLength: 8)
 
-            Text(verbatim: "复审 \(summary.eventCount) 次")
+            Text(verbatim: countText)
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
                 .monospacedDigit()
                 .foregroundStyle(mutedTextColor)
@@ -111,14 +118,16 @@ private extension DropletAuditAlertCardView {
         let tokText = TelemetryCopyFormatter.formatCompactTokens(summary.totalEstimatedTokens)
         let fg = statusColor(isCritical: isCritical)
         let bg = statusTintColor(isCritical: isCritical)
+        let extraText = L10n.tr("额外消耗 ≈ \(tokText) tok", en: "Extra ≈ \(tokText) tok")
+        let shareText = L10n.tr("占本会话 \(summary.sharePercentInt)%", en: "\(summary.sharePercentInt)% of session")
 
         return HStack(alignment: .center, spacing: 8) {
-            Text(verbatim: "额外消耗 ≈ \(tokText) tok")
+            Text(verbatim: extraText)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(primaryTextColor)
                 .lineLimit(1)
 
-            Text(verbatim: "占本会话 \(summary.sharePercentInt)%")
+            Text(verbatim: shareText)
                 .font(.system(size: 10.5, weight: .bold))
                 .foregroundStyle(fg)
                 .padding(.horizontal, 7)
@@ -130,8 +139,14 @@ private extension DropletAuditAlertCardView {
 
     func adviceLine(isCritical: Bool) -> some View {
         let text = isCritical
-            ? "安检消耗已超过主对话，强烈建议立即切换工具"
-            : "建议：此类任务改用其他工具，或新开短会话"
+            ? L10n.tr(
+                "安检消耗已超过主对话，强烈建议立即切换工具",
+                en: "Audit overhead exceeds main chat. Switch tools now."
+            )
+            : L10n.tr(
+                "建议：此类任务改用其他工具，或新开短会话",
+                en: "Tip: Use another tool or start a short session."
+            )
         let color = isCritical ? statusColor(isCritical: true) : mutedTextColor
 
         return Text(text)
@@ -148,7 +163,7 @@ private extension DropletAuditAlertCardView {
 
         return HStack(spacing: 8) {
             Button(action: onViewDetails) {
-                Text("查看详情")
+                Text(L10n.tr("查看详情", en: "View Details"))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(accentColor)
                     .frame(maxWidth: .infinity)
@@ -161,7 +176,7 @@ private extension DropletAuditAlertCardView {
             .buttonStyle(.plain)
 
             Button(action: onMuteSession) {
-                Text("本会话不再提醒")
+                Text(L10n.tr("本会话不再提醒", en: "Mute Session"))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(secondaryTextColor)
                     .frame(maxWidth: .infinity)

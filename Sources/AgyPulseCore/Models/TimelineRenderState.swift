@@ -91,8 +91,8 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
     ) -> TimelineRenderItem {
         let primary = step.actions.first ?? ToolAction(
             kind: .think,
-            badge: "推理",
-            text: "思考与规划",
+            badge: L10n.tr("推理", en: "Think"),
+            text: L10n.tr("思考与规划", en: "Thinking & Planning"),
             detail: step.thinkingPreview
         )
         let copyable = step.actions.first { $0.copyPayload?.isEmpty == false }
@@ -101,8 +101,14 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
         let rateText = step.streamTps.map { String(format: "%.1f tok/s", $0) }
             ?? String(format: "%.1f tok/s", step.e2eTps)
         let contextText = TelemetryCopyFormatter.formatCompactTokens(step.contextTokens)
-        let compactTimeText = String(format: "%.1fs (首 %.1fs)", step.totalSec, step.ttftSec)
-        let fullTimeText = String(format: "耗时 %.1fs (TTFT %.1fs)", step.totalSec, step.ttftSec)
+        let compactTimeText = L10n.tr(
+            String(format: "%.1fs (首 %.1fs)", step.totalSec, step.ttftSec),
+            en: String(format: "%.1fs (TTFT %.1fs)", step.totalSec, step.ttftSec)
+        )
+        let fullTimeText = L10n.tr(
+            String(format: "耗时 %.1fs (TTFT %.1fs)", step.totalSec, step.ttftSec),
+            en: String(format: "Total %.1fs (TTFT %.1fs)", step.totalSec, step.ttftSec)
+        )
 
         let modelBadgeText: String?
         if showModelTag {
@@ -139,9 +145,9 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
     private static func phasePrefix(for phase: OrchestratorPhase?) -> String? {
         switch phase {
         case .planning:
-            return "规"
+            return L10n.tr("规", en: "P")
         case .executing:
-            return "执"
+            return L10n.tr("执", en: "E")
         case nil:
             return nil
         }
@@ -182,12 +188,14 @@ public struct TimelineRenderState: Equatable, Sendable {
     public let subtitleText: String
     public let pagination: TimelinePaginationState
 
-    public static let empty = TimelineRenderState(
-        items: [],
-        showModelTag: false,
-        subtitleText: "共 0 步",
-        pagination: .empty
-    )
+    public static var empty: TimelineRenderState {
+        TimelineRenderState(
+            items: [],
+            showModelTag: false,
+            subtitleText: L10n.tr("共 0 步", en: "0 steps"),
+            pagination: .empty
+        )
+    }
 
     public init(
         items: [TimelineRenderItem],
@@ -255,17 +263,28 @@ public struct TimelineRenderState: Equatable, Sendable {
 
     private static func buildSubtitleText(from stats: ConversationStatsSnapshot) -> String {
         let countDesc = stats.totalSteps > stats.steps.count
-            ? "最近 \(stats.steps.count)/\(stats.totalSteps) 步"
-            : "共 \(stats.totalSteps) 步"
+            ? L10n.tr(
+                "最近 \(stats.steps.count)/\(stats.totalSteps) 步",
+                en: "Last \(stats.steps.count)/\(stats.totalSteps) steps"
+            )
+            : L10n.tr(
+                "共 \(stats.totalSteps) 步",
+                en: stats.totalSteps == 1 ? "1 step" : "\(stats.totalSteps) steps"
+            )
         if stats.modelsUsed.count > 1 {
             if stats.orchestrator != nil {
-                let modelDesc = stats.modelsUsed.count == 2 ? "编排双模型" : "编排 \(stats.modelsUsed.count) 模型"
+                let modelDesc = stats.modelsUsed.count == 2
+                    ? L10n.tr("编排双模型", en: "2-model orch")
+                    : L10n.tr("编排 \(stats.modelsUsed.count) 模型", en: "\(stats.modelsUsed.count)-model orch")
                 return "\(modelDesc) · \(countDesc)"
             }
-            return "切换 \(stats.modelsUsed.count) 模型 · \(countDesc)"
+            return L10n.tr(
+                "切换 \(stats.modelsUsed.count) 模型 · \(countDesc)",
+                en: "\(stats.modelsUsed.count) models · \(countDesc)"
+            )
         }
         if stats.orchestrator != nil {
-            return "编排模式 · \(countDesc)"
+            return L10n.tr("编排模式 · \(countDesc)", en: "Orchestrator · \(countDesc)")
         }
         return countDesc
     }

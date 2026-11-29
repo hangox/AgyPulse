@@ -167,21 +167,13 @@ public struct LiveActivity: Codable, Equatable, Sendable {
     /// 当前工具动作目标对象短文本（向后兼容可选字段）
     public var actionTarget: String?
 
-    public static let waitingForData = LiveActivity(
-        state: .idle,
-        stepIdx: nil,
-        title: "等待会话数据",
-        detail: "",
-        elapsedSec: 0
-    )
+    public static var waitingForData: LiveActivity {
+        LiveActivity(state: .idle, title: L10n.tr("等待会话数据", en: "Waiting for session data"))
+    }
 
-    public static let idleWaiting = LiveActivity(
-        state: .idle,
-        stepIdx: nil,
-        title: "空闲 · 等待指令",
-        detail: "",
-        elapsedSec: 0
-    )
+    public static var idleWaiting: LiveActivity {
+        LiveActivity(state: .idle, title: L10n.tr("空闲 · 等待指令", en: "Idle · Ready"))
+    }
 
     public init(
         state: LiveActivityState,

@@ -68,6 +68,8 @@ public final class OverlayViewModel {
     public internal(set) var isAuditCardExpandedInHUD: Bool = false
     /// 每个会话用户已点「查看详情」暂离弹窗的告警级别（同级别不复弹，升级到更高级别可再弹）
     public internal(set) var dismissedAuditPopupLevelBySession: [String: BackgroundAuditAlertLevel] = [:]
+    /// 语言切换时递增的刷新令牌，驱动 SwiftUI 视图树无重启即时重绘
+    public internal(set) var languageRevision: Int = 0
 
     @ObservationIgnored public let telemetryService: TelemetryService
     @ObservationIgnored public let windowTracker: AntigravityWindowTracker
@@ -104,6 +106,7 @@ public final class OverlayViewModel {
     @ObservationIgnored var isTempPinnedForSettingsPreview = false
     @ObservationIgnored private var hasStarted = false
     @ObservationIgnored public var onMenuBarIconNameChanged: ((String) -> Void)?
+    @ObservationIgnored public var onAppLanguageChanged: (() -> Void)?
     @ObservationIgnored var lastNotifiedMenuBarIconName: String?
     @ObservationIgnored var lastStatusBarDisplayRefreshUptime: TimeInterval = 0
     @ObservationIgnored var lastTimelineSyncStats: ConversationStatsSnapshot?
@@ -125,6 +128,7 @@ public final class OverlayViewModel {
         let initialAnchor = anchorStore.load()
         let initialState = OverlayStateMachine()
         let initialPreferences = preferencesStore.load()
+        L10n.setPreferredLanguage(initialPreferences.appLanguage)
         let initialRecapPrefs = recapPreferencesStore.load()
         let sysDark = Self.currentSystemIsDark()
         let reader = AntigravityThemeReader(antigravityDir: telemetryService.sqliteReader.antigravityDir)
@@ -156,7 +160,7 @@ public final class OverlayViewModel {
         self.resolvedComposerStatusBarDarkBackdrop = initialDark
         self.snapshot = TelemetrySnapshot(
             conversationId: "",
-            conversationTitle: "自动跟随活跃会话",
+            conversationTitle: L10n.tr("自动跟随活跃会话", en: "Following active session"),
             recentConversations: [],
             stats: .empty(),
             quotas: [],

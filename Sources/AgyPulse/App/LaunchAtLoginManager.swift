@@ -57,7 +57,10 @@ public final class LaunchAtLoginManager {
     public func setLaunchAtLogin(enabled: Bool) {
         guard isRunningInsideAppBundle else {
             state = .unavailableInDevMode
-            lastNoticeMessage = "需通过打包后的 AgyPulse.app 运行方可配置开机自启"
+            lastNoticeMessage = L10n.tr(
+                "需通过打包后的 AgyPulse.app 运行方可配置开机自启",
+                en: "Launch at login requires running the packaged AgyPulse.app"
+            )
             return
         }
 
@@ -69,7 +72,10 @@ public final class LaunchAtLoginManager {
             }
             lastNoticeMessage = nil
         } catch {
-            lastNoticeMessage = "登录项变更未生效：\(error.localizedDescription)"
+            lastNoticeMessage = L10n.tr(
+                "登录项变更未生效：\(error.localizedDescription)",
+                en: "Login item update failed: \(error.localizedDescription)"
+            )
         }
         refreshStatus()
     }

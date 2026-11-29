@@ -219,11 +219,19 @@ public enum ComposerStatusBarTemplates {
     public static func copyableAIPrompt(
         configDirPath: String = ComposerStatusBarConfigPaths.defaultDirectoryURL().path
     ) -> String {
-        """
-        请先阅读 \(configDirPath)/STATUSLINE_GUIDE.md 和 \(configDirPath)/statusline.json，\
-        然后帮我修改 AgyPulse 输入框顶部状态条配置或 \(configDirPath)/statusline.ts 脚本：\
-        （在这里补充你的样式要求，例如：双行显示、配额显示已用百分比和重置时刻、展示完整压缩次数与耗时等）
-        """
+        if L10n.isEnglish {
+            return """
+                Please read \(configDirPath)/STATUSLINE_GUIDE.md and \(configDirPath)/statusline.json first, \
+                then help me customize the AgyPulse composer status bar config or \(configDirPath)/statusline.ts script: \
+                (Add your requirements here, e.g., two-row layout, show used quota percentage \
+                and reset clock, show compact count and duration, etc.)
+                """
+        }
+        return """
+            请先阅读 \(configDirPath)/STATUSLINE_GUIDE.md 和 \(configDirPath)/statusline.json，\
+            然后帮我修改 AgyPulse 输入框顶部状态条配置或 \(configDirPath)/statusline.ts 脚本：\
+            （在这里补充你的样式要求，例如：双行显示、配额显示已用百分比和重置时刻、展示完整压缩次数与耗时等）
+            """
     }
 }
 

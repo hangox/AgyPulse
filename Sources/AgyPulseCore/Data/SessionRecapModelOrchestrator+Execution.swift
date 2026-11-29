@@ -193,15 +193,13 @@ public extension SessionRecapModelOrchestrator {
             do {
                 let cleaned = try await executeSingleCandidate(candidate, cooldownStore: cooldownStore, runner: runner)
                 let didFallback = candidate != plan.primaryModelId
-                let reason = didFallback ? (plan.primarySkippedReason ?? runtimeFailureReason ?? "原模型不可用") : nil
+                let fallbackDefault = L10n.tr("原模型不可用", en: "Primary model unavailable")
+                let reason = didFallback ? (plan.primarySkippedReason ?? runtimeFailureReason ?? fallbackDefault) : nil
                 let retiredId = (plan.isPrimaryRetired || primaryRetiredAtRuntime) ? plan.primaryModelId : nil
                 return SessionRecapGenerationResult(
-                    summary: cleaned,
-                    engineLabel: "agy:\(candidate)",
-                    usedModelId: candidate,
+                    summary: cleaned, engineLabel: "agy:\(candidate)", usedModelId: candidate,
                     fallbackFromModelId: didFallback ? plan.primaryModelId : nil,
-                    fallbackReason: reason,
-                    retiredPrimaryModelId: retiredId
+                    fallbackReason: reason, retiredPrimaryModelId: retiredId
                 )
             } catch {
                 let kind = classifyAgyFailure(error)
@@ -246,9 +244,10 @@ public extension SessionRecapModelOrchestrator {
         let namePool = availableModels.isEmpty ? SessionRecapModelDiscovery.builtinAgyModels : availableModels
         let labels = Dictionary(namePool.map { ($0.id, $0.displayName) }, uniquingKeysWith: { first, _ in first })
         let names = plan.candidates.map { labels[$0] ?? $0 }
-        guard !names.isEmpty else { return "暂无可用模型" }
-        if names.count == 1 { return "严格锁定：\(names[0])" }
-        return "顺延链路：\(names.joined(separator: " → "))"
+        guard !names.isEmpty else { return L10n.tr("暂无可用模型", en: "No available models") }
+        if names.count == 1 { return L10n.tr("严格锁定：\(names[0])", en: "Locked to: \(names[0])") }
+        let chain = names.joined(separator: " → ")
+        return L10n.tr("顺延链路：\(chain)", en: "Fallback chain: \(chain)")
     }
 }
 
@@ -297,20 +296,30 @@ private extension SessionRecapModelOrchestrator {
 
     static func reasonLabel(for kind: RecapAgyFailureKind) -> String {
         switch kind {
-        case .modelNotRecognized: return "原模型已下架"
-        case .quotaOrRateLimited: return "原模型额度受限"
-        case .timeoutOrHung: return "CLI 响应超时"
-        case .transient: return "原模型调用失败"
-        case .fatalEnvironment: return "环境不可用"
+        case .modelNotRecognized: return L10n.tr("原模型已下架", en: "Model retired")
+        case .quotaOrRateLimited: return L10n.tr("原模型额度受限", en: "Quota limited")
+        case .timeoutOrHung: return L10n.tr("CLI 响应超时", en: "CLI timed out")
+        case .transient: return L10n.tr("原模型调用失败", en: "Model call failed")
+        case .fatalEnvironment: return L10n.tr("环境不可用", en: "Environment unavailable")
         }
     }
 
     static func strictFailureError(modelId: String, kind: RecapAgyFailureKind, originalError: Error) -> Error {
         switch kind {
         case .modelNotRecognized:
-            return SessionRecapError.agyExecutionFailed("所选模型 \(modelId) 已下架或不可用，请切换模型或开启自动顺延")
+            return SessionRecapError.agyExecutionFailed(
+                L10n.tr(
+                    "所选模型 \(modelId) 已下架或不可用，请切换模型或开启自动顺延",
+                    en: "Selected model \(modelId) is retired or unavailable. Switch models or enable auto-fallback."
+                )
+            )
         case .quotaOrRateLimited:
-            return SessionRecapError.agyExecutionFailed("所选模型 \(modelId) 当前额度受限，请切换模型或开启自动顺延")
+            return SessionRecapError.agyExecutionFailed(
+                L10n.tr(
+                    "所选模型 \(modelId) 当前额度受限，请切换模型或开启自动顺延",
+                    en: "Selected model \(modelId) is currently quota-limited. Switch models or enable auto-fallback."
+                )
+            )
         case .timeoutOrHung:
             return SessionRecapError.agyTimedOut
         case .transient, .fatalEnvironment:

@@ -17,17 +17,39 @@ public enum SessionRecapError: Error, LocalizedError, Equatable, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .localOnlyModeEnabled: return "当前为仅本地模式，无需联网总结"
-        case .agyExecutableNotFound: return "未找到 agy CLI，请在设置中检查可执行文件路径"
-        case .agyTimedOut: return "agy CLI 响应超时（可能受本机 MCP 服务启动阻塞影响）"
-        case .agyBusySkipped: return "已有 agy 任务正在运行，已跳过后台排队"
-        case .agyExecutionFailed(let detail): return detail.isEmpty ? "agy CLI 调用失败" : "agy CLI 调用失败：\(detail)"
-        case .missingBaseURL: return "请填写 OpenAI 兼容接口 Base URL"
-        case .invalidBaseURL: return "Base URL 格式无效"
-        case .missingAPIKey: return "请填写 API Key"
-        case .missingModel: return "请填写模型名称"
-        case .networkFailure(let detail): return "请求失败：\(detail)"
-        case .emptyResponse: return "模型未返回有效文本摘要"
+        case .localOnlyModeEnabled:
+            return L10n.tr("当前为仅本地模式，无需联网总结", en: "Local-only mode is enabled; cloud summarization skipped")
+        case .agyExecutableNotFound:
+            return L10n.tr(
+                "未找到 agy CLI，请在设置中检查可执行文件路径",
+                en: "agy CLI not found; check executable path in Settings"
+            )
+        case .agyTimedOut:
+            return L10n.tr(
+                "agy CLI 响应超时（可能受本机 MCP 服务启动阻塞影响）",
+                en: "agy CLI timed out (possibly blocked by local MCP server startup)"
+            )
+        case .agyBusySkipped:
+            return L10n.tr(
+                "已有 agy 任务正在运行，已跳过后台排队",
+                en: "An agy task is already running; background queue skipped"
+            )
+        case .agyExecutionFailed(let detail):
+            return detail.isEmpty
+                ? L10n.tr("agy CLI 调用失败", en: "agy CLI execution failed")
+                : L10n.tr("agy CLI 调用失败：\(detail)", en: "agy CLI failed: \(detail)")
+        case .missingBaseURL:
+            return L10n.tr("请填写 OpenAI 兼容接口 Base URL", en: "Please enter an OpenAI-compatible Base URL")
+        case .invalidBaseURL:
+            return L10n.tr("Base URL 格式无效", en: "Invalid Base URL format")
+        case .missingAPIKey:
+            return L10n.tr("请填写 API Key", en: "Please enter your API Key")
+        case .missingModel:
+            return L10n.tr("请填写模型名称", en: "Please enter a model name")
+        case .networkFailure(let detail):
+            return L10n.tr("请求失败：\(detail)", en: "Request failed: \(detail)")
+        case .emptyResponse:
+            return L10n.tr("模型未返回有效文本摘要", en: "The model returned no valid summary text")
         }
     }
 }
@@ -208,7 +230,7 @@ public enum SessionRecapGenerator {
         cooldownStore.clearGlobalAgyBackoff()
         do {
             let result = try await executePrompt(
-                "仅回复两个汉字：正常",
+                L10n.tr("仅回复两个汉字：正常", en: "Reply with only one word: OK"),
                 preferences: preferences,
                 apiKey: apiKey,
                 routing: AgyRoutingContext(
@@ -221,11 +243,13 @@ public enum SessionRecapGenerator {
             let elapsedSec = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000_000.0
             if preferences.engineMode == .antigravityCLI {
                 if result.fallbackFromModelId != nil {
-                    return .success(String(format: "连接正常（已退备至 %@，%.1fs）", result.usedModelId, elapsedSec))
+                    let fmt = L10n.tr("连接正常（已退备至 %@，%.1fs）", en: "Connected (fallback to %@, %.1fs)")
+                    return .success(String(format: fmt, result.usedModelId, elapsedSec))
                 }
-                return .success(String(format: "连接正常（%.1fs · %@）", elapsedSec, result.usedModelId))
+                let fmt = L10n.tr("连接正常（%.1fs · %@）", en: "Connected (%.1fs · %@)")
+                return .success(String(format: fmt, elapsedSec, result.usedModelId))
             }
-            return .success(String(format: "连接正常（%.1fs）", elapsedSec))
+            return .success(String(format: L10n.tr("连接正常（%.1fs）", en: "Connected (%.1fs)"), elapsedSec))
         } catch let error as SessionRecapError {
             return .failure(error)
         } catch {

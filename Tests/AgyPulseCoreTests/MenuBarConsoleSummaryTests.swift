@@ -64,7 +64,7 @@ final class MenuBarConsoleSummaryTests: XCTestCase {
         XCTAssertTrue(activeSummary.statusSubtitle.contains("运行中 · "))
         XCTAssertEqual(activeSummary.sessionTitle, "苹果设计规范")
         XCTAssertTrue(activeSummary.metricsLine.contains("tok/s"))
-        XCTAssertTrue(activeSummary.metricsLine.contains("Ctx"))
+        XCTAssertTrue(activeSummary.metricsLine.contains("上下文"))
         XCTAssertTrue(activeSummary.metricsLine.contains("输出"))
         XCTAssertTrue(activeSummary.canCopySummary)
     }

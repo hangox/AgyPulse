@@ -181,7 +181,7 @@ public struct TimelineUserInputRowView: View, Equatable {
             Button {
                 triggerCopy(payload: copyPayload)
             } label: {
-                Text(didJustCopy ? "✓ 已复制" : buttonLabel)
+                Text(didJustCopy ? L10n.tr("✓ 已复制", en: "✓ Copied") : buttonLabel)
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(fgColor)
                     .lineLimit(1)

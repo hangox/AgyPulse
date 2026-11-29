@@ -160,18 +160,18 @@ struct PanelExternalCutoutShadowLayer: View {
 
     var body: some View {
         let shadowColor = isDarkBackdrop
-            ? Color.black.opacity(0.48)
-            : Color(red: 0.059, green: 0.090, blue: 0.165).opacity(0.11)
+            ? Color.black.opacity(0.42)
+            : Color(red: 0.059, green: 0.090, blue: 0.165).opacity(0.09)
 
         GeometryReader { geo in
             let width = geo.size.width
             let height = geo.size.height
-            let bleed: CGFloat = 56
+            let bleed = DockAnchorCalculator.panelShadowBleed * 2
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(shadowColor)
                 .frame(width: width, height: height)
-                .offset(x: 3.5, y: 10)
-                .blur(radius: 18)
+                .offset(x: 2, y: 5)
+                .blur(radius: 10)
                 .frame(width: width + bleed, height: height + bleed)
                 .mask {
                     RoundedRectHoleCutoutShape(
@@ -180,7 +180,7 @@ struct PanelExternalCutoutShadowLayer: View {
                     )
                     .fill(style: FillStyle(eoFill: true))
                 }
-                // 缓存包含 bleed 外扩区域的挖空外部阴影，防止滚动期间反复跑 radius=18 高斯模糊与 Even-Odd 遮罩
+                // 缓存包含 bleed 外扩区域的挖空外部阴影，防止滚动期间反复跑 radius=10 高斯模糊与 Even-Odd 遮罩
                 .drawingGroup(opaque: false)
                 .position(x: width / 2.0, y: height / 2.0)
         }

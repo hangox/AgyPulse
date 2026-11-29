@@ -11,17 +11,17 @@ final class ComposerStatusBarSplitMigrationTests: XCTestCase {
         let wideModel = ComposerStatusBarEvaluator.evaluate(
             snapshot: sample,
             preferences: .defaultPreferences,
-            availableWidth: 820,
+            availableWidth: 860,
             now: now
         )
-        let wideBar = CGRect(x: 1090, y: 142, width: 820, height: 26)
-        let wideBall = CGRect(x: 1483, y: 138, width: 34, height: 34)
+        let wideBar = CGRect(x: 1090, y: 142, width: 860, height: 26)
+        let wideBall = CGRect(x: 1503, y: 138, width: 34, height: 34)
         let wideGap = try XCTUnwrap(
             ComposerStatusBarSplitPlanner.resolveSplitGap(obstacleRectCocoa: wideBall, barFrameCocoa: wideBar)
         )
         let widePlan = ComposerStatusBarSplitPlanner.planSplit(
             displayModel: wideModel,
-            barWidth: 820,
+            barWidth: 860,
             gap: wideGap
         )
         let migrations = ComposerStatusBarSplitPlanner.planRowMigrations(

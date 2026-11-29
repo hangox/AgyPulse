@@ -12,15 +12,15 @@ struct SettingsDropletPreviewView: View {
     var body: some View {
         let isOddSwitch = previewSwitchToken % 2 == 1
         let lightHint = isShowingSwitchHint
-            ? makeSwitchPreviewHint(text: "AgyPulse 架构重构", suffix: "light")
+            ? makeSwitchPreviewHint(text: L10n.tr("AgyPulse 架构重构", en: "AgyPulse Refactor"), suffix: "light")
             : DropletTaskHint(symbolName: "terminal", text: "swift test", semanticKey: "preview:cmd")
         let darkHint = isShowingSwitchHint
-            ? makeSwitchPreviewHint(text: "Liquid Glass 光学层", suffix: "dark")
+            ? makeSwitchPreviewHint(text: L10n.tr("Liquid Glass 光学层", en: "Liquid Glass Layer"), suffix: "dark")
             : DropletTaskHint(symbolName: "doc.text", text: "MiniDotView.swift", semanticKey: "preview:read")
 
         HStack(spacing: 10) {
             previewStage(
-                label: "浅底编辑器",
+                label: L10n.tr("浅底编辑器", en: "Light Editor"),
                 isDarkCanvas: false,
                 hint: lightHint,
                 display: MiniDotRingDisplay(
@@ -35,7 +35,7 @@ struct SettingsDropletPreviewView: View {
             )
 
             previewStage(
-                label: "深底编辑器",
+                label: L10n.tr("深底编辑器", en: "Dark Editor"),
                 isDarkCanvas: true,
                 hint: darkHint,
                 display: MiniDotRingDisplay(
@@ -184,7 +184,7 @@ private extension SettingsDropletPreviewView {
             symbolName: "arrow.triangle.2.circlepath",
             stepLabel: nil,
             actionKind: .reply,
-            badge: "切换",
+            badge: L10n.tr("切换", en: "Switch"),
             text: text,
             countBadge: nil,
             trailingMetric: nil,

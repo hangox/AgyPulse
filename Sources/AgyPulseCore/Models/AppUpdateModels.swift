@@ -119,7 +119,7 @@ public struct AvailableUpdateInfo: Equatable, Hashable, Sendable {
         if !shortVersion.isEmpty {
             return "v\(shortVersion)"
         }
-        return buildNumber.isEmpty ? "新版本" : "Build \(buildNumber)"
+        return buildNumber.isEmpty ? L10n.tr("新版本", en: "New Version") : "Build \(buildNumber)"
     }
 }
 
@@ -159,15 +159,15 @@ public enum AppUpdateStatus: Equatable, Sendable {
         }
     }
 
-    /// 面向菜单栏横幅或状态胶囊的简洁中文提示
+    /// 面向菜单栏横幅或状态胶囊的简洁提示
     public var bannerTitle: String? {
         switch self {
         case .updateAvailable(let info):
-            return "发现新版本 \(info.displayVersion)"
+            return L10n.tr("发现新版本 \(info.displayVersion)", en: "Update available: \(info.displayVersion)")
         case .downloading(let info):
-            return "正在下载 \(info.displayVersion)…"
+            return L10n.tr("正在下载 \(info.displayVersion)…", en: "Downloading \(info.displayVersion)…")
         case .readyToInstall(let info):
-            return "\(info.displayVersion) 已就绪，可重启更新"
+            return L10n.tr("\(info.displayVersion) 已就绪，可重启更新", en: "\(info.displayVersion) ready to install")
         default:
             return nil
         }
@@ -177,11 +177,11 @@ public enum AppUpdateStatus: Equatable, Sendable {
     public var bannerActionTitle: String {
         switch self {
         case .readyToInstall:
-            return "重启更新"
+            return L10n.tr("重启更新", en: "Restart & Update")
         case .downloading:
-            return "查看进度"
+            return L10n.tr("查看进度", en: "View Progress")
         default:
-            return "立即更新"
+            return L10n.tr("立即更新", en: "Update Now")
         }
     }
 }
@@ -237,19 +237,21 @@ public enum AppUpdatePolicyEvaluator {
     /// 校验当前运行环境是否满足启用 Sparkle 自动更新的前置条件
     public static func evaluateCapability(environment: AppUpdateEnvironment) -> AppUpdateCapability {
         if environment.isPreviewProcess {
-            return .unavailable(reason: "预览模式下已停用自动更新")
+            return .unavailable(reason: L10n.tr("预览模式下已停用自动更新", en: "Automatic updates are disabled in preview mode"))
         }
         guard LaunchAtLoginEvaluator.isValidAppBundle(
             bundleURL: environment.bundleURL,
             bundleIdentifier: environment.bundleIdentifier
         ) else {
-            return .unavailable(reason: "需通过打包后的 AgyPulse.app 运行方可检查更新")
+            return .unavailable(
+                reason: L10n.tr("需通过打包后的 AgyPulse.app 运行方可检查更新", en: "Run from the packaged AgyPulse.app to check for updates")
+            )
         }
         guard let feedURL = validatedFeedURL(environment.feedURLString) else {
-            return .unavailable(reason: "未配置有效的 HTTPS 更新源地址")
+            return .unavailable(reason: L10n.tr("未配置有效的 HTTPS 更新源地址", en: "No valid HTTPS update feed URL configured"))
         }
         guard isValidEd25519PublicKey(environment.publicEDKey) else {
-            return .unavailable(reason: "未配置有效的 EdDSA 更新验签公钥")
+            return .unavailable(reason: L10n.tr("未配置有效的 EdDSA 更新验签公钥", en: "No valid EdDSA public key configured"))
         }
         return .enabled(feedURL: feedURL)
     }
@@ -294,24 +296,24 @@ public enum AppUpdatePolicyEvaluator {
         return decoded.count == ed25519PublicKeyByteLength
     }
 
-    /// 格式化设置页中「上次检查时间」的自然中文文案
+    /// 格式化设置页中「上次检查时间」的自然语言文案
     public static func formatLastCheckedDescription(lastCheckedAt: Date?, now: Date = Date()) -> String {
         guard let lastCheckedAt else {
-            return "尚未检查更新"
+            return L10n.tr("尚未检查更新", en: "Never checked")
         }
         let elapsed = max(0, now.timeIntervalSince(lastCheckedAt))
         if elapsed < 60 {
-            return "刚刚已检查"
+            return L10n.tr("刚刚已检查", en: "Checked just now")
         }
         if elapsed < 3_600 {
             let minutes = Int(elapsed / 60)
-            return "\(minutes) 分钟前检查"
+            return L10n.tr("\(minutes) 分钟前检查", en: minutes == 1 ? "Checked 1 min ago" : "Checked \(minutes) mins ago")
         }
         if elapsed < 86_400 {
             let hours = Int(elapsed / 3_600)
-            return "\(hours) 小时前检查"
+            return L10n.tr("\(hours) 小时前检查", en: hours == 1 ? "Checked 1 hr ago" : "Checked \(hours) hrs ago")
         }
         let days = Int(elapsed / 86_400)
-        return "\(days) 天前检查"
+        return L10n.tr("\(days) 天前检查", en: days == 1 ? "Checked 1 day ago" : "Checked \(days) days ago")
     }
 }

@@ -25,11 +25,11 @@ public enum ComposerStatusBarPreviewWidthPreset: String, CaseIterable, Identifia
     public var displayTitle: String {
         switch self {
         case .narrow:
-            return "窄 480"
+            return L10n.tr("窄 480", en: "Narrow 480")
         case .medium:
-            return "中 620"
+            return L10n.tr("中 620", en: "Medium 620")
         case .wide:
-            return "宽 760"
+            return L10n.tr("宽 760", en: "Wide 760")
         }
     }
 }
@@ -45,9 +45,9 @@ public enum ComposerStatusBarPreviewDataSource: String, CaseIterable, Identifiab
     public var displayTitle: String {
         switch self {
         case .sample:
-            return "示例数据"
+            return L10n.tr("示例数据", en: "Sample")
         case .live:
-            return "当前会话"
+            return L10n.tr("当前会话", en: "Live Session")
         }
     }
 }
@@ -60,14 +60,15 @@ public enum ComposerStatusBarPreviewFixtures {
         activityState: LiveActivityState = .streaming
     ) -> TelemetrySnapshot {
         let tsMs = Int64(now.timeIntervalSince1970 * 1000)
+        let title = L10n.tr("AgyPulse 状态条预览", en: "AgyPulse Status Bar Preview")
         return TelemetrySnapshot(
             conversationId: "preview-status-bar",
-            conversationTitle: "AgyPulse 状态条预览",
+            conversationTitle: title,
             matchedByWindowTitle: true,
             preselectedModelId: 42,
             preselectedModelLabel: "Gemini 2.5 Pro (High)",
             recentConversations: [
-                ConversationListItem(id: "preview-status-bar", title: "AgyPulse 状态条预览", mtimeMs: Double(tsMs)),
+                ConversationListItem(id: "preview-status-bar", title: title, mtimeMs: Double(tsMs)),
             ],
             stats: makeSampleStats(activityState: activityState),
             quotas: makeSampleQuotas(now: now),
@@ -141,24 +142,42 @@ public enum ComposerStatusBarPreviewFixtures {
     private static func makeSampleLiveActivity(for state: LiveActivityState) -> LiveActivity {
         switch state {
         case .idle:
-            return LiveActivity(state: .idle, stepIdx: 48, title: "当前空闲", detail: "", elapsedSec: 0)
+            return LiveActivity(state: .idle, stepIdx: 48, title: L10n.tr("当前空闲", en: "Idle"), detail: "", elapsedSec: 0)
         case .thinking:
             return LiveActivity(
-                state: .thinking, stepIdx: 48, title: "正在深度思考", detail: "推导渲染管线", elapsedSec: 2.4
+                state: .thinking,
+                stepIdx: 48,
+                title: L10n.tr("正在深度思考", en: "Thinking deeply"),
+                detail: L10n.tr("推导渲染管线", en: "Planning render pipeline"),
+                elapsedSec: 2.4
             )
         case .tool:
             return LiveActivity(
-                state: .tool, stepIdx: 48, title: "执行工具调用", detail: "ComposerStatusBarView.swift",
-                elapsedSec: 1.8, actionKind: .edit, actionTarget: "ComposerStatusBarView.swift"
+                state: .tool,
+                stepIdx: 48,
+                title: L10n.tr("执行工具调用", en: "Running tool"),
+                detail: "ComposerStatusBarView.swift",
+                elapsedSec: 1.8,
+                actionKind: .edit,
+                actionTarget: "ComposerStatusBarView.swift"
             )
         case .streaming:
             return LiveActivity(
-                state: .streaming, stepIdx: 48, title: "正在生成回复", detail: "SettingsStatusBarPreviewView.swift",
-                elapsedSec: 3.2, actionKind: .reply, actionTarget: "状态条实时预览"
+                state: .streaming,
+                stepIdx: 48,
+                title: L10n.tr("正在生成回复", en: "Generating reply"),
+                detail: "SettingsStatusBarPreviewView.swift",
+                elapsedSec: 3.2,
+                actionKind: .reply,
+                actionTarget: L10n.tr("状态条实时预览", en: "Status bar live preview")
             )
         case .compacting:
             return LiveActivity(
-                state: .compacting, stepIdx: 48, title: "正在压缩上下文", detail: "整理历史消息", elapsedSec: 14.0
+                state: .compacting,
+                stepIdx: 48,
+                title: L10n.tr("正在压缩上下文", en: "Compacting context"),
+                detail: L10n.tr("整理历史消息", en: "Summarizing message history"),
+                elapsedSec: 14.0
             )
         }
     }
@@ -184,12 +203,12 @@ public enum ComposerStatusBarPreviewFixtures {
             actions: [
                 ToolAction(
                     kind: .edit,
-                    badge: "编辑",
+                    badge: L10n.tr("编辑", en: "Edit"),
                     text: "SettingsStatusBarPreviewView.swift",
-                    detail: "状态条预览舞台"
+                    detail: L10n.tr("状态条预览舞台", en: "Status bar preview stage")
                 ),
             ],
-            thinkingPreview: "校验状态条双底明暗对比与 3 档宽度折算"
+            thinkingPreview: L10n.tr("校验状态条双底明暗对比与 3 档宽度折算", en: "Verifying light/dark contrast across 3 width presets")
         )
     }
 

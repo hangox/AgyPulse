@@ -23,17 +23,17 @@ public enum AppUpdateCheckFrequency: String, CaseIterable, Identifiable, Equatab
         rawValue
     }
 
-    /// 设置页下拉菜单展示的中文标题
+    /// 设置页下拉菜单展示的本地化标题
     public var displayTitle: String {
         switch self {
         case .everyLaunch:
-            return "每次启动"
+            return L10n.tr("每次启动", en: "Every Launch")
         case .everySixHours:
-            return "每 6 小时"
+            return L10n.tr("每 6 小时", en: "Every 6 Hours")
         case .daily:
-            return "每天"
+            return L10n.tr("每天", en: "Daily")
         case .weekly:
-            return "每周"
+            return L10n.tr("每周", en: "Weekly")
         }
     }
 

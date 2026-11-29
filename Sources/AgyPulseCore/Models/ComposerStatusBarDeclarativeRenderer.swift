@@ -10,6 +10,7 @@ public enum ComposerStatusBarDeclarativeRenderer {
         let matchedQuotas: ComposerStatusBarEvaluator.MatchedQuotaPair
         let options: ComposerStatusBarOptionsConfig
         let availableWidth: CGFloat
+        let showQuotaDecimals: Bool
         let now: Date
     }
 
@@ -39,6 +40,7 @@ public enum ComposerStatusBarDeclarativeRenderer {
                 miniDisplay: context.miniDisplay,
                 matchedQuotas: context.matchedQuotas,
                 availableWidth: availableWidth,
+                showQuotaDecimals: context.showQuotaDecimals,
                 now: now
             )
             return ComposerStatusBarDisplayModel(
@@ -84,7 +86,7 @@ public enum ComposerStatusBarDeclarativeRenderer {
     }
 }
 
-private extension ComposerStatusBarDeclarativeRenderer {
+extension ComposerStatusBarDeclarativeRenderer {
     static func buildContext(
         snapshot: TelemetrySnapshot,
         preferences: DropletDisplayPreferences,
@@ -122,6 +124,7 @@ private extension ComposerStatusBarDeclarativeRenderer {
             matchedQuotas: matched,
             options: options,
             availableWidth: availableWidth,
+            showQuotaDecimals: preferences.showQuotaDecimals,
             now: now
         )
     }
@@ -220,7 +223,7 @@ private extension ComposerStatusBarDeclarativeRenderer {
             )
         case .quotaWeekly:
             return QuotaTargetDescriptor(
-                id: "quota_weekly", label: "周",
+                id: "quota_weekly", label: L10n.tr("周", en: "Wk"),
                 is5h: false, bucket: context.matchedQuotas.bucketWeekly
             )
         case .quotaGemini5h:
@@ -228,13 +231,13 @@ private extension ComposerStatusBarDeclarativeRenderer {
             return QuotaTargetDescriptor(id: "quota_gemini_5h", label: "Gemini 5h", is5h: true, bucket: pair.bucket5h)
         case .quotaGeminiWeekly:
             let pair = ComposerStatusBarEvaluator.matchQuotaPair(forModelName: "Gemini", quotas: context.snapshot.quotas)
-            return QuotaTargetDescriptor(id: "quota_gemini_weekly", label: "周", is5h: false, bucket: pair.bucketWeekly)
+            return QuotaTargetDescriptor(id: "quota_gemini_weekly", label: L10n.tr("周", en: "Wk"), is5h: false, bucket: pair.bucketWeekly)
         case .quotaClaude5h:
             let pair = ComposerStatusBarEvaluator.matchQuotaPair(forModelName: "Claude", quotas: context.snapshot.quotas)
             return QuotaTargetDescriptor(id: "quota_claude_5h", label: "Claude 5h", is5h: true, bucket: pair.bucket5h)
         case .quotaClaudeWeekly:
             let pair = ComposerStatusBarEvaluator.matchQuotaPair(forModelName: "Claude", quotas: context.snapshot.quotas)
-            return QuotaTargetDescriptor(id: "quota_claude_weekly", label: "周", is5h: false, bucket: pair.bucketWeekly)
+            return QuotaTargetDescriptor(id: "quota_claude_weekly", label: L10n.tr("周", en: "Wk"), is5h: false, bucket: pair.bucketWeekly)
         default:
             return nil
         }
@@ -262,7 +265,9 @@ private extension ComposerStatusBarDeclarativeRenderer {
             let dur = stats.totalSteps > 0
                 ? TelemetryCopyFormatter.formatCompactDuration(seconds: stats.summary.totalDurationSec)
                 : ""
-            return ComposerStatusBarSegment(id: "duration", label: "时长", value: dur.isEmpty ? "-" : dur, tone: .neutral)
+            return ComposerStatusBarSegment(
+                id: "duration", label: L10n.tr("时长", en: "Dur"), value: dur.isEmpty ? "-" : dur, tone: .neutral
+            )
         case .model:
             return ComposerStatusBarSegment(id: "model", label: "", value: context.activeModel, tone: .neutral)
         case .speed:
@@ -282,7 +287,7 @@ private extension ComposerStatusBarDeclarativeRenderer {
             return nil
         }
         return ComposerStatusBarEvaluator.buildCompactSegment(stats: stats)
-            ?? ComposerStatusBarSegment(id: "compact", label: "压缩", value: "0", tone: .neutral)
+            ?? ComposerStatusBarSegment(id: "compact", label: L10n.tr("压缩", en: "Cmp"), value: "0", tone: .neutral)
     }
 
     static func buildTextTemplateItem(
@@ -303,12 +308,16 @@ private extension ComposerStatusBarDeclarativeRenderer {
     ) -> ComposerStatusBarSegment? {
         guard let bucket = descriptor.bucket else { return nil }
         let useUsedMode = context.options.quotaDisplay == .used
-        let remaining = Int(bucket.remainingPct.rounded())
-        let used = Int(max(0, min(100, (100.0 - bucket.remainingPct).rounded())))
-        let valueText = useUsedMode ? "用\(used)%" : "剩\(remaining)%"
+        let showDecimals = context.showQuotaDecimals
+        let remainingText = TelemetryCopyFormatter.formatQuotaPercent(bucket.remainingPct, showDecimals: showDecimals)
+        let usedPct = max(0.0, min(100.0, 100.0 - bucket.remainingPct))
+        let usedText = TelemetryCopyFormatter.formatQuotaPercent(usedPct, showDecimals: showDecimals)
+        let valueText = useUsedMode
+            ? L10n.tr("用\(usedText)", en: "Used \(usedText)")
+            : L10n.tr("剩\(remainingText)", en: "\(remainingText)")
         let tone: ComposerStatusBarTone
         if useUsedMode {
-            tone = used >= 90 ? .critical : (used >= 75 ? .warning : .healthy)
+            tone = usedPct >= 90.0 ? .critical : (usedPct >= 75.0 ? .warning : .healthy)
         } else {
             tone = ComposerStatusBarEvaluator.quotaTone(for: bucket.remainingPct)
         }
@@ -332,49 +341,5 @@ private extension ComposerStatusBarDeclarativeRenderer {
             detail: detailText,
             tone: tone
         )
-    }
-
-    static func expandTemplate(_ raw: String, context: RenderContext) -> String {
-        let stats = context.snapshot.stats
-        let summary = stats.summary
-        let totalTok = summary.sumInput + summary.sumCached + summary.sumOutput
-        let replacements: [String: String] = [
-            "{{model}}": context.activeModel,
-            "{{preselected_model}}": context.snapshot.preselectedModelLabel ?? "-",
-            "{{context_pct}}": stats.totalSteps > 0 ? "\(Int((context.miniDisplay.contextRatio * 100.0).rounded()))%" : "-",
-            "{{context_tokens}}": stats.totalSteps > 0 ? TelemetryCopyFormatter.formatCompactTokens(summary.latestContextTokens) : "-",
-            "{{context_cap}}": TelemetryCopyFormatter.formatCompactTokens(context.miniDisplay.contextCapTokens),
-            "{{compact_count}}": "\(summary.compactCount)",
-            "{{compact_duration}}": summary.lastCompactDurationSec.map { TelemetryCopyFormatter.formatCompactDuration(seconds: $0) } ?? "",
-            "{{cache_pct}}": "\(Int(summary.cacheHitRate.rounded()))%",
-            "{{session_tokens}}": stats.totalSteps > 0 ? TelemetryCopyFormatter.formatCompactTokens(totalTok) : "-",
-            "{{duration}}": TelemetryCopyFormatter.formatCompactDuration(seconds: summary.totalDurationSec),
-            "{{speed}}": stats.totalSteps > 0 ? "\(context.miniDisplay.primaryText) t/s" : "- t/s",
-            "{{quota_5h_remaining}}": context.matchedQuotas.bucket5h.map { "\(Int($0.remainingPct.rounded()))%" } ?? "-",
-            "{{quota_5h_used}}": context.matchedQuotas.bucket5h.map { "\(Int((100 - $0.remainingPct).rounded()))%" } ?? "-",
-            "{{quota_weekly_remaining}}": context.matchedQuotas.bucketWeekly.map { "\(Int($0.remainingPct.rounded()))%" } ?? "-",
-            "{{quota_weekly_used}}": context.matchedQuotas.bucketWeekly.map { "\(Int((100 - $0.remainingPct).rounded()))%" } ?? "-",
-        ]
-        var result = raw
-        for (token, value) in replacements where result.contains(token) {
-            result = result.replacingOccurrences(of: token, with: value)
-        }
-        return result
-    }
-
-    static func buildCustomTooltip(
-        context: RenderContext,
-        source: ComposerStatusBarRenderSource
-    ) -> String {
-        var text = ComposerStatusBarEvaluator.buildTooltipText(
-            snapshot: context.snapshot,
-            activeModel: context.activeModel,
-            miniDisplay: context.miniDisplay,
-            now: context.now
-        )
-        if case .declarativeJSON = source {
-            text += "\n自定义样式：声明式 JSON（~/.config/agypulse/statusline.json）"
-        }
-        return text
     }
 }

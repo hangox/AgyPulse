@@ -132,7 +132,9 @@ public extension TelemetryCopyFormatter {
         in allModelsUsed: [String]
     ) -> String {
         let tag = stepModelTag(modelLabel, in: allModelsUsed)
-        let actionText = phase == .executing ? "交接执行" : "返回规划"
+        let actionText = phase == .executing
+            ? L10n.tr("交接执行", en: "Hand off")
+            : L10n.tr("返回规划", en: "Back to Plan")
         guard !tag.isEmpty, tag != "-", tag != "Unknown" else {
             return actionText
         }
@@ -142,11 +144,14 @@ public extension TelemetryCopyFormatter {
     /// 构造单步模型胶囊与悬停详情完整提示文案（如 `Gemini 2.5 Flash (High) · 执行阶段`）
     static func stepModelTooltip(for step: StepMetrics) -> String {
         let base = validModelLabel(step.modelLabel) ?? step.modelLabel
+        let stepLabel = L10n.tr("步骤", en: "Step")
         guard let phase = step.orchestratorPhase else {
-            return "步骤 #\(step.idx) · \(base)"
+            return "\(stepLabel) #\(step.idx) · \(base)"
         }
-        let phaseText = phase == .executing ? "执行阶段" : "规划阶段"
-        return "步骤 #\(step.idx) · \(base) · \(phaseText)"
+        let phaseText = phase == .executing
+            ? L10n.tr("执行阶段", en: "Execution")
+            : L10n.tr("规划阶段", en: "Planning")
+        return "\(stepLabel) #\(step.idx) · \(base) · \(phaseText)"
     }
 
     /// 从最近趋势步骤提取规划/执行双色图例（按 `[规划, 执行]` 顺序返回，优先展示各阶段最新使用的模型短名）

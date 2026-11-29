@@ -83,7 +83,7 @@ struct TimelineWellHeaderSlice: View, Equatable {
 
         VStack(alignment: .leading, spacing: SemanticTokens.space6) {
             HStack {
-                Text("步骤时间轴")
+                Text(L10n.tr("步骤时间轴", en: "Step Timeline"))
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(SemanticTokens.textPrimary)
                 Spacer()
@@ -95,7 +95,7 @@ struct TimelineWellHeaderSlice: View, Equatable {
             .padding(.horizontal, SemanticTokens.space4)
 
             if isEmpty {
-                Text("暂无已完成的模型响应步骤")
+                Text(L10n.tr("暂无已完成的模型响应步骤", en: "No completed model steps yet"))
                     .font(.system(size: 11))
                     .foregroundStyle(SemanticTokens.textMuted)
                     .frame(maxWidth: .infinity, minHeight: 54, alignment: .center)

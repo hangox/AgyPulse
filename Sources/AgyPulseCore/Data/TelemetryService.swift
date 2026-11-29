@@ -123,11 +123,15 @@ public final class TelemetryService: Sendable {
             appliedLimit: appliedLimit,
             maxStepLimit: ConversationSQLiteReader.maxStepLimit
         )
-        emptyStats.liveActivity = LiveActivity(state: .idle, title: "新会话 · 等待输入", elapsedSec: 0)
+        emptyStats.liveActivity = LiveActivity(
+            state: .idle,
+            title: L10n.tr("新会话 · 等待输入", en: "New Session · Ready"),
+            elapsedSec: 0
+        )
         let timestampMs = Int64((nowProvider().timeIntervalSince1970 * 1000.0).rounded())
         return TelemetrySnapshot(
             conversationId: "",
-            conversationTitle: "新会话",
+            conversationTitle: L10n.tr("新会话", en: "New Session"),
             matchedByWindowTitle: true,
             preselectedModelId: preselectedModelId,
             preselectedModelLabel: preselectedModelLabel,
@@ -235,7 +239,7 @@ public final class TelemetryService: Sendable {
         resolvedSession: ResolvedActiveSession?,
         recentConversations: [ConversationListItem]
     ) -> String {
-        guard !targetId.isEmpty else { return "暂无活跃会话" }
+        guard !targetId.isEmpty else { return L10n.tr("暂无活跃会话", en: "No active session") }
         if let found = recentConversations.first(where: { $0.id == targetId }) {
             return found.title
         }

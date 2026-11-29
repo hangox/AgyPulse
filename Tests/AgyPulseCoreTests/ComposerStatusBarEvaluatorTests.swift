@@ -28,11 +28,11 @@ final class ComposerStatusBarEvaluatorTests: XCTestCase {
         XCTAssertEqual(wide.segments[0].value, "65%")
         XCTAssertEqual(wide.segments[0].detail, "325.0k/500.0k")
         XCTAssertEqual(wide.segments[1].label, "Gemini 5h")
-        XCTAssertEqual(wide.segments[1].value, "剩97%")
+        XCTAssertEqual(wide.segments[1].value, "剩97.0%")
         XCTAssertEqual(wide.segments[1].detail, "3h39m")
         XCTAssertEqual(wide.segments[1].tone, .healthy)
         XCTAssertEqual(wide.segments[2].label, "周")
-        XCTAssertEqual(wide.segments[2].value, "剩42%")
+        XCTAssertEqual(wide.segments[2].value, "剩42.0%")
         XCTAssertEqual(wide.segments[2].detail, "4d18h")
         XCTAssertEqual(wide.segments[2].tone, .warning)
         XCTAssertEqual(wide.segments[4].label, "压缩")
@@ -104,7 +104,7 @@ final class ComposerStatusBarEvaluatorTests: XCTestCase {
             now: fixedNow
         )
         XCTAssertEqual(claudeEval.segments[1].label, "Claude 5h")
-        XCTAssertEqual(claudeEval.segments[2].value, "剩15%")
+        XCTAssertEqual(claudeEval.segments[2].value, "剩15.0%")
         XCTAssertEqual(claudeEval.segments[2].tone, .critical)
 
         let compactSnap = makeSnapshot(
@@ -139,6 +139,70 @@ final class ComposerStatusBarEvaluatorTests: XCTestCase {
         XCTAssertEqual(snap.summary.lastCompactDurationSec ?? -1, 58.0, accuracy: 0.05)
         XCTAssertEqual(snap.summary.totalDurationSec, 10.5, accuracy: 0.05)
     }
+
+    func testFormatQuotaPercentBoundariesAndRounding() {
+        XCTAssertEqual(TelemetryCopyFormatter.formatQuotaPercent(-1.5), "0%")
+        XCTAssertEqual(TelemetryCopyFormatter.formatQuotaPercent(0.0), "0%")
+        XCTAssertEqual(TelemetryCopyFormatter.formatQuotaPercent(0.04), "0%")
+        XCTAssertEqual(TelemetryCopyFormatter.formatQuotaPercent(64.1), "64.1%")
+        XCTAssertEqual(TelemetryCopyFormatter.formatQuotaPercent(86.85), "86.9%")
+        XCTAssertEqual(TelemetryCopyFormatter.formatQuotaPercent(97.0), "97.0%")
+        XCTAssertEqual(TelemetryCopyFormatter.formatQuotaPercent(99.96), "100%")
+        XCTAssertEqual(TelemetryCopyFormatter.formatQuotaPercent(100.0), "100%")
+        XCTAssertEqual(TelemetryCopyFormatter.formatQuotaPercent(102.3), "100%")
+
+        XCTAssertEqual(TelemetryCopyFormatter.formatQuotaPercent(0.0, showDecimals: false), "0%")
+        XCTAssertEqual(TelemetryCopyFormatter.formatQuotaPercent(64.1, showDecimals: false), "64%")
+        XCTAssertEqual(TelemetryCopyFormatter.formatQuotaPercent(86.85, showDecimals: false), "87%")
+        XCTAssertEqual(TelemetryCopyFormatter.formatQuotaPercent(99.96, showDecimals: false), "100%")
+    }
+
+    func testNarrowWidth480ThresholdForQuotaDetailAndCache() {
+        let snapshot = makeSnapshot(model: "Gemini 2.5 Pro (XHigh)", compactCount: 0)
+        let prefs = DropletDisplayPreferences(contextCapMode: .practical500k)
+
+        let belowThreshold = ComposerStatusBarEvaluator.evaluate(
+            snapshot: snapshot, preferences: prefs, availableWidth: 470, now: fixedNow
+        )
+        XCTAssertEqual(belowThreshold.segments.map(\.id), ["context", "quota_5h", "quota_weekly", "speed"])
+        XCTAssertEqual(belowThreshold.segments[1].label, "5h")
+        XCTAssertNil(belowThreshold.segments[1].detail)
+        XCTAssertNil(belowThreshold.segments[2].detail)
+
+        let atThreshold = ComposerStatusBarEvaluator.evaluate(
+            snapshot: snapshot, preferences: prefs, availableWidth: 480, now: fixedNow
+        )
+        XCTAssertEqual(atThreshold.segments.map(\.id), ["context", "quota_5h", "quota_weekly", "cache", "speed"])
+        XCTAssertEqual(atThreshold.segments[1].label, "Gemini 5h")
+        XCTAssertNotNil(atThreshold.segments[1].detail)
+        XCTAssertNotNil(atThreshold.segments[2].detail)
+    }
+
+    func testQuotaDecimalsDisabledOutputsIntegersAndUses450Threshold() throws {
+        let snapshot = makeSnapshot(model: "Gemini 2.5 Pro (XHigh)", compactCount: 0)
+        let prefs = DropletDisplayPreferences(contextCapMode: .practical500k, showQuotaDecimals: false)
+
+        let at460 = ComposerStatusBarEvaluator.evaluate(
+            snapshot: snapshot, preferences: prefs, availableWidth: 460, now: fixedNow
+        )
+        XCTAssertEqual(at460.segments.map(\.id), ["context", "quota_5h", "quota_weekly", "cache", "speed"])
+        XCTAssertEqual(at460.segments[1].label, "Gemini 5h")
+        XCTAssertEqual(at460.segments[1].value, "剩97%")
+        XCTAssertNotNil(at460.segments[1].detail)
+        XCTAssertEqual(at460.segments[2].value, "剩42%")
+        XCTAssertTrue(at460.tooltipText.contains("剩 97%"))
+        XCTAssertTrue(at460.tooltipText.contains("剩 42%"))
+
+        let legacyJSON = #"{"contrastMode":"auto"}"#
+        let decodedLegacy = try JSONDecoder().decode(
+            DropletDisplayPreferences.self, from: Data(legacyJSON.utf8)
+        )
+        XCTAssertTrue(decodedLegacy.showQuotaDecimals)
+
+        let encoded = try JSONEncoder().encode(prefs)
+        let roundTrip = try JSONDecoder().decode(DropletDisplayPreferences.self, from: encoded)
+        XCTAssertFalse(roundTrip.showQuotaDecimals)
+    }
 }
 
 private extension ComposerStatusBarEvaluatorTests {
@@ -166,34 +230,14 @@ private extension ComposerStatusBarEvaluatorTests {
 
     func makeSampleQuotas() -> [QuotaBucket] {
         [
-            QuotaBucket(
-                id: "gemini-5h",
-                group: "Gemini Models",
-                window: "5h",
-                remainingPct: 97,
-                resetTime: isoAfter(3 * 3600 + 39 * 60)
-            ),
-            QuotaBucket(
-                id: "gemini-weekly",
-                group: "Gemini Models",
-                window: "weekly",
-                remainingPct: 42,
-                resetTime: isoAfter(4 * 86400 + 18 * 3600)
-            ),
-            QuotaBucket(
-                id: "3p-5h",
-                group: "Claude and GPT models",
-                window: "5h",
-                remainingPct: 100,
-                resetTime: isoAfter(4 * 3600 + 50 * 60)
-            ),
-            QuotaBucket(
-                id: "3p-weekly",
-                group: "Claude and GPT models",
-                window: "weekly",
-                remainingPct: 15,
-                resetTime: isoAfter(86400 + 9 * 3600)
-            ),
+            QuotaBucket(id: "gemini-5h", group: "Gemini Models", window: "5h",
+                        remainingPct: 97, resetTime: isoAfter(3 * 3600 + 39 * 60)),
+            QuotaBucket(id: "gemini-weekly", group: "Gemini Models", window: "weekly",
+                        remainingPct: 42, resetTime: isoAfter(4 * 86400 + 18 * 3600)),
+            QuotaBucket(id: "3p-5h", group: "Claude and GPT models", window: "5h",
+                        remainingPct: 100, resetTime: isoAfter(4 * 3600 + 50 * 60)),
+            QuotaBucket(id: "3p-weekly", group: "Claude and GPT models", window: "weekly",
+                        remainingPct: 15, resetTime: isoAfter(86400 + 9 * 3600)),
         ]
     }
 

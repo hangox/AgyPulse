@@ -105,7 +105,7 @@ struct ComposerStatusBarContentView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: showsExternalShadow)
         .help(displayModel.tooltipText)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("AgyPulse 输入框状态条")
+        .accessibilityLabel(L10n.tr("AgyPulse 输入框状态条", en: "AgyPulse Composer Status Bar"))
     }
 
     private func handleSplitGapChanged(_ nextGap: ComposerStatusBarSplitGap?) {

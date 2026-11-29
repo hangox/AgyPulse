@@ -208,7 +208,7 @@ private extension SettingsPanelLivePreviewStage {
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("AgyPulse · 实时伴随")
+                Text(L10n.tr("AgyPulse · 实时伴随", en: "AgyPulse · Live Companion"))
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(secondaryText)
                 Spacer()
@@ -222,7 +222,7 @@ private extension SettingsPanelLivePreviewStage {
                     .font(.system(size: 20, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(accentColor)
-                Text("tok/s · 极速流式")
+                Text(L10n.tr("tok/s · 极速流式", en: "tok/s · Streaming"))
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(secondaryText)
             }
@@ -237,7 +237,7 @@ private extension SettingsPanelLivePreviewStage {
             }
             .frame(height: 4)
 
-            Text("最近动作：正在验证单元测试")
+            Text(L10n.tr("最近动作：正在验证单元测试", en: "Last action: Running unit tests"))
                 .font(.system(size: 9.5))
                 .foregroundStyle(secondaryText)
                 .lineLimit(1)
@@ -261,7 +261,7 @@ private extension SettingsPanelLivePreviewStage {
             HStack(spacing: 4) {
                 Image(systemName: isDark ? "moon.fill" : "sun.max.fill")
                     .font(.system(size: 8.5, weight: .semibold))
-                Text(isDark ? "深底宿主" : "浅底宿主")
+                Text(isDark ? L10n.tr("深底宿主", en: "Dark Host") : L10n.tr("浅底宿主", en: "Light Host"))
                     .font(.system(size: 9.5, weight: .medium))
             }
             .foregroundStyle(chipFg)
@@ -271,14 +271,19 @@ private extension SettingsPanelLivePreviewStage {
             .overlay(Capsule(style: .continuous).strokeBorder(chipBorder, lineWidth: 0.6))
         }
         .buttonStyle(.plain)
-        .help("切换预览中的 Antigravity 宿主深浅底色（与 macOS 系统外观独立）")
+        .help(
+            L10n.tr(
+                "切换预览中的 Antigravity 宿主深浅底色（与 macOS 系统外观独立）",
+                en: "Toggle preview host light/dark backdrop (independent of macOS appearance)"
+            )
+        )
     }
 
     func hoverSimulationToggleChip(isDark: Bool) -> some View {
         let opacityText = DropletDisplayPreferences.formatOpacityPercent(preferences.inactivePanelOpacity)
         let labelText = simulateLeaveHover
-            ? "模拟鼠标离开 · \(opacityText)"
-            : "模拟鼠标悬停 · 100%（点此切换）"
+            ? L10n.tr("模拟鼠标离开 · \(opacityText)", en: "Simulate Leave · \(opacityText)")
+            : L10n.tr("模拟鼠标悬停 · 100%（点此切换）", en: "Simulate Hover · 100% (Click to toggle)")
         let chipBg = isDark
             ? SemanticTokens.bgCardSpec.dark.color.opacity(0.88)
             : Color.white.opacity(0.84)

@@ -59,12 +59,18 @@ struct PopoverHUDHeaderView: View {
     }
 
     private func headerControlButtonsRow(isPinned: Bool) -> some View {
-        HUDHeaderCircleButton(
+        let pinHelp = isPinned
+            ? L10n.tr("取消常驻盯屏", en: "Unpin Panel")
+            : L10n.tr(
+                "常驻盯屏（点亮后移开与点击外部不自动收起）",
+                en: "Pin Panel (stay open when moving away or clicking outside)"
+            )
+        return HUDHeaderCircleButton(
             symbolName: isPinned ? "pin.fill" : "pin",
             iconColor: isPinned ? SemanticTokens.accent : SemanticTokens.textSecondary,
             isDarkBackdrop: isDark,
             tint: isPinned ? SemanticTokens.accent : nil,
-            helpText: isPinned ? "取消常驻盯屏" : "常驻盯屏（点亮后移开与点击外部不自动收起）"
+            helpText: pinHelp
         ) {
             viewModel.togglePinned()
         }
@@ -125,7 +131,7 @@ struct PopoverHUDHeaderView: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .frame(minWidth: 140, maxWidth: .infinity, alignment: .leading)
-        .help("切换监控会话")
+        .help(L10n.tr("切换监控会话", en: "Switch Monitored Session"))
     }
 
     private var sessionContextDivider: some View {
@@ -187,10 +193,11 @@ struct PopoverHUDHeaderView: View {
         Button {
             viewModel.selectConversation("auto")
         } label: {
+            let autoTitle = L10n.tr("自动跟随最新活跃会话", en: "Auto-follow Latest Active Session")
             if viewModel.selectedConversationId == "auto" {
-                Label("自动跟随最新活跃会话", systemImage: "checkmark")
+                Label(autoTitle, systemImage: "checkmark")
             } else {
-                Text("自动跟随最新活跃会话")
+                Text(autoTitle)
             }
         }
 
@@ -214,7 +221,9 @@ struct PopoverHUDHeaderView: View {
     private var currentDropdownTitle: String {
         if viewModel.selectedConversationId == "auto" {
             let activeTitle = viewModel.snapshot.conversationTitle
-            return activeTitle.isEmpty ? "自动跟随最新活跃会话" : "自动 · \(activeTitle)"
+            return activeTitle.isEmpty
+                ? L10n.tr("自动跟随最新活跃会话", en: "Auto-follow Latest Active Session")
+                : L10n.tr("自动 · \(activeTitle)", en: "Auto · \(activeTitle)")
         }
         return viewModel.snapshot.conversationTitle
     }

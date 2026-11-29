@@ -168,7 +168,12 @@ private extension SettingsStatusBarPreviewView {
                 HStack(spacing: 6) {
                     Text("// ")
                         .foregroundStyle(lineColor)
-                    Text("实时透明折射下方对话与代码纹理 · 点击状态条可快速展开大面板")
+                    Text(
+                        L10n.tr(
+                            "实时透明折射下方对话与代码纹理 · 点击状态条可快速展开大面板",
+                            en: "Refracts live content beneath · Click status bar to expand panel"
+                        )
+                    )
                         .foregroundStyle(lineColor)
                 }
                 Text("swift test --filter ComposerStatusBarTests  # 165 passed")
@@ -187,7 +192,7 @@ private extension SettingsStatusBarPreviewView {
             modeChip(isDark: isDark)
 
             if !isBarEnabled {
-                Text("已隐藏")
+                Text(L10n.tr("已隐藏", en: "Hidden"))
                     .font(.system(size: 9.5, weight: .medium))
                     .foregroundStyle(SemanticTokens.textMutedSpec.color(isDark: isDark))
                     .padding(.horizontal, 6)
@@ -222,7 +227,7 @@ private extension SettingsStatusBarPreviewView {
             HStack(spacing: 4) {
                 Image(systemName: "arrow.down.circle")
                     .font(.system(size: 8.5, weight: .semibold))
-                Text("回底球避让")
+                Text(L10n.tr("回底球避让", en: "Scroll-Ball Split"))
                     .font(.system(size: 9.5, weight: .medium))
             }
             .foregroundStyle(chipFg)
@@ -232,7 +237,12 @@ private extension SettingsStatusBarPreviewView {
             .overlay(Capsule(style: .continuous).strokeBorder(chipBorder, lineWidth: 0.6))
         }
         .buttonStyle(.plain)
-        .help("模拟 Antigravity 向上滚动后出现「↓ 回到底部」圆球时的动态裂开与合体效果")
+        .help(
+            L10n.tr(
+                "模拟 Antigravity 向上滚动后出现「↓ 回到底部」圆球时的动态裂开与合体效果",
+                en: "Simulate dynamic split & merge around the scroll-to-bottom button"
+            )
+        )
     }
 
     func modeChip(isDark: Bool) -> some View {
@@ -279,7 +289,7 @@ private extension SettingsStatusBarPreviewView {
             HStack(spacing: 4) {
                 Image(systemName: isDark ? "moon.fill" : "sun.max.fill")
                     .font(.system(size: 8.5, weight: .semibold))
-                Text(isDark ? "深底宿主" : "浅底宿主")
+                Text(isDark ? L10n.tr("深底宿主", en: "Dark Host") : L10n.tr("浅底宿主", en: "Light Host"))
                     .font(.system(size: 9.5, weight: .medium))
             }
             .foregroundStyle(chipFg)
@@ -289,14 +299,20 @@ private extension SettingsStatusBarPreviewView {
             .overlay(Capsule(style: .continuous).strokeBorder(chipBorder, lineWidth: 0.6))
         }
         .buttonStyle(.plain)
-        .help("切换预览中的 Antigravity 宿主深浅底色（与 macOS 系统外观独立）")
+        .help(
+            L10n.tr(
+                "切换预览中的 Antigravity 宿主深浅底色（与 macOS 系统外观独立）",
+                en: "Toggle preview host light/dark backdrop (independent of macOS appearance)"
+            )
+        )
     }
 
     func bottomMetaRow(scale: CGFloat, isDark: Bool) -> some View {
         let pct = Int((scale * 100).rounded())
         let textColor = SemanticTokens.textMutedSpec.color(isDark: isDark)
+        let gapPt = Int(ComposerStatusBarLayoutCalculator.verticalGap)
         return HStack {
-            Text("上方为 \(Int(ComposerStatusBarLayoutCalculator.verticalGap))pt 间距实时随动定位")
+            Text(L10n.tr("上方为 \(gapPt)pt 间距实时随动定位", en: "Tracked \(gapPt)pt above composer"))
                 .font(.system(size: 9.5))
                 .foregroundStyle(textColor)
             Spacer()
@@ -369,7 +385,7 @@ private extension SettingsStatusBarPreviewView {
                 Text(message)
                     .font(.caption)
                     .foregroundStyle(.primary)
-                Text("当前已回退内置默认样式")
+                Text(L10n.tr("当前已回退内置默认样式", en: "Fell back to built-in default style"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

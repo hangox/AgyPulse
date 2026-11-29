@@ -36,7 +36,7 @@ public struct SpeedTrendChartView: View, Equatable {
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("速率趋势")
+                Text(L10n.tr("速率趋势", en: "Speed Trend"))
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(SemanticTokens.textPrimary)
 
@@ -46,7 +46,7 @@ public struct SpeedTrendChartView: View, Equatable {
             }
 
             if trendSteps.isEmpty {
-                Text("暂无速率趋势样本")
+                Text(L10n.tr("暂无速率趋势样本", en: "No speed samples yet"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(SemanticTokens.textMuted)
                     .frame(maxWidth: .infinity, minHeight: Self.chartHeight, alignment: .center)
@@ -102,8 +102,14 @@ public struct SpeedTrendChartView: View, Equatable {
 
     private var defaultTrailingCaption: some View {
         let text = trendSteps.count < Self.maxSlotCount
-            ? "已记录 \(trendSteps.count) 步 · 划过看详情"
-            : "最近 \(Self.maxSlotCount) 步 · 划过看详情"
+            ? L10n.tr(
+                "已记录 \(trendSteps.count) 步 · 划过看详情",
+                en: "\(trendSteps.count) steps · Hover for details"
+            )
+            : L10n.tr(
+                "最近 \(Self.maxSlotCount) 步 · 划过看详情",
+                en: "Last \(Self.maxSlotCount) steps · Hover for details"
+            )
         return Text(text)
             .font(.system(size: 10, weight: .regular, design: .monospaced))
             .monospacedDigit()
@@ -207,24 +213,29 @@ public struct SpeedTrendChartView: View, Equatable {
     }
 
     private func barTooltip(for step: StepMetrics) -> String {
+        let oneShotFmt = L10n.tr("%.1f tok/s (单包)", en: "%.1f tok/s (1-shot)")
         let rateStr = step.streamTps.map { String(format: "%.1f tok/s", $0) }
-            ?? String(format: "%.1f tok/s (单包)", step.e2eTps)
+            ?? String(format: oneShotFmt, step.e2eTps)
         let header = TelemetryCopyFormatter.stepModelTooltip(for: step)
-        return "\(header)\n速率: \(rateStr)"
+        return L10n.tr("\(header)\n速率: \(rateStr)", en: "\(header)\nSpeed: \(rateStr)")
     }
 }
 
 /// 双列模型配额剩余进度条区块组件（玻璃蚀刻槽 + 发光胶囊进度条）
 public struct QuotaSectionView: View, Equatable {
     public let quotas: [QuotaBucket]
+    public let showQuotaDecimals: Bool
     public let isDarkBackdrop: Bool
 
     nonisolated public static func == (lhs: QuotaSectionView, rhs: QuotaSectionView) -> Bool {
-        lhs.quotas == rhs.quotas && lhs.isDarkBackdrop == rhs.isDarkBackdrop
+        lhs.quotas == rhs.quotas
+            && lhs.showQuotaDecimals == rhs.showQuotaDecimals
+            && lhs.isDarkBackdrop == rhs.isDarkBackdrop
     }
 
-    public init(quotas: [QuotaBucket], isDarkBackdrop: Bool = false) {
+    public init(quotas: [QuotaBucket], showQuotaDecimals: Bool = true, isDarkBackdrop: Bool = false) {
         self.quotas = quotas
+        self.showQuotaDecimals = showQuotaDecimals
         self.isDarkBackdrop = isDarkBackdrop
     }
 
@@ -236,19 +247,19 @@ public struct QuotaSectionView: View, Equatable {
     public var body: some View {
         VStack(alignment: .leading, spacing: SemanticTokens.space8) {
             HStack {
-                Text("配额剩余 (Quota)")
+                Text(L10n.tr("配额剩余 (Quota)", en: "Remaining Quota"))
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(SemanticTokens.textPrimary)
 
                 Spacer()
 
-                Text("实时同步")
+                Text(L10n.tr("实时同步", en: "Live Sync"))
                     .font(.system(size: 10, weight: .regular))
                     .foregroundStyle(SemanticTokens.textMuted)
             }
 
             if quotas.isEmpty {
-                Text("正在同步本地配额状态…")
+                Text(L10n.tr("正在同步本地配额状态…", en: "Syncing local quota status…"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(SemanticTokens.textMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -282,7 +293,7 @@ public struct QuotaSectionView: View, Equatable {
 
                 Spacer(minLength: 2)
 
-                Text(String(format: "%.0f%%", bucket.remainingPct))
+                Text(TelemetryCopyFormatter.formatQuotaPercent(bucket.remainingPct, showDecimals: showQuotaDecimals))
                     .font(.system(size: 10.5, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(barColor)

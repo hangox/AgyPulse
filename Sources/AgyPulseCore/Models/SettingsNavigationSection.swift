@@ -10,19 +10,19 @@ public enum SettingsNavigationSection: String, CaseIterable, Identifiable, Codab
 
     public var id: String { rawValue }
 
-    /// 面向用户的中文栏目标题
+    /// 面向用户的本地化栏目标题
     public var displayTitle: String {
         switch self {
         case .general:
-            return "通用"
+            return L10n.tr("通用", en: "General")
         case .droplet:
-            return "水滴悬浮球"
+            return L10n.tr("水滴悬浮球", en: "Droplet")
         case .panel:
-            return "展开面板"
+            return L10n.tr("展开面板", en: "Expanded HUD")
         case .statusBar:
-            return "状态条"
+            return L10n.tr("状态条", en: "Status Bar")
         case .permissions:
-            return "权限与数据"
+            return L10n.tr("权限与数据", en: "Permissions & Data")
         }
     }
 

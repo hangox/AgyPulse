@@ -49,6 +49,7 @@ struct MenuBarControlCenterView: View {
         .onDisappear {
             viewModel.setControlCenterPopoverVisible(false)
         }
+        .id(viewModel.languageRevision)
     }
 }
 
@@ -72,7 +73,7 @@ private extension MenuBarControlCenterView {
             Toggle("", isOn: showOverlayBinding)
                 .toggleStyle(ControlCenterSwitchToggleStyle())
                 .labelsHidden()
-                .accessibilityLabel("显示伴随浮窗")
+                .accessibilityLabel(L10n.tr("显示伴随浮窗", en: "Show Floating Companion"))
         }
         .padding(.horizontal, 2)
         .padding(.top, 2)
@@ -116,8 +117,10 @@ private extension MenuBarControlCenterView {
 
         return VStack(spacing: 2) {
             ControlCenterToggleRow(
-                title: isExpanded ? "收起详情大面板" : "展开详情大面板",
-                stateText: isExpanded ? "已展开" : "水滴态",
+                title: isExpanded
+                    ? L10n.tr("收起详情大面板", en: "Collapse Detail Panel")
+                    : L10n.tr("展开详情大面板", en: "Expand Detail Panel"),
+                stateText: isExpanded ? L10n.tr("已展开", en: "Expanded") : L10n.tr("水滴态", en: "Droplet"),
                 symbolName: isExpanded
                     ? "arrow.down.right.and.arrow.up.left"
                     : "arrow.up.left.and.arrow.down.right",
@@ -132,8 +135,8 @@ private extension MenuBarControlCenterView {
             }
 
             ControlCenterToggleRow(
-                title: "常驻盯屏模式",
-                stateText: isPinned ? "开启" : "关闭",
+                title: L10n.tr("常驻盯屏模式", en: "Always-On Pin Mode"),
+                stateText: isPinned ? L10n.tr("开启", en: "On") : L10n.tr("关闭", en: "Off"),
                 symbolName: isPinned ? "pin.fill" : "pin",
                 isActive: isPinned
             ) {
@@ -143,10 +146,10 @@ private extension MenuBarControlCenterView {
 
             let showStatusBar = viewModel.dropletPreferences.showComposerStatusBar
             let statusBarStateText = (showStatusBar && !permissionManager.isAccessibilityTrusted)
-                ? "需授权"
-                : (showStatusBar ? "已开启" : "关闭")
+                ? L10n.tr("需授权", en: "Grant")
+                : (showStatusBar ? L10n.tr("已开启", en: "On") : L10n.tr("关闭", en: "Off"))
             ControlCenterToggleRow(
-                title: "输入框状态条",
+                title: L10n.tr("输入框状态条", en: "Composer Status Bar"),
                 stateText: statusBarStateText,
                 symbolName: "rectangle.bottomthird.inset.filled",
                 isActive: showStatusBar
@@ -159,7 +162,7 @@ private extension MenuBarControlCenterView {
     var updateAvailableBanner: some View {
         ControlCenterAlertBanner(
             symbolName: "arrow.down.circle.fill",
-            title: updateManager.status.bannerTitle ?? "发现新版本",
+            title: updateManager.status.bannerTitle ?? L10n.tr("发现新版本", en: "Update Available"),
             actionTitle: updateManager.status.bannerActionTitle,
             tintColor: SemanticTokens.accent,
             fillColor: SemanticTokens.accentTint
@@ -172,8 +175,8 @@ private extension MenuBarControlCenterView {
     var accessibilityWarningBanner: some View {
         ControlCenterAlertBanner(
             symbolName: "exclamationmark.triangle.fill",
-            title: "未授辅助功能，状态条暂不显示",
-            actionTitle: "前往授权",
+            title: L10n.tr("未授辅助功能，状态条暂不显示", en: "Accessibility required for status bar"),
+            actionTitle: L10n.tr("前往授权", en: "Grant"),
             tintColor: SemanticTokens.warning,
             fillColor: SemanticTokens.warningTint
         ) {
@@ -185,22 +188,25 @@ private extension MenuBarControlCenterView {
     var footerActionsSection: some View {
         let updateTitle: String = {
             if let pending = updateManager.status.availableUpdate {
-                return "更新至 \(pending.displayVersion)…"
+                return L10n.tr(
+                    "更新至 \(pending.displayVersion)…",
+                    en: "Update to \(pending.displayVersion)…"
+                )
             }
-            return "检查更新…"
+            return L10n.tr("检查更新…", en: "Check for Updates…")
         }()
         let updateTrailingHint: String? = {
             if updateManager.status.hasPendingUpdate {
-                return "新版本"
+                return L10n.tr("新版本", en: "New")
             }
             if !updateManager.isUpdateSupported {
-                return "开发态"
+                return L10n.tr("开发态", en: "Dev")
             }
             return nil
         }()
 
         return VStack(spacing: 2) {
-            ControlCenterFooterRow(title: "重置浮窗位置", shortcutText: nil) {
+            ControlCenterFooterRow(title: L10n.tr("重置浮窗位置", en: "Reset Floating Position"), shortcutText: nil) {
                 viewModel.resetAnchorToDefault()
                 dismissPopover()
             }
@@ -214,7 +220,7 @@ private extension MenuBarControlCenterView {
                 }
             }
 
-            ControlCenterFooterRow(title: "设置…", shortcutText: "⌘,") {
+            ControlCenterFooterRow(title: L10n.tr("设置…", en: "Settings…"), shortcutText: "⌘,") {
                 dismissPopover()
                 AppCoordinator.shared.openSettings()
             }
@@ -224,7 +230,7 @@ private extension MenuBarControlCenterView {
                 .padding(.horizontal, 2)
                 .padding(.vertical, 3)
 
-            ControlCenterFooterRow(title: "退出 AgyPulse", shortcutText: "⌘Q") {
+            ControlCenterFooterRow(title: L10n.tr("退出 AgyPulse", en: "Quit AgyPulse"), shortcutText: "⌘Q") {
                 AppCoordinator.shared.stop()
                 NSApplication.shared.terminate(nil)
             }

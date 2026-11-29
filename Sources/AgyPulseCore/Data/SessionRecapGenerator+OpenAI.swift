@@ -39,12 +39,16 @@ internal extension SessionRecapGenerator {
     }
 
     static func makeOpenAIRequestBody(model: String, prompt: String) -> [String: Any] {
-        [
+        let systemPrompt = L10n.tr(
+            "你是一个简练准确的技术会话助手，只输出纯文本总结。",
+            en: "You are a concise, accurate technical session assistant. Output plain text summaries only."
+        )
+        return [
             "model": model,
             "temperature": 0.2,
             "max_tokens": 180,
             "messages": [
-                ["role": "system", "content": "你是一个简练准确的技术会话助手，只输出纯文本总结。"],
+                ["role": "system", "content": systemPrompt],
                 ["role": "user", "content": prompt],
             ],
         ]

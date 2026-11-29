@@ -38,7 +38,9 @@ private struct ComparisonScenarioCard: View {
     }
 
     private var titleText: String {
-        isRecommended ? "开启权限（推荐）" : "跳过后效果"
+        isRecommended
+            ? L10n.tr("开启权限（推荐）", en: "With Permissions (Best)")
+            : L10n.tr("跳过后效果", en: "If Skipped")
     }
 
     private var stageBackground: Color {
@@ -126,11 +128,11 @@ private struct ComparisonScenarioCard: View {
     private var dropletCornerCluster: some View {
         HStack(spacing: 4) {
             if isRecommended {
-                badgePill(text: "状态条可用", tint: SemanticTokens.success)
+                badgePill(text: L10n.tr("状态条可用", en: "Bar Active"), tint: SemanticTokens.success)
             } else if !isAccessibilityMissing && isScreenCaptureMissing {
-                badgePill(text: "不自动反色", tint: SemanticTokens.warning)
+                badgePill(text: L10n.tr("不自动反色", en: "No Auto Tint"), tint: SemanticTokens.warning)
             } else {
-                badgePill(text: "仅水滴可用", tint: SemanticTokens.success)
+                badgePill(text: L10n.tr("仅水滴可用", en: "Droplet Only"), tint: SemanticTokens.success)
             }
 
             miniDropletOrb
@@ -203,7 +205,7 @@ private struct ComparisonScenarioCard: View {
                 Circle()
                     .fill(SemanticTokens.success)
                     .frame(width: 5, height: 5)
-                Text("21% · 剩余 91%")
+                Text(L10n.tr("21% · 剩余 91%", en: "21% · 91% left"))
                     .font(.system(size: 7.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
@@ -242,7 +244,7 @@ private struct ComparisonScenarioCard: View {
             Image(systemName: "eye.slash")
                 .font(.system(size: 8.5, weight: .semibold))
                 .foregroundStyle(SemanticTokens.danger)
-            Text("状态条不会显示")
+            Text(L10n.tr("状态条不会显示", en: "Status bar hidden"))
                 .font(.system(size: 8, weight: .semibold))
                 .foregroundStyle(SemanticTokens.danger)
                 .lineLimit(1)

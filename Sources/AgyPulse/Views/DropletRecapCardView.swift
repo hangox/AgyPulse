@@ -89,7 +89,7 @@ private extension DropletRecapCardView {
                 : Color.black.opacity(0.065)
         }
 
-        return Text(isNarrativeMode ? "回顾" : "切换")
+        return Text(isNarrativeMode ? L10n.tr("回顾", en: "Recap") : L10n.tr("切换", en: "Switch"))
             .font(.system(size: 9.5, weight: .semibold))
             .foregroundStyle(fg)
             .padding(.horizontal, 5.5)
@@ -117,7 +117,7 @@ private extension DropletRecapCardView {
         if payload.isLoading {
             HStack(spacing: 4) {
                 RecapSyncPulseDot(color: SemanticTokens.accentSpec.color(isDark: isDarkBackdrop))
-                Text(compactHeader ? "整理中…" : "整理回顾中…")
+                Text(compactHeader ? L10n.tr("整理中…", en: "Syncing…") : L10n.tr("整理回顾中…", en: "Summarizing…"))
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(secondaryTextColor)
                     .lineLimit(1)
@@ -155,7 +155,7 @@ private extension DropletRecapCardView {
 
     func askLine(_ ask: String) -> some View {
         HStack(alignment: qaLineLimit > 1 ? .top : .center, spacing: 5.5) {
-            smallRoleTag("问", fg: secondaryTextColor, bg: subtleTagBackground)
+            smallRoleTag(L10n.tr("问", en: "Q"), fg: secondaryTextColor, bg: subtleTagBackground)
             Text(ask)
                 .font(.system(size: 11.5, weight: .regular))
                 .foregroundStyle(primaryTextColor)
@@ -169,7 +169,7 @@ private extension DropletRecapCardView {
     func answerLine(_ answer: String, badge: String?) -> some View {
         HStack(alignment: qaLineLimit > 1 ? .top : .center, spacing: 5.5) {
             smallRoleTag(
-                "答",
+                L10n.tr("答", en: "A"),
                 fg: SemanticTokens.compactingSpec.color(isDark: isDarkBackdrop),
                 bg: SemanticTokens.compactingTintSpec.color(isDark: isDarkBackdrop)
             )

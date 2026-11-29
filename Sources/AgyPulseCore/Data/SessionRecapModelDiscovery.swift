@@ -176,7 +176,7 @@ public enum SessionRecapModelDiscovery {
             }
             group.addTask {
                 try await Task.sleep(nanoseconds: UInt64(clampedTimeout * 1_000_000_000))
-                throw SessionRecapError.agyExecutionFailed("获取模型列表超时")
+                throw SessionRecapError.agyExecutionFailed(L10n.tr("获取模型列表超时", en: "Timed out fetching model list"))
             }
             guard let first = try await group.next() else {
                 throw SessionRecapError.emptyResponse

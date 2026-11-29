@@ -4,14 +4,14 @@ import AppKit
 /// FloatingPanelController 原生右键菜单构建与动作分发扩展（精简聚焦浮窗即时上下文 + 快捷深浅色切换）
 extension FloatingPanelController {
     func buildAnchorContextMenu() -> NSMenu {
-        let menu = NSMenu(title: "AgyPulse 快捷操作")
+        let menu = NSMenu(title: L10n.tr("AgyPulse 快捷操作", en: "AgyPulse Quick Actions"))
         appendPanelActionItems(to: menu)
         menu.addItem(.separator())
         appendSettingsAndPositionItems(to: menu)
         menu.addItem(.separator())
         menu.addItem(
             makeMenuItem(
-                title: "退出 AgyPulse",
+                title: L10n.tr("退出 AgyPulse", en: "Quit AgyPulse"),
                 symbolName: "power",
                 action: #selector(onMenuQuitApp),
                 keyEquivalent: "q"
@@ -23,7 +23,9 @@ extension FloatingPanelController {
 
 private extension FloatingPanelController {
     func appendPanelActionItems(to menu: NSMenu) {
-        let expandTitle = stateMachine.isExpanded ? "收起详情大面板" : "展开详情大面板"
+        let expandTitle = stateMachine.isExpanded
+            ? L10n.tr("收起详情大面板", en: "Collapse Details Panel")
+            : L10n.tr("展开详情大面板", en: "Expand Details Panel")
         let expandSymbol = stateMachine.isExpanded
             ? "arrow.down.right.and.arrow.up.left"
             : "arrow.up.left.and.arrow.down.right"
@@ -36,7 +38,7 @@ private extension FloatingPanelController {
         )
         menu.addItem(
             makeMenuItem(
-                title: "常驻盯屏模式",
+                title: L10n.tr("常驻盯屏模式", en: "Always-On Monitor Mode"),
                 symbolName: stateMachine.isPinned ? "pin.fill" : "pin",
                 action: #selector(onMenuTogglePin),
                 state: stateMachine.isPinned ? .on : .off
@@ -45,7 +47,7 @@ private extension FloatingPanelController {
         let showComposerBar = currentShowComposerStatusBarProvider?() ?? true
         menu.addItem(
             makeMenuItem(
-                title: "输入框顶部状态条",
+                title: L10n.tr("输入框顶部状态条", en: "Composer Status Bar"),
                 symbolName: "rectangle.bottomthird.inset.filled",
                 action: #selector(onMenuToggleComposerStatusBar),
                 state: showComposerBar ? .on : .off
@@ -54,7 +56,7 @@ private extension FloatingPanelController {
         menu.addItem(buildContrastSubmenuRootItem())
         menu.addItem(
             makeMenuItem(
-                title: "隐藏伴随浮窗",
+                title: L10n.tr("隐藏伴随浮窗", en: "Hide Floating Overlay"),
                 symbolName: "eye.slash",
                 action: #selector(onMenuHideOverlay)
             )
@@ -63,7 +65,8 @@ private extension FloatingPanelController {
 
     func buildContrastSubmenuRootItem() -> NSMenuItem {
         let currentMode = currentContrastModeProvider?() ?? .auto
-        let submenu = NSMenu(title: "外观")
+        let appearanceLabel = L10n.tr("外观", en: "Appearance")
+        let submenu = NSMenu(title: appearanceLabel)
         let orderedModes: [DropletContrastMode] = [.auto, .lightBackdrop, .darkBackdrop]
         for mode in orderedModes {
             let item = makeMenuItem(
@@ -76,11 +79,14 @@ private extension FloatingPanelController {
             submenu.addItem(item)
         }
         let rootItem = NSMenuItem(
-            title: "外观（\(currentMode.shortAppearanceTitle)）",
+            title: L10n.tr(
+                "外观（\(currentMode.shortAppearanceTitle)）",
+                en: "Appearance (\(currentMode.shortAppearanceTitle))"
+            ),
             action: nil,
             keyEquivalent: ""
         )
-        rootItem.image = NSImage(systemSymbolName: "circle.lefthalf.filled", accessibilityDescription: "外观")
+        rootItem.image = NSImage(systemSymbolName: "circle.lefthalf.filled", accessibilityDescription: appearanceLabel)
         rootItem.submenu = submenu
         return rootItem
     }
@@ -99,14 +105,14 @@ private extension FloatingPanelController {
     func appendSettingsAndPositionItems(to menu: NSMenu) {
         menu.addItem(
             makeMenuItem(
-                title: "重置到默认位置",
+                title: L10n.tr("重置到默认位置", en: "Reset to Default Position"),
                 symbolName: "arrow.counterclockwise",
                 action: #selector(onMenuResetAnchor)
             )
         )
         menu.addItem(
             makeMenuItem(
-                title: "外观与更多设置…",
+                title: L10n.tr("外观与更多设置…", en: "Appearance & Settings…"),
                 symbolName: "gearshape",
                 action: #selector(onMenuOpenSettings),
                 keyEquivalent: ","

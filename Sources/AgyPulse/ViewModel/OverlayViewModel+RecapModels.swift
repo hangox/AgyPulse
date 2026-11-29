@@ -140,7 +140,9 @@ public extension OverlayViewModel {
             recapModelCatalog.isLoadingOpenAIModels = false
             recapModelCatalog.openAIModels = []
             recapModelCatalog.lastLoadedOpenAIFingerprint = nil
-            recapModelCatalog.openAIModelsError = force ? "请先填写有效的 Base URL" : nil
+            recapModelCatalog.openAIModelsError = force
+                ? L10n.tr("请先填写有效的 Base URL", en: "Please enter a valid Base URL")
+                : nil
             return
         }
 
@@ -199,7 +201,10 @@ private extension OverlayViewModel {
                 guard !Task.isCancelled else { return }
                 self.recapModelCatalog.isLoadingOpenAIModels = false
                 let detail = Self.conciseRecapModelError(error)
-                self.recapModelCatalog.openAIModelsError = "未能获取模型列表（\(detail)），可直接手动输入"
+                self.recapModelCatalog.openAIModelsError = L10n.tr(
+                    "未能获取模型列表（\(detail)），可直接手动输入",
+                    en: "Failed to fetch models (\(detail)); enter manually"
+                )
             }
             self.recapModelFetchTasks.openAITask = nil
         }
@@ -232,11 +237,17 @@ extension OverlayViewModel {
                 recapPreferences.agyModel = nextId
                 recapPreferencesStore.save(recapPreferences)
                 recapModelCatalog.agyModelsError = nil
-                recapModelCatalog.agyAutoSwitchedNotice = "原模型 \(current) 已下架，已自动切换至 \(nextName)"
+                recapModelCatalog.agyAutoSwitchedNotice = L10n.tr(
+                    "原模型 \(current) 已下架，已自动切换至 \(nextName)",
+                    en: "Model \(current) retired; switched to \(nextName)"
+                )
             }
         } else {
             recapModelCatalog.agyAutoSwitchedNotice = nil
-            recapModelCatalog.agyModelsError = "所选模型 \(current) 已不在可用列表，请切换模型或开启自动顺延"
+            recapModelCatalog.agyModelsError = L10n.tr(
+                "所选模型 \(current) 已不在可用列表，请切换模型或开启自动顺延",
+                en: "Model \(current) unavailable; select another or enable fallback"
+            )
         }
     }
 
@@ -252,7 +263,10 @@ extension OverlayViewModel {
         recapPreferences.agyModel = result.usedModelId
         recapPreferencesStore.save(recapPreferences)
         recapModelCatalog.agyModelsError = nil
-        recapModelCatalog.agyAutoSwitchedNotice = "原模型 \(retiredId) 已下架，已自动切换至 \(nextName)"
+        recapModelCatalog.agyAutoSwitchedNotice = L10n.tr(
+            "原模型 \(retiredId) 已下架，已自动切换至 \(nextName)",
+            en: "Model \(retiredId) retired; switched to \(nextName)"
+        )
     }
 }
 
@@ -263,9 +277,9 @@ private extension OverlayViewModel {
             case .networkFailure(let detail):
                 return detail
             case .agyExecutionFailed(let detail):
-                return detail.isEmpty ? "CLI 执行失败" : detail
+                return detail.isEmpty ? L10n.tr("CLI 执行失败", en: "CLI execution failed") : detail
             case .emptyResponse:
-                return "未返回可用模型"
+                return L10n.tr("未返回可用模型", en: "No available models returned")
             default:
                 return recapError.localizedDescription
             }

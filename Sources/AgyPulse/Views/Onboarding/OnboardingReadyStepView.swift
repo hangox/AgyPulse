@@ -9,11 +9,16 @@ struct OnboardingReadyStepView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("准备就绪")
+                Text(L10n.tr("准备就绪", en: "All Set"))
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.primary)
 
-                Text("确认启动方式，立即在 Antigravity 中开启无打扰伴随。")
+                Text(
+                    L10n.tr(
+                        "确认启动方式，立即在 Antigravity 中开启无打扰伴随。",
+                        en: "Confirm launch options and start distraction-free monitoring in Antigravity."
+                    )
+                )
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
@@ -37,14 +42,20 @@ private extension OnboardingReadyStepView {
         OnboardingGroupedSection {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("开机自动启动 AgyPulse")
+                    Text(L10n.tr("开机自动启动 AgyPulse", en: "Launch AgyPulse at Login"))
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(.primary)
 
                     Text(
                         launchAtLoginManager.isRunningInsideAppBundle
-                            ? "随 macOS 登录后台启动，不占 Dock 栏"
-                            : "需通过打包后的 AgyPulse.app 运行方可配置开机自启"
+                            ? L10n.tr(
+                                "随 macOS 登录后台启动，不占 Dock 栏",
+                                en: "Starts in background at login without a Dock icon"
+                            )
+                            : L10n.tr(
+                                "需通过打包后的 AgyPulse.app 运行方可配置开机自启",
+                                en: "Run the packaged AgyPulse.app bundle to configure login launch"
+                            )
                     )
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -67,20 +78,29 @@ private extension OnboardingReadyStepView {
         OnboardingGroupedSection {
             tipRow(
                 symbolName: "menubar.rectangle",
-                title: "顶部菜单栏控台",
-                subtitle: "点击菜单栏图标随时开关浮窗，或按 ⌘, 打开设置"
+                title: L10n.tr("顶部菜单栏控台", en: "Menu Bar Console"),
+                subtitle: L10n.tr(
+                    "点击菜单栏图标随时开关浮窗，或按 ⌘, 打开设置",
+                    en: "Click the menu bar icon to toggle overlay, or press ⌘, for Settings"
+                )
             )
 
             tipRow(
                 symbolName: "drop.fill",
-                title: "悬停或单击 3D 水滴",
-                subtitle: "直接展开液态玻璃大面板，右键水滴可快速钉住或切外观"
+                title: L10n.tr("悬停或单击 3D 水滴", en: "Hover or Click 3D Droplet"),
+                subtitle: L10n.tr(
+                    "直接展开液态玻璃大面板，右键水滴可快速钉住或切外观",
+                    en: "Expand the Liquid Glass panel, or right-click to pin or switch theme"
+                )
             )
 
             tipRow(
                 symbolName: "arrow.up.left.and.arrow.down.right",
-                title: "自由拖动吸附四角",
-                subtitle: "将水滴拖至窗口任意角落，拖动宿主松手后 120Hz 弹簧贴合"
+                title: L10n.tr("自由拖动吸附四角", en: "Snap to Any Corner"),
+                subtitle: L10n.tr(
+                    "将水滴拖至窗口任意角落，拖动宿主松手后 120Hz 弹簧贴合",
+                    en: "Drag droplet to any corner; snaps at 120Hz spring when host moves"
+                )
             )
         }
     }

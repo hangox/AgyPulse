@@ -1,3 +1,4 @@
-/* 简体中文系统下的应用本地化显示名（磁盘应用包名仍保持 AgyPulse.app） */
+/* 简体中文系统下的应用本地化显示名与权限说明（磁盘应用包名仍保持 AgyPulse.app） */
 "CFBundleDisplayName" = "反反重力";
 "CFBundleName" = "反反重力";
+"NSAccessibilityUsageDescription" = "用于监听 Antigravity 窗口位置、尺寸与当前标题，从而将实时监控浮窗贴边跟随在窗口内并自动匹配当前会话。";

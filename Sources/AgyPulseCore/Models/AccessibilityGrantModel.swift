@@ -57,14 +57,28 @@ public struct GuideWindowDockPlacement: Equatable, Sendable {
 /// 辅助功能与录屏权限拖拽授权所需的纯函数评估与置顶向导定位计算器（无 UI 依赖，100% 可单测）
 public enum AccessibilityGrantEvaluator {
     /// 调试模式提示文案
-    public static let devModeUnavailableReason =
-        "当前为命令行调试模式，请先运行打包后的 AgyPulse.app 以使用图标拖拽授权"
+    public static var devModeUnavailableReason: String {
+        L10n.tr(
+            "当前为命令行调试模式，请先运行打包后的 AgyPulse.app 以使用图标拖拽授权",
+            en: "Running in CLI debug mode. Launch the packaged AgyPulse.app to drag its icon for permission."
+        )
+    }
 
     /// 签名更新后 TCC 残影自救提示文案
-    public static let staleEntryRecoveryHint = "已开启仍未生效？先点“−”移除再拖入"
+    public static var staleEntryRecoveryHint: String {
+        L10n.tr(
+            "已开启仍未生效？先点“−”移除再拖入",
+            en: "Enabled but not working? Click “−” to remove, then drag it back in."
+        )
+    }
 
     /// 录屏与系统录音权限异常自救提示文案
-    public static let screenCaptureRecoveryHint = "开启后如仍未生效，请点“−”移除重拖或重启应用"
+    public static var screenCaptureRecoveryHint: String {
+        L10n.tr(
+            "开启后如仍未生效，请点“−”移除重拖或重启应用",
+            en: "If it still doesn't take effect, click “−” to remove and re-add or restart the app."
+        )
+    }
 
     /// 根据权限类型与 macOS 主版本号返回对应系统隐私面板标题
     public static func systemPrivacyPaneTitle(
@@ -73,9 +87,13 @@ public enum AccessibilityGrantEvaluator {
     ) -> String {
         switch kind {
         case .accessibility:
-            return macOSMajorVersion >= 27 ? "设备控制和数据访问" : "辅助功能"
+            return macOSMajorVersion >= 27
+                ? L10n.tr("设备控制和数据访问", en: "Device Control & Data Access")
+                : L10n.tr("辅助功能", en: "Accessibility")
         case .screenCapture:
-            return macOSMajorVersion >= 14 ? "录屏与系统录音" : "屏幕录制"
+            return macOSMajorVersion >= 14
+                ? L10n.tr("录屏与系统录音", en: "Screen & System Audio Recording")
+                : L10n.tr("屏幕录制", en: "Screen Recording")
         }
     }
 
@@ -93,9 +111,9 @@ public enum AccessibilityGrantEvaluator {
     public static func grantedSubtitle(for kind: SystemPermissionKind) -> String {
         switch kind {
         case .accessibility:
-            return "窗口跟随与会话同步已就绪"
+            return L10n.tr("窗口跟随与会话同步已就绪", en: "Window tracking and session sync ready")
         case .screenCapture:
-            return "水滴背景自动反色已就绪"
+            return L10n.tr("水滴背景自动反色已就绪", en: "Auto backdrop contrast ready")
         }
     }
 
@@ -103,11 +121,11 @@ public enum AccessibilityGrantEvaluator {
     public static func dockPrimaryHint(for side: SystemSettingsDockSide) -> String {
         switch side {
         case .right:
-            return "在左侧列表开启"
+            return L10n.tr("在左侧列表开启", en: "Enable in the left list")
         case .left:
-            return "在右侧列表开启"
+            return L10n.tr("在右侧列表开启", en: "Enable in the right list")
         case .floatingFallback:
-            return "在系统设置中开启"
+            return L10n.tr("在系统设置中开启", en: "Enable in System Settings")
         }
     }
 
@@ -115,9 +133,9 @@ public enum AccessibilityGrantEvaluator {
     public static func dockSecondaryHint(for target: AppBundleDragTarget) -> String {
         switch target {
         case .unavailableInDevMode:
-            return "请通过 AgyPulse.app 运行"
+            return L10n.tr("请通过 AgyPulse.app 运行", en: "Please run via AgyPulse.app")
         case .draggable:
-            return "未显示时可拖入图标"
+            return L10n.tr("未显示时可拖入图标", en: "Drag the icon in if unlisted")
         }
     }
 

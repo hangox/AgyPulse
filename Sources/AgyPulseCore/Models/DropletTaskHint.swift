@@ -145,30 +145,24 @@ public extension DropletTaskHint {
         .tool: "wrench",
     ]
 
-    private static let kindDefaultBadgeMap: [ToolActionKind: String] = [
-        .cmd: "终端",
-        .read: "读取",
-        .edit: "编辑",
-        .write: "写入",
-        .web: "搜索",
-        .plugin: "插件",
-        .agent: "子代理",
-        .mcp: "MCP",
-        .reply: "回复",
-        .think: "推理",
-        .tool: "工具",
-    ]
-
     /// 根据动作语义分类获取对应 SF Symbol 微图标
     static func symbolName(for kind: ToolActionKind?) -> String {
         guard let kind else { return "wrench" }
         return kindSymbolMap[kind] ?? "wrench"
     }
 
-    /// 根据动作语义分类获取默认中文短徽章
+    /// 根据动作语义分类获取默认本地化短徽章
     static func defaultBadge(for kind: ToolActionKind?) -> String {
-        guard let kind else { return "工具" }
-        return kindDefaultBadgeMap[kind] ?? "工具"
+        guard let kind else { return L10n.tr("工具", en: "Tool") }
+        let zhBadges: [ToolActionKind: String] = [
+            .cmd: "终端", .read: "读取", .edit: "编辑", .write: "写入", .web: "搜索",
+            .plugin: "插件", .agent: "子代理", .mcp: "MCP", .reply: "回复", .think: "推理", .tool: "工具",
+        ]
+        let enBadges: [ToolActionKind: String] = [
+            .cmd: "Cmd", .read: "Read", .edit: "Edit", .write: "Write", .web: "Web",
+            .plugin: "Plugin", .agent: "Agent", .mcp: "MCP", .reply: "Reply", .think: "Think", .tool: "Tool",
+        ]
+        return L10n.isEnglish ? (enBadges[kind] ?? "Tool") : (zhBadges[kind] ?? "工具")
     }
 
     /// 根据微图标名称反向推断动作语义分类（供便捷预览构造器使用）

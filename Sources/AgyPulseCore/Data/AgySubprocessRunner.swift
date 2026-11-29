@@ -144,16 +144,25 @@ private extension AgyProcessRunnerBox {
         let stderr: String
     }
 
-    func spawnIsolatedChild() throws -> SpawnedProcessHandles {
-        var stdoutFds: [Int32] = [-1, -1]
-        var stderrFds: [Int32] = [-1, -1]
-        guard pipe(&stdoutFds) == 0 else {
-            throw SessionRecapError.agyExecutionFailed("创建 stdout 管道失败 (errno=\(errno))")
+    func makePipePair(streamName: String) throws -> [Int32] {
+        var fds: [Int32] = [-1, -1]
+        guard pipe(&fds) == 0 else {
+            throw SessionRecapError.agyExecutionFailed(
+                L10n.tr("创建 \(streamName) 管道失败 (errno=\(errno))", en: "Failed to create \(streamName) pipe (errno=\(errno))")
+            )
         }
-        guard pipe(&stderrFds) == 0 else {
+        return fds
+    }
+
+    func spawnIsolatedChild() throws -> SpawnedProcessHandles {
+        let stdoutFds = try makePipePair(streamName: "stdout")
+        let stderrFds: [Int32]
+        do {
+            stderrFds = try makePipePair(streamName: "stderr")
+        } catch {
             close(stdoutFds[0])
             close(stdoutFds[1])
-            throw SessionRecapError.agyExecutionFailed("创建 stderr 管道失败 (errno=\(errno))")
+            throw error
         }
 
         _ = fcntl(stdoutFds[0], F_SETFD, FD_CLOEXEC)

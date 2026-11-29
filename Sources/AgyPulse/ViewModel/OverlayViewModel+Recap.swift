@@ -232,10 +232,10 @@ private extension OverlayViewModel {
         if let modelLabel = fetched.preselectedModelLabel {
             let short = TelemetryCopyFormatter.shortModelTag(modelLabel)
             if !short.isEmpty, short != "-" {
-                return "新会话 · 预选 \(short)"
+                return L10n.tr("新会话 · 预选 \(short)", en: "New Session · \(short)")
             }
         }
-        return "新会话"
+        return L10n.tr("新会话", en: "New Session")
     }
 
     func presentInitialRecapOrFallback(

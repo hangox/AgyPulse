@@ -134,13 +134,13 @@ struct AccessibilityDragGrantCardView: View {
     private var dockedBottomAction: some View {
         if !isPermissionGranted {
             if dockSide == .floatingFallback {
-                Button("打开系统设置") {
+                Button(L10n.tr("打开系统设置", en: "Open System Settings")) {
                     _ = permissionManager.openSettings(for: permissionKind)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
             } else {
-                Button("在访达中显示") {
+                Button(L10n.tr("在访达中显示", en: "Show in Finder")) {
                     _ = permissionManager.revealAppInFinder()
                 }
                 .buttonStyle(.link)
@@ -181,7 +181,7 @@ private struct CompanionCloseButton: View {
         .onHover { hovering in
             isHovered = hovering
         }
-        .accessibilityLabel("关闭引导")
+        .accessibilityLabel(L10n.tr("关闭引导", en: "Close Guide"))
     }
 }
 
@@ -227,7 +227,7 @@ private struct DockedGrantedContentView: View {
                 .font(.system(size: 32, weight: .medium))
                 .foregroundStyle(SemanticTokens.successSpec.color)
 
-            Text("权限已生效")
+            Text(L10n.tr("权限已生效", en: "Permission Granted"))
                 .font(.system(size: 14, weight: .semibold))
 
             Text(subtitle)
@@ -235,7 +235,7 @@ private struct DockedGrantedContentView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
-            Button("完成") {
+            Button(L10n.tr("完成", en: "Done")) {
                 onDismiss?()
             }
             .buttonStyle(.borderedProminent)

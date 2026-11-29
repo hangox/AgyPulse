@@ -30,6 +30,7 @@ public struct PopoverHUDView: View {
                 scrollHoverCoordinator: scrollHoverCoordinator
             )
         }
+        .id(viewModel.languageRevision)
         .padding(14)
         .frame(
             width: baseWidth,
@@ -162,6 +163,7 @@ private struct QuotaSliceContainer: View {
     var body: some View {
         QuotaSectionView(
             quotas: viewModel.hudQuotas,
+            showQuotaDecimals: viewModel.dropletPreferences.showQuotaDecimals,
             isDarkBackdrop: isDark
         )
         .equatable()

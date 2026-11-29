@@ -31,6 +31,11 @@ public struct CacheHitDisplayModel: Equatable, Sendable {
     /// 进度条填充比例（0.0 ~ 1.0）
     public let barRatio: Double
 
+    /// 是否处于首步冷启动预热态
+    public var isWarmup: Bool {
+        primaryRate == nil && !showsPercentSymbol && badgeText != nil && tone == .neutral
+    }
+
     public init(
         primaryRate: Double?,
         primaryText: String,
@@ -64,7 +69,7 @@ public enum CacheHitEvaluator {
                 cumulativeRate: nil,
                 tone: .neutral,
                 badgeText: nil,
-                footnoteText: "累计 -",
+                footnoteText: L10n.tr("累计 -", en: "Total -"),
                 barRatio: 0.0
             )
         }
@@ -76,12 +81,12 @@ public enum CacheHitEvaluator {
             && (latestStep?.cachedTokens ?? 0) == 0 {
             return CacheHitDisplayModel(
                 primaryRate: nil,
-                primaryText: "预热中",
+                primaryText: L10n.tr("预热中", en: "Warming"),
                 showsPercentSymbol: false,
                 cumulativeRate: nil,
                 tone: .neutral,
-                badgeText: "首轮",
-                footnoteText: "首步写入缓存",
+                badgeText: L10n.tr("首轮", en: "Turn 1"),
+                footnoteText: L10n.tr("首步写入缓存", en: "Priming cache on step 1"),
                 barRatio: 0.0
             )
         }
@@ -96,7 +101,10 @@ public enum CacheHitEvaluator {
             cumulativeRate: stats.summary.cacheHitRate,
             tone: tone,
             badgeText: badgeText,
-            footnoteText: String(format: "累计 %.1f%%", stats.summary.cacheHitRate),
+            footnoteText: L10n.tr(
+                String(format: "累计 %.1f%%", stats.summary.cacheHitRate),
+                en: String(format: "Total %.1f%%", stats.summary.cacheHitRate)
+            ),
             barRatio: ratio
         )
     }
@@ -115,14 +123,14 @@ public enum CacheHitEvaluator {
 
     private static func resolveToneAndBadge(for rate: Double) -> (CacheHitTone, String) {
         if rate >= 80.0 {
-            return (.healthy, "高命中")
+            return (.healthy, L10n.tr("高命中", en: "High"))
         }
         if rate >= 50.0 {
-            return (.warning, "偏低")
+            return (.warning, L10n.tr("偏低", en: "Fair"))
         }
         if rate > 0.0 {
-            return (.critical, "低命中")
+            return (.critical, L10n.tr("低命中", en: "Low"))
         }
-        return (.critical, "未命中")
+        return (.critical, L10n.tr("未命中", en: "Miss"))
     }
 }

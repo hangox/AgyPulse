@@ -7,17 +7,17 @@ public enum AnchorCorner: String, Codable, Equatable, Sendable, CaseIterable {
     case topRight
     case topLeft
 
-    /// 面向用户的角落中文名称
+    /// 面向用户的角落本地化名称
     public var displayTitle: String {
         switch self {
         case .bottomRight:
-            return "右下角"
+            return L10n.tr("右下角", en: "Bottom Right")
         case .bottomLeft:
-            return "左下角"
+            return L10n.tr("左下角", en: "Bottom Left")
         case .topRight:
-            return "右上角"
+            return L10n.tr("右上角", en: "Top Right")
         case .topLeft:
-            return "左上角"
+            return L10n.tr("左上角", en: "Top Left")
         }
     }
 }

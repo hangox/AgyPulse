@@ -3,13 +3,13 @@ import SwiftUI
 
 /// 综合编排阶段与多模型步骤的统一视觉语义配色收口（遵循域 A 明暗宿主反色规范，供顶栏/Hero/趋势图/时间轴共用）
 enum StepModelBadgeStyle {
-    /// 阶段前缀短字（规划 -> `规`，执行 -> `执`，普通多模型为 nil）
+    /// 阶段前缀短字（规划 -> `规`/`P`，执行 -> `执`/`E`，普通多模型为 nil）
     static func phasePrefix(for phase: OrchestratorPhase?) -> String? {
         switch phase {
         case .planning:
-            return "规"
+            return L10n.tr("规", en: "P")
         case .executing:
-            return "执"
+            return L10n.tr("执", en: "E")
         case nil:
             return nil
         }

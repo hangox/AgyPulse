@@ -11,7 +11,12 @@ extension AppUpdateManager: SPUUpdaterDelegate {
             throw NSError(
                 domain: "com.hangox.AgyPulse.Update",
                 code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "首次启动引导进行中，暂缓后台自动检查更新"]
+                userInfo: [
+                    NSLocalizedDescriptionKey: L10n.tr(
+                        "首次启动引导进行中，暂缓后台自动检查更新",
+                        en: "Onboarding in progress; deferring background update check"
+                    ),
+                ]
             )
         }
     }

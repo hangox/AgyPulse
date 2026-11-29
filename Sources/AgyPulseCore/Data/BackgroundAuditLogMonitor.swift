@@ -226,13 +226,13 @@ public struct BackgroundAuditLogParser: Sendable {
         let lower = raw.lowercased()
         var hints: [String] = []
         if lower.contains("ssh") || lower.contains("remote") || lower.contains("docker") {
-            hints.append("SSH/远程主机操作")
+            hints.append(L10n.tr("SSH/远程主机操作", en: "SSH / remote host action"))
         }
         if lower.contains("token") || lower.contains("credential") || lower.contains("secret") || lower.contains("password") {
-            hints.append("凭据/密钥访问")
+            hints.append(L10n.tr("凭据/密钥访问", en: "Credential / secret access"))
         }
         if lower.contains(".gemini") || lower.contains(".claude") || lower.contains(".codex") || lower.contains("config") {
-            hints.append("读取本地配置或监控日志")
+            hints.append(L10n.tr("读取本地配置或监控日志", en: "Read local config or audit logs"))
         }
         if !hints.isEmpty {
             return hints.joined(separator: " / ")

@@ -86,7 +86,9 @@ public enum TimelineTransitionEvaluator {
             )
             let cacheBadge = evaluateCacheBadge(for: currentStep)
             let tooltip = buildTooltip(
-                actionTitle: currentPhase == .executing ? "交接执行" : "返回规划",
+                actionTitle: currentPhase == .executing
+                    ? L10n.tr("交接执行", en: "Exec Handoff")
+                    : L10n.tr("返回规划", en: "Back to Plan"),
                 step: currentStep,
                 cacheBadge: cacheBadge
             )
@@ -105,10 +107,11 @@ public enum TimelineTransitionEvaluator {
         }
 
         let tag = TelemetryCopyFormatter.stepModelTag(currModel, in: allModelsUsed)
-        let primaryLabel = tag.isEmpty ? "切换模型" : "切换模型 · \(tag)"
+        let switchTitle = L10n.tr("切换模型", en: "Model Switch")
+        let primaryLabel = tag.isEmpty ? switchTitle : "\(switchTitle) · \(tag)"
         let cacheBadge = evaluateCacheBadge(for: currentStep)
         let tooltip = buildTooltip(
-            actionTitle: "切换模型",
+            actionTitle: switchTitle,
             step: currentStep,
             cacheBadge: cacheBadge
         )
@@ -136,45 +139,57 @@ public enum TimelineTransitionEvaluator {
                 status: .coldStart,
                 tone: .critical,
                 hitRate: 0.0,
-                label: "从零重算 \(ctxText)",
+                label: L10n.tr("从零重算 \(ctxText)", en: "Cold Prefill \(ctxText)"),
                 symbolName: "arrow.counterclockwise",
-                tooltipDetail: "缓存未命中 (0.0%) · 从零重算 \(ctxText) tokens · 首字 \(ttftText)"
+                tooltipDetail: L10n.tr(
+                    "缓存未命中 (0.0%) · 从零重算 \(ctxText) tokens · 首字 \(ttftText)",
+                    en: "Cache miss (0.0%) · Cold prefill \(ctxText) tokens · TTFT \(ttftText)"
+                )
             )
         }
 
-        let cachedText = TelemetryCopyFormatter.formatCompactTokens(cached)
-        let inputText = TelemetryCopyFormatter.formatCompactTokens(max(0, step.inputTokens))
-        let displayPercent = formatCompactPercent(hitRate: rawRate, cached: cached, total: total)
-
-        if hitRate >= 80.0 {
-            return TimelineTransitionCacheBadge(
-                status: .hit,
-                tone: .healthy,
-                hitRate: hitRate,
-                label: "命中 \(displayPercent)",
-                symbolName: "bolt.fill",
-                tooltipDetail: "缓存命中 \(String(format: "%.1f%%", hitRate))（复用 \(cachedText) / 新增 \(inputText)）· 首字 \(ttftText)"
-            )
-        }
-
-        if hitRate >= 50.0 {
-            return TimelineTransitionCacheBadge(
-                status: .partialHit,
-                tone: .warning,
-                hitRate: hitRate,
-                label: "部分命中 \(displayPercent)",
-                symbolName: "exclamationmark.triangle.fill",
-                tooltipDetail: "缓存部分命中 \(String(format: "%.1f%%", hitRate))（复用 \(cachedText) / 新增 \(inputText)）· 首字 \(ttftText)"
-            )
-        }
-
-        return TimelineTransitionCacheBadge(
-            status: .lowHit,
-            tone: .critical,
+        return buildHitBadge(
             hitRate: hitRate,
-            label: "低命中 \(displayPercent)",
-            symbolName: "exclamationmark.triangle.fill",
-            tooltipDetail: "缓存低命中 \(String(format: "%.1f%%", hitRate))（复用 \(cachedText) / 新增 \(inputText)）· 首字 \(ttftText)"
+            displayPercent: formatCompactPercent(hitRate: rawRate, cached: cached, total: total),
+            cachedText: TelemetryCopyFormatter.formatCompactTokens(cached),
+            inputText: TelemetryCopyFormatter.formatCompactTokens(max(0, step.inputTokens)),
+            ttftText: ttftText
+        )
+    }
+
+    private static func buildHitBadge(
+        hitRate: Double,
+        displayPercent: String,
+        cachedText: String,
+        inputText: String,
+        ttftText: String
+    ) -> TimelineTransitionCacheBadge {
+        let rateText = String(format: "%.1f%%", hitRate)
+        let status: TimelineTransitionCacheStatus
+        let tone: CacheHitTone
+        let label: String
+        let symbolName: String
+        let zhPrefix: String
+        let enPrefix: String
+        if hitRate >= 80.0 {
+            (status, tone, symbolName) = (.hit, .healthy, "bolt.fill")
+            label = L10n.tr("命中 \(displayPercent)", en: "Hit \(displayPercent)")
+            (zhPrefix, enPrefix) = ("缓存命中", "Cache hit")
+        } else if hitRate >= 50.0 {
+            (status, tone, symbolName) = (.partialHit, .warning, "exclamationmark.triangle.fill")
+            label = L10n.tr("部分命中 \(displayPercent)", en: "Partial \(displayPercent)")
+            (zhPrefix, enPrefix) = ("缓存部分命中", "Partial cache hit")
+        } else {
+            (status, tone, symbolName) = (.lowHit, .critical, "exclamationmark.triangle.fill")
+            label = L10n.tr("低命中 \(displayPercent)", en: "Low Hit \(displayPercent)")
+            (zhPrefix, enPrefix) = ("缓存低命中", "Low cache hit")
+        }
+        return TimelineTransitionCacheBadge(
+            status: status, tone: tone, hitRate: hitRate, label: label, symbolName: symbolName,
+            tooltipDetail: L10n.tr(
+                "\(zhPrefix) \(rateText)（复用 \(cachedText) / 新增 \(inputText)）· 首字 \(ttftText)",
+                en: "\(enPrefix) \(rateText) (reused \(cachedText) / new \(inputText)) · TTFT \(ttftText)"
+            )
         )
     }
 

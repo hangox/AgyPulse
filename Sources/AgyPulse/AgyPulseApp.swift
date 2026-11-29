@@ -56,6 +56,10 @@ final class AppCoordinator {
         viewModel.onMenuBarIconNameChanged = { [weak self] symbolName in
             self?.menuBarController.updateIcon(symbolName: symbolName)
         }
+        viewModel.onAppLanguageChanged = { [weak self] in
+            self?.settingsWindowController.refreshLocalizedWindowTitle()
+            self?.onboardingWindowController.refreshLocalizedWindowTitle()
+        }
         menuBarController.updateIcon(symbolName: viewModel.menuBarIconName)
 
         launchAtLoginManager.refreshStatus()

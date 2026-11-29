@@ -29,6 +29,7 @@ struct SettingsView: View {
             idealHeight: 560,
             maxHeight: 820
         )
+        .id(viewModel.languageRevision)
     }
 }
 
@@ -69,7 +70,13 @@ private extension SettingsView {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(updateManager.status.bannerTitle ?? "当前版本 \(AgyPulseCoreInfo.currentVersion.fullDisplayText)")
+        .help(
+            updateManager.status.bannerTitle
+                ?? L10n.tr(
+                    "当前版本 \(AgyPulseCoreInfo.currentVersion.fullDisplayText)",
+                    en: "Version \(AgyPulseCoreInfo.currentVersion.fullDisplayText)"
+                )
+        )
     }
 
     @ViewBuilder

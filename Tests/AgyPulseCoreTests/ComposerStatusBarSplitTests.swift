@@ -70,28 +70,28 @@ final class ComposerStatusBarSplitTests: XCTestCase {
         sample: TelemetrySnapshot,
         now: Date
     ) throws {
-        // 820pt 宽屏左右两翼充足，完整保留全部 7 段且顺序严格不变
+        // 860pt 宽屏左右两翼充足，完整保留全部 7 段且顺序严格不变
         let wideModel = ComposerStatusBarEvaluator.evaluate(
             snapshot: sample,
             preferences: .defaultPreferences,
-            availableWidth: 820,
+            availableWidth: 860,
             now: now
         )
-        let wideBar = CGRect(x: 1090, y: 142, width: 820, height: 26)
-        let wideBall = CGRect(x: 1483, y: 138, width: 34, height: 34)
+        let wideBar = CGRect(x: 1090, y: 142, width: 860, height: 26)
+        let wideBall = CGRect(x: 1503, y: 138, width: 34, height: 34)
         let wideGap = try XCTUnwrap(
             ComposerStatusBarSplitPlanner.resolveSplitGap(obstacleRectCocoa: wideBall, barFrameCocoa: wideBar)
         )
         let widePlan = ComposerStatusBarSplitPlanner.planSplit(
             displayModel: wideModel,
-            barWidth: 820,
+            barWidth: 860,
             gap: wideGap
         )
         let wideRow = try XCTUnwrap(widePlan.rows.first)
         XCTAssertEqual(wideRow.leftSegments.first?.id, "context")
         XCTAssertEqual(wideRow.rightSegments.last?.id, "speed")
         XCTAssertEqual(widePlan.leftWingWidth, wideGap.leftWingMaxWidth, accuracy: 0.5)
-        XCTAssertEqual(widePlan.rightWingWidth, wideGap.rightWingMaxWidth(totalBarWidth: 820), accuracy: 0.5)
+        XCTAssertEqual(widePlan.rightWingWidth, wideGap.rightWingMaxWidth(totalBarWidth: 860), accuracy: 0.5)
 
         let originalIDs = wideModel.rows[0].leading.map(\.id) + wideModel.rows[0].trailing.map(\.id)
         let splitIDs = wideRow.leftSegments.map(\.id) + wideRow.rightSegments.map(\.id)

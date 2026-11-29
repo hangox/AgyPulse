@@ -27,7 +27,7 @@ struct SettingsDropletPaneView: View {
                 }
 
                 if isPureLine {
-                    Picker("线条粗细", selection: ringWidthBinding) {
+                    Picker(L10n.tr("线条粗细", en: "Line Thickness"), selection: ringWidthBinding) {
                         ForEach(DropletDisplayPreferences.ringWidthPresets, id: \.self) { preset in
                             Text(DropletDisplayPreferences.formatRingWidth(preset)).tag(preset)
                         }
@@ -36,9 +36,14 @@ struct SettingsDropletPaneView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             } header: {
-                Text("外环样式")
+                Text(L10n.tr("外环样式", en: "Ring Style"))
             } footer: {
-                Text("外环颜色自动反映上下文用量：绿 <70%、黄 70–84%、红 ≥85%。")
+                Text(
+                    L10n.tr(
+                        "外环颜色自动反映上下文用量：绿 <70%、黄 70–84%、红 ≥85%。",
+                        en: "Ring color reflects context usage: green <70%, yellow 70–84%, red ≥85%."
+                    )
+                )
             }
             .animation(.easeInOut(duration: 0.18), value: isPureLine)
 
@@ -60,29 +65,34 @@ struct SettingsDropletPaneView: View {
 private extension SettingsDropletPaneView {
     var switchAnimationSection: some View {
         Section {
-            Picker("切换会话动效", selection: switchAnimationStyleBinding) {
+            Picker(L10n.tr("切换会话动效", en: "Session Switch Animation"), selection: switchAnimationStyleBinding) {
                 ForEach(SessionSwitchAnimationStyle.allCases, id: \.self) { style in
                     Text(style.displayTitle).tag(style)
                 }
             }
             .pickerStyle(.menu)
         } header: {
-            Text("切会话反馈")
+            Text(L10n.tr("切会话反馈", en: "Session Switch Feedback"))
         } footer: {
-            Text("在 Antigravity 切换或新建对话时，水滴球立即播放微动效（可在上方双底舞台实时预览）。")
+            Text(
+                L10n.tr(
+                    "在 Antigravity 切换或新建对话时，水滴球立即播放微动效（可在上方双底舞台实时预览）。",
+                    en: "Plays a micro-animation on the droplet when switching or starting a chat (live preview above)."
+                )
+            )
         }
     }
 
     var displayAndContrastSection: some View {
-        Section("显示与反色") {
-            Picker("上下文进度上限", selection: contextCapBinding) {
+        Section(L10n.tr("显示与反色", en: "Display & Contrast")) {
+            Picker(L10n.tr("上下文进度上限", en: "Context Ring Cap"), selection: contextCapBinding) {
                 ForEach(ContextRingCapMode.allCases, id: \.self) { cap in
                     Text(cap.displayTitle).tag(cap)
                 }
             }
             .pickerStyle(.menu)
 
-            Picker("背景明暗适配", selection: contrastModeBinding) {
+            Picker(L10n.tr("背景明暗适配", en: "Backdrop Contrast"), selection: contrastModeBinding) {
                 ForEach(DropletContrastMode.allCases, id: \.self) { mode in
                     Text(mode.displayTitle).tag(mode)
                 }
@@ -91,8 +101,8 @@ private extension SettingsDropletPaneView {
 
             Toggle(isOn: showSpeedUnitBinding) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("显示速率单位")
-                    Text("在球心数字下方显示 t/s")
+                    Text(L10n.tr("显示速率单位", en: "Show Speed Unit"))
+                    Text(L10n.tr("在球心数字下方显示 t/s", en: "Show t/s below the center number"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -100,8 +110,8 @@ private extension SettingsDropletPaneView {
 
             Toggle(isOn: showTaskHintPillBinding) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("显示任务微条")
-                    Text("工作时在水滴上方浮现极简步骤提示")
+                    Text(L10n.tr("显示任务微条", en: "Show Task Hint Pill"))
+                    Text(L10n.tr("工作时在水滴上方浮现极简步骤提示", en: "Show a compact step pill above the droplet while working"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -109,13 +119,18 @@ private extension SettingsDropletPaneView {
 
             if !permissionManager.isScreenCaptureTrusted {
                 LabeledContent {
-                    Button("前往授权…") {
+                    Button(L10n.tr("前往授权…", en: "Grant…")) {
                         AppCoordinator.shared.openPermissionGuide(for: .screenCapture)
                     }
                     .controlSize(.small)
                 } label: {
-                    Text("水滴背景自动反色")
-                    Text("需「屏幕录制」权限，按悬浮球下方画面明暗自动切换对比度")
+                    Text(L10n.tr("水滴背景自动反色", en: "Auto Adaptive Droplet Contrast"))
+                    Text(
+                        L10n.tr(
+                            "需「屏幕录制」权限，按悬浮球下方画面明暗自动切换对比度",
+                            en: "Requires Screen Recording permission to adapt contrast to the background beneath"
+                        )
+                    )
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

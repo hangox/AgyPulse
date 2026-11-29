@@ -56,16 +56,27 @@ public enum TelemetryCopyFormatter {
     ) -> String {
         let display = resolvedDisplayModel(stats: stats, fallbackModelLabel: fallbackModelLabel)
         guard let orchestrator = stats.orchestrator else {
-            return "当前活跃模型：\(display)"
+            return L10n.tr("当前活跃模型：\(display)", en: "Active model: \(display)")
         }
-        let phaseText = orchestrator.phase == .executing ? "执行阶段" : "规划阶段"
+        let phaseText = orchestrator.phase == .executing
+            ? L10n.tr("执行阶段", en: "Execution")
+            : L10n.tr("规划阶段", en: "Planning")
         guard let currentStep = validModelLabel(orchestrator.currentStepModelLabel) else {
-            return "综合编排模型：\(display)\n当前阶段：\(phaseText)（等待响应）"
+            return L10n.tr(
+                "综合编排模型：\(display)\n当前阶段：\(phaseText)（等待响应）",
+                en: "Orchestrator: \(display)\nPhase: \(phaseText) (awaiting response)"
+            )
         }
         if let primary = validModelLabel(orchestrator.primaryModelLabel), primary != currentStep {
-            return "综合编排模型：\(display)\n当前阶段：\(phaseText)（\(currentStep)）\n规划主模型：\(primary)"
+            return L10n.tr(
+                "综合编排模型：\(display)\n当前阶段：\(phaseText)（\(currentStep)）\n规划主模型：\(primary)",
+                en: "Orchestrator: \(display)\nPhase: \(phaseText) (\(currentStep))\nPrimary planner: \(primary)"
+            )
         }
-        return "综合编排模型：\(display)\n当前阶段：\(phaseText)（\(currentStep)）"
+        return L10n.tr(
+            "综合编排模型：\(display)\n当前阶段：\(phaseText)（\(currentStep)）",
+            en: "Orchestrator: \(display)\nPhase: \(phaseText) (\(currentStep))"
+        )
     }
 
     /// 格式化一键复制统计摘要：如 `Orchestrator (Pro) | 115.2 tok/s | Out 40.5k | Ctx 163.7k (90.8% cache)`
@@ -95,6 +106,22 @@ public enum TelemetryCopyFormatter {
         )
     }
 
+    /// 统一格式化配额百分比文本（开启小数时保留 1 位小数且极值 `0%` / `100%` 省略 `.0`，关闭时返回整数百分比）
+    public static func formatQuotaPercent(_ rawPct: Double, showDecimals: Bool = true) -> String {
+        let clamped = max(0.0, min(100.0, rawPct))
+        if !showDecimals {
+            return "\(Int(clamped.rounded()))%"
+        }
+        let rounded = (clamped * 10.0).rounded() / 10.0
+        if rounded <= 0.0 {
+            return "0%"
+        }
+        if rounded >= 100.0 {
+            return "100%"
+        }
+        return String(format: "%.1f%%", rounded)
+    }
+
     /// 格式化配额重置倒计时（如 `39m 后重置` / `5h 12m 后重置` / `6d 14h 后重置` / `即将重置`）
     public static func formatQuotaResetCountdown(
         resetTimeISO: String?,
@@ -106,19 +133,19 @@ public enum TelemetryCopyFormatter {
             return ""
         }
         let diffSec = resetDate.timeIntervalSince(now)
-        guard diffSec > 0 else { return "即将重置" }
+        guard diffSec > 0 else { return L10n.tr("即将重置", en: "Resetting soon") }
 
         let totalMinutes = Int(diffSec / 60.0)
         let totalHours = totalMinutes / 60
         let days = totalHours / 24
 
         if days > 0 {
-            return "\(days)d \(totalHours % 24)h 后重置"
+            return L10n.tr("\(days)d \(totalHours % 24)h 后重置", en: "Resets in \(days)d \(totalHours % 24)h")
         }
         if totalHours > 0 {
-            return "\(totalHours)h \(totalMinutes % 60)m 后重置"
+            return L10n.tr("\(totalHours)h \(totalMinutes % 60)m 后重置", en: "Resets in \(totalHours)h \(totalMinutes % 60)m")
         }
-        return "\(totalMinutes)m 后重置"
+        return L10n.tr("\(totalMinutes)m 后重置", en: "Resets in \(totalMinutes)m")
     }
 
     /// 格式化紧凑配额重置倒计时（如 `4d18h` / `3h39m` / `45m` / `<1m`，无效返回空串）
@@ -132,7 +159,7 @@ public enum TelemetryCopyFormatter {
             return ""
         }
         let diffSec = resetDate.timeIntervalSince(now)
-        guard diffSec > 0 else { return "即将" }
+        guard diffSec > 0 else { return L10n.tr("即将", en: "Soon") }
 
         let totalMinutes = Int(diffSec / 60.0)
         if totalMinutes < 1 {
@@ -178,7 +205,9 @@ public enum TelemetryCopyFormatter {
         }
         if let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)),
            cal.isDate(resetDate, inSameDayAs: tomorrow) {
-            return (comps.hour ?? 0) < 6 ? "凌晨\(clockText)" : "明天\(clockText)"
+            return (comps.hour ?? 0) < 6
+                ? L10n.tr("凌晨\(clockText)", en: "Tmrw \(clockText)")
+                : L10n.tr("明天\(clockText)", en: "Tmrw \(clockText)")
         }
         return clockText
     }
@@ -229,11 +258,11 @@ public enum TelemetryCopyFormatter {
     public static func copyButtonLabel(for action: ToolAction) -> String {
         switch action.kind {
         case .cmd:
-            return "复制命令"
+            return L10n.tr("复制命令", en: "Copy command")
         case .read, .edit, .write:
-            return "复制路径"
+            return L10n.tr("复制路径", en: "Copy path")
         default:
-            return "复制内容"
+            return L10n.tr("复制内容", en: "Copy content")
         }
     }
 

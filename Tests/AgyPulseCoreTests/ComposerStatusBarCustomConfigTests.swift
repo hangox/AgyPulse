@@ -119,7 +119,7 @@ final class ComposerStatusBarCustomConfigTests: XCTestCase {
         XCTAssertEqual(display.rows[1].leading.map(\.id), ["quota_5h", "quota_weekly", "text-1-2"])
         XCTAssertEqual(display.rows[1].leading[0].label, "Claude 5h")
         XCTAssertEqual(display.rows[1].leading[0].value, "用0%")
-        XCTAssertEqual(display.rows[1].leading[1].value, "用85%")
+        XCTAssertEqual(display.rows[1].leading[1].value, "用85.0%")
         XCTAssertEqual(display.rows[1].leading[1].tone, .warning)
         XCTAssertEqual(display.rows[1].leading[2].value, "压2(58s)")
         XCTAssertEqual(display.rows[1].trailing.map(\.id), ["speed"])
@@ -131,6 +131,12 @@ final class ComposerStatusBarCustomConfigTests: XCTestCase {
         )
         XCTAssertEqual(layout?.barFrameCocoa.height, 58)
         XCTAssertEqual(layout?.barFrameCocoa.minY, 186)
+
+        let intDisplay = ComposerStatusBarDeclarativeRenderer.render(
+            config: config, snapshot: snapshot,
+            preferences: DropletDisplayPreferences(showQuotaDecimals: false), availableWidth: 640, now: fixedNow
+        )
+        XCTAssertEqual(intDisplay.rows[1].leading[1].value, "用85%")
     }
 
     func testScriptProtocolInputAndStdoutAnsiFallback() throws {

@@ -23,7 +23,7 @@ public struct ComposerStatusBarViewState: Equatable, Sendable {
             preferences: .defaultPreferences,
             availableWidth: 756
         ),
-        modeTitle: "内置默认",
+        modeTitle: L10n.tr("内置默认", en: "Built-in Default"),
         isCustomized: false,
         errorHint: nil,
         configRevision: 0
@@ -81,7 +81,7 @@ extension OverlayViewModel {
                 preferences: dropletPreferences,
                 availableWidth: composerStatusBarAvailableWidth
             )
-            modeTitle = "内置默认"
+            modeTitle = L10n.tr("内置默认", en: "Built-in Default")
             isCustomized = false
             errorHint = nil
             configRevision = 0
@@ -280,7 +280,7 @@ extension OverlayViewModel {
         )
         return ComposerStatusBarPreviewResult(
             displayModel: builtIn,
-            modeTitle: "内置默认",
+            modeTitle: L10n.tr("内置默认", en: "Built-in Default"),
             isCustomized: false,
             errorHint: nil,
             isRunningScript: false

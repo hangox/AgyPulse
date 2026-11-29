@@ -29,12 +29,14 @@ public enum ComposerStatusBarEvaluator {
             miniDisplay: miniDisplay,
             matchedQuotas: matchedQuotas,
             availableWidth: availableWidth,
+            showQuotaDecimals: preferences.showQuotaDecimals,
             now: now
         )
         let tooltip = buildTooltipText(
             snapshot: snapshot,
             activeModel: activeModel,
             miniDisplay: miniDisplay,
+            showQuotaDecimals: preferences.showQuotaDecimals,
             now: now
         )
         return ComposerStatusBarDisplayModel(
@@ -51,15 +53,17 @@ extension ComposerStatusBarEvaluator {
         miniDisplay: MiniDotRingDisplay,
         matchedQuotas: MatchedQuotaPair,
         availableWidth: CGFloat,
+        showQuotaDecimals: Bool = true,
         now: Date
     ) -> [ComposerStatusBarSegment] {
         let hasCompact = stats.summary.compactCount > 0
+        let narrowThreshold: CGFloat = showQuotaDecimals ? 480 : 450
         let includeCompact = hasCompact && availableWidth >= 560
         let includeSession = availableWidth >= (includeCompact ? 730 : 680)
         let includeContextDetail = availableWidth >= 560
-        let includeCache = availableWidth >= 450
-        let includeQuotaDetail = availableWidth >= 450
-        let quota5hLabel = availableWidth >= 450 ? "\(matchedQuotas.groupPrefix) 5h" : "5h"
+        let includeCache = availableWidth >= narrowThreshold
+        let includeQuotaDetail = availableWidth >= narrowThreshold
+        let quota5hLabel = availableWidth >= narrowThreshold ? "\(matchedQuotas.groupPrefix) 5h" : "5h"
 
         var segments: [ComposerStatusBarSegment] = [
             buildContextSegment(stats: stats, miniDisplay: miniDisplay, includeDetail: includeContextDetail),
@@ -68,15 +72,17 @@ extension ComposerStatusBarEvaluator {
             segments.append(
                 buildQuotaSegment(
                     id: "quota_5h", label: quota5hLabel,
-                    bucket: bucket5h, includeDetail: includeQuotaDetail, now: now
+                    bucket: bucket5h, includeDetail: includeQuotaDetail,
+                    showDecimals: showQuotaDecimals, now: now
                 )
             )
         }
         if let bucketWeekly = matchedQuotas.bucketWeekly {
             segments.append(
                 buildQuotaSegment(
-                    id: "quota_weekly", label: "周",
-                    bucket: bucketWeekly, includeDetail: includeQuotaDetail, now: now
+                    id: "quota_weekly", label: L10n.tr("周", en: "Wk"),
+                    bucket: bucketWeekly, includeDetail: includeQuotaDetail,
+                    showDecimals: showQuotaDecimals, now: now
                 )
             )
         }
@@ -102,7 +108,7 @@ extension ComposerStatusBarEvaluator {
             let elapsed = max(0, Int(stats.liveActivity.elapsedSec.rounded()))
             return ComposerStatusBarSegment(
                 id: "context",
-                label: "压缩中",
+                label: L10n.tr("压缩中", en: "Compacting"),
                 value: "\(elapsed)s",
                 detail: nil,
                 tone: .compacting
@@ -123,7 +129,7 @@ extension ComposerStatusBarEvaluator {
         }
         return ComposerStatusBarSegment(
             id: "context",
-            label: "上下文",
+            label: L10n.tr("上下文", en: "Ctx"),
             value: hasSteps ? "\(pct)%" : "-",
             detail: (hasSteps && includeDetail) ? "\(curStr)/\(capStr)" : nil,
             tone: hasSteps ? tone : .neutral
@@ -135,16 +141,17 @@ extension ComposerStatusBarEvaluator {
         label: String,
         bucket: QuotaBucket,
         includeDetail: Bool,
+        showDecimals: Bool = true,
         now: Date
     ) -> ComposerStatusBarSegment {
-        let pct = Int(bucket.remainingPct.rounded())
+        let pctText = TelemetryCopyFormatter.formatQuotaPercent(bucket.remainingPct, showDecimals: showDecimals)
         let countdown = includeDetail
             ? TelemetryCopyFormatter.formatCompactQuotaCountdown(resetTimeISO: bucket.resetTime, now: now)
             : ""
         return ComposerStatusBarSegment(
             id: id,
             label: label,
-            value: "剩\(pct)%",
+            value: L10n.tr("剩\(pctText)", en: pctText),
             detail: countdown.isEmpty ? nil : countdown,
             tone: quotaTone(for: bucket.remainingPct)
         )
@@ -155,8 +162,8 @@ extension ComposerStatusBarEvaluator {
         let value: String
         if evaluated.showsPercentSymbol, let rate = evaluated.primaryRate {
             value = "\(Int(rate.rounded()))%"
-        } else if evaluated.primaryText == "预热中" {
-            value = "预热"
+        } else if evaluated.isWarmup {
+            value = L10n.tr("预热", en: "Warm")
         } else {
             value = evaluated.primaryText
         }
@@ -173,7 +180,7 @@ extension ComposerStatusBarEvaluator {
         }
         return ComposerStatusBarSegment(
             id: "cache",
-            label: "缓存",
+            label: L10n.tr("缓存", en: "Cache"),
             value: value,
             detail: nil,
             tone: tone
@@ -183,16 +190,17 @@ extension ComposerStatusBarEvaluator {
     static func buildCompactSegment(stats: ConversationStatsSnapshot) -> ComposerStatusBarSegment? {
         let count = stats.summary.compactCount
         guard count > 0 else { return nil }
+        let countUnit = L10n.tr("\(count)次", en: "\(count)x")
         let valueText: String
         if let dur = stats.summary.lastCompactDurationSec, dur >= 0.5 {
             let durText = TelemetryCopyFormatter.formatCompactDuration(seconds: dur)
-            valueText = durText.isEmpty ? "\(count)次" : "\(count)(\(durText))"
+            valueText = durText.isEmpty ? countUnit : "\(count)(\(durText))"
         } else {
-            valueText = "\(count)次"
+            valueText = countUnit
         }
         return ComposerStatusBarSegment(
             id: "compact",
-            label: "压缩",
+            label: L10n.tr("压缩", en: "Cmp"),
             value: valueText,
             detail: nil,
             tone: .compacting
@@ -200,10 +208,11 @@ extension ComposerStatusBarEvaluator {
     }
 
     static func buildSessionSegment(stats: ConversationStatsSnapshot) -> ComposerStatusBarSegment {
+        let sessionLabel = L10n.tr("会话", en: "Sess")
         guard stats.totalSteps > 0 else {
             return ComposerStatusBarSegment(
                 id: "session",
-                label: "会话",
+                label: sessionLabel,
                 value: "-",
                 detail: nil,
                 tone: .neutral
@@ -214,7 +223,7 @@ extension ComposerStatusBarEvaluator {
         let value = TelemetryCopyFormatter.formatCompactTokens(totalTokens)
         return ComposerStatusBarSegment(
             id: "session",
-            label: "会话",
+            label: sessionLabel,
             value: value,
             detail: nil,
             tone: .neutral
@@ -257,7 +266,7 @@ extension ComposerStatusBarEvaluator {
         quotas: [QuotaBucket]
     ) -> MatchedQuotaPair {
         guard !quotas.isEmpty else {
-            return MatchedQuotaPair(groupPrefix: "配额", bucket5h: nil, bucketWeekly: nil)
+            return MatchedQuotaPair(groupPrefix: L10n.tr("配额", en: "Quota"), bucket5h: nil, bucketWeekly: nil)
         }
         let lowerModel = modelName.lowercased()
         let prefersThirdParty = lowerModel.contains("claude")
@@ -297,84 +306,5 @@ extension ComposerStatusBarEvaluator {
             if firstId.contains("3p") { return "Claude" }
         }
         return prefersThirdParty ? "Claude" : "Gemini"
-    }
-
-    static func buildTooltipText(
-        snapshot: TelemetrySnapshot,
-        activeModel: String,
-        miniDisplay: MiniDotRingDisplay,
-        now: Date
-    ) -> String {
-        let stats = snapshot.stats
-        let summary = stats.summary
-        var lines: [String] = ["当前模型：\(activeModel)"]
-
-        if stats.totalSteps > 0 {
-            let pct = Int((miniDisplay.contextRatio * 100.0).rounded())
-            let curStr = TelemetryCopyFormatter.formatCompactTokens(summary.latestContextTokens)
-            let capStr = TelemetryCopyFormatter.formatCompactTokens(miniDisplay.contextCapTokens)
-            lines.append("当前上下文：\(pct)% (\(curStr) / \(capStr))")
-        } else {
-            lines.append("当前上下文：暂无步骤数据")
-        }
-
-        appendQuotaTooltipLines(quotas: snapshot.quotas, now: now, into: &lines)
-        appendSessionTooltipLines(stats: stats, into: &lines)
-        lines.append("单击展开/收起 AgyPulse 详情面板")
-        return lines.joined(separator: "\n")
-    }
-
-    static func appendSessionTooltipLines(
-        stats: ConversationStatsSnapshot,
-        into lines: inout [String]
-    ) {
-        guard stats.totalSteps > 0 else { return }
-        let summary = stats.summary
-        let totalTok = summary.sumInput + summary.sumCached + summary.sumOutput
-        let duration = TelemetryCopyFormatter.formatCompactDuration(seconds: summary.totalDurationSec)
-        let durationPart = duration.isEmpty ? "" : " · 推理耗时 \(duration)"
-        let compactPart = formatTooltipCompactPart(summary: summary)
-        lines.append(
-            "缓存命中率：\(String(format: "%.1f%%", summary.cacheHitRate))"
-                + " · 速率 \(String(format: "%.1f", summary.latestStreamTps)) tok/s"
-                + "（均 \(String(format: "%.1f", summary.avgStreamTps)) / 峰 \(String(format: "%.1f", summary.peakStreamTps))）"
-        )
-        lines.append(
-            "本会话总计：\(TelemetryCopyFormatter.formatCompactTokens(totalTok))"
-                + "（输入 \(TelemetryCopyFormatter.formatCompactTokens(summary.sumInput))"
-                + " / 缓存 \(TelemetryCopyFormatter.formatCompactTokens(summary.sumCached))"
-                + " / 输出 \(TelemetryCopyFormatter.formatCompactTokens(summary.sumOutput))）"
-                + "\(compactPart)\(durationPart)"
-        )
-    }
-
-    static func formatTooltipCompactPart(summary: ConversationSummaryMetrics) -> String {
-        guard summary.compactCount > 0 else { return "" }
-        if let dur = summary.lastCompactDurationSec, dur >= 0.5 {
-            let durStr = TelemetryCopyFormatter.formatCompactDuration(seconds: dur)
-            if !durStr.isEmpty {
-                return " · 压缩 \(summary.compactCount) 次（上次 \(durStr)）"
-            }
-        }
-        return " · 压缩 \(summary.compactCount) 次"
-    }
-
-    static func appendQuotaTooltipLines(
-        quotas: [QuotaBucket],
-        now: Date,
-        into lines: inout [String]
-    ) {
-        guard !quotas.isEmpty else { return }
-        lines.append("配额余量：")
-        for bucket in quotas {
-            let shortGroup = bucket.group.lowercased().contains("gemini") ? "Gemini" : "Claude/GPT"
-            let windowName = bucket.window == "weekly" ? "周额度" : bucket.window
-            let countdown = TelemetryCopyFormatter.formatCompactQuotaCountdown(
-                resetTimeISO: bucket.resetTime,
-                now: now
-            )
-            let resetPart = countdown.isEmpty ? "" : "（\(countdown)后重置）"
-            lines.append("  • \(shortGroup) \(windowName)：剩 \(String(format: "%.1f%%", bucket.remainingPct))\(resetPart)")
-        }
     }
 }

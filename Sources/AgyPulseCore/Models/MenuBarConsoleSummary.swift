@@ -45,7 +45,7 @@ public struct MenuBarConsoleSummary: Equatable, Sendable {
 
         if hasHostWindow || snapshot.stats.totalSteps > 0 {
             let title = snapshot.conversationTitle.isEmpty
-                ? "自动跟随活跃会话"
+                ? L10n.tr("自动跟随活跃会话", en: "Following active session")
                 : snapshot.conversationTitle
             let metrics: String
             let canCopy: Bool
@@ -53,15 +53,16 @@ public struct MenuBarConsoleSummary: Equatable, Sendable {
                 let summary = snapshot.stats.summary
                 let ctxText = TelemetryCopyFormatter.formatCompactTokens(summary.latestContextTokens)
                 let outText = TelemetryCopyFormatter.formatCompactTokens(summary.sumOutput)
+                let format = L10n.tr("%.1f tok/s · 上下文 %@ · 输出 %@", en: "%.1f tok/s · Ctx %@ · Out %@")
                 metrics = String(
-                    format: "%.1f tok/s · Ctx %@ · 输出 %@",
+                    format: format,
                     summary.latestStreamTps,
                     ctxText,
                     outText
                 )
                 canCopy = true
             } else {
-                metrics = "等待新会话产生遥测数据"
+                metrics = L10n.tr("等待新会话产生遥测数据", en: "Waiting for session telemetry")
                 canCopy = false
             }
             return MenuBarConsoleSummary(
@@ -76,8 +77,8 @@ public struct MenuBarConsoleSummary: Equatable, Sendable {
         return MenuBarConsoleSummary(
             statusTone: tone,
             statusSubtitle: subtitle,
-            sessionTitle: "未检测到活跃窗口",
-            metricsLine: "打开或切回 Antigravity 后自动跟随显示",
+            sessionTitle: L10n.tr("未检测到活跃窗口", en: "No active window detected"),
+            metricsLine: L10n.tr("打开或切回 Antigravity 后自动跟随显示", en: "Open or focus Antigravity to start tracking"),
             canCopySummary: false
         )
     }
@@ -86,7 +87,7 @@ public struct MenuBarConsoleSummary: Equatable, Sendable {
         TelemetryCopyFormatter.resolvedDisplayModel(
             stats: snapshot.stats,
             fallbackModelLabel: snapshot.preselectedModelLabel,
-            emptyPlaceholder: "未选定模型"
+            emptyPlaceholder: L10n.tr("未选定模型", en: "No model selected")
         )
     }
 
@@ -97,18 +98,18 @@ public struct MenuBarConsoleSummary: Equatable, Sendable {
         modelName: String
     ) -> (MenuBarStatusTone, String) {
         if isManuallyHidden {
-            return (.inactive, "伴随浮窗已隐藏")
+            return (.inactive, L10n.tr("伴随浮窗已隐藏", en: "Floating widget hidden"))
         }
         guard hasHostWindow else {
-            return (.inactive, "等待 Antigravity 活跃窗口")
+            return (.inactive, L10n.tr("等待 Antigravity 活跃窗口", en: "Waiting for Antigravity window"))
         }
         switch snapshot.stats.liveActivity.state {
         case .idle:
-            return (.idle, "待机中 · \(modelName)")
+            return (.idle, L10n.tr("待机中 · \(modelName)", en: "Idle · \(modelName)"))
         case .thinking, .streaming, .tool:
-            return (.active, "运行中 · \(modelName)")
+            return (.active, L10n.tr("运行中 · \(modelName)", en: "Active · \(modelName)"))
         case .compacting:
-            return (.active, "压缩上下文中 · \(modelName)")
+            return (.active, L10n.tr("压缩上下文中 · \(modelName)", en: "Compacting · \(modelName)"))
         }
     }
 }

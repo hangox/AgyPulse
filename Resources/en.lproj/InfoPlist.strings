@@ -1,3 +1,4 @@
-/* 英文及其他非中文系统下的默认应用显示名 */
+/* 英文及其他非中文系统下的本地化应用显示名与权限说明 */
 "CFBundleDisplayName" = "AgyPulse";
 "CFBundleName" = "AgyPulse";
+"NSAccessibilityUsageDescription" = "Monitors Antigravity window position, size, and active title so the live telemetry overlay can follow the window and match the current session.";

@@ -137,24 +137,36 @@ public enum OnboardingSkipWarningEvaluator {
         case .skipWizard:
             if isAccessibilityMissing {
                 return ResolvedCopy(
-                    title: "确定要跳过权限引导吗？",
-                    subtitle: "未开启「辅助功能」时，输入框顶部状态条将无法显示；随时可在设置或菜单栏补开。",
-                    primaryActionTitle: "去开启权限",
-                    secondaryActionTitle: "仍要跳过"
+                    title: L10n.tr("确定要跳过权限引导吗？", en: "Skip permission setup?"),
+                    subtitle: L10n.tr(
+                        "未开启「辅助功能」时，输入框顶部状态条将无法显示；随时可在设置或菜单栏补开。",
+                        en: "Without Accessibility permission, the composer status bar will be hidden. "
+                            + "You can enable it anytime in Settings or the menu bar."
+                    ),
+                    primaryActionTitle: L10n.tr("去开启权限", en: "Enable Permissions"),
+                    secondaryActionTitle: L10n.tr("仍要跳过", en: "Skip Anyway")
                 )
             }
             return ResolvedCopy(
-                title: "确定要跳过反色权限吗？",
-                subtitle: "未开启「屏幕录制」时，3D 水滴将无法随代码区明暗自动反色；随时可在设置中补开。",
-                primaryActionTitle: "去开启权限",
-                secondaryActionTitle: "仍要跳过"
+                title: L10n.tr("确定要跳过反色权限吗？", en: "Skip auto-contrast permission?"),
+                subtitle: L10n.tr(
+                    "未开启「屏幕录制」时，3D 水滴将无法随代码区明暗自动反色；随时可在设置中补开。",
+                    en: "Without Screen Recording permission, the 3D droplet won't adapt contrast automatically. "
+                        + "You can enable it anytime in Settings."
+                ),
+                primaryActionTitle: L10n.tr("去开启权限", en: "Enable Permission"),
+                secondaryActionTitle: L10n.tr("仍要跳过", en: "Skip Anyway")
             )
         case .continueWithoutPermission:
             return ResolvedCopy(
-                title: "暂未开启「辅助功能」权限",
-                subtitle: "未开启该权限时，输入框顶部状态条将不会显示；你仍可先体验 3D 水滴，稍后在设置中补开。",
-                primaryActionTitle: "立即去授权…",
-                secondaryActionTitle: "暂不开启，继续"
+                title: L10n.tr("暂未开启「辅助功能」权限", en: "Accessibility Permission Not Enabled"),
+                subtitle: L10n.tr(
+                    "未开启该权限时，输入框顶部状态条将不会显示；你仍可先体验 3D 水滴，稍后在设置中补开。",
+                    en: "Without this permission, the composer status bar won't appear. "
+                        + "You can still use the 3D droplet and grant access later in Settings."
+                ),
+                primaryActionTitle: L10n.tr("立即去授权…", en: "Grant Access…"),
+                secondaryActionTitle: L10n.tr("暂不开启，继续", en: "Continue Without It")
             )
         }
     }
@@ -165,49 +177,65 @@ public enum OnboardingSkipWarningEvaluator {
     ) -> [OnboardingSkipConsequenceItem] {
         var items: [OnboardingSkipConsequenceItem] = []
         if isAccessibilityMissing {
-            items.append(
-                OnboardingSkipConsequenceItem(
-                    id: "composer-status-bar",
-                    symbolName: "rectangle.bottomthird.inset.filled",
-                    title: "输入框顶部状态条",
-                    badgeText: "暂不显示",
-                    detail: "需「辅助功能」定位 Antigravity 输入框并避让弹窗",
-                    impactLevel: .blocked
-                )
-            )
-            items.append(
-                OnboardingSkipConsequenceItem(
-                    id: "window-follow",
-                    symbolName: "macwindow.on.rectangle",
-                    title: "窗口跟随与切会话",
-                    badgeText: "降级轮询",
-                    detail: "降级为 250ms 轮询，暂不支持 0.1s 切会话同步",
-                    impactLevel: .degraded
-                )
-            )
+            items.append(contentsOf: accessibilityConsequenceItems())
         }
         if isScreenCaptureMissing {
-            items.append(
-                OnboardingSkipConsequenceItem(
-                    id: "backdrop-contrast",
-                    symbolName: "circle.lefthalf.filled",
-                    title: "水滴背景自动反色",
-                    badgeText: "手动外观",
-                    detail: "暂不按代码区明暗自动反色，可右键切换深浅外观",
-                    impactLevel: .degraded
-                )
-            )
+            items.append(screenCaptureConsequenceItem())
         }
         items.append(
             OnboardingSkipConsequenceItem(
                 id: "droplet-and-hud",
                 symbolName: "drop.fill",
-                title: "3D 水滴与展开大面板",
-                badgeText: "正常可用",
-                detail: "仍可贴边显示水滴并悬停/单击展开实时统计面板",
+                title: L10n.tr("3D 水滴与展开大面板", en: "3D Droplet & Expanded HUD"),
+                badgeText: L10n.tr("正常可用", en: "Available"),
+                detail: L10n.tr(
+                    "仍可贴边显示水滴并悬停/单击展开实时统计面板",
+                    en: "The floating droplet and expandable stats HUD remain available"
+                ),
                 impactLevel: .available
             )
         )
         return items
+    }
+
+    private static func accessibilityConsequenceItems() -> [OnboardingSkipConsequenceItem] {
+        [
+            OnboardingSkipConsequenceItem(
+                id: "composer-status-bar",
+                symbolName: "rectangle.bottomthird.inset.filled",
+                title: L10n.tr("输入框顶部状态条", en: "Composer Status Bar"),
+                badgeText: L10n.tr("暂不显示", en: "Hidden"),
+                detail: L10n.tr(
+                    "需「辅助功能」定位 Antigravity 输入框并避让弹窗",
+                    en: "Requires Accessibility to locate the Antigravity composer and avoid popups"
+                ),
+                impactLevel: .blocked
+            ),
+            OnboardingSkipConsequenceItem(
+                id: "window-follow",
+                symbolName: "macwindow.on.rectangle",
+                title: L10n.tr("窗口跟随与切会话", en: "Window Follow & Session Sync"),
+                badgeText: L10n.tr("降级轮询", en: "Polling Fallback"),
+                detail: L10n.tr(
+                    "降级为 250ms 轮询，暂不支持 0.1s 切会话同步",
+                    en: "Falls back to 250ms polling instead of 0.1s instant sync"
+                ),
+                impactLevel: .degraded
+            ),
+        ]
+    }
+
+    private static func screenCaptureConsequenceItem() -> OnboardingSkipConsequenceItem {
+        OnboardingSkipConsequenceItem(
+            id: "backdrop-contrast",
+            symbolName: "circle.lefthalf.filled",
+            title: L10n.tr("水滴背景自动反色", en: "Auto Backdrop Contrast"),
+            badgeText: L10n.tr("手动外观", en: "Manual Theme"),
+            detail: L10n.tr(
+                "暂不按代码区明暗自动反色，可右键切换深浅外观",
+                en: "Won't auto-adapt to editor brightness; switch manually via context menu"
+            ),
+            impactLevel: .degraded
+        )
     }
 }

@@ -8,42 +8,6 @@ public enum DropletContrastMode: String, Codable, Equatable, Sendable, CaseItera
     case darkBackdrop
     /// 强制亮底黑字模式
     case lightBackdrop
-
-    /// 中文显示标题
-    public var displayTitle: String {
-        switch self {
-        case .auto:
-            return "自动反色"
-        case .darkBackdrop:
-            return "强制暗底白字"
-        case .lightBackdrop:
-            return "强制亮底黑字"
-        }
-    }
-
-    /// 右键菜单摘要短标签
-    public var shortAppearanceTitle: String {
-        switch self {
-        case .auto:
-            return "自动"
-        case .lightBackdrop:
-            return "浅色"
-        case .darkBackdrop:
-            return "深色"
-        }
-    }
-
-    /// 右键外观子菜单条目中文标题
-    public var contextMenuItemTitle: String {
-        switch self {
-        case .auto:
-            return "自动跟随背景"
-        case .lightBackdrop:
-            return "浅色外观"
-        case .darkBackdrop:
-            return "深色外观"
-        }
-    }
 }
 
 /// 外圈上下文进度弧的上限分母模式
@@ -52,16 +16,6 @@ public enum ContextRingCapMode: String, Codable, Equatable, Sendable, CaseIterab
     case practical500k
     /// 按当前模型原生最大上下文窗口计算（Gemini/Orchestrator 1M，其余 200k）
     case modelWindow
-
-    /// 中文显示标题
-    public var displayTitle: String {
-        switch self {
-        case .practical500k:
-            return "实用 500k 上限"
-        case .modelWindow:
-            return "模型原生窗口"
-        }
-    }
 }
 
 /// 展开大面板液态玻璃通透程度（实时调节光学垫层与系统 .clear / .regular 材质）
@@ -74,48 +28,6 @@ public enum LiquidGlassIntensity: String, Codable, Equatable, Sendable, CaseIter
     case frosted
     /// 原生厚磨砂：使用系统原生 .regular 磨砂玻璃
     case regular
-
-    /// 中文显示标题
-    public var displayTitle: String {
-        switch self {
-        case .ultraClear:
-            return "极透水晶"
-        case .clear:
-            return "清透均衡"
-        case .frosted:
-            return "柔雾通透"
-        case .regular:
-            return "原生厚磨砂"
-        }
-    }
-
-    /// 设置页与预览卡片用的简短标签
-    public var shortTitle: String {
-        switch self {
-        case .ultraClear:
-            return "极透水晶"
-        case .clear:
-            return "清透均衡"
-        case .frosted:
-            return "柔雾通透"
-        case .regular:
-            return "厚磨砂"
-        }
-    }
-
-    /// 面向用户的档位特征说明文案
-    public var detailDescription: String {
-        switch self {
-        case .ultraClear:
-            return "极低光学遮蔽，最大程度透出底层代码与壁纸纹理"
-        case .clear:
-            return "兼具透明折射与轻量文字衬影，日常阅读最均衡的默认档位"
-        case .frosted:
-            return "保留边缘液态玻璃光泽，同时加厚内部柔雾以提升复杂背景可读性"
-        case .regular:
-            return "接近系统原生磨砂质感，在复杂彩色背景下抗干扰能力最强"
-        }
-    }
 }
 
 /// 水滴外环向球体内部的光学扩散模式
@@ -126,18 +38,6 @@ public enum RingGlowStyle: String, Codable, Equatable, Sendable, CaseIterable {
     case soft
     /// 浓郁光晕：强化内壁边缘色彩泛光，余光一目了然
     case vivid
-
-    /// 中文显示标题
-    public var displayTitle: String {
-        switch self {
-        case .none:
-            return "纯线条"
-        case .soft:
-            return "柔和扩散"
-        case .vivid:
-            return "浓郁光晕"
-        }
-    }
 }
 
 /// 切换会话时 3D 水滴悬浮球的微动效方案（默认折射掠光）
@@ -150,34 +50,6 @@ public enum SessionSwitchAnimationStyle: String, Codable, Equatable, Sendable, C
     case liquidRipple
     /// 默认方案 B：球内 45° 斜向清澈高光掠过
     case refractSweep
-
-    /// 设置页菜单展示标题
-    public var displayTitle: String {
-        switch self {
-        case .none:
-            return "关闭（静默切换）"
-        case .dialSnap:
-            return "精密拨盘"
-        case .liquidRipple:
-            return "液滴涟漪"
-        case .refractSweep:
-            return "折射掠光"
-        }
-    }
-
-    /// 紧凑短标题
-    public var shortTitle: String {
-        switch self {
-        case .none:
-            return "关闭"
-        case .dialSnap:
-            return "精密拨盘"
-        case .liquidRipple:
-            return "液滴涟漪"
-        case .refractSweep:
-            return "折射掠光"
-        }
-    }
 }
 
 /// 3D 水滴与液态玻璃视觉偏好设置（持久化存储于 UserDefaults）
@@ -220,6 +92,10 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public var showTaskHintPill: Bool
     /// 是否在 Antigravity 输入框正上方显示动态统计状态条
     public var showComposerStatusBar: Bool
+    /// 是否将配额剩余百分比精确显示到 1 位小数（关闭后显示整数）
+    public var showQuotaDecimals: Bool
+    /// 应用界面语言（默认跟随系统，支持简体中文与英文即时切换）
+    public var appLanguage: AppLanguage
     /// 输入框顶部状态条运行态动画样式（默认原版 1.5pt 纯底线）
     public var statusBarMotionStyle: ComposerStatusBarMotionStyle
     /// 切换会话时水滴播放的微动效样式
@@ -246,6 +122,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         ringGlowStyle: .soft,
         showTaskHintPill: true,
         showComposerStatusBar: true,
+        showQuotaDecimals: true,
+        appLanguage: .system,
         statusBarMotionStyle: .defaultStyle,
         sessionSwitchAnimationStyle: .refractSweep,
         inactivePanelOpacity: defaultInactivePanelOpacity,
@@ -265,6 +143,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         ringGlowStyle: RingGlowStyle = .soft,
         showTaskHintPill: Bool = true,
         showComposerStatusBar: Bool = true,
+        showQuotaDecimals: Bool = true,
+        appLanguage: AppLanguage = .system,
         statusBarMotionStyle: ComposerStatusBarMotionStyle = .defaultStyle,
         sessionSwitchAnimationStyle: SessionSwitchAnimationStyle = .refractSweep,
         inactivePanelOpacity: Double = DropletDisplayPreferences.defaultInactivePanelOpacity,
@@ -282,6 +162,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.ringGlowStyle = ringGlowStyle
         self.showTaskHintPill = showTaskHintPill
         self.showComposerStatusBar = showComposerStatusBar
+        self.showQuotaDecimals = showQuotaDecimals
+        self.appLanguage = appLanguage
         self.statusBarMotionStyle = statusBarMotionStyle
         self.sessionSwitchAnimationStyle = sessionSwitchAnimationStyle
         self.inactivePanelOpacity = Self.clampInactivePanelOpacity(inactivePanelOpacity)
@@ -303,6 +185,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         let glowStyle = try container.decodeIfPresent(RingGlowStyle.self, forKey: .ringGlowStyle)
         let showHint = try container.decodeIfPresent(Bool.self, forKey: .showTaskHintPill)
         let showComposerBar = try container.decodeIfPresent(Bool.self, forKey: .showComposerStatusBar)
+        let showDecimals = try container.decodeIfPresent(Bool.self, forKey: .showQuotaDecimals)
+        let savedLanguage = try container.decodeIfPresent(AppLanguage.self, forKey: .appLanguage)
         let statusMotion = try container.decodeIfPresent(
             ComposerStatusBarMotionStyle.self,
             forKey: .statusBarMotionStyle
@@ -326,6 +210,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.ringGlowStyle = glowStyle ?? .soft
         self.showTaskHintPill = showHint ?? true
         self.showComposerStatusBar = showComposerBar ?? true
+        self.showQuotaDecimals = showDecimals ?? true
+        self.appLanguage = savedLanguage ?? .system
         self.statusBarMotionStyle = statusMotion ?? .defaultStyle
         self.sessionSwitchAnimationStyle = switchAnim ?? .refractSweep
         self.inactivePanelOpacity = Self.clampInactivePanelOpacity(leaveOpacity ?? Self.defaultInactivePanelOpacity)

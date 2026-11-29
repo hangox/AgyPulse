@@ -93,7 +93,7 @@ private extension StepRowParser {
             return LiveActivity(
                 state: .compacting,
                 stepIdx: row.idx,
-                title: "正在压缩上下文摘要 (Step #\(row.idx))",
+                title: L10n.tr("正在压缩上下文摘要 (Step #\(row.idx))", en: "Compacting context summary (Step #\(row.idx))"),
                 detail: "",
                 elapsedSec: elapsedSec
             )
@@ -105,8 +105,8 @@ private extension StepRowParser {
                 state: isStreaming ? .streaming : .thinking,
                 stepIdx: row.idx,
                 title: isStreaming
-                    ? "正在流式输出内容 (Step #\(row.idx))"
-                    : "正在深度思考 / Prefill (Step #\(row.idx))",
+                    ? L10n.tr("正在流式输出内容 (Step #\(row.idx))", en: "Streaming response (Step #\(row.idx))")
+                    : L10n.tr("正在深度思考 / Prefill (Step #\(row.idx))", en: "Thinking / Prefill (Step #\(row.idx))"),
                 detail: "",
                 elapsedSec: elapsedSec
             )
@@ -125,13 +125,14 @@ private extension StepRowParser {
                 toolName: toolMap.getString(2),
                 rawArgs: toolMap.getString(3)
             )
-            let targetText = (action.kind == .cmd && action.text == "执行终端命令" && !action.detail.isEmpty)
+            let isDefaultCmd = action.text == "执行终端命令" || action.text == "Run command"
+            let targetText = (action.kind == .cmd && isDefaultCmd && !action.detail.isEmpty)
                 ? action.detail
                 : action.text
             return LiveActivity(
                 state: .tool,
                 stepIdx: rowIdx,
-                title: "正在执行 [\(action.badge)]: \(action.text)",
+                title: L10n.tr("正在执行 [\(action.badge)]: \(action.text)", en: "Running [\(action.badge)]: \(action.text)"),
                 detail: action.detail,
                 elapsedSec: elapsedSec,
                 actionKind: action.kind,
@@ -141,7 +142,7 @@ private extension StepRowParser {
         return LiveActivity(
             state: .tool,
             stepIdx: rowIdx,
-            title: "正在执行工具调用 (Step #\(rowIdx))",
+            title: L10n.tr("正在执行工具调用 (Step #\(rowIdx))", en: "Running tool call (Step #\(rowIdx))"),
             detail: "",
             elapsedSec: elapsedSec
         )
@@ -163,7 +164,7 @@ private extension StepRowParser {
                 return LiveActivity(
                     state: .compacting,
                     stepIdx: lastRow.idx,
-                    title: "正在压缩上下文摘要 (/compact)",
+                    title: L10n.tr("正在压缩上下文摘要 (/compact)", en: "Compacting context summary (/compact)"),
                     detail: "",
                     elapsedSec: ProtobufWireDecoder.roundTo1(max(0, age))
                 )
@@ -190,7 +191,7 @@ private extension StepRowParser {
                 return LiveActivity(
                     state: .compacting,
                     stepIdx: lastRow.idx,
-                    title: "上下文已达上限，正在自动压缩摘要...",
+                    title: L10n.tr("上下文已达上限，正在自动压缩摘要...", en: "Context limit reached, auto-compacting..."),
                     detail: "",
                     elapsedSec: ProtobufWireDecoder.roundTo1(max(0, age))
                 )
@@ -222,7 +223,7 @@ private extension StepRowParser {
             return LiveActivity(
                 state: .idle,
                 stepIdx: lastRow.idx,
-                title: "空闲 · 上下文压缩已完成",
+                title: L10n.tr("空闲 · 上下文压缩已完成", en: "Idle · Context compacted"),
                 detail: "",
                 elapsedSec: 0
             )
@@ -236,7 +237,7 @@ private extension StepRowParser {
             return LiveActivity(
                 state: .thinking,
                 stepIdx: lastRow.idx,
-                title: "上下文压缩完成，模型正在继续处理...",
+                title: L10n.tr("上下文压缩完成，模型正在继续处理...", en: "Context compacted, model continuing..."),
                 detail: "",
                 elapsedSec: ProtobufWireDecoder.roundTo1(max(0, age))
             )
@@ -254,7 +255,7 @@ private extension StepRowParser {
             return NextTurnTransitionSpec(
                 referenceSec: ProtobufWireDecoder.parseTimestamp(from: lastMeta.getData(1)),
                 normalThinkingWindowSec: 90.0,
-                thinkingTitle: "已收到你的消息，正在思考与规划..."
+                thinkingTitle: L10n.tr("已收到你的消息，正在思考与规划...", en: "Message received, thinking & planning...")
             )
         }
         if lastRow.stepType == 132 && (lastRow.status == 3 || lastRow.status == 7) {
@@ -265,14 +266,14 @@ private extension StepRowParser {
             return NextTurnTransitionSpec(
                 referenceSec: refSec,
                 normalThinkingWindowSec: 60.0,
-                thinkingTitle: "工具执行完成，模型正在处理返回结果..."
+                thinkingTitle: L10n.tr("工具执行完成，模型正在处理返回结果...", en: "Tool finished, processing output...")
             )
         }
         if lastRow.stepType == 101 && lastRow.status == 3 {
             return NextTurnTransitionSpec(
                 referenceSec: ProtobufWireDecoder.parseTimestamp(from: lastMeta.getData(1)),
                 normalThinkingWindowSec: 30.0,
-                thinkingTitle: "检查点已确认，模型正在继续处理..."
+                thinkingTitle: L10n.tr("检查点已确认，模型正在继续处理...", en: "Checkpoint confirmed, continuing...")
             )
         }
         return nil
@@ -312,7 +313,7 @@ private extension StepRowParser {
         LiveActivity(
             state: .idle,
             stepIdx: stepIdx,
-            title: "空闲 · 当前轮次已完成",
+            title: L10n.tr("空闲 · 当前轮次已完成", en: "Idle · Turn complete"),
             detail: "",
             elapsedSec: 0
         )

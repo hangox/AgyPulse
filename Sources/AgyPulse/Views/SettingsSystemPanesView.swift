@@ -35,6 +35,7 @@ struct SettingsGeneralPaneView: View {
 
     var body: some View {
         Form {
+            languageSection
             windowFollowSection
             launchAtLoginSection
             softwareUpdateSection
@@ -51,16 +52,41 @@ struct SettingsGeneralPaneView: View {
 }
 
 private extension SettingsGeneralPaneView {
+    var languageSection: some View {
+        Section {
+            Picker(L10n.tr("显示语言", en: "Display Language"), selection: appLanguageBinding) {
+                ForEach(AppLanguage.allCases) { language in
+                    Text(language.displayTitle).tag(language)
+                }
+            }
+            .pickerStyle(.menu)
+        } header: {
+            Text(L10n.tr("界面语言", en: "Language"))
+        } footer: {
+            Text(
+                L10n.tr(
+                    "默认跟随 macOS 系统语言，切换后立即生效无需重启。",
+                    en: "Follows macOS system language by default. Changes apply immediately without restarting."
+                )
+            )
+        }
+    }
+
     var windowFollowSection: some View {
-        Section("窗口跟随") {
+        Section(L10n.tr("窗口跟随", en: "Window Tracking")) {
             LabeledContent {
-                Button("重置位置") {
+                Button(L10n.tr("重置位置", en: "Reset Position")) {
                     viewModel.resetAnchorToDefault()
                 }
                 .controlSize(.small)
             } label: {
-                Text("停靠位置")
-                Text("当前停靠在\(viewModel.anchorPosition.corner.displayTitle)")
+                Text(L10n.tr("停靠位置", en: "Dock Corner"))
+                Text(
+                    L10n.tr(
+                        "当前停靠在\(viewModel.anchorPosition.corner.displayTitle)",
+                        en: "Currently docked at \(viewModel.anchorPosition.corner.displayTitle)"
+                    )
+                )
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -69,24 +95,29 @@ private extension SettingsGeneralPaneView {
 
     var launchAtLoginSection: some View {
         Section {
-            Toggle("开机自动启动 AgyPulse", isOn: launchAtLoginBinding)
+            Toggle(L10n.tr("开机自动启动 AgyPulse", en: "Launch AgyPulse at Login"), isOn: launchAtLoginBinding)
                 .disabled(!launchAtLoginManager.isRunningInsideAppBundle)
 
             if launchAtLoginManager.state == .requiresApproval {
                 LabeledContent {
-                    Button("打开登录项设置…") {
+                    Button(L10n.tr("打开登录项设置…", en: "Open Login Items…")) {
                         launchAtLoginManager.openLoginItemsSettings()
                     }
                     .controlSize(.small)
                 } label: {
-                    Text("系统登录项批准")
-                    Text("请在系统设置中允许 AgyPulse 在后台运行")
+                    Text(L10n.tr("系统登录项批准", en: "Login Item Approval"))
+                    Text(
+                        L10n.tr(
+                            "请在系统设置中允许 AgyPulse 在后台运行",
+                            en: "Allow AgyPulse to run in background in System Settings"
+                        )
+                    )
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
         } header: {
-            Text("启动项")
+            Text(L10n.tr("启动项", en: "Startup"))
         } footer: {
             if let notice = launchAtLoginManager.lastNoticeMessage, !notice.isEmpty {
                 Text(notice)
@@ -99,17 +130,22 @@ private extension SettingsGeneralPaneView {
             LabeledContent {
                 updateActionControl
             } label: {
-                Text("当前版本 \(AgyPulseCoreInfo.currentVersion.fullDisplayText)")
+                Text(
+                    L10n.tr(
+                        "当前版本 \(AgyPulseCoreInfo.currentVersion.fullDisplayText)",
+                        en: "Version \(AgyPulseCoreInfo.currentVersion.fullDisplayText)"
+                    )
+                )
                     .monospacedDigit()
                 Text(updateStatusSubtitle)
                     .font(.caption)
                     .foregroundStyle(updateManager.status.hasPendingUpdate ? SemanticTokens.accent : .secondary)
             }
 
-            Toggle("自动检查更新", isOn: autoCheckUpdatesBinding)
+            Toggle(L10n.tr("自动检查更新", en: "Automatically Check for Updates"), isOn: autoCheckUpdatesBinding)
                 .disabled(!updateManager.isUpdateSupported)
 
-            Picker("检查频率", selection: checkFrequencyBinding) {
+            Picker(L10n.tr("检查频率", en: "Check Frequency"), selection: checkFrequencyBinding) {
                 ForEach(AppUpdateCheckFrequency.allCases) { frequency in
                     Text(frequency.displayTitle).tag(frequency)
                 }
@@ -117,10 +153,10 @@ private extension SettingsGeneralPaneView {
             .pickerStyle(.menu)
             .disabled(!updateManager.isUpdateSupported || !updateManager.automaticallyChecksForUpdates)
 
-            Toggle("后台自动下载更新", isOn: autoDownloadUpdatesBinding)
+            Toggle(L10n.tr("后台自动下载更新", en: "Automatically Download Updates"), isOn: autoDownloadUpdatesBinding)
                 .disabled(!updateManager.isUpdateSupported || !updateManager.automaticallyChecksForUpdates)
         } header: {
-            Text("软件更新")
+            Text(L10n.tr("软件更新", en: "Software Update"))
         } footer: {
             Text(softwareUpdateFooterText)
         }
@@ -132,18 +168,29 @@ private extension SettingsGeneralPaneView {
             HStack(spacing: 6) {
                 ProgressView()
                     .controlSize(.small)
-                Text(updateManager.status == .checking ? "检查中…" : "下载中…")
+                Text(
+                    updateManager.status == .checking
+                        ? L10n.tr("检查中…", en: "Checking…")
+                        : L10n.tr("下载中…", en: "Downloading…")
+                )
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         } else if let pending = updateManager.status.availableUpdate {
-            Button(updateManager.status.bannerActionTitle == "重启更新" ? "重启更新…" : "更新至 \(pending.displayVersion)…") {
+            let isReadyToInstall: Bool = {
+                if case .readyToInstall = updateManager.status { return true }
+                return false
+            }()
+            let buttonTitle = isReadyToInstall
+                ? L10n.tr("重启更新…", en: "Restart to Update…")
+                : L10n.tr("更新至 \(pending.displayVersion)…", en: "Update to \(pending.displayVersion)…")
+            Button(buttonTitle) {
                 updateManager.checkForUpdatesManually()
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
         } else {
-            Button("检查更新…") {
+            Button(L10n.tr("检查更新…", en: "Check for Updates…")) {
                 updateManager.checkForUpdatesManually()
             }
             .controlSize(.small)
@@ -151,91 +198,42 @@ private extension SettingsGeneralPaneView {
         }
     }
 
-    var updateStatusSubtitle: String {
-        switch updateManager.status {
-        case .idle:
-            return AppUpdatePolicyEvaluator.formatLastCheckedDescription(lastCheckedAt: updateManager.lastCheckedAt)
-        case .unavailableInDevMode(let reason):
-            return reason
-        case .checking:
-            return "正在连接正式版更新源…"
-        case .upToDate(let checkedAt):
-            return "已是最新版本 · \(AppUpdatePolicyEvaluator.formatLastCheckedDescription(lastCheckedAt: checkedAt))"
-        case .updateAvailable(let info):
-            return "发现新版本 \(info.displayVersion)，点击右侧按钮查看更新说明并安装"
-        case .downloading(let info):
-            return "正在后台下载 \(info.displayVersion) 更新包…"
-        case .readyToInstall(let info):
-            return "\(info.displayVersion) 已下载完成，重启应用即可完成替换"
-        case .failed(let message):
-            return message
-        }
-    }
-
-    var softwareUpdateFooterText: String {
-        if !updateManager.isUpdateSupported {
-            return "使用 bun scripts/build-app.ts 打包并从 AgyPulse.app 启动后可启用自动更新。"
-        }
-        if updateManager.automaticallyChecksForUpdates && updateManager.checkFrequency.checksOnEveryLaunch {
-            return "每次启动后自动检查正式版更新（持续运行期间每天兜底检查一次），下载包经 EdDSA 与 Apple 公证双重校验后安全替换。"
-        }
-        return "仅接收正式版（Stable）更新，下载包经 EdDSA 与 Apple 公证双重校验后安全替换。"
-    }
-
     var restoreDefaultsSection: some View {
         Section {
             LabeledContent {
-                Button("重新打开…") {
+                Button(L10n.tr("重新打开…", en: "Reopen…")) {
                     AppCoordinator.shared.openOnboarding()
                 }
                 .controlSize(.small)
             } label: {
-                Text("首次使用引导")
-                Text("重新检查系统权限并配置默认停靠与液态玻璃形态")
+                Text(L10n.tr("首次使用引导", en: "Setup Guide"))
+                Text(
+                    L10n.tr(
+                        "重新检查系统权限并配置默认停靠与液态玻璃形态",
+                        en: "Re-check permissions and configure default dock corner and glass style"
+                    )
+                )
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             LabeledContent {
-                Button("恢复默认") {
+                Button(L10n.tr("恢复默认", en: "Reset")) {
                     viewModel.resetDropletPreferencesToDefault()
                 }
                 .controlSize(.small)
             } label: {
-                Text("恢复默认外观设置")
-                Text("将水滴、外环、玻璃质感、透明度与缩放比例还原为默认")
+                Text(L10n.tr("恢复默认外观设置", en: "Reset Appearance"))
+                Text(
+                    L10n.tr(
+                        "将水滴、外环、玻璃质感、透明度与缩放比例还原为默认",
+                        en: "Restore droplet, ring, Liquid Glass, opacity, and scale to defaults"
+                    )
+                )
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
-    }
-
-    var launchAtLoginBinding: Binding<Bool> {
-        Binding(
-            get: { launchAtLoginManager.isEnabled },
-            set: { launchAtLoginManager.setLaunchAtLogin(enabled: $0) }
-        )
-    }
-
-    var autoCheckUpdatesBinding: Binding<Bool> {
-        Binding(
-            get: { updateManager.automaticallyChecksForUpdates },
-            set: { updateManager.setAutomaticallyChecksForUpdates($0) }
-        )
-    }
-
-    var checkFrequencyBinding: Binding<AppUpdateCheckFrequency> {
-        Binding(
-            get: { updateManager.checkFrequency },
-            set: { updateManager.setCheckFrequency($0) }
-        )
-    }
-
-    var autoDownloadUpdatesBinding: Binding<Bool> {
-        Binding(
-            get: { updateManager.automaticallyDownloadsUpdates },
-            set: { updateManager.setAutomaticallyDownloadsUpdates($0) }
-        )
     }
 }
 
@@ -250,50 +248,65 @@ struct SettingsPermissionsPaneView: View {
             Section {
                 LabeledContent {
                     if permissionManager.isScreenCaptureTrusted {
-                        SettingsStatusBadgeView(title: "已授权", isGranted: true)
+                        SettingsStatusBadgeView(title: L10n.tr("已授权", en: "Granted"), isGranted: true)
                     } else {
-                        Button("前往授权…") {
+                        Button(L10n.tr("前往授权…", en: "Grant…")) {
                             AppCoordinator.shared.openPermissionGuide(for: .screenCapture)
                         }
                         .controlSize(.small)
                     }
                 } label: {
-                    Text("水滴背景自动反色")
-                    Text("根据悬浮球下方画面明暗自动调整对比度")
+                    Text(L10n.tr("水滴背景自动反色", en: "Auto Adaptive Droplet Contrast"))
+                    Text(
+                        L10n.tr(
+                            "根据悬浮球下方画面明暗自动调整对比度",
+                            en: "Adapts contrast based on background brightness beneath the droplet"
+                        )
+                    )
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
                 LabeledContent {
                     if permissionManager.isAccessibilityTrusted {
-                        SettingsStatusBadgeView(title: "已授权", isGranted: true)
+                        SettingsStatusBadgeView(title: L10n.tr("已授权", en: "Granted"), isGranted: true)
                     } else {
-                        Button("前往授权…") {
+                        Button(L10n.tr("前往授权…", en: "Grant…")) {
                             AppCoordinator.shared.openPermissionGuide(for: .accessibility)
                         }
                         .controlSize(.small)
                     }
                 } label: {
-                    Text("窗口跟随与会话同步")
-                    Text("精准跟随窗口位置、0.1s 切会话同步，并启用输入框顶部状态条")
+                    Text(L10n.tr("窗口跟随与会话同步", en: "Window Tracking & Session Sync"))
+                    Text(
+                        L10n.tr(
+                            "精准跟随窗口位置、0.1s 切会话同步，并启用输入框顶部状态条",
+                            en: "Tracks windows accurately, syncs sessions in 0.1s, and enables the composer status bar"
+                        )
+                    )
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             } header: {
-                Text("系统权限")
+                Text(L10n.tr("系统权限", en: "System Permissions"))
             } footer: {
-                Text("所有权限仅用于本机窗口跟随与界面显示，不上传任何数据。")
+                Text(
+                    L10n.tr(
+                        "所有权限仅用于本机窗口跟随与界面显示，不上传任何数据。",
+                        en: "All permissions are used strictly for local tracking and UI; no data is uploaded."
+                    )
+                )
             }
 
-            Section("本地数据") {
+            Section(L10n.tr("本地数据", en: "Local Data")) {
                 LabeledContent {
-                    Button("在访达中打开") {
+                    Button(L10n.tr("在访达中打开", en: "Open in Finder")) {
                         viewModel.openAntigravityDataDirectory()
                     }
                     .controlSize(.small)
                 } label: {
-                    Text("Antigravity 会话目录")
-                    Text("以只读方式读取本地会话记录")
+                    Text(L10n.tr("Antigravity 会话目录", en: "Antigravity Session Folder"))
+                    Text(L10n.tr("以只读方式读取本地会话记录", en: "Reads local session history in read-only mode"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

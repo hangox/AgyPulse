@@ -36,7 +36,11 @@ public enum DropletTaskHintEvaluator {
             guard startingActionIndex == 0 else { return [] }
             let preview = step.thinkingPreview.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !preview.isEmpty else { return [] }
-            let text = formatHintText(rawTarget: preview, kind: .think, emptyFallback: "思考与规划")
+            let text = formatHintText(
+                rawTarget: preview,
+                kind: .think,
+                emptyFallback: L10n.tr("思考与规划", en: "Thinking & Planning")
+            )
             return [
                 DropletTaskHint(
                     symbolName: DropletTaskHint.symbolName(for: .think),
@@ -79,9 +83,15 @@ public enum DropletTaskHintEvaluator {
         if !shortModel.isEmpty, shortModel != "-", shortModel != "Unknown" {
             parts.append(shortModel)
         }
-        parts.append("输出 \(step.outputTokens)")
-        parts.append("上下文 \(TelemetryCopyFormatter.formatCompactTokens(step.contextTokens))")
-        parts.append(String(format: "耗时 %.1fs", step.totalSec))
+        parts.append(L10n.tr("输出 \(step.outputTokens)", en: "Out \(step.outputTokens)"))
+        let ctxTokens = TelemetryCopyFormatter.formatCompactTokens(step.contextTokens)
+        parts.append(L10n.tr("上下文 \(ctxTokens)", en: "Ctx \(ctxTokens)"))
+        parts.append(
+            L10n.tr(
+                String(format: "耗时 %.1fs", step.totalSec),
+                en: String(format: "%.1fs", step.totalSec)
+            )
+        )
         return parts.joined(separator: " · ")
     }
 
@@ -100,22 +110,6 @@ public enum DropletTaskHintEvaluator {
 // MARK: - 工具微图标、目标清洗、时间轴对齐格式化与视觉宽度截断
 
 private extension DropletTaskHintEvaluator {
-    static let badgeKindMap: [(badge: String, kind: ToolActionKind)] = [
-        ("终端", .cmd),
-        ("后台任务", .cmd),
-        ("读取", .read),
-        ("编辑", .edit),
-        ("写入", .write),
-        ("网页搜索", .web),
-        ("插件市场", .plugin),
-        ("子代理", .agent),
-        ("消息", .agent),
-        ("MCP", .mcp),
-        ("提问", .reply),
-        ("回复", .reply),
-        ("思考", .think),
-    ]
-
     struct StepHintContext {
         let stepIdx: Int
         let stepLabel: String
@@ -155,19 +149,14 @@ private extension DropletTaskHintEvaluator {
         let isThinking = activity.state == .thinking
         let kind: ToolActionKind = (isCompact || isThinking) ? .think : .reply
         let rawDetail = cleanTargetLine(activity.detail, kind: kind)
-        let fallback = isCompact
-            ? "正在压缩历史上下文并生成摘要…"
-            : (isThinking ? "模型深度思考与规划中…" : "模型正在流式生成回复…")
+        let fallback = liveWorkFallback(isCompact: isCompact, isThinking: isThinking)
         let text = rawDetail.isEmpty ? fallback : truncateByVisualUnits(rawDetail, limit: maxVisualUnits)
         let stepNum = activity.stepIdx.flatMap { $0 > 0 ? $0 : nil }
-        let verb = isCompact ? "压缩" : (isThinking ? "思考" : "生成")
-        let trailing = activity.elapsedSec > 0
-            ? String(format: "%@ %.1fs", verb, activity.elapsedSec)
-            : (isCompact ? "压缩中" : "\(verb)中")
-        let meta = isCompact
-            ? (stepNum.map { "步骤 #\($0) · 上下文瘦身中" } ?? "正在压缩上下文摘要…")
-            : (stepNum.map { isThinking ? "步骤 #\($0) · 实时推理中" : "步骤 #\($0) · 实时流式输出中" }
-                ?? (isThinking ? "正在生成思路链…" : "正在实时流式输出…"))
+        let trailing = liveWorkTrailing(activity: activity, isCompact: isCompact, isThinking: isThinking)
+        let meta = liveWorkMeta(stepNum: stepNum, isCompact: isCompact, isThinking: isThinking)
+        let badge = isCompact
+            ? L10n.tr("压缩", en: "Cmp")
+            : (isThinking ? L10n.tr("思考", en: "Think") : L10n.tr("输出", en: "Reply"))
         let symbol = isCompact ? "arrow.down.right.and.arrow.up.left" : DropletTaskHint.symbolName(for: kind)
         let keyKind = isCompact ? "compacting" : (isThinking ? "thinking" : "streaming")
 
@@ -175,7 +164,7 @@ private extension DropletTaskHintEvaluator {
             symbolName: symbol,
             stepLabel: stepNum.map { "#\($0)" },
             actionKind: kind,
-            badge: isCompact ? "压缩" : (isThinking ? "思考" : "输出"),
+            badge: badge,
             text: text,
             countBadge: nil,
             trailingMetric: trailing,
@@ -185,6 +174,48 @@ private extension DropletTaskHintEvaluator {
             metaLine: meta,
             semanticKey: "live:\(keyKind):\(activity.stepIdx ?? -1)"
         )
+    }
+
+    static func liveWorkFallback(isCompact: Bool, isThinking: Bool) -> String {
+        if isCompact {
+            return L10n.tr("正在压缩历史上下文并生成摘要…", en: "Compacting history & summarizing…")
+        }
+        if isThinking {
+            return L10n.tr("模型深度思考与规划中…", en: "Deep thinking & planning…")
+        }
+        return L10n.tr("模型正在流式生成回复…", en: "Streaming response…")
+    }
+
+    static func liveWorkTrailing(activity: LiveActivity, isCompact: Bool, isThinking: Bool) -> String {
+        if activity.elapsedSec > 0 {
+            let verb = isCompact
+                ? L10n.tr("压缩", en: "Compact")
+                : (isThinking ? L10n.tr("思考", en: "Think") : L10n.tr("生成", en: "Stream"))
+            return String(format: "%@ %.1fs", verb, activity.elapsedSec)
+        }
+        if isCompact {
+            return L10n.tr("压缩中", en: "Compacting")
+        }
+        if isThinking {
+            return L10n.tr("思考中", en: "Thinking")
+        }
+        return L10n.tr("生成中", en: "Streaming")
+    }
+
+    static func liveWorkMeta(stepNum: Int?, isCompact: Bool, isThinking: Bool) -> String {
+        if isCompact {
+            return stepNum.map {
+                L10n.tr("步骤 #\($0) · 上下文瘦身中", en: "Step #\($0) · Compacting context")
+            } ?? L10n.tr("正在压缩上下文摘要…", en: "Compacting context summary…")
+        }
+        if isThinking {
+            return stepNum.map {
+                L10n.tr("步骤 #\($0) · 实时推理中", en: "Step #\($0) · Reasoning live")
+            } ?? L10n.tr("正在生成思路链…", en: "Generating thought chain…")
+        }
+        return stepNum.map {
+            L10n.tr("步骤 #\($0) · 实时流式输出中", en: "Step #\($0) · Streaming live")
+        } ?? L10n.tr("正在实时流式输出…", en: "Streaming output live…")
     }
 
     static func evaluateToolHint(from activity: LiveActivity) -> DropletTaskHint {
@@ -198,7 +229,12 @@ private extension DropletTaskHintEvaluator {
         )
         let stepLabel = activity.stepIdx.flatMap { $0 > 0 ? "#\($0)" : nil }
         let badge = extractBadgeFromTitle(activity.title) ?? DropletTaskHint.defaultBadge(for: effectiveKind)
-        let trailingMetric = activity.elapsedSec > 0 ? String(format: "运行 %.1fs", activity.elapsedSec) : "运行中"
+        let trailingMetric = activity.elapsedSec > 0
+            ? L10n.tr(
+                String(format: "运行 %.1fs", activity.elapsedSec),
+                en: String(format: "Running %.1fs", activity.elapsedSec)
+            )
+            : L10n.tr("运行中", en: "Running")
         let metaLine = buildRunningToolMetaLine(detail: activity.detail, kind: resolvedKind, primaryText: finalText)
         let stepKey = activity.stepIdx.map(String.init) ?? "none"
         let kindKey = resolvedKind?.rawValue ?? "tool"
@@ -220,173 +256,12 @@ private extension DropletTaskHintEvaluator {
     }
 
     static func buildRunningToolMetaLine(detail: String, kind: ToolActionKind?, primaryText: String) -> String {
+        let fallback = L10n.tr("正在执行工具…", en: "Executing tool…")
         let cleaned = cleanTargetLine(detail, kind: kind)
         guard !cleaned.isEmpty, cleaned != primaryText else {
-            return "正在执行工具…"
+            return fallback
         }
         let truncated = truncateByVisualUnits(cleaned, limit: maxMetaVisualUnits)
-        return truncated.isEmpty ? "正在执行工具…" : truncated
-    }
-
-    static func formatHintText(
-        rawTarget: String,
-        kind: ToolActionKind?,
-        emptyFallback: String
-    ) -> String {
-        let strippedLineSuffix = kind == .read ? stripReadLineRangeSuffix(rawTarget) : rawTarget
-        let normalizedPath = simplifyPathIfNeeded(strippedLineSuffix, kind: kind)
-        let cleaned = cleanTargetLine(normalizedPath, kind: kind)
-        guard !cleaned.isEmpty else {
-            return emptyFallback
-        }
-        let truncated = truncateByVisualUnits(cleaned, limit: maxVisualUnits)
-        return truncated.isEmpty ? emptyFallback : truncated
-    }
-
-    static func resolveRawTarget(from action: ToolAction) -> String {
-        if action.kind == .cmd, action.text == "执行终端命令", !action.detail.isEmpty {
-            return action.detail
-        }
-        if !action.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return action.text
-        }
-        return action.detail
-    }
-
-    static func fallbackText(for kind: ToolActionKind?) -> String {
-        switch kind {
-        case .cmd:
-            return "执行命令…"
-        case .think:
-            return "思考中…"
-        case .reply:
-            return "已回复"
-        default:
-            return "执行工具…"
-        }
-    }
-
-    static func cleanTargetLine(_ input: String, kind: ToolActionKind?) -> String {
-        switch kind {
-        case .web, .reply, .think:
-            return ToolActionFormatter.cleanOneLine(input, maxLen: 120)
-        default:
-            // 保留文件名、终端命令与 MCP 工具名中的下划线、符号（仅折叠连续空白与换行）
-            return input
-                .components(separatedBy: .whitespacesAndNewlines)
-                .filter { !$0.isEmpty }
-                .joined(separator: " ")
-        }
-    }
-
-    static func inferKindFromTitle(_ title: String) -> ToolActionKind? {
-        for pair in badgeKindMap where title.contains("[\(pair.badge)]") {
-            return pair.kind
-        }
-        return nil
-    }
-
-    static func extractBadgeFromTitle(_ title: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: #"^正在执行 \[([^\]]+)\]:"#),
-              let match = regex.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)),
-              let range = Range(match.range(at: 1), in: title) else {
-            return nil
-        }
-        let badge = String(title[range]).trimmingCharacters(in: .whitespacesAndNewlines)
-        return badge.isEmpty ? nil : badge
-    }
-
-    static func resolveRawTarget(from activity: LiveActivity) -> String {
-        if let explicit = activity.actionTarget?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !explicit.isEmpty {
-            return explicit
-        }
-        let fromTitle = stripExecutingPrefix(from: activity.title)
-        if !fromTitle.isEmpty {
-            return fromTitle
-        }
-        return activity.detail.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    static func stripExecutingPrefix(from title: String) -> String {
-        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.hasPrefix("正在执行工具调用") else {
-            return ""
-        }
-        if let range = trimmed.range(of: #"^正在执行 \[[^\]]+\]:\s*"#, options: .regularExpression) {
-            return String(trimmed[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return trimmed
-    }
-
-    static func stripReadLineRangeSuffix(_ input: String) -> String {
-        input.replacingOccurrences(
-            of: #"\s*\(L\d+-(?:\d+|end)\)$"#,
-            with: "",
-            options: .regularExpression
-        )
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    static func simplifyPathIfNeeded(_ input: String, kind: ToolActionKind?) -> String {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.contains("/"),
-              kind != .mcp,
-              !trimmed.hasPrefix(" ") else {
-            return trimmed
-        }
-
-        let isLikelyPath = kind == .read
-            || kind == .edit
-            || kind == .write
-            || trimmed.hasPrefix("/")
-            || trimmed.hasPrefix("~/")
-            || trimmed.hasPrefix("./")
-            || !trimmed.contains(" ")
-
-        guard isLikelyPath else {
-            return trimmed
-        }
-
-        let cleanTrailing = trimmed.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
-        guard let slashIndex = cleanTrailing.lastIndex(of: "/") else {
-            return trimmed
-        }
-        let basename = String(cleanTrailing[cleanTrailing.index(after: slashIndex)...])
-        return basename.isEmpty ? trimmed : basename
-    }
-
-    static func truncateByVisualUnits(_ text: String, limit: Double) -> String {
-        guard !text.isEmpty else { return "" }
-        let total = visualWidth(of: text)
-        guard total > limit else {
-            return text
-        }
-
-        // 预留 1.0 单位给尾部省略号 "…"
-        let budget = max(1.0, limit - 1.0)
-        var used = 0.0
-        var prefix = ""
-        for ch in text {
-            let weight = visualUnitWeight(of: ch)
-            if used + weight > budget {
-                break
-            }
-            prefix.append(ch)
-            used += weight
-        }
-        let trimmedPrefix = prefix.trimmingCharacters(in: .whitespaces)
-        return trimmedPrefix.isEmpty ? "…" : "\(trimmedPrefix)…"
-    }
-
-    static func visualWidth(of text: String) -> Double {
-        text.reduce(0.0) { $0 + visualUnitWeight(of: $1) }
-    }
-
-    static func visualUnitWeight(of character: Character) -> Double {
-        guard let scalar = character.unicodeScalars.first, character.unicodeScalars.count == 1 else {
-            return 1.5
-        }
-        return scalar.isASCII ? 1.0 : 1.5
+        return truncated.isEmpty ? fallback : truncated
     }
 }

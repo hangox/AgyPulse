@@ -324,9 +324,9 @@ public extension OverlayViewModel {
     }
 
     /// 将高频跳变的 liveActivity.elapsedSec 与各卡片切片隔离，仅在实质内容变更时刷新对应可观测属性
-    func syncDerivedHudSlices() {
+    func syncDerivedHudSlices(forceTimelineRebuild: Bool = false) {
         let stats = snapshot.stats
-        let needsTimelineRebuild = lastTimelineSyncStats.map { prev in
+        let needsTimelineRebuild = forceTimelineRebuild || (lastTimelineSyncStats.map { prev in
             prev.steps != stats.steps
                 || prev.userInputs != stats.userInputs
                 || prev.modelsUsed != stats.modelsUsed
@@ -334,7 +334,7 @@ public extension OverlayViewModel {
                 || prev.hasMoreSteps != stats.hasMoreSteps
                 || prev.cappedByMaxLimit != stats.cappedByMaxLimit
                 || prev.totalSteps != stats.totalSteps
-        } ?? true
+        } ?? true)
 
         if needsTimelineRebuild {
             lastTimelineSyncStats = stats

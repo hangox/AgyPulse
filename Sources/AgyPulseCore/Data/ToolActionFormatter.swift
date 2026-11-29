@@ -39,14 +39,14 @@ public enum ToolActionFormatter {
         case "read_file":
             return formatReadFile(args: args)
         case "edit_file":
-            return formatFileMutation(kind: .edit, badge: "编辑", args: args)
+            return formatFileMutation(kind: .edit, badge: L10n.tr("编辑", en: "Edit"), args: args)
         case "write_file":
-            return formatFileMutation(kind: .write, badge: "写入", args: args)
+            return formatFileMutation(kind: .write, badge: L10n.tr("写入", en: "Write"), args: args)
         case "search_web":
             let query = stringArg(args, "query")
             return ToolAction(
                 kind: .web,
-                badge: "网页搜索",
+                badge: L10n.tr("网页搜索", en: "Web Search"),
                 text: cleanOneLine(query, maxLen: 48),
                 detail: cleanOneLine(query, maxLen: 140)
             )
@@ -71,7 +71,7 @@ public enum ToolActionFormatter {
             merged.append(
                 ToolAction(
                     kind: .reply,
-                    badge: "回复",
+                    badge: L10n.tr("回复", en: "Reply"),
                     text: cleanOneLine(replyText, maxLen: 56),
                     detail: cleanOneLine(replyText, maxLen: 160)
                 )
@@ -85,7 +85,7 @@ public enum ToolActionFormatter {
             merged.append(
                 ToolAction(
                     kind: .think,
-                    badge: "思考",
+                    badge: L10n.tr("思考", en: "Think"),
                     text: cleanOneLine(thinkingText, maxLen: 52),
                     detail: thinkingPreview
                 )
@@ -161,8 +161,8 @@ private extension ToolActionFormatter {
         let summary = nonEmpty(stringArg(args, "toolSummary")) ?? cleanOneLine(cmdLine, maxLen: 52)
         return ToolAction(
             kind: .cmd,
-            badge: "终端",
-            text: nonEmpty(summary) ?? "执行终端命令",
+            badge: L10n.tr("终端", en: "Shell"),
+            text: nonEmpty(summary) ?? L10n.tr("执行终端命令", en: "Run command"),
             detail: cleanOneLine(cmdLine, maxLen: 160),
             copyPayload: cmdLine
         )
@@ -170,7 +170,7 @@ private extension ToolActionFormatter {
 
     static func formatReadFile(args: [String: Any]) -> ToolAction {
         let rawPath = stringArg(args, "Path")
-        let fileName = nonEmpty(rawPath).map { pathBasename($0) } ?? "文件"
+        let fileName = nonEmpty(rawPath).map { pathBasename($0) } ?? L10n.tr("文件", en: "File")
         let startLine = intArg(args, "StartLine")
         let endLine = intArg(args, "EndLine")
         let rangeSuffix: String
@@ -183,7 +183,7 @@ private extension ToolActionFormatter {
         }
         return ToolAction(
             kind: .read,
-            badge: "读取",
+            badge: L10n.tr("读取", en: "Read"),
             text: "\(fileName)\(rangeSuffix)",
             detail: cleanOneLine(rawPath, maxLen: 160),
             copyPayload: rawPath
@@ -196,7 +196,7 @@ private extension ToolActionFormatter {
         args: [String: Any]
     ) -> ToolAction {
         let rawPath = stringArg(args, "Path")
-        let fileName = nonEmpty(rawPath).map { pathBasename($0) } ?? "文件"
+        let fileName = nonEmpty(rawPath).map { pathBasename($0) } ?? L10n.tr("文件", en: "File")
         return ToolAction(
             kind: kind,
             badge: badge,
@@ -211,8 +211,8 @@ private extension ToolActionFormatter {
         let joined = queries.joined(separator: ", ")
         return ToolAction(
             kind: .plugin,
-            badge: "插件市场",
-            text: nonEmpty(joined) ?? "检索插件",
+            badge: L10n.tr("插件市场", en: "Marketplace"),
+            text: nonEmpty(joined) ?? L10n.tr("检索插件", en: "Search plugins"),
             detail: cleanOneLine(joined, maxLen: 120)
         )
     }
@@ -226,10 +226,10 @@ private extension ToolActionFormatter {
         case "invoke_subagent":
             let roleText = nonEmpty(stringArg(args, "Role"))
                 ?? nonEmpty(stringArg(args, "TypeName"))
-                ?? "启动子代理"
+                ?? L10n.tr("启动子代理", en: "Launch subagent")
             return ToolAction(
                 kind: .agent,
-                badge: "子代理",
+                badge: L10n.tr("子代理", en: "Subagent"),
                 text: roleText,
                 detail: cleanOneLine(stringArg(args, "Prompt"), maxLen: 140)
             )
@@ -237,8 +237,8 @@ private extension ToolActionFormatter {
             let recipient = String((stringArg(args, "Recipient") ?? "").prefix(8))
             return ToolAction(
                 kind: .agent,
-                badge: "消息",
-                text: "发消息给 \(recipient)",
+                badge: L10n.tr("消息", en: "Message"),
+                text: L10n.tr("发消息给 \(recipient)", en: "Message \(recipient)"),
                 detail: cleanOneLine(stringArg(args, "Message"), maxLen: 140)
             )
         case "call_mcp_tool":
@@ -264,21 +264,22 @@ private extension ToolActionFormatter {
             return planAction
         }
         if toolName == "manage_task" {
-            let action = nonEmpty(stringArg(args, "Action")) ?? "管理"
+            let action = nonEmpty(stringArg(args, "Action")) ?? L10n.tr("管理", en: "Manage")
             let taskId = stringArg(args, "TaskId") ?? ""
             let label = "\(action) \(taskId)".trimmingCharacters(in: .whitespacesAndNewlines)
             return ToolAction(
                 kind: .cmd,
-                badge: "后台任务",
+                badge: L10n.tr("后台任务", en: "Task"),
                 text: label,
                 detail: cleanOneLine(rawArgs, maxLen: 120)
             )
         }
         if toolName == "ask_question" {
-            let firstQuestion = extractFirstQuestion(from: args) ?? "向用户确认选项"
+            let firstQuestion = extractFirstQuestion(from: args)
+                ?? L10n.tr("向用户确认选项", en: "Confirm with user")
             return ToolAction(
                 kind: .reply,
-                badge: "提问",
+                badge: L10n.tr("提问", en: "Ask"),
                 text: cleanOneLine(firstQuestion, maxLen: 48),
                 detail: ""
             )
@@ -286,23 +287,23 @@ private extension ToolActionFormatter {
         if toolName == "exit_plan_mode" {
             return ToolAction(
                 kind: .think,
-                badge: "执行计划",
-                text: "提交执行计划",
+                badge: L10n.tr("执行计划", en: "Plan"),
+                text: L10n.tr("提交执行计划", en: "Submit plan"),
                 detail: cleanOneLine(stringArg(args, "plan"), maxLen: 140)
             )
         }
         if toolName == "enter_plan_mode" {
             return ToolAction(
                 kind: .think,
-                badge: "规划复核",
-                text: "进入规划模式",
+                badge: L10n.tr("规划复核", en: "Plan Review"),
+                text: L10n.tr("进入规划模式", en: "Enter plan mode"),
                 detail: cleanOneLine(stringArg(args, "reason"), maxLen: 140)
             )
         }
         let cleaned = cleanOneLine(rawArgs, maxLen: 46)
         return ToolAction(
             kind: .tool,
-            badge: cleanOneLine(nonEmpty(toolName) ?? "工具", maxLen: 16),
+            badge: cleanOneLine(nonEmpty(toolName) ?? L10n.tr("工具", en: "Tool"), maxLen: 16),
             text: nonEmpty(cleaned) ?? toolName,
             detail: cleanOneLine(rawArgs, maxLen: 120)
         )
@@ -318,8 +319,8 @@ private extension ToolActionFormatter {
             let focus = cleanOneLine(stringArg(args, "focus"), maxLen: 48)
             return ToolAction(
                 kind: .think,
-                badge: "状态",
-                text: nonEmpty(focus) ?? "更新工作焦点",
+                badge: L10n.tr("状态", en: "Focus"),
+                text: nonEmpty(focus) ?? L10n.tr("更新工作焦点", en: "Update focus"),
                 detail: cleanOneLine(stringArg(args, "focus"), maxLen: 140)
             )
         case "update_steps":
@@ -327,11 +328,13 @@ private extension ToolActionFormatter {
             let activeTitle = steps
                 .first { ($0["status"] as? String) == "in_progress" }
                 .flatMap { stringArg($0, "title") }
-            let fallbackText = steps.isEmpty ? "更新步骤清单" : "更新 \(steps.count) 项步骤"
+            let fallbackText = steps.isEmpty
+                ? L10n.tr("更新步骤清单", en: "Update steps")
+                : L10n.tr("更新 \(steps.count) 项步骤", en: "Update \(steps.count) steps")
             let text = nonEmpty(cleanOneLine(activeTitle, maxLen: 48)) ?? fallbackText
             return ToolAction(
                 kind: .think,
-                badge: "清单",
+                badge: L10n.tr("清单", en: "Steps"),
                 text: text,
                 detail: cleanOneLine(activeTitle ?? rawArgs, maxLen: 140)
             )

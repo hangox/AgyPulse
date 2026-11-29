@@ -30,13 +30,18 @@ private extension OnboardingCustomizeStepView {
     var headerBlock: some View {
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("定制伴随形态与质感")
+                Text(L10n.tr("定制伴随形态与质感", en: "Customize Companion & Glass"))
                     .font(.system(size: 17.5, weight: .bold))
                     .foregroundStyle(.primary)
 
-                Text("挑选第一眼外观与常用组件，细节随时可在设置中微调。")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
+                Text(
+                    L10n.tr(
+                        "挑选第一眼外观与常用组件，细节随时可在设置中微调。",
+                        en: "Pick your initial look and modules. Fine-tune anytime in Settings."
+                    )
+                )
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
             }
 
             Spacer(minLength: 8)
@@ -52,7 +57,11 @@ private extension OnboardingCustomizeStepView {
             HStack(spacing: 4) {
                 Image(systemName: previewDarkHost ? "moon.fill" : "sun.max.fill")
                     .font(.system(size: 9.5, weight: .semibold))
-                Text(previewDarkHost ? "深底宿主" : "浅底宿主")
+                Text(
+                    previewDarkHost
+                        ? L10n.tr("深底宿主", en: "Dark Host")
+                        : L10n.tr("浅底宿主", en: "Light Host")
+                )
                     .font(.system(size: 10.5, weight: .medium))
             }
             .foregroundStyle(.primary)
@@ -217,7 +226,7 @@ private extension OnboardingCustomizeStepView {
     var styleGroupedSection: some View {
         OnboardingGroupedSection {
             VStack(alignment: .leading, spacing: 4) {
-                Text("液态玻璃质感")
+                Text(L10n.tr("液态玻璃质感", en: "Liquid Glass Style"))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.primary)
 
@@ -233,7 +242,7 @@ private extension OnboardingCustomizeStepView {
             .padding(.bottom, 5)
 
             HStack {
-                Text("默认停靠角落")
+                Text(L10n.tr("默认停靠角落", en: "Default Corner"))
                     .font(.system(size: 12, weight: .medium))
                 Spacer(minLength: 8)
                 Picker("", selection: cornerBinding) {
@@ -250,7 +259,7 @@ private extension OnboardingCustomizeStepView {
             .padding(.vertical, 6)
 
             HStack {
-                Text("水滴外环扩散")
+                Text(L10n.tr("水滴外环扩散", en: "Droplet Outer Glow"))
                     .font(.system(size: 12, weight: .medium))
                 Spacer(minLength: 8)
                 Picker("", selection: ringGlowBinding) {
@@ -274,12 +283,20 @@ private extension OnboardingCustomizeStepView {
         return OnboardingGroupedSection {
             VStack(spacing: 0) {
                 toggleRow(
-                    title: "输入框顶部状态条",
-                    subtitle: missingAccessibility ? "需开启「辅助功能」后方可在桌面显示" : nil,
+                    title: L10n.tr("输入框顶部状态条", en: "Composer Status Bar"),
+                    subtitle: missingAccessibility
+                        ? L10n.tr("需开启「辅助功能」后方可在桌面显示", en: "Requires Accessibility permission to appear")
+                        : nil,
                     isOn: composerStatusBarBinding
                 )
-                toggleRow(title: "工作态头顶任务微条", isOn: taskHintPillBinding)
-                toggleRow(title: "切会话静态回顾气泡 (Recap)", isOn: recapEnabledBinding)
+                toggleRow(
+                    title: L10n.tr("工作态头顶任务微条", en: "Working Task Hint Pill"),
+                    isOn: taskHintPillBinding
+                )
+                toggleRow(
+                    title: L10n.tr("切会话静态回顾气泡 (Recap)", en: "Session Switch Recap Card"),
+                    isOn: recapEnabledBinding
+                )
             }
             .padding(.vertical, 3)
         }
@@ -324,13 +341,13 @@ private extension OnboardingCustomizeStepView {
     func shortCornerTitle(_ corner: AnchorCorner) -> String {
         switch corner {
         case .topLeft:
-            return "左上"
+            return L10n.tr("左上", en: "Top L")
         case .topRight:
-            return "右上"
+            return L10n.tr("右上", en: "Top R")
         case .bottomLeft:
-            return "左下"
+            return L10n.tr("左下", en: "Bot L")
         case .bottomRight:
-            return "右下"
+            return L10n.tr("右下", en: "Bot R")
         }
     }
 

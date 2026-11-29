@@ -22,15 +22,15 @@ public enum ComposerStatusBarMotionStyle: String, Codable, CaseIterable, Identif
     public var displayTitle: String {
         switch self {
         case .plainLine:
-            return "原版纯底线"
+            return L10n.tr("原版纯底线", en: "Classic Hairline")
         case .softDiffusion:
-            return "底缘柔光扩散"
+            return L10n.tr("底缘柔光扩散", en: "Soft Bottom Glow")
         case .diffusionReflect:
-            return "柔光扩散 + 玻璃反射"
+            return L10n.tr("柔光扩散 + 玻璃反射", en: "Glow + Glass Reflection")
         case .subtleDiffusion:
-            return "极简微扩散"
+            return L10n.tr("极简微扩散", en: "Subtle Micro Glow")
         case .off:
-            return "关闭"
+            return L10n.tr("关闭", en: "Off")
         }
     }
 
@@ -38,15 +38,18 @@ public enum ComposerStatusBarMotionStyle: String, Codable, CaseIterable, Identif
     public var subtitle: String {
         switch self {
         case .plainLine:
-            return "底缘 1.5pt 渐变细光束，经典克制"
+            return L10n.tr("底缘 1.5pt 渐变细光束，经典克制", en: "Classic 1.5pt gradient beam along the bottom edge")
         case .softDiffusion:
-            return "底芯叠加向上半椭圆软光池，温润透光"
+            return L10n.tr("底芯叠加向上半椭圆软光池，温润透光", en: "Soft upward elliptical glow layered over the bottom beam")
         case .diffusionReflect:
-            return "底缘扩散叠加 18° 腹腔折光与顶缘全内反射"
+            return L10n.tr(
+                "底缘扩散叠加 18° 腹腔折光与顶缘全内反射",
+                en: "Bottom diffusion with 18° refraction and top edge reflection"
+            )
         case .subtleDiffusion:
-            return "低高度收敛光晕，安静编码零干扰"
+            return L10n.tr("低高度收敛光晕，安静编码零干扰", en: "Low-profile ambient halo for distraction-free coding")
         case .off:
-            return "仅保留静态语义颜色，无动态流光与呼吸"
+            return L10n.tr("仅保留静态语义颜色，无动态流光与呼吸", en: "Static semantic colors only, with no motion or pulsing")
         }
     }
 }

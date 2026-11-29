@@ -64,7 +64,7 @@ private struct ControlCenterSwitchBody: View {
             isHovered = hovering
         }
         .accessibilityAddTraits(.isButton)
-        .accessibilityValue(isOn ? "已开启" : "已关闭")
+        .accessibilityValue(isOn ? L10n.tr("已开启", en: "On") : L10n.tr("已关闭", en: "Off"))
     }
 }
 

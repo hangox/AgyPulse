@@ -113,10 +113,11 @@ public enum MiniDotRingEvaluator {
         preferences: DropletDisplayPreferences
     ) -> (primaryText: String, unitText: String?) {
         if activity.state == .compacting {
+            let compactLabel = L10n.tr("压缩", en: "Cmp")
             if activity.elapsedSec >= 1.0 {
-                return ("\(Int(activity.elapsedSec.rounded()))s", "压缩")
+                return ("\(Int(activity.elapsedSec.rounded()))s", compactLabel)
             }
-            return ("压缩", nil)
+            return (compactLabel, nil)
         }
         guard stats.totalSteps > 0 else {
             return ("–", nil)

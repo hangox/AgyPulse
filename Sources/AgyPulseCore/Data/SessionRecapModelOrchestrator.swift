@@ -7,13 +7,13 @@ public enum RecapQuotaPool: String, Equatable, Sendable {
     case claude
     case unknown
 
-    /// 中文配额池名称（供状态提示与错误信息展示）
+    /// 配额池显示名称（供状态提示与错误信息展示）
     public var displayName: String {
         switch self {
-        case .independent: return "独立额度"
+        case .independent: return L10n.tr("独立额度", en: "Independent")
         case .gemini: return "Gemini"
         case .claude: return "Claude"
-        case .unknown: return "当前"
+        case .unknown: return L10n.tr("当前", en: "Current")
         }
     }
 }
@@ -212,8 +212,11 @@ private extension SessionRecapModelOrchestrator {
                 primaryModelId: primary,
                 candidates: [],
                 isPrimaryRetired: true,
-                primarySkippedReason: "原模型已下架",
-                strictBlockedReason: "所选模型 \(primary) 已不在当前可用列表中，请切换模型或开启自动顺延"
+                primarySkippedReason: L10n.tr("原模型已下架", en: "Model retired"),
+                strictBlockedReason: L10n.tr(
+                    "所选模型 \(primary) 已不在当前可用列表中，请切换模型或开启自动顺延",
+                    en: "Selected model \(primary) is not in the available list. Switch models or enable auto-fallback."
+                )
             )
         }
         let pool = quotaPool(for: primary)
@@ -223,8 +226,11 @@ private extension SessionRecapModelOrchestrator {
                 primaryModelId: primary,
                 candidates: [],
                 isPrimaryRetired: false,
-                primarySkippedReason: "\(pool.displayName) 额度已耗尽",
-                strictBlockedReason: "\(pool.displayName) 额度已耗尽（剩余 \(pctText)%），请切换模型或开启自动顺延"
+                primarySkippedReason: L10n.tr("\(pool.displayName) 额度已耗尽", en: "\(pool.displayName) quota exhausted"),
+                strictBlockedReason: L10n.tr(
+                    "\(pool.displayName) 额度已耗尽（剩余 \(pctText)%），请切换模型或开启自动顺延",
+                    en: "\(pool.displayName) quota exhausted (\(pctText)% left). Switch models or enable auto-fallback."
+                )
             )
         }
         return RecapExecutionPlan(primaryModelId: primary, candidates: [primary], isPrimaryRetired: false)
@@ -236,11 +242,17 @@ private extension SessionRecapModelOrchestrator {
         quotas: [QuotaBucket],
         cooledDownModelIds: Set<String>
     ) -> String? {
-        if isRetired { return "原模型已下架" }
-        if cooledDownModelIds.contains(primary) { return "原模型短时冷却中" }
+        if isRetired { return L10n.tr("原模型已下架", en: "Model retired") }
+        if cooledDownModelIds.contains(primary) {
+            return L10n.tr("原模型短时冷却中", en: "Primary model cooling down")
+        }
         let pool = quotaPool(for: primary)
         if let rem = minRemainingQuotaPct(for: pool, quotas: quotas), rem <= lowQuotaThresholdPct {
-            return "\(pool.displayName) 额度告急（剩余 \(Int(rem.rounded()))%）"
+            let pctText = Int(rem.rounded())
+            return L10n.tr(
+                "\(pool.displayName) 额度告急（剩余 \(pctText)%）",
+                en: "\(pool.displayName) quota low (\(pctText)% left)"
+            )
         }
         return nil
     }

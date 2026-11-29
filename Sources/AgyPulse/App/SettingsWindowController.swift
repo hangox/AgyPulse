@@ -77,7 +77,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         updateManager.refreshSnapshot()
         viewModel.setSettingsWindowVisible(true)
         let targetWindow = window ?? createSettingsWindow()
+        refreshLocalizedWindowTitle()
         activateAsRegularApp(bringing: targetWindow)
+    }
+
+    /// 刷新设置窗口的本地化标题
+    func refreshLocalizedWindowTitle() {
+        window?.title = L10n.tr("AgyPulse 设置", en: "AgyPulse Settings")
     }
 
     /// 若设置窗口处于打开或最小化状态，将其唤回前台并激活
@@ -139,7 +145,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         newWindow.setContentSize(NSSize(width: 700, height: 560))
         newWindow.minSize = NSSize(width: 640, height: 480)
         newWindow.maxSize = NSSize(width: 820, height: 820)
-        newWindow.title = "AgyPulse 设置"
+        newWindow.title = L10n.tr("AgyPulse 设置", en: "AgyPulse Settings")
         newWindow.toolbarStyle = .unified
         newWindow.collectionBehavior.insert(.fullScreenNone)
         newWindow.standardWindowButton(.zoomButton)?.isEnabled = false

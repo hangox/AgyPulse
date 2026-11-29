@@ -60,7 +60,10 @@ final class AppUpdateManager: NSObject {
     /// 用户主动点击「检查更新…」或点击新版本提醒横幅：立即激活前景并展示 Sparkle 标准交互窗口
     func checkForUpdatesManually() {
         guard isUpdateSupported else {
-            let reason = unavailableReason ?? "当前开发运行环境不支持自动更新"
+            let reason = unavailableReason ?? L10n.tr(
+                "当前开发运行环境不支持自动更新",
+                en: "Auto-update is not supported in this development environment"
+            )
             status = .unavailableInDevMode(reason: reason)
             return
         }
@@ -181,15 +184,30 @@ extension AppUpdateManager {
         if error.domain == SUSparkleErrorDomain {
             switch error.code {
             case Int(SUError.signatureError.rawValue):
-                return "更新包数字签名校验失败，已阻止安装"
+                return L10n.tr(
+                    "更新包数字签名校验失败，已阻止安装",
+                    en: "Update signature verification failed; installation blocked"
+                )
             case Int(SUError.appcastError.rawValue), Int(SUError.appcastParseError.rawValue):
-                return "无法读取更新源信息，请稍后重试"
+                return L10n.tr(
+                    "无法读取更新源信息，请稍后重试",
+                    en: "Unable to read update feed. Please try again later."
+                )
             case Int(SUError.downloadError.rawValue):
-                return "下载更新包失败，请检查网络连接"
+                return L10n.tr(
+                    "下载更新包失败，请检查网络连接",
+                    en: "Failed to download update. Please check your network connection."
+                )
             case Int(SUError.runningFromDiskImageError.rawValue), Int(SUError.runningTranslocated.rawValue):
-                return "请先将 AgyPulse.app 移至「应用程序」文件夹后再更新"
+                return L10n.tr(
+                    "请先将 AgyPulse.app 移至「应用程序」文件夹后再更新",
+                    en: "Please move AgyPulse.app to the Applications folder before updating"
+                )
             case Int(SUError.installationWriteNoPermissionError.rawValue):
-                return "没有应用目录写入权限，无法自动替换更新"
+                return L10n.tr(
+                    "没有应用目录写入权限，无法自动替换更新",
+                    en: "No write permission to the Applications folder for automatic update"
+                )
             default:
                 break
             }

@@ -60,18 +60,33 @@ final class ComposerStatusBarConfigCoordinator {
 
     var activeModeSummary: ModeSummary {
         if let cachedConfigError {
-            return ModeSummary(title: "配置错误（已回退）", isCustomized: true, errorHint: cachedConfigError)
+            return ModeSummary(
+                title: L10n.tr("配置错误（已回退）", en: "Config Error (Fallback)"),
+                isCustomized: true, errorHint: cachedConfigError
+            )
         }
         guard let config = cachedConfig, config.isEffectivelyEnabled else {
-            return ModeSummary(title: "内置默认", isCustomized: false, errorHint: nil)
+            return ModeSummary(
+                title: L10n.tr("内置默认", en: "Built-in Default"),
+                isCustomized: false, errorHint: nil
+            )
         }
         if config.trimmedCommand != nil {
             if let lastScriptError {
-                return ModeSummary(title: "脚本异常（已回退）", isCustomized: true, errorHint: lastScriptError)
+                return ModeSummary(
+                    title: L10n.tr("脚本异常（已回退）", en: "Script Error (Fallback)"),
+                    isCustomized: true, errorHint: lastScriptError
+                )
             }
-            return ModeSummary(title: "脚本模式", isCustomized: true, errorHint: nil)
+            return ModeSummary(
+                title: L10n.tr("脚本模式", en: "Script Mode"),
+                isCustomized: true, errorHint: nil
+            )
         }
-        return ModeSummary(title: "JSON 自定义", isCustomized: true, errorHint: nil)
+        return ModeSummary(
+            title: L10n.tr("JSON 自定义", en: "Custom JSON"),
+            isCustomized: true, errorHint: nil
+        )
     }
 
     func start() {
@@ -168,7 +183,10 @@ private extension ComposerStatusBarConfigCoordinator {
 
     func buildScriptFingerprint(request: EvaluationRequest) -> String {
         let snapshot = request.snapshot
-        let quotaKey = snapshot.quotas.map { "\($0.id):\(Int($0.remainingPct.rounded()))" }.joined(separator: ",")
+        let showDecimals = request.preferences.showQuotaDecimals
+        let quotaKey = snapshot.quotas
+            .map { "\($0.id):\(TelemetryCopyFormatter.formatQuotaPercent($0.remainingPct, showDecimals: showDecimals))" }
+            .joined(separator: ",")
         let bucketWidth = Int((request.availableWidth / 8.0).rounded()) * 8
         return [
             snapshot.conversationId,
@@ -176,6 +194,8 @@ private extension ComposerStatusBarConfigCoordinator {
             snapshot.stats.liveActivity.state.rawValue,
             snapshot.preselectedModelLabel ?? "",
             quotaKey,
+            showDecimals ? "q1" : "q0",
+            L10n.resolvedLanguage.rawValue,
             "\(bucketWidth)",
             request.isDark ? "dark" : "light",
             cachedFileSignature ?? "",
@@ -296,7 +316,10 @@ private extension ComposerStatusBarConfigCoordinator {
                 cachedConfigError = nil
             } catch {
                 cachedConfig = nil
-                cachedConfigError = "JSON 解析失败: \(error.localizedDescription)"
+                cachedConfigError = L10n.tr(
+                    "JSON 解析失败: \(error.localizedDescription)",
+                    en: "JSON parse failed: \(error.localizedDescription)"
+                )
             }
         }
         if notifyIfChanged { onNeedsDisplayRefresh?() }

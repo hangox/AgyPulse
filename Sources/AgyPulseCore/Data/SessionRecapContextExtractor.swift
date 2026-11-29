@@ -80,31 +80,48 @@ public enum SessionRecapContextExtractor {
 
     /// 格式化距今相对时间（刚刚 / Nm前 / Nh前 / 昨天 / N天前）
     public static func formatRelativeAge(modifiedEpochSec: Double, nowEpochSec: Double) -> String {
-        guard modifiedEpochSec > 0 else { return "刚刚" }
+        guard modifiedEpochSec > 0 else { return L10n.tr("刚刚", en: "Just now") }
         let delta = max(0, nowEpochSec - modifiedEpochSec)
-        if delta < 60 { return "刚刚" }
-        if delta < 3600 { return "\(Int(delta / 60))m前" }
-        if delta < 86400 { return "\(Int(delta / 3600))h前" }
-        if delta < 172_800 { return "昨天" }
-        return "\(Int(delta / 86400))天前"
+        if delta < 60 { return L10n.tr("刚刚", en: "Just now") }
+        if delta < 3600 {
+            let mins = Int(delta / 60)
+            return L10n.tr("\(mins)m前", en: "\(mins)m ago")
+        }
+        if delta < 86400 {
+            let hours = Int(delta / 3600)
+            return L10n.tr("\(hours)h前", en: "\(hours)h ago")
+        }
+        if delta < 172_800 { return L10n.tr("昨天", en: "Yesterday") }
+        let days = Int(delta / 86400)
+        return L10n.tr("\(days)天前", en: "\(days)d ago")
     }
 
-    /// 构造喂给轻量模型的 Recap 提示词（限制 1～2 句简体中文、聚焦当前进展与下一步行动）
+    /// 构造喂给轻量模型的 Recap 提示词（根据当前应用语言输出简体中文或英文指令，聚焦当前进展与下一步行动）
     public static func buildPrompt(from context: SessionRecapContext) -> String {
-        var lines: [String] = [
+        let isEnglish = L10n.isEnglish
+        var lines: [String] = isEnglish ? [
+            "Summarize the following coding/AI assistant session into 1–2 concise sentences in English (about 20–45 words):",
+            "Rules: 1) First sentence: state what has been completed or where it is blocked; "
+                + "2) Second sentence: state what needs user confirmation or the next step; "
+                + "3) Plain natural text only — no Markdown, quotes, or prefixes like 'Recap:' or 'Summary:'.",
+            "Session title: \(context.title)",
+        ] : [
             "请把下面这个编程/AI助手历史会话压缩成 1～2 句精炼的简体中文状态回顾（35～85字）：",
-            "要求：1) 第一句说清当前完成了什么或卡在哪里；2) 第二句说清下一步需要用户确认或继续做什么；3) 纯文本自然表述，严禁 Markdown 符号、引号或“总结：/回顾：”等前缀。",
+            "要求：1) 第一句说清当前完成了什么或卡在哪里；"
+                + "2) 第二句说清下一步需要用户确认或继续做什么；"
+                + "3) 纯文本自然表述，严禁 Markdown 符号、引号或“总结：/回顾：”等前缀。",
             "会话标题：\(context.title)",
         ]
         if !context.workspaceName.isEmpty {
-            lines.append("工作区：\(context.workspaceName)")
+            lines.append(isEnglish ? "Workspace: \(context.workspaceName)" : "工作区：\(context.workspaceName)")
         }
         if !context.lastActionSummary.isEmpty {
             let badgeText = context.lastActionBadge.map { "[\($0)] " } ?? ""
-            lines.append("最后动作：\(badgeText)\(context.lastActionSummary)")
+            let label = isEnglish ? "Last action: " : "最后动作："
+            lines.append("\(label)\(badgeText)\(context.lastActionSummary)")
         }
         if !context.recentTurns.isEmpty {
-            lines.append("近期对话片段：")
+            lines.append(isEnglish ? "Recent conversation turns:" : "近期对话片段：")
             for turn in context.recentTurns {
                 lines.append("[\(turn.roleLabel)] \(turn.text)")
             }
@@ -120,14 +137,14 @@ public enum SessionRecapContextExtractor {
     ) -> DropletRecapPayload {
         let footer = buildFooterParts(from: context, nowEpochSec: nowEpochSec)
         let askText = context.lastUserPrompt.isEmpty
-            ? "（暂无文字提问，查看该会话最近动态）"
+            ? L10n.tr("（暂无文字提问，查看该会话最近动态）", en: "(No text prompt yet; check recent session activity)")
             : context.lastUserPrompt
         let answerText = context.lastActionSummary.isEmpty
-            ? "该会话暂无步骤输出记录"
+            ? L10n.tr("该会话暂无步骤输出记录", en: "No step output recorded in this session yet")
             : context.lastActionSummary
         return DropletRecapPayload(
             title: context.title,
-            rightMeta: isLoading ? "整理回顾中…" : footer.rightMeta,
+            rightMeta: isLoading ? L10n.tr("整理回顾中…", en: "Summarizing…") : footer.rightMeta,
             isLoading: isLoading,
             narrativeText: nil,
             askText: askText,
@@ -193,15 +210,17 @@ private extension SessionRecapContextExtractor {
             prefixItems.append(context.activeModelShort)
         }
         if context.isPlanExecute {
-            prefixItems.append("双相")
+            prefixItems.append(L10n.tr("双相", en: "2-Phase"))
         }
-        prefixItems.append("\(context.totalSteps)步")
+        let stepText = context.totalSteps == 1 ? "1 step" : "\(context.totalSteps) steps"
+        prefixItems.append(L10n.tr("\(context.totalSteps)步", en: stepText))
         let footerPrefix = prefixItems.joined(separator: " · ")
 
         let pct = Int((context.contextRatio * 100.0).rounded())
+        let tokensText = TelemetryCopyFormatter.formatCompactTokens(context.contextTokens)
         let contextText = context.contextTokens > 0
-            ? "上下文 \(TelemetryCopyFormatter.formatCompactTokens(context.contextTokens)) (\(pct)%)"
-            : "上下文 0"
+            ? L10n.tr("上下文 \(tokensText) (\(pct)%)", en: "Ctx \(tokensText) (\(pct)%)")
+            : L10n.tr("上下文 0", en: "Ctx 0")
         return FooterParts(rightMeta: rightMeta, footerPrefix: footerPrefix, contextText: contextText)
     }
 
@@ -229,7 +248,7 @@ private extension SessionRecapContextExtractor {
             }
         }
         let cleanFallback = fallbackReply.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (cleanFallback.isEmpty ? nil : "回复", cleanFallback)
+        return (cleanFallback.isEmpty ? nil : L10n.tr("回复", en: "Reply"), cleanFallback)
     }
 
     static func readSummaryMetadata(
@@ -340,18 +359,18 @@ private extension SessionRecapContextExtractor {
                     let oneLine = ToolActionFormatter.cleanOneLine(raw, maxLen: maxTurnChars)
                     guard !oneLine.isEmpty else { return }
                     lastUserPrompt = oneLine
-                    turns.append(SessionRecapTurn(roleLabel: "用户", text: oneLine))
+                    turns.append(SessionRecapTurn(roleLabel: L10n.tr("用户", en: "User"), text: oneLine))
                 } else if row.stepType == 15, let payload = row.payload {
                     let planner = ProtobufWireDecoder.decode(payload).getSubmessage(20)
                     let reply = planner?.getString(1).trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     let cleanReply = ToolActionFormatter.cleanOneLine(reply, maxLen: maxTurnChars)
                     if !cleanReply.isEmpty {
                         lastReplySummary = ToolActionFormatter.cleanOneLine(reply, maxLen: 160)
-                        turns.append(SessionRecapTurn(roleLabel: "助手", text: cleanReply))
+                        turns.append(SessionRecapTurn(roleLabel: L10n.tr("助手", en: "Assistant"), text: cleanReply))
                     } else if let action = ToolActionFormatter.extractStepActions(from: payload).actions.last {
                         let summary = "[\(action.badge)] \(action.text.isEmpty ? action.detail : action.text)"
                         lastReplySummary = summary
-                        turns.append(SessionRecapTurn(roleLabel: "助手", text: summary))
+                        turns.append(SessionRecapTurn(roleLabel: L10n.tr("助手", en: "Assistant"), text: summary))
                     }
                 }
             }

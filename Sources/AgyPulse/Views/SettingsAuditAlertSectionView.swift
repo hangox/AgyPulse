@@ -11,38 +11,40 @@ struct SettingsAuditAlertSectionView: View {
         Section {
             SettingsAuditAlertPreviewStageView(preferences: prefs)
 
-            Toggle("小球上方高耗提醒", isOn: enabledBinding)
+            Toggle(L10n.tr("小球上方高耗提醒", en: "Droplet High-Usage Alert"), isOn: enabledBinding)
 
             if prefs.backgroundAuditAlertEnabled {
-                Picker("占比红线", selection: shareThresholdBinding) {
+                Picker(L10n.tr("占比红线", en: "Share Threshold"), selection: shareThresholdBinding) {
                     ForEach(DropletDisplayPreferences.auditShareThresholdPresets, id: \.self) { percent in
-                        Text(percent == 20 ? "20%（推荐）" : "\(percent)%").tag(percent)
+                        Text(percent == 20 ? L10n.tr("20%（推荐）", en: "20% (Best)") : "\(percent)%")
+                            .tag(percent)
                     }
                 }
                 .pickerStyle(.segmented)
 
-                Picker("绝对量红线", selection: tokenThresholdBinding) {
+                Picker(L10n.tr("绝对量红线", en: "Token Threshold"), selection: tokenThresholdBinding) {
                     ForEach(DropletDisplayPreferences.auditTokenThresholdKPresets, id: \.self) { tokensK in
-                        Text(tokensK == 300 ? "300K（推荐）" : "\(tokensK)K").tag(tokensK)
+                        Text(tokensK == 300 ? L10n.tr("300K（推荐）", en: "300K (Best)") : "\(tokensK)K")
+                            .tag(tokensK)
                     }
                 }
                 .pickerStyle(.segmented)
             }
 
-            LabeledContent("在宿主窗口预览") {
+            LabeledContent(L10n.tr("在宿主窗口预览", en: "Preview on Host")) {
                 HStack(spacing: 6) {
-                    Button("琥珀预警") {
+                    Button(L10n.tr("琥珀预警", en: "Amber Alert")) {
                         viewModel.presentAuditAlertPreview(level: .warning)
                     }
                     .controlSize(.small)
 
-                    Button("珊瑚高危") {
+                    Button(L10n.tr("珊瑚高危", en: "Critical Alert")) {
                         viewModel.presentAuditAlertPreview(level: .critical)
                     }
                     .controlSize(.small)
 
                     if viewModel.auditPreviewSummary != nil {
-                        Button("清除") {
+                        Button(L10n.tr("清除", en: "Clear")) {
                             viewModel.clearAuditAlertPreview()
                         }
                         .controlSize(.small)
@@ -50,9 +52,14 @@ struct SettingsAuditAlertSectionView: View {
                 }
             }
         } header: {
-            Text("后台安检消耗提醒")
+            Text(L10n.tr("后台安检消耗提醒", en: "Background Audit Usage Alert"))
         } footer: {
-            Text("需先满足底线（本会话复审 ≥ 2 次且 ≥ 150K tokens）后弹出，避免冷启动偶发误报。")
+            Text(
+                L10n.tr(
+                    "需先满足底线（本会话复审 ≥ 2 次且 ≥ 150K tokens）后弹出，避免冷启动偶发误报。",
+                    en: "Requires ≥ 2 audits and ≥ 150K tokens in the session to avoid cold-start false positives."
+                )
+            )
         }
     }
 }

@@ -12,22 +12,27 @@ struct SettingsRecapSectionView: View {
 
             Toggle(isOn: enabledBinding) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("切会话静态回顾气泡（Recap）")
-                    Text("切到空闲历史会话时，自动归纳进展与下一步行动（360pt 液态卡）")
+                    Text(L10n.tr("切会话静态回顾气泡（Recap）", en: "Session Switch Recap Card"))
+                    Text(
+                        L10n.tr(
+                            "切到空闲历史会话时，自动归纳进展与下一步行动（360pt 液态卡）",
+                            en: "Summarizes progress and next steps when switching to an idle session (360pt card)"
+                        )
+                    )
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
 
             if prefs.isEnabled {
-                Picker("气泡停留时长", selection: holdOptionBinding) {
+                Picker(L10n.tr("气泡停留时长", en: "Card Hold Duration"), selection: holdOptionBinding) {
                     ForEach(SessionRecapHoldOption.allCases, id: \.self) { option in
                         Text(option.displayTitle).tag(option)
                     }
                 }
                 .pickerStyle(.menu)
 
-                Picker("总结引擎", selection: engineModeBinding) {
+                Picker(L10n.tr("总结引擎", en: "Summary Engine"), selection: engineModeBinding) {
                     ForEach(SessionRecapEngineMode.allCases, id: \.self) { mode in
                         Text(mode.displayTitle).tag(mode)
                     }
@@ -38,7 +43,7 @@ struct SettingsRecapSectionView: View {
                 cacheAndTestFooterRow(for: prefs)
             }
         } header: {
-            Text("静态会话回顾（Recap）")
+            Text(L10n.tr("静态会话回顾（Recap）", en: "Session Recap"))
         } footer: {
             Text(sectionFooterText(for: prefs))
         }
@@ -94,20 +99,24 @@ private extension SettingsRecapSectionView {
 
     @ViewBuilder
     func agyDetectionAndPathRows(detectedPath: String?) -> some View {
-        LabeledContent("CLI 检测") {
+        LabeledContent(L10n.tr("CLI 检测", en: "CLI Detection")) {
             if let detectedPath {
-                Label("已就绪", systemImage: "checkmark.circle.fill")
+                Label(L10n.tr("已就绪", en: "Ready"), systemImage: "checkmark.circle.fill")
                     .font(.caption)
                     .foregroundStyle(.green)
                     .help(detectedPath)
             } else {
-                Label("未找到 agy", systemImage: "exclamationmark.triangle.fill")
+                Label(L10n.tr("未找到 agy", en: "agy Not Found"), systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
         }
 
-        TextField("CLI 路径（留空自动探测）", text: agyPathBinding, prompt: Text("~/.local/bin/agy"))
+        TextField(
+            L10n.tr("CLI 路径（留空自动探测）", en: "CLI Path (auto-detect if blank)"),
+            text: agyPathBinding,
+            prompt: Text("~/.local/bin/agy")
+        )
             .textFieldStyle(.roundedBorder)
             .onSubmit {
                 viewModel.refreshRecapAgyModels(force: true)
@@ -119,10 +128,11 @@ private extension SettingsRecapSectionView {
         let options = viewModel.resolvedRecapAgyModelOptions
         let syncedMessage: String? = catalog.agyAutoSwitchedNotice
             ?? ((catalog.lastLoadedAgyPath != nil && !catalog.agyModels.isEmpty)
-                ? "已同步 \(catalog.agyModels.count) 个可用模型"
+                ? L10n.tr("已同步 \(catalog.agyModels.count) 个可用模型", en: "Synced \(catalog.agyModels.count) models")
                 : nil)
         let agyErrorText: String? = catalog.agyModelsError.map { msg in
-            msg.contains("已不在可用列表") ? msg : "\(msg)（当前使用本地列表）"
+            let alreadyExplained = msg.contains("已不在可用列表") || msg.contains("no longer")
+            return alreadyExplained ? msg : L10n.tr("\(msg)（当前使用本地列表）", en: "\(msg) (using local list)")
         }
 
         return LabeledContent {
@@ -138,15 +148,17 @@ private extension SettingsRecapSectionView {
                 modelRefreshButton(
                     isLoading: catalog.isLoadingAgyModels,
                     isDisabled: detectedPath == nil,
-                    helpText: detectedPath == nil ? "未检测到 agy CLI，暂无法刷新" : "重新获取 agy 可用模型列表"
+                    helpText: detectedPath == nil
+                        ? L10n.tr("未检测到 agy CLI，暂无法刷新", en: "agy CLI not detected")
+                        : L10n.tr("重新获取 agy 可用模型列表", en: "Refresh available agy models")
                 ) {
                     viewModel.refreshRecapAgyModels(force: true)
                 }
             }
         } label: {
             modelFieldLabel(
-                title: "CLI 模型",
-                loadingText: "正在同步可用模型…",
+                title: L10n.tr("CLI 模型", en: "CLI Model"),
+                loadingText: L10n.tr("正在同步可用模型…", en: "Syncing available models…"),
                 isLoading: catalog.isLoadingAgyModels,
                 errorMessage: agyErrorText,
                 successMessage: syncedMessage
@@ -157,11 +169,14 @@ private extension SettingsRecapSectionView {
     func agyAutoFallbackToggleRow(prefs: SessionRecapPreferences) -> some View {
         Toggle(isOn: agyAutoFallbackBinding) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("模型不可用或额度告急时自动顺延")
+                Text(L10n.tr("模型不可用或额度告急时自动顺延", en: "Auto-fallback if model unavailable or low quota"))
                 Text(
                     prefs.agyAutoFallbackEnabled
                         ? viewModel.recapAgyFallbackPreviewText
-                        : "严格锁定上方所选模型；下架或额度耗尽时直接提示不可用"
+                        : L10n.tr(
+                            "严格锁定上方所选模型；下架或额度耗尽时直接提示不可用",
+                            en: "Strictly lock the selected model; show unavailable if retired or exhausted"
+                        )
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -175,7 +190,7 @@ private extension SettingsRecapSectionView {
         let catalog = viewModel.recapModelCatalog
         let hasValidURL = SessionRecapModelDiscovery.normalizeOpenAIModelsURL(prefs.openAIBaseURL) != nil
         let syncedMessage: String? = !catalog.openAIModels.isEmpty
-            ? "已获取 \(catalog.openAIModels.count) 个模型，可选或直接输入"
+            ? L10n.tr("已获取 \(catalog.openAIModels.count) 个模型，可选或直接输入", en: "Fetched \(catalog.openAIModels.count) models; pick or type")
             : nil
 
         TextField("Base URL", text: openAIBaseURLBinding, prompt: Text("https://api.example.com/v1"))
@@ -203,15 +218,17 @@ private extension SettingsRecapSectionView {
                 modelRefreshButton(
                     isLoading: catalog.isLoadingOpenAIModels,
                     isDisabled: !hasValidURL,
-                    helpText: hasValidURL ? "从兼容接口获取模型列表" : "请先填写有效的 Base URL"
+                    helpText: hasValidURL
+                        ? L10n.tr("从兼容接口获取模型列表", en: "Fetch models from compatible endpoint")
+                        : L10n.tr("请先填写有效的 Base URL", en: "Enter a valid Base URL first")
                 ) {
                     viewModel.refreshRecapOpenAIModels(force: true)
                 }
             }
         } label: {
             modelFieldLabel(
-                title: "模型名称",
-                loadingText: "正在获取模型列表…",
+                title: L10n.tr("模型名称", en: "Model Name"),
+                loadingText: L10n.tr("正在获取模型列表…", en: "Fetching models…"),
                 isLoading: catalog.isLoadingOpenAIModels,
                 errorMessage: catalog.openAIModelsError,
                 successMessage: syncedMessage
@@ -270,7 +287,7 @@ private extension SettingsRecapSectionView {
 
     func openAIModelPickerMenu(options: [RecapModelOption], currentModel: String) -> some View {
         let trimmedCurrent = currentModel.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Menu("选择") {
+        return Menu(L10n.tr("选择", en: "Select")) {
             ForEach(options) { option in
                 Button {
                     viewModel.setRecapOpenAIModel(option.id)
@@ -289,7 +306,10 @@ private extension SettingsRecapSectionView {
 
     func agyModelDisplayTitle(_ option: RecapModelOption) -> String {
         if option.id == SessionRecapPreferences.defaultAgyModel {
-            return "\(option.displayName)（推荐 · 独立额度）"
+            return L10n.tr(
+                "\(option.displayName)（推荐 · 独立额度）",
+                en: "\(option.displayName) (Best · Own Quota)"
+            )
         }
         return option.displayName
     }
@@ -297,8 +317,13 @@ private extension SettingsRecapSectionView {
     var pregenerateToggleRow: some View {
         Toggle(isOn: pregenerateBinding) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("对话变空闲后后台静默预生成")
-                Text("生成耗时隐藏在后台，下次切入该会话时 0ms 秒出")
+                Text(L10n.tr("对话变空闲后后台静默预生成", en: "Pre-generate silently when session becomes idle"))
+                Text(
+                    L10n.tr(
+                        "生成耗时隐藏在后台，下次切入该会话时 0ms 秒出",
+                        en: "Generates in background so next switch appears in 0ms"
+                    )
+                )
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -315,10 +340,10 @@ private extension SettingsRecapSectionView {
                     if viewModel.isTestingRecapConnection {
                         HStack(spacing: 5) {
                             ProgressView().controlSize(.small)
-                            Text("测试中…")
+                            Text(L10n.tr("测试中…", en: "Testing…"))
                         }
                     } else {
-                        Text("测试连通")
+                        Text(L10n.tr("测试连通", en: "Test Connection"))
                     }
                 }
                 .controlSize(.small)
@@ -333,11 +358,11 @@ private extension SettingsRecapSectionView {
 
                 Spacer()
 
-                Text("已缓存 \(viewModel.recapCachedCount) 条")
+                Text(L10n.tr("已缓存 \(viewModel.recapCachedCount) 条", en: "\(viewModel.recapCachedCount) cached"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Button("清空缓存") {
+                Button(L10n.tr("清空缓存", en: "Clear Cache")) {
                     viewModel.clearRecapCache()
                 }
                 .controlSize(.small)

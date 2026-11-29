@@ -27,7 +27,7 @@ extension ComposerStatusBarConfigCoordinator {
         if let err = cachedConfigError {
             return ComposerStatusBarPreviewResult(
                 displayModel: withFallbackError(base: builtIn, message: err),
-                modeTitle: "配置错误（已回退）",
+                modeTitle: L10n.tr("配置错误（已回退）", en: "Config Error (Fallback)"),
                 isCustomized: true,
                 errorHint: err,
                 isRunningScript: false
@@ -36,7 +36,7 @@ extension ComposerStatusBarConfigCoordinator {
         guard let config = cachedConfig, config.isEffectivelyEnabled else {
             return ComposerStatusBarPreviewResult(
                 displayModel: builtIn,
-                modeTitle: "内置默认",
+                modeTitle: L10n.tr("内置默认", en: "Built-in Default"),
                 isCustomized: false,
                 errorHint: nil,
                 isRunningScript: false
@@ -51,7 +51,7 @@ extension ComposerStatusBarConfigCoordinator {
             )
             return ComposerStatusBarPreviewResult(
                 displayModel: model,
-                modeTitle: "JSON 自定义",
+                modeTitle: L10n.tr("JSON 自定义", en: "JSON Custom"),
                 isCustomized: true,
                 errorHint: nil,
                 isRunningScript: false
@@ -59,7 +59,7 @@ extension ComposerStatusBarConfigCoordinator {
         }
         return ComposerStatusBarPreviewResult(
             displayModel: lastScriptResult ?? builtIn,
-            modeTitle: "脚本模式",
+            modeTitle: L10n.tr("脚本模式", en: "Script Mode"),
             isCustomized: true,
             errorHint: nil,
             isRunningScript: true
@@ -98,10 +98,10 @@ extension ComposerStatusBarConfigCoordinator {
             isDark: isDark
         )
         guard let inputData = try? JSONEncoder().encode(inputPayload) else {
-            let message = "预览输入编码失败"
+            let message = L10n.tr("预览输入编码失败", en: "Failed to encode preview input")
             return ComposerStatusBarPreviewResult(
                 displayModel: withFallbackError(base: builtIn, message: message),
-                modeTitle: "脚本异常（已回退）",
+                modeTitle: L10n.tr("脚本异常（已回退）", en: "Script Error (Fallback)"),
                 isCustomized: true,
                 errorHint: message,
                 isRunningScript: false
@@ -141,7 +141,7 @@ extension ComposerStatusBarConfigCoordinator {
             }
             return ComposerStatusBarPreviewResult(
                 displayModel: parsed,
-                modeTitle: "脚本模式",
+                modeTitle: L10n.tr("脚本模式", en: "Script Mode"),
                 isCustomized: true,
                 errorHint: nil,
                 isRunningScript: false
@@ -150,7 +150,7 @@ extension ComposerStatusBarConfigCoordinator {
             let errText = Self.describeScriptError(error)
             return ComposerStatusBarPreviewResult(
                 displayModel: withFallbackError(base: builtIn, message: errText),
-                modeTitle: "脚本异常（已回退）",
+                modeTitle: L10n.tr("脚本异常（已回退）", en: "Script Error (Fallback)"),
                 isCustomized: true,
                 errorHint: errText,
                 isRunningScript: false
@@ -162,10 +162,14 @@ extension ComposerStatusBarConfigCoordinator {
         base: ComposerStatusBarDisplayModel,
         message: String
     ) -> ComposerStatusBarDisplayModel {
-        ComposerStatusBarDisplayModel(
+        let prefix = L10n.tr(
+            "[状态条自定义错误，已回退默认]",
+            en: "[Status bar custom error, using default]"
+        )
+        return ComposerStatusBarDisplayModel(
             rows: base.rows,
             style: base.style,
-            tooltipText: "\(base.tooltipText)\n[状态条自定义错误，已回退默认] \(message)",
+            tooltipText: "\(base.tooltipText)\n\(prefix) \(message)",
             activityState: base.activityState,
             source: .fallbackFromError(message)
         )
@@ -177,15 +181,17 @@ extension ComposerStatusBarConfigCoordinator {
         }
         switch scriptErr {
         case .emptyCommand:
-            return "脚本命令为空"
+            return L10n.tr("脚本命令为空", en: "Script command is empty")
         case .launchFailed(let msg):
-            return "启动失败: \(msg)"
+            return L10n.tr("启动失败: \(msg)", en: "Launch failed: \(msg)")
         case .timedOut(let ms):
-            return "执行超时 (\(ms)ms)"
+            return L10n.tr("执行超时 (\(ms)ms)", en: "Timed out (\(ms)ms)")
         case .nonZeroExit(let code, let stderr):
-            return stderr.isEmpty ? "退出码 \(code)" : "退出码 \(code): \(stderr.prefix(80))"
+            return stderr.isEmpty
+                ? L10n.tr("退出码 \(code)", en: "Exit code \(code)")
+                : L10n.tr("退出码 \(code): \(stderr.prefix(80))", en: "Exit code \(code): \(stderr.prefix(80))")
         case .invalidOutput:
-            return "脚本输出格式无效"
+            return L10n.tr("脚本输出格式无效", en: "Invalid script output format")
         }
     }
 }

@@ -247,7 +247,9 @@ private extension DropletTaskHintFeedCoordinator {
     ) -> DropletTaskHint {
         if let recapPayload {
             let isNarrative = recapPayload.narrativeText != nil
-            let badge = isNarrative ? "回顾" : "切换"
+            let badge = isNarrative
+                ? L10n.tr("回顾", en: "Recap")
+                : L10n.tr("切换", en: "Switched")
             let metaLine = "\(recapPayload.footerPrefix) · \(recapPayload.contextText)"
             let bodyText = recapPayload.narrativeText ?? recapPayload.title
             let keySuffix = variantTag.map { ":\($0)" } ?? ""
@@ -270,12 +272,12 @@ private extension DropletTaskHintFeedCoordinator {
         }
 
         let cleanTitle = fallbackTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        let displayTitle = cleanTitle.isEmpty ? "新会话" : cleanTitle
+        let displayTitle = cleanTitle.isEmpty ? L10n.tr("新会话", en: "New Session") : cleanTitle
         return DropletTaskHint(
             symbolName: "arrow.triangle.2.circlepath",
             stepLabel: nil,
             actionKind: .reply,
-            badge: "切换",
+            badge: L10n.tr("切换", en: "Switched"),
             text: displayTitle,
             countBadge: nil,
             trailingMetric: nil,

@@ -60,7 +60,7 @@ struct DraggableAppBundleTileView: View {
                     .foregroundStyle(isDraggable ? .primary : .secondary)
                     .lineLimit(1)
 
-                Text(isDraggable ? "按住拖走" : "需 .app 运行")
+                Text(isDraggable ? L10n.tr("按住拖走", en: "Hold & Drag") : L10n.tr("需 .app 运行", en: "Requires .app"))
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(activeHighlight ? SemanticTokens.accentSpec.color : .secondary)
                     .lineLimit(1)
@@ -105,7 +105,11 @@ struct DraggableAppBundleTileView: View {
             )
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(isDraggable ? "可拖拽的 \(dragTarget.displayName) 图标" : "\(dragTarget.displayName) 暂不可拖拽")
+        .accessibilityLabel(
+            isDraggable
+                ? L10n.tr("可拖拽的 \(dragTarget.displayName) 图标", en: "Draggable \(dragTarget.displayName) icon")
+                : L10n.tr("\(dragTarget.displayName) 暂不可拖拽", en: "\(dragTarget.displayName) cannot be dragged")
+        )
     }
 
     private func resolvedAppIcon() -> NSImage {

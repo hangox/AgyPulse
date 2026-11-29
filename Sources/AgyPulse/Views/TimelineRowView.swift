@@ -196,7 +196,7 @@ public struct TimelineRowView: View, Equatable {
                     Button {
                         triggerCopy(payload: copyPayload)
                     } label: {
-                        let buttonTitle = didJustCopy ? "✓ 已复制" : buttonLabel
+                        let buttonTitle = didJustCopy ? L10n.tr("✓ 已复制", en: "✓ Copied") : buttonLabel
                         Text(buttonTitle)
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(didJustCopy ? SemanticTokens.success : SemanticTokens.accent)
@@ -233,13 +233,18 @@ public struct TimelineRowView: View, Equatable {
         HStack(spacing: 4) {
             if showModelTag, let badgeText = item.modelBadgeText {
                 stepModelCapsule(badgeText: badgeText)
-                Text(verbatim: "出 \(item.outputTokens) · Ctx \(item.contextText) · \(item.compactTimeText)")
-                    .minimumScaleFactor(0.84)
+                Text(
+                    verbatim: L10n.tr(
+                        "出 \(item.outputTokens) · 上下文 \(item.contextText) · \(item.compactTimeText)",
+                        en: "Out \(item.outputTokens) · Ctx \(item.contextText) · \(item.compactTimeText)"
+                    )
+                )
+                .minimumScaleFactor(0.84)
             } else {
-                Text(verbatim: "输出 \(item.outputTokens)")
+                Text(verbatim: L10n.tr("输出 \(item.outputTokens)", en: "Out \(item.outputTokens)"))
                 Text("·")
                     .foregroundStyle(SemanticTokens.textMuted.opacity(0.6))
-                Text("上下文 \(item.contextText)")
+                Text(L10n.tr("上下文 \(item.contextText)", en: "Ctx \(item.contextText)"))
                 Text("·")
                     .foregroundStyle(SemanticTokens.textMuted.opacity(0.6))
                 Text(item.fullTimeText)

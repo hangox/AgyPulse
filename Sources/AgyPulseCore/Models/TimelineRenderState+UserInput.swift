@@ -7,18 +7,26 @@ extension TimelineRenderItem {
         userInput: UserInputEntry,
         isPrefetchTrigger: Bool = false
     ) -> TimelineRenderItem {
-        let fallbackAttachment = "发送了 \(max(1, userInput.attachmentCount)) 个附件"
+        let count = max(1, userInput.attachmentCount)
+        let fallbackAttachment = L10n.tr(
+            "发送了 \(count) 个附件",
+            en: count == 1 ? "Sent 1 attachment" : "Sent \(count) attachments"
+        )
         let displayText = userInput.previewText.isEmpty ? fallbackAttachment : userInput.previewText
         let copyPayload = userInput.fullText.isEmpty ? nil : userInput.fullText
         let copyButtonLabel = copyPayload == nil
             ? nil
-            : (userInput.isManualCompact ? "复制指令" : "复制提问")
+            : (userInput.isManualCompact
+                ? L10n.tr("复制指令", en: "Copy Command")
+                : L10n.tr("复制提问", en: "Copy Prompt"))
 
         return TimelineRenderItem(
             stepIdx: userInput.idx,
             kind: .userInput,
             primaryKind: .reply,
-            primaryBadge: userInput.isManualCompact ? "指令" : "用户",
+            primaryBadge: userInput.isManualCompact
+                ? L10n.tr("指令", en: "Cmd")
+                : L10n.tr("用户", en: "User"),
             primaryText: displayText,
             extraActionCount: 0,
             copyPayload: copyPayload,
