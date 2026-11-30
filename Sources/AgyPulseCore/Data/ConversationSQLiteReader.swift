@@ -17,6 +17,9 @@ struct CachedConversationEntry {
     var doneUserInputs: [Int: UserInputEntry] = [:]
     var orchestratorEvents: [OrchestratorPhaseEvent] = []
     var maxOrchestratorIdx: Int = -1
+    var doneTimingAnchors: [Int: SessionStepTimingAnchor] = [:]
+    var transientTimingAnchors: [SessionStepTimingAnchor] = []
+    var maxTimingAnchorIdx: Int = -1
     var lastAllSteps: [StepMetrics] = []
     var lastAllUserInputs: [UserInputEntry] = []
     var lastLiveActivity: LiveActivity = .waitingForData
@@ -234,6 +237,7 @@ private extension ConversationSQLiteReader {
         let transientSteps: [StepMetrics]
         let allOrchestratorEvents: [OrchestratorPhaseEvent]
         let allUserInputs: [UserInputEntry]
+        let transientTimingAnchors: [SessionStepTimingAnchor]
         let recentRows: [RawRecentStatusRow]
         let compactStats: SQLiteDatabaseHelper.CompletedCompactStats
         let streamedRowCount: Int
@@ -264,6 +268,7 @@ private extension ConversationSQLiteReader {
             events: batch.allOrchestratorEvents,
             annotationPlanExecute: request.annotationPlanExecute
         )
+        working.transientTimingAnchors = batch.transientTimingAnchors
         working.lastAllSteps = allSteps
         working.lastAllUserInputs = batch.allUserInputs
         working.lastLiveActivity = liveActivity
@@ -299,15 +304,11 @@ private extension ConversationSQLiteReader {
         let (dbCount, dbMaxIdx) = try SQLiteDatabaseHelper.queryStepBounds(db: dbHandle)
         let latestAnyIdx = (try? SQLiteDatabaseHelper.queryLatestStepIdx(db: dbHandle)) ?? -1
         let shouldReset = dbMaxIdx < working.maxDoneIdx || dbCount < working.doneSteps.count
-        if shouldReset {
-            working.doneSteps.removeAll()
-            working.maxDoneIdx = -1
-        }
-        if shouldReset || latestAnyIdx < working.maxOrchestratorIdx {
-            working.orchestratorEvents.removeAll()
-            working.doneUserInputs.removeAll()
-            working.maxOrchestratorIdx = -1
-        }
+        resetIncrementalCachesIfNeeded(
+            shouldReset: shouldReset,
+            latestAnyIdx: latestAnyIdx,
+            working: &working
+        )
 
         var transientSteps: [StepMetrics] = []
         var canAdvanceMaxDone = true
@@ -334,11 +335,18 @@ private extension ConversationSQLiteReader {
         working.orchestratorEvents.append(contentsOf: eventBatch.terminalEvents)
         working.maxOrchestratorIdx = eventBatch.maxTerminalIdx
         let allUserInputs = mergeUserInputs(into: &working, eventBatch: eventBatch)
+        let transientAnchors = try queryAndMergeTimingAnchors(
+            db: dbHandle,
+            working: &working,
+            shouldReset: shouldReset,
+            latestAnyIdx: latestAnyIdx
+        )
 
         return DatabaseIncrementalBatch(
             transientSteps: transientSteps,
             allOrchestratorEvents: working.orchestratorEvents + eventBatch.transientEvents,
             allUserInputs: allUserInputs,
+            transientTimingAnchors: transientAnchors,
             recentRows: try SQLiteDatabaseHelper.queryRecentStatusRows(db: dbHandle),
             compactStats: SQLiteDatabaseHelper.queryCompletedCompactStats(db: dbHandle),
             streamedRowCount: streamedRowCount

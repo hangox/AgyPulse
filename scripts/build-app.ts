@@ -64,6 +64,8 @@ interface ParsedCliOptions {
   downloadUrl?: string;
   releaseNotes?: string;
   releaseNotesFile?: string;
+  releaseNotesEn?: string;
+  releaseNotesEnFile?: string;
   overrideShortVersion?: string;
   overrideBuild?: string;
   overrideFeedUrl?: string;
@@ -129,7 +131,7 @@ function readCliFlagValue(rawArgs: string[], flagName: string): string | undefin
 function parseCliOptions(rawArgs: string[]): ParsedCliOptions {
   if (rawArgs.includes("--help") || rawArgs.includes("-h")) {
     console.log(
-      "用法：bun scripts/build-app.ts [--adhoc] [--no-install] [--sign <证书/SHA1>] [--team-id <TeamID>] [--notarize --notary-profile <profile>] [--appcast] [--sparkle-account <account>] [--release-repo <owner/repo>] [--download-url <URL>] [--release-notes <文本>]"
+      "用法：bun scripts/build-app.ts [--adhoc] [--no-install] [--sign <证书/SHA1>] [--team-id <TeamID>] [--notarize --notary-profile <profile>] [--appcast] [--sparkle-account <account>] [--release-repo <owner/repo>] [--download-url <URL>] [--release-notes <中文文本>] [--release-notes-en <英文文本>]"
     );
     console.log("  --adhoc：使用临时 Ad-hoc 签名 '-'（无需付费 Apple 开发者证书）");
     console.log("  --no-install：仅生成 dist/AgyPulse.app，不拷贝覆盖 /Applications/AgyPulse.app");
@@ -141,6 +143,8 @@ function parseCliOptions(rawArgs: string[]): ParsedCliOptions {
     console.log("  --skip-appcast：即使开启 --notarize 也跳过 appcast.xml 生成");
     console.log(`  --sparkle-account <名称>：Sparkle EdDSA 钥匙串账户（默认 ${DEFAULT_SPARKLE_ACCOUNT}，亦支持 AGYPULSE_SPARKLE_ACCOUNT）`);
     console.log(`  --release-repo <owner/repo>：发布仓库（默认 ${DEFAULT_RELEASE_REPO}，亦支持 AGYPULSE_RELEASE_REPO）`);
+    console.log("  --release-notes <文本> / --release-notes-file <路径>：中文更新说明（同时提供英文时生成双语 appcast）");
+    console.log("  --release-notes-en <文本> / --release-notes-en-file <路径>：英文更新说明（生成 xml:lang=\"en\" 节点）");
     console.log("  --no-timestamp：离网构建时关闭安全时间戳（开启 --notarize 时禁用）");
     process.exit(0);
   }
@@ -175,6 +179,8 @@ function parseCliOptions(rawArgs: string[]): ParsedCliOptions {
     downloadUrl: readCliFlagValue(rawArgs, "--download-url"),
     releaseNotes: readCliFlagValue(rawArgs, "--release-notes"),
     releaseNotesFile: readCliFlagValue(rawArgs, "--release-notes-file"),
+    releaseNotesEn: readCliFlagValue(rawArgs, "--release-notes-en"),
+    releaseNotesEnFile: readCliFlagValue(rawArgs, "--release-notes-en-file"),
     overrideShortVersion: readCliFlagValue(rawArgs, "--override-short-version"),
     overrideBuild: readCliFlagValue(rawArgs, "--override-build"),
     overrideFeedUrl: readCliFlagValue(rawArgs, "--override-feed-url"),
@@ -642,18 +648,23 @@ function escapeXml(value: string): string {
     .replaceAll("'", "&apos;");
 }
 
-function buildReleaseNotesHtml(meta: BundleVersionMeta, options: ParsedCliOptions): string {
-  let rawText = options.releaseNotes?.trim();
-  if (!rawText && options.releaseNotesFile) {
-    if (!existsSync(options.releaseNotesFile)) {
-      console.error(`[build-app] 找不到更新日志文件：${options.releaseNotesFile}`);
-      process.exit(1);
-    }
-    rawText = readFileSync(options.releaseNotesFile, "utf-8").trim();
+function readNotesText(inlineText?: string, filePath?: string): string | undefined {
+  const trimmedInline = inlineText?.trim();
+  if (trimmedInline) {
+    return trimmedInline;
   }
-  if (!rawText) {
-    return `<ul><li>AgyPulse v${escapeXml(meta.shortVersion)} (Build ${escapeXml(meta.buildNumber)}) 正式版更新</li><li>支持 macOS ${escapeXml(meta.minSystemVersion)}+（Apple Silicon）</li></ul>`;
+  if (!filePath) {
+    return undefined;
   }
+  if (!existsSync(filePath)) {
+    console.error(`[build-app] 找不到更新日志文件：${filePath}`);
+    process.exit(1);
+  }
+  const fileText = readFileSync(filePath, "utf-8").trim();
+  return fileText || undefined;
+}
+
+function renderNotesListHtml(rawText: string): string {
   const lines = rawText
     .split(/\r?\n/)
     .map((line) => line.replace(/^\s*[-*•]\s*/, "").trim())
@@ -662,6 +673,42 @@ function buildReleaseNotesHtml(meta: BundleVersionMeta, options: ParsedCliOption
     return `<p>${escapeXml(rawText)}</p>`;
   }
   return `<ul>${lines.map((line) => `<li>${escapeXml(line)}</li>`).join("")}</ul>`;
+}
+
+function escapeCdata(content: string): string {
+  return content.replaceAll("]]>", "]]]]><![CDATA[>");
+}
+
+function buildDescriptionXmlBlock(meta: BundleVersionMeta, options: ParsedCliOptions): string {
+  const zhRaw = readNotesText(options.releaseNotes, options.releaseNotesFile);
+  const enRaw = readNotesText(options.releaseNotesEn, options.releaseNotesEnFile);
+
+  if (zhRaw && enRaw) {
+    const enHtml = escapeCdata(renderNotesListHtml(enRaw));
+    const zhHtml = escapeCdata(renderNotesListHtml(zhRaw));
+    return [
+      `      <description xml:lang="en"><![CDATA[${enHtml}]]></description>`,
+      `      <description xml:lang="zh-Hans"><![CDATA[${zhHtml}]]></description>`,
+      `      <description xml:lang="zh"><![CDATA[${zhHtml}]]></description>`,
+    ].join("\n");
+  }
+
+  if (zhRaw || enRaw) {
+    const html = escapeCdata(renderNotesListHtml((zhRaw ?? enRaw)!));
+    return `      <description><![CDATA[${html}]]></description>`;
+  }
+
+  const defaultEnHtml = escapeCdata(
+    `<ul><li>AgyPulse v${escapeXml(meta.shortVersion)} (Build ${escapeXml(meta.buildNumber)}) release update</li><li>Supports macOS ${escapeXml(meta.minSystemVersion)}+ (Apple Silicon)</li></ul>`
+  );
+  const defaultZhHtml = escapeCdata(
+    `<ul><li>AgyPulse v${escapeXml(meta.shortVersion)} (Build ${escapeXml(meta.buildNumber)}) 正式版更新</li><li>支持 macOS ${escapeXml(meta.minSystemVersion)}+（Apple Silicon）</li></ul>`
+  );
+  return [
+    `      <description xml:lang="en"><![CDATA[${defaultEnHtml}]]></description>`,
+    `      <description xml:lang="zh-Hans"><![CDATA[${defaultZhHtml}]]></description>`,
+    `      <description xml:lang="zh"><![CDATA[${defaultZhHtml}]]></description>`,
+  ].join("\n");
 }
 
 /** 生成并校验带 EdDSA 签名的 Sparkle appcast.xml */
@@ -701,15 +748,15 @@ function generateSignedAppcast(
     `https://github.com/${options.releaseRepo}/releases/download/${tagName}/AgyPulse-macOS-arm64.zip`;
   const releasePageUrl = `https://github.com/${options.releaseRepo}/releases/tag/${tagName}`;
   const pubDate = new Date().toUTCString();
-  const descriptionHtml = buildReleaseNotesHtml(meta, options).replaceAll("]]>", "]]]]><![CDATA[>");
+  const descriptionBlock = buildDescriptionXmlBlock(meta, options);
 
   const xml = `<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
   <channel>
     <title>AgyPulse Updates</title>
     <link>${escapeXml(`https://github.com/${options.releaseRepo}`)}</link>
-    <description>AgyPulse macOS 正式版自动更新订阅源</description>
-    <language>zh-CN</language>
+    <description>AgyPulse macOS Stable Updates / 正式版自动更新订阅源</description>
+    <language>en</language>
     <item>
       <title>AgyPulse v${escapeXml(meta.shortVersion)}</title>
       <pubDate>${escapeXml(pubDate)}</pubDate>
@@ -718,7 +765,7 @@ function generateSignedAppcast(
       <sparkle:minimumSystemVersion>${escapeXml(meta.minSystemVersion)}</sparkle:minimumSystemVersion>
       <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
       <sparkle:fullReleaseNotesLink>${escapeXml(releasePageUrl)}</sparkle:fullReleaseNotesLink>
-      <description><![CDATA[${descriptionHtml}]]></description>
+${descriptionBlock}
       <enclosure
         url="${escapeXml(downloadUrl)}"
         sparkle:edSignature="${escapeXml(edSignature)}"

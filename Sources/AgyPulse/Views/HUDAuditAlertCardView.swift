@@ -1,7 +1,7 @@
 import AgyPulseCore
 import SwiftUI
 
-/// 展开大面板内的后台安检消耗卡片（平时无事件隐藏；静默态折叠单行；超限态展开对比条与最近 3 条明细）
+/// 展开大面板内的后台安检消耗卡片（无事件隐藏；发生即折叠记录，超标时高亮展开并提供明细）
 struct HUDAuditAlertCardView: View, Equatable {
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -33,6 +33,10 @@ struct HUDAuditAlertCardView: View, Equatable {
 }
 
 private extension HUDAuditAlertCardView {
+    var isAlertLevel: Bool {
+        summary.level == .warning || summary.level == .critical
+    }
+
     var primaryTextColor: Color {
         SemanticTokens.textPrimarySpec.color(isDark: isDarkBackdrop)
     }
@@ -49,23 +53,40 @@ private extension HUDAuditAlertCardView {
         SemanticTokens.accentSpec.color(isDark: isDarkBackdrop)
     }
 
+    var subtleButtonBg: Color {
+        isDarkBackdrop
+            ? SemanticTokens.bgSubtleSpec.dark.color
+            : SemanticTokens.bgSubtleSpec.light.color
+    }
+
     var statusColor: Color {
-        summary.level == .critical
-            ? SemanticTokens.dangerSpec.color(isDark: isDarkBackdrop)
-            : SemanticTokens.warningSpec.color(isDark: isDarkBackdrop)
+        switch summary.level {
+        case .critical:
+            return SemanticTokens.dangerSpec.color(isDark: isDarkBackdrop)
+        case .warning:
+            return SemanticTokens.warningSpec.color(isDark: isDarkBackdrop)
+        case .none, .silent:
+            return secondaryTextColor
+        }
     }
 
     var statusTintColor: Color {
-        summary.level == .critical
-            ? SemanticTokens.dangerTintSpec.color(isDark: isDarkBackdrop)
-            : SemanticTokens.warningTintSpec.color(isDark: isDarkBackdrop)
+        switch summary.level {
+        case .critical:
+            return SemanticTokens.dangerTintSpec.color(isDark: isDarkBackdrop)
+        case .warning:
+            return SemanticTokens.warningTintSpec.color(isDark: isDarkBackdrop)
+        case .none, .silent:
+            return subtleButtonBg
+        }
     }
 
     var collapsedBar: some View {
         let tokText = TelemetryCopyFormatter.formatCompactTokens(summary.totalEstimatedTokens)
+        let durationSuffix = formatDurationSuffix(summary.totalDurationSec)
         let summaryText = L10n.tr(
-            "后台安检 \(summary.eventCount) 次 · ≈\(tokText) tok（占 \(summary.sharePercentInt)%）",
-            en: "Bg Audit ×\(summary.eventCount) · ≈\(tokText) tok (\(summary.sharePercentInt)%)"
+            "后台安检 \(summary.eventCount) 次 · ≈\(tokText) tok（占 \(summary.sharePercentInt)%）\(durationSuffix)",
+            en: "Bg Audit ×\(summary.eventCount) · ≈\(tokText) tok (\(summary.sharePercentInt)%)\(durationSuffix)"
         )
 
         return Button(action: onToggleExpand) {
@@ -91,7 +112,7 @@ private extension HUDAuditAlertCardView {
     }
 
     var expandedCard: some View {
-        let borderTint = (summary.level == .warning || summary.level == .critical)
+        let borderTint = isAlertLevel
             ? statusColor.opacity(isDarkBackdrop ? 0.42 : 0.36)
             : Color.clear
 
@@ -115,11 +136,7 @@ private extension HUDAuditAlertCardView {
     }
 
     var expandedHeaderRow: some View {
-        let subtleBtnBg = isDarkBackdrop
-            ? SemanticTokens.bgSubtleSpec.dark.color
-            : SemanticTokens.bgSubtleSpec.light.color
-
-        return HStack(spacing: 6) {
+        HStack(spacing: 6) {
             Button(action: onToggleExpand) {
                 HStack(spacing: 6) {
                     Text(L10n.tr("后台安检消耗", en: "Background Audit"))
@@ -141,24 +158,40 @@ private extension HUDAuditAlertCardView {
 
             Spacer(minLength: 6)
 
-            Button(action: onToggleMute) {
-                Text(summary.isMuted ? L10n.tr("已静音", en: "Muted") : L10n.tr("本会话静音", en: "Mute Session"))
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(summary.isMuted ? mutedTextColor : secondaryTextColor)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(subtleBtnBg)
-                    )
+            if isAlertLevel {
+                Button(action: onToggleMute) {
+                    Text(summary.isMuted ? L10n.tr("已静音", en: "Muted") : L10n.tr("本会话静音", en: "Mute Session"))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(summary.isMuted ? mutedTextColor : secondaryTextColor)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(subtleButtonBg)
+                        )
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button(action: onToggleExpand) {
+                    Text(L10n.tr("收起", en: "Collapse"))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(mutedTextColor)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(subtleButtonBg)
+                        )
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
     }
 
     var compareProgressBar: some View {
         let auditFraction = min(max(summary.shareRatio, 0.04), 0.96)
         let mainFraction = 1.0 - auditFraction
+        let barAuditColor = isAlertLevel ? statusColor : secondaryTextColor.opacity(0.65)
 
         return GeometryReader { geo in
             let totalWidth = max(0, geo.size.width - 2)
@@ -170,7 +203,7 @@ private extension HUDAuditAlertCardView {
                     .fill(accentColor)
                     .frame(width: mainWidth, height: 6)
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(statusColor)
+                    .fill(barAuditColor)
                     .frame(width: auditWidth, height: 6)
             }
         }
@@ -184,9 +217,10 @@ private extension HUDAuditAlertCardView {
             "主对话 \(mainText) (\(summary.mainSharePercentInt)%)",
             en: "Main \(mainText) (\(summary.mainSharePercentInt)%)"
         )
+        let durationSuffix = formatDurationSuffix(summary.totalDurationSec)
         let auditLegend = L10n.tr(
-            "安检 ≈\(auditText) (\(summary.sharePercentInt)%) · \(summary.eventCount) 次",
-            en: "Audit ≈\(auditText) (\(summary.sharePercentInt)%) · ×\(summary.eventCount)"
+            "安检 ≈\(auditText) (\(summary.sharePercentInt)%) · \(summary.eventCount) 次\(durationSuffix)",
+            en: "Audit ≈\(auditText) (\(summary.sharePercentInt)%) · ×\(summary.eventCount)\(durationSuffix)"
         )
 
         return HStack {
@@ -206,18 +240,26 @@ private extension HUDAuditAlertCardView {
 
     var recentDetailsList: some View {
         let items = summary.recentEvents(limit: 3)
-        let listBg = isDarkBackdrop
-            ? SemanticTokens.bgSubtleSpec.dark.color.opacity(0.72)
-            : SemanticTokens.bgSubtleSpec.light.color
 
-        return VStack(alignment: .leading, spacing: 5) {
+        return VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, event in
-                Text(verbatim: formatEventLine(event))
-                    .font(.system(size: 10.5, weight: .regular, design: .monospaced))
-                    .monospacedDigit()
-                    .foregroundStyle(index == 0 ? primaryTextColor : secondaryTextColor)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: formatEventPrimaryLine(event))
+                        .font(.system(size: 10.5, weight: .regular, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(index == 0 ? primaryTextColor : secondaryTextColor)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    if let subReason = formatEventReasonSubline(event) {
+                        Text(verbatim: subReason)
+                            .font(.system(size: 9.5, weight: .regular))
+                            .foregroundStyle(mutedTextColor)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+                .help(eventTooltipText(event))
             }
         }
         .padding(.horizontal, 10)
@@ -225,31 +267,75 @@ private extension HUDAuditAlertCardView {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(listBg)
+                .fill(isDarkBackdrop ? subtleButtonBg.opacity(0.72) : subtleButtonBg)
         )
     }
 
     var adviceFooterRow: some View {
-        let text = summary.level == .critical
-            ? L10n.tr(
-                "安检消耗已超过主对话，强烈建议立即切换工具或新开短会话",
-                en: "Audit overhead exceeds main chat. Switch tools or start a short session."
+        let text: String
+        switch summary.level {
+        case .critical:
+            text = L10n.tr(
+                "安检开销已达高危水平，建议拆分短会话或切换工具继续操作",
+                en: "Audit overhead is critical. Consider splitting into a short session or switching tools."
             )
-            : L10n.tr(
-                "建议：此类 SSH / 凭据 / 配置巡检改用其他工具或新开短会话",
-                en: "Tip: Use another tool or a short session for SSH/credential checks."
+        case .warning:
+            text = L10n.tr(
+                "安检上下文消耗已同时超出占比与总量红线，可核对上方对应步骤",
+                en: "Audit usage exceeded both share and token thresholds. Review matched steps above."
             )
+        case .none, .silent:
+            text = L10n.tr(
+                "已记录本会话触发的后台复审（尚未同时达到占比与总量预警红线）",
+                en: "Background audits recorded for this session (below combined alert thresholds)."
+            )
+        }
         return Text(text)
             .font(.system(size: 10.5, weight: .regular))
             .foregroundStyle(summary.level == .critical ? statusColor : mutedTextColor)
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    func formatEventLine(_ event: BackgroundAuditEvent) -> String {
+    func formatDurationSuffix(_ totalSec: Double) -> String {
+        guard totalSec >= 0.1 else { return "" }
+        return String(format: " · %.1fs", totalSec)
+    }
+
+    func formatEventPrimaryLine(_ event: BackgroundAuditEvent) -> String {
         let timeStr = Self.timeFormatter.string(from: event.timestamp)
-        let stepStr = event.stepNumber.map { "Step \($0)" } ?? L10n.tr("复审", en: "Audit")
+        let stepStr = event.displayStepNumber.map { "#\($0)" } ?? L10n.tr("复审", en: "Audit")
         let tokStr = TelemetryCopyFormatter.formatCompactTokens(event.estimatedTokens)
-        let reasonStr = event.reasonSummary ?? event.monitorName
-        return "\(timeStr) · \(stepStr) · ≈\(tokStr) · \(reasonStr)"
+        let durPart = event.durationSec.map { String(format: " · %.1fs", $0) } ?? ""
+        let mainDesc = formatEventActionOrReason(event)
+        return "\(timeStr) · \(stepStr) · ≈\(tokStr)\(durPart) · \(mainDesc)"
+    }
+
+    func formatEventActionOrReason(_ event: BackgroundAuditEvent) -> String {
+        if let summary = event.matchedActionSummary, !summary.isEmpty {
+            if let badge = event.matchedActionBadge, !badge.isEmpty {
+                return "[\(badge)] \(summary)"
+            }
+            return summary
+        }
+        return event.reasonSummary ?? event.monitorName
+    }
+
+    func formatEventReasonSubline(_ event: BackgroundAuditEvent) -> String? {
+        guard let summary = event.matchedActionSummary, !summary.isEmpty,
+              let reason = event.reasonSummary, !reason.isEmpty else {
+            return nil
+        }
+        return reason
+    }
+
+    func eventTooltipText(_ event: BackgroundAuditEvent) -> String {
+        var parts = [formatEventPrimaryLine(event)]
+        if let reason = event.reasonSummary, !reason.isEmpty {
+            parts.append(reason)
+        }
+        if let model = event.modelName, !model.isEmpty {
+            parts.append("Model: \(model)")
+        }
+        return parts.joined(separator: "\n")
     }
 }

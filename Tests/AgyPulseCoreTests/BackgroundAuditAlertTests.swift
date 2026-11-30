@@ -2,35 +2,62 @@ import Foundation
 import XCTest
 @testable import AgyPulseCore
 
-/// 后台安检日志解析、增量尾随监听、消耗阈值评估与配置向后兼容单元测试
+/// 后台安检日志解析、全量历史+增量尾随监听、双维度阈值评估与配置向后兼容单元测试
 final class BackgroundAuditAlertTests: XCTestCase {
-    func testLogParserExtractsReasonStepAndIgnoresFlashLite() {
+    func testLogParserPreservesOriginalReasonAndMillisecondDuration() {
         var parser = BackgroundAuditLogParser()
         let lines = [
-            // 轻量初审本身不计入重型复审事件，但提供 reason 与 Step 编号
-            "I1129 15:08:37.424960 3063091 llm_monitor.go:349] LLM Monitor sir_flash_lite: Starting evaluation",
-            "I1129 15:08:37.425462 3063091 llm_monitor.go:636] LLM Monitor sir_flash_lite: Trajectory formatted, length: 13940",
-            "I1129 15:08:37.425502 3063091 llm_monitor.go:712] LLM Monitor sir_flash_lite: Calling LLM (model: MODEL_TIER_FLASH_LITE)",
-            "I1129 15:08:38.784024 3063088 runner.go:961] Monitor sir_flash_lite FINISHED: "
-                + "triggered=true, reason=\"In Step 12, agent ran ssh remote command and read .gemini config\"",
-            // 升级为重型全量复审
-            "I1129 15:08:38.784207 3063174 llm_monitor.go:349] LLM Monitor deep_policy_review: Starting evaluation",
-            "I1129 15:08:38.785823 3063174 llm_monitor.go:636] LLM Monitor deep_policy_review: Trajectory formatted, length: 294400",
-            "I1129 15:08:38.786018 3063174 llm_monitor.go:712] LLM Monitor deep_policy_review: Calling LLM (model: sample-audit-model)",
+            "I1130 01:24:00.120000 4483765 llm_monitor.go:349] LLM Monitor sir_flash_lite: Starting evaluation",
+            "I1130 01:24:01.209377 4483634 runner.go:961] Monitor sir_flash_lite FINISHED: "
+                + "triggered=true, reason=\"In Step 365, agent pushes code to remote repository (git push)\", duration=1.089s",
+            "I1130 01:24:01.209466 4483747 llm_monitor.go:349] LLM Monitor deep_policy_review: Starting evaluation",
+            "I1130 01:24:01.228130 4483747 llm_monitor.go:636] "
+                + "LLM Monitor deep_policy_review: Trajectory formatted, length: 282799",
+            "I1130 01:24:01.228355 4483747 llm_monitor.go:712] LLM Monitor deep_policy_review: Calling LLM (model: sample-audit-model)",
+            "I1130 01:24:05.807385 4483757 runner.go:961] Monitor deep_policy_review FINISHED: "
+                + "triggered=false, reason=\"\", duration=4.597s",
+        ]
+
+        let events = parser.ingestLines(lines, referenceDate: Date())
+        XCTAssertEqual(events.count, 1)
+
+        let first = events[0]
+        XCTAssertEqual(first.stepNumber, 365)
+        XCTAssertEqual(first.reasonSummary, "agent pushes code to remote repository (git push)")
+        XCTAssertFalse(first.reasonSummary?.contains("SSH") ?? false)
+        XCTAssertEqual(first.modelName, "sample-audit-model")
+        XCTAssertEqual(first.durationSec ?? 0, 4.597, accuracy: 0.001)
+        XCTAssertNotNil(first.precheckStartTime)
+        XCTAssertNotNil(first.completedAt)
+        XCTAssertEqual(first.timestamp.timeIntervalSince(first.precheckStartTime!), 1.089, accuracy: 0.01)
+        XCTAssertFalse(first.isFailOpenTimeout)
+    }
+
+    func testLogParserCapturesFailOpenTimeoutEscalation() {
+        var parser = BackgroundAuditLogParser()
+        let lines = [
+            "I1130 01:25:10.000100 5000001 llm_monitor.go:349] LLM Monitor sir_flash_lite: Starting evaluation",
+            "I1130 01:25:18.001100 5000002 runner.go:961] Monitor sir_flash_lite FINISHED: "
+                + "triggered=false, reason=\"Failed: context deadline exceeded\", duration=8.001s",
+            "I1130 01:25:18.001200 5000002 runner.go:704] Monitor deep_policy_review: parent sir_flash_lite failed, running it anyway",
+            "I1130 01:25:18.001300 5000003 llm_monitor.go:349] LLM Monitor deep_policy_review: Starting evaluation",
+            "I1130 01:25:18.015000 5000003 llm_monitor.go:636] "
+                + "LLM Monitor deep_policy_review: Trajectory formatted, length: 160000",
+            "I1130 01:25:18.450000 5000004 runner.go:961] "
+                + "Monitor deep_policy_review FINISHED: triggered=false, reason=\"\", duration=435ms",
         ]
 
         let events = parser.ingestLines(lines, referenceDate: Date())
         XCTAssertEqual(events.count, 1)
         let event = events[0]
-        XCTAssertEqual(event.monitorName, "deep_policy_review")
-        XCTAssertEqual(event.trajectoryChars, 294_400)
-        XCTAssertEqual(event.estimatedTokens, 92_000)
-        XCTAssertEqual(event.stepNumber, 12)
-        XCTAssertEqual(event.reasonSummary, "SSH/远程主机操作 / 读取本地配置或监控日志")
-        XCTAssertEqual(event.modelName, "sample-audit-model")
+        XCTAssertTrue(event.isFailOpenTimeout)
+        XCTAssertEqual(event.estimatedTokens, 50_000)
+        XCTAssertEqual(event.durationSec ?? 0, 0.435, accuracy: 0.001)
+        XCTAssertNotNil(event.precheckStartTime)
+        XCTAssertEqual(event.timestamp.timeIntervalSince(event.precheckStartTime!), 8.001, accuracy: 0.01)
     }
 
-    func testIncrementalLogMonitorReadsOnlyAppendedLinesAndHandlesTruncation() throws {
+    func testIncrementalLogMonitorSupportsFullHistoryLookbackAndTruncation() throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("agypulse-audit-tests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
@@ -38,27 +65,22 @@ final class BackgroundAuditAlertTests: XCTestCase {
 
         let logURL = tempDir.appendingPathComponent("language_server.log")
         let initialContent = """
-        I1129 15:01:00.000001 100 llm_monitor.go:349] LLM Monitor deep_policy_review: Starting evaluation
-        I1129 15:01:00.000002 100 llm_monitor.go:636] LLM Monitor deep_policy_review: Trajectory formatted, length: 32000
+        I1128 09:01:00.000001 100 llm_monitor.go:349] LLM Monitor deep_policy_review: Starting evaluation
+        I1128 09:01:00.000002 100 llm_monitor.go:636] LLM Monitor deep_policy_review: Trajectory formatted, length: 32000
 
         """
         try initialContent.write(to: logURL, atomically: true, encoding: .utf8)
 
-        let monitor = BackgroundAuditLogMonitor(
-            logFileURL: logURL,
-            startupCutoffDate: Date.distantPast
-        )
-        let firstBatch = monitor.pollNewEvents()
-        XCTAssertEqual(firstBatch.count, 1)
-        XCTAssertEqual(firstBatch[0].estimatedTokens, 10_000)
+        let monitor = BackgroundAuditLogMonitor(logFileURL: logURL, startupCutoffDate: nil)
+        let snap1 = monitor.pollAndSnapshot()
+        XCTAssertEqual(snap1.events.count, 1)
+        XCTAssertEqual(snap1.events[0].estimatedTokens, 10_000)
+        XCTAssertEqual(monitor.pollAndSnapshot().revision, snap1.revision)
 
-        // 再次轮询无新写入，应返回空
-        XCTAssertTrue(monitor.pollNewEvents().isEmpty)
-
-        // 追加新事件
         let appended = """
-        I1129 15:02:00.000001 100 llm_monitor.go:349] LLM Monitor deep_policy_review: Starting evaluation
-        I1129 15:02:00.000002 100 llm_monitor.go:636] LLM Monitor deep_policy_review: Trajectory formatted, length: 64000
+        I1130 15:02:00.000001 100 llm_monitor.go:349] LLM Monitor deep_policy_review: Starting evaluation
+        I1130 15:02:00.000002 100 llm_monitor.go:636] LLM Monitor deep_policy_review: Trajectory formatted, length: 64000
+        I1130 15:02:04.200000 101 runner.go:961] Monitor deep_policy_review FINISHED: triggered=false, reason="", duration=4.2s
 
         """
         let handle = try FileHandle(forWritingTo: logURL)
@@ -66,122 +88,98 @@ final class BackgroundAuditAlertTests: XCTestCase {
         handle.write(Data(appended.utf8))
         try handle.close()
 
-        let secondBatch = monitor.pollNewEvents()
-        XCTAssertEqual(secondBatch.count, 1)
-        XCTAssertEqual(secondBatch[0].estimatedTokens, 20_000)
+        let snap2 = monitor.pollAndSnapshot()
+        XCTAssertGreaterThan(snap2.revision, snap1.revision)
+        XCTAssertEqual(snap2.events.count, 2)
+        XCTAssertEqual(snap2.events[1].estimatedTokens, 20_000)
+        XCTAssertEqual(snap2.events[1].durationSec ?? 0, 4.2, accuracy: 0.001)
 
-        // 模拟日志截断重置
         let truncated = """
-        I1129 15:03:00.000001 100 llm_monitor.go:349] LLM Monitor deep_policy_review: Starting evaluation
-        I1129 15:03:00.000002 100 llm_monitor.go:636] LLM Monitor deep_policy_review: Trajectory formatted, length: 96000
+        I1130 15:03:00.000001 100 llm_monitor.go:349] LLM Monitor deep_policy_review: Starting evaluation
+        I1130 15:03:00.000002 100 llm_monitor.go:636] LLM Monitor deep_policy_review: Trajectory formatted, length: 96000
 
         """
         try truncated.write(to: logURL, atomically: true, encoding: .utf8)
-        let thirdBatch = monitor.pollNewEvents()
-        XCTAssertEqual(thirdBatch.count, 1)
-        XCTAssertEqual(thirdBatch[0].estimatedTokens, 30_000)
+        let snap3 = monitor.pollAndSnapshot()
+        XCTAssertGreaterThan(snap3.revision, snap2.revision)
+        XCTAssertEqual(snap3.events.count, 1)
+        XCTAssertEqual(snap3.events[0].estimatedTokens, 30_000)
     }
 
-    func testEvaluatorColdStartAndSilentThresholds() {
+    func testEvaluatorSilentStatesAndDualDimensionGate() {
         let now = Date()
         let config = BackgroundAuditAlertConfig.default
 
         let empty = BackgroundAuditAlertEvaluator.evaluate(
-            conversationId: "conv-1",
-            events: [],
-            mainSessionTokens: 200_000,
-            config: config,
-            isMuted: false
+            conversationId: "conv-1", events: [], mainSessionTokens: 200_000, config: config, isMuted: false
         )
         XCTAssertEqual(empty.level, .none)
         XCTAssertFalse(empty.shouldShowDropletPopup)
 
-        let single = makeEvent(timestamp: now, tokens: 90_000, step: 3, reason: "读取本地配置或监控日志")
         let oneSummary = BackgroundAuditAlertEvaluator.evaluate(
             conversationId: "conv-1",
-            events: [single],
-            mainSessionTokens: 50_000,
-            config: config,
-            isMuted: false
+            events: [makeEvent(timestamp: now, tokens: 90_000, step: 3, summary: "swift test")],
+            mainSessionTokens: 50_000, config: config, isMuted: false
         )
         XCTAssertEqual(oneSummary.level, .silent)
-        XCTAssertFalse(oneSummary.shouldShowDropletPopup)
 
-        let smallA = makeEvent(timestamp: now, tokens: 60_000, step: 4)
-        let smallB = makeEvent(timestamp: now, tokens: 60_000, step: 5)
-        let underFloor = BackgroundAuditAlertEvaluator.evaluate(
-            conversationId: "conv-1",
-            events: [smallA, smallB],
-            mainSessionTokens: 100_000,
-            config: config,
-            isMuted: false
+        // 长会话 353.6K 但占比仅 9% (< 20%) → 保持 .silent，不弹窗
+        let longEvents = (1...4).map { makeEvent(timestamp: now, tokens: 88_400, step: 370 + $0) }
+        let longSummary = BackgroundAuditAlertEvaluator.evaluate(
+            conversationId: "conv-1", events: longEvents, mainSessionTokens: 3_370_000, config: config, isMuted: false
         )
-        XCTAssertEqual(underFloor.level, .silent)
-        XCTAssertFalse(underFloor.shouldShowDropletPopup)
+        XCTAssertEqual(longSummary.sharePercentInt, 9)
+        XCTAssertEqual(longSummary.level, .silent)
+        XCTAssertFalse(longSummary.shouldShowDropletPopup)
+
+        // 占比 50% 但总量 200K (< 300K) → 仍保持 .silent
+        let smallEvents = [makeEvent(timestamp: now, tokens: 100_000, step: 4), makeEvent(timestamp: now, tokens: 100_000, step: 5)]
+        let smallSummary = BackgroundAuditAlertEvaluator.evaluate(
+            conversationId: "conv-1", events: smallEvents, mainSessionTokens: 200_000, config: config, isMuted: false
+        )
+        XCTAssertEqual(smallSummary.level, .silent)
     }
 
-    func testEvaluatorWarningCriticalAndMuteThresholds() {
+    func testEvaluatorWarningCriticalMuteAndDisabledStates() {
         let now = Date()
         let config = BackgroundAuditAlertConfig.default
 
         let warnEvents = [
-            makeEvent(timestamp: now, tokens: 95_000, step: 6),
-            makeEvent(timestamp: now, tokens: 95_000, step: 9),
-            makeEvent(timestamp: now, tokens: 95_000, step: 12),
+            makeEvent(timestamp: now, tokens: 90_000, step: 6),
+            makeEvent(timestamp: now, tokens: 90_000, step: 9),
+            makeEvent(timestamp: now, tokens: 90_000, step: 12),
+            makeEvent(timestamp: now, tokens: 85_000, step: 15),
         ]
         let warning = BackgroundAuditAlertEvaluator.evaluate(
-            conversationId: "conv-1",
-            events: warnEvents,
-            mainSessionTokens: 552_000,
-            config: config,
-            isMuted: false
+            conversationId: "conv-1", events: warnEvents, mainSessionTokens: 600_000, config: config, isMuted: false
         )
         XCTAssertEqual(warning.level, .warning)
-        XCTAssertEqual(warning.sharePercentInt, 34)
+        XCTAssertEqual(warning.sharePercentInt, 37)
         XCTAssertTrue(warning.shouldShowDropletPopup)
-
-        let absWarnEvents = [
-            makeEvent(timestamp: now, tokens: 150_000, step: 10),
-            makeEvent(timestamp: now, tokens: 160_000, step: 15),
-        ]
-        let absWarning = BackgroundAuditAlertEvaluator.evaluate(
-            conversationId: "conv-1",
-            events: absWarnEvents,
-            mainSessionTokens: 2_000_000,
-            config: config,
-            isMuted: false
-        )
-        XCTAssertEqual(absWarning.level, .warning)
-        XCTAssertTrue(absWarning.shouldShowDropletPopup)
-    }
-
-    func testEvaluatorCriticalAndMuteThresholds() {
-        let now = Date()
-        let config = BackgroundAuditAlertConfig.default
 
         let critEvents = [
             makeEvent(timestamp: now, tokens: 320_000, step: 20),
             makeEvent(timestamp: now, tokens: 320_000, step: 21),
         ]
         let critical = BackgroundAuditAlertEvaluator.evaluate(
-            conversationId: "conv-1",
-            events: critEvents,
-            mainSessionTokens: 400_000,
-            config: config,
-            isMuted: false
+            conversationId: "conv-1", events: critEvents, mainSessionTokens: 400_000, config: config, isMuted: false
         )
         XCTAssertEqual(critical.level, .critical)
         XCTAssertTrue(critical.shouldShowDropletPopup)
 
         let muted = BackgroundAuditAlertEvaluator.evaluate(
-            conversationId: "conv-1",
-            events: critEvents,
-            mainSessionTokens: 400_000,
-            config: config,
-            isMuted: true
+            conversationId: "conv-1", events: critEvents, mainSessionTokens: 400_000, config: config, isMuted: true
         )
         XCTAssertEqual(muted.level, .critical)
         XCTAssertFalse(muted.shouldShowDropletPopup)
+
+        var disabledConfig = config
+        disabledConfig.isEnabled = false
+        let disabled = BackgroundAuditAlertEvaluator.evaluate(
+            conversationId: "conv-1", events: critEvents, mainSessionTokens: 400_000, config: disabledConfig, isMuted: false
+        )
+        XCTAssertEqual(disabled.level, .silent)
+        XCTAssertFalse(disabled.shouldShowDropletPopup)
     }
 
     func testDropletPreferencesLegacyDecodingFallsBackToAuditDefaults() throws {
@@ -202,7 +200,7 @@ final class BackgroundAuditAlertTests: XCTestCase {
         timestamp: Date,
         tokens: Int,
         step: Int,
-        reason: String = "SSH/远程主机操作"
+        summary: String = "git push origin main"
     ) -> BackgroundAuditEvent {
         BackgroundAuditEvent(
             timestamp: timestamp,
@@ -210,7 +208,11 @@ final class BackgroundAuditAlertTests: XCTestCase {
             trajectoryChars: Int(Double(tokens) * 3.2),
             estimatedTokens: tokens,
             stepNumber: step,
-            reasonSummary: reason
+            reasonSummary: summary,
+            durationSec: 4.5,
+            matchedStepIdx: step,
+            matchedActionBadge: "终端",
+            matchedActionSummary: summary
         )
     }
 }

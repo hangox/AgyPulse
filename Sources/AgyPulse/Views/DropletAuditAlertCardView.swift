@@ -140,12 +140,12 @@ private extension DropletAuditAlertCardView {
     func adviceLine(isCritical: Bool) -> some View {
         let text = isCritical
             ? L10n.tr(
-                "安检消耗已超过主对话，强烈建议立即切换工具",
-                en: "Audit overhead exceeds main chat. Switch tools now."
+                "安检开销已达高危水平，建议拆分短会话或切换工具",
+                en: "Audit overhead is critical. Split into a short session or switch tools."
             )
             : L10n.tr(
-                "建议：此类任务改用其他工具，或新开短会话",
-                en: "Tip: Use another tool or start a short session."
+                "已同时超出占比与总量红线，可展开详情核对触发步骤",
+                en: "Exceeded share & token thresholds. Open details to inspect matched steps."
             )
         let color = isCritical ? statusColor(isCritical: true) : mutedTextColor
 

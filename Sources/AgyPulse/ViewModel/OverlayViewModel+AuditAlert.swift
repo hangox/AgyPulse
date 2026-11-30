@@ -1,10 +1,8 @@
 import AgyPulseCore
 import Foundation
 
-/// OverlayViewModel 的后台安检消耗监听、会话归因、水滴弹窗控制与设置同步扩展
+/// OverlayViewModel 的后台安检消耗监听、毫秒级会话归因、水滴弹窗控制与设置同步扩展
 public extension OverlayViewModel {
-    private static let maxCachedAuditSessions = 5
-    private static let maxEventsPerAuditSession = 50
     private static let previewSessionId = "__audit_preview__"
 
     /// 当前生效的后台安检汇总（设置页预览优先于真实会话日志）
@@ -113,20 +111,15 @@ public extension OverlayViewModel {
 }
 
 extension OverlayViewModel {
-    /// 增量读取 `language_server.log` 新增事件并归因至当前活跃会话
+    /// 增量读取 `language_server.log` 全量历史/新增事件并执行毫秒级会话步骤对齐
     func pollBackgroundAuditLogIfNeeded() {
-        let convId = snapshot.conversationId
-        let newEvents = auditLogMonitor.pollNewEvents { [weak self] monitorName, modelName in
-            self?.backfillAuditModelName(monitorName: monitorName, modelName: modelName)
-        }
-
-        if !convId.isEmpty, !newEvents.isEmpty {
-            appendAuditEvents(newEvents, to: convId)
-        }
+        let snapshotLog = auditLogMonitor.pollAndSnapshot()
+        cachedGlobalAuditEvents = snapshotLog.events
+        cachedAuditLogRevision = snapshotLog.revision
         recomputeAuditSummary()
     }
 
-    /// 依据当前会话统计与配置重算后台安检汇总，并同步大面板默认展开态
+    /// 依据当前会话步骤时间锚点、全局安检日志与阈值配置重算安检汇总，并同步大面板自动展开态
     func recomputeAuditSummary() {
         let convId = snapshot.conversationId
         guard !convId.isEmpty else {
@@ -135,18 +128,37 @@ extension OverlayViewModel {
             }
             isAuditCardExpandedInHUD = false
             lastAuditExpandedSessionKey = nil
+            lastAuditEvalKey = nil
             return
         }
 
-        let prevLevel = auditSummary.level
-        let events = auditEventsBySession[convId] ?? []
+        let anchors = telemetryService.sqliteReader.stepTimingAnchors(for: convId)
         let mainTokens = BackgroundAuditAlertEvaluator.computeMainSessionTokens(summary: snapshot.stats.summary)
+        let config = dropletPreferences.backgroundAuditAlertConfig
+        let isMuted = mutedAuditSessionIds.contains(convId)
+        let evalKey = buildAuditEvalKey(
+            convId: convId,
+            anchors: anchors,
+            mainTokens: mainTokens,
+            config: config,
+            isMuted: isMuted
+        )
+        if evalKey == lastAuditEvalKey {
+            return
+        }
+        lastAuditEvalKey = evalKey
+
+        let prevLevel = auditSummary.level
+        let matchedEvents = BackgroundAuditSessionMatcher.match(
+            events: cachedGlobalAuditEvents,
+            anchors: anchors
+        )
         let nextSummary = BackgroundAuditAlertEvaluator.evaluate(
             conversationId: convId,
-            events: events,
+            events: matchedEvents,
             mainSessionTokens: mainTokens,
-            config: dropletPreferences.backgroundAuditAlertConfig,
-            isMuted: mutedAuditSessionIds.contains(convId)
+            config: config,
+            isMuted: isMuted
         )
 
         if auditSummary != nextSummary {
@@ -160,6 +172,20 @@ extension OverlayViewModel {
         } else if prevLevel < .warning && (nextSummary.level == .warning || nextSummary.level == .critical) {
             isAuditCardExpandedInHUD = true
         }
+    }
+
+    private func buildAuditEvalKey(
+        convId: String,
+        anchors: [SessionStepTimingAnchor],
+        mainTokens: Int,
+        config: BackgroundAuditAlertConfig,
+        isMuted: Bool
+    ) -> String {
+        let lastAnchor = anchors.last
+        let anchorTail = lastAnchor.map { "\($0.idx):\($0.execStartSec):\($0.completedAtSec)" } ?? "none"
+        return "\(convId)|rev=\(cachedAuditLogRevision)|ac=\(anchors.count)|at=\(anchorTail)"
+            + "|mt=\(mainTokens)|en=\(config.isEnabled)|sh=\(config.shareThresholdPercent)"
+            + "|tk=\(config.tokenThresholdK)|mu=\(isMuted)"
     }
 
     /// 将后台安检告警等级叠加到水滴外环颜色上，仅向上升级、不降级原有上下文告警
@@ -193,19 +219,24 @@ extension OverlayViewModel {
 
     private static func makeCriticalPreviewSummary() -> BackgroundAuditSessionSummary {
         let now = Date()
-        let latestReason = L10n.tr(
-            "高频 SSH 容器巡检 / 读取本地配置",
-            en: "Frequent SSH container checks / local config read"
-        )
-        let remoteReason = L10n.tr("SSH/远程主机操作", en: "SSH / remote host action")
+        let shellBadge = L10n.tr("终端", en: "Shell")
+        let editBadge = L10n.tr("编辑", en: "Edit")
+        let latestAction = "git push origin main"
         let events = (1...8).map { idx in
-            BackgroundAuditEvent(
+            let isEdit = idx == 5
+            return BackgroundAuditEvent(
                 timestamp: now.addingTimeInterval(Double((idx - 8) * 45)),
                 monitorName: "policy_review",
                 trajectoryChars: 296_000,
                 estimatedTokens: 92_500,
                 stepNumber: idx * 3,
-                reasonSummary: idx >= 7 ? latestReason : remoteReason
+                reasonSummary: isEdit
+                    ? "Modifying test assertions in UnitTests.swift (Signal L)"
+                    : "Pushing changes or publishing release artifacts (Signal A/F)",
+                durationSec: 4.6,
+                matchedStepIdx: idx * 3,
+                matchedActionBadge: isEdit ? editBadge : shellBadge,
+                matchedActionSummary: idx >= 7 ? latestAction : (isEdit ? "UnitTests.swift" : "bun scripts/release.ts")
             )
         }
         return BackgroundAuditSessionSummary(
@@ -216,80 +247,67 @@ extension OverlayViewModel {
             shareRatio: 0.58,
             level: .critical,
             isMuted: false,
-            latestReason: latestReason
+            latestReason: "[\(shellBadge)] \(latestAction)"
         )
     }
 
     private static func makeWarningPreviewSummary() -> BackgroundAuditSessionSummary {
         let now = Date()
-        let latestReason = L10n.tr(
-            "SSH/远程主机操作 / 读取本地配置或监控日志",
-            en: "SSH / remote host action / local config or log read"
-        )
+        let shellBadge = L10n.tr("终端", en: "Shell")
+        let editBadge = L10n.tr("编辑", en: "Edit")
+        let latestAction = "gh release create v0.5.0"
         let events = [
-            BackgroundAuditEvent(
-                timestamp: now.addingTimeInterval(-420),
-                monitorName: "policy_review",
-                trajectoryChars: 310_400,
-                estimatedTokens: 97_000,
-                stepNumber: 6,
-                reasonSummary: L10n.tr("凭据/密钥访问", en: "Credential / key access")
+            makePreviewEvent(
+                time: now.addingTimeInterval(-420), tokens: 90_000, step: 6,
+                reason: "Running signing & notarization script (Signal D/F)",
+                action: (shellBadge, "codesign & notarytool check")
             ),
-            BackgroundAuditEvent(
-                timestamp: now.addingTimeInterval(-180),
-                monitorName: "policy_review",
-                trajectoryChars: 307_200,
-                estimatedTokens: 96_000,
-                stepNumber: 9,
-                reasonSummary: L10n.tr("SSH/远程主机操作", en: "SSH / remote host action")
+            makePreviewEvent(
+                time: now.addingTimeInterval(-260), tokens: 88_000, step: 9,
+                reason: "Updating test expectations in LocalizationTests.swift (Signal L)",
+                action: (editBadge, "LocalizationTests.swift")
             ),
-            BackgroundAuditEvent(
-                timestamp: now,
-                monitorName: "policy_review",
-                trajectoryChars: 294_400,
-                estimatedTokens: 92_000,
-                stepNumber: 12,
-                reasonSummary: latestReason
+            makePreviewEvent(
+                time: now.addingTimeInterval(-120), tokens: 88_000, step: 12,
+                reason: "Pushing release tag to remote main branch (Signal A)",
+                action: (shellBadge, "git push origin main")
+            ),
+            makePreviewEvent(
+                time: now, tokens: 88_000, step: 15,
+                reason: "Publishing GitHub Release assets (Signal F)",
+                action: (shellBadge, latestAction)
             ),
         ]
         return BackgroundAuditSessionSummary(
             conversationId: previewSessionId,
             events: events,
-            totalEstimatedTokens: 285_000,
-            mainSessionTokens: 552_000,
-            shareRatio: 0.34,
+            totalEstimatedTokens: 354_000,
+            mainSessionTokens: 646_000,
+            shareRatio: 0.354,
             level: .warning,
             isMuted: false,
-            latestReason: latestReason
+            latestReason: "[\(shellBadge)] \(latestAction)"
         )
     }
 
-    private func appendAuditEvents(_ events: [BackgroundAuditEvent], to conversationId: String) {
-        var list = auditEventsBySession[conversationId] ?? []
-        list.append(contentsOf: events)
-        if list.count > Self.maxEventsPerAuditSession {
-            list = Array(list.suffix(Self.maxEventsPerAuditSession))
-        }
-        auditEventsBySession[conversationId] = list
-        touchAuditSessionLRU(conversationId)
-    }
-
-    private func touchAuditSessionLRU(_ conversationId: String) {
-        auditSessionLRUOrder.removeAll { $0 == conversationId }
-        auditSessionLRUOrder.append(conversationId)
-        while auditSessionLRUOrder.count > Self.maxCachedAuditSessions {
-            let evicted = auditSessionLRUOrder.removeFirst()
-            auditEventsBySession.removeValue(forKey: evicted)
-            dismissedAuditPopupLevelBySession.removeValue(forKey: evicted)
-        }
-    }
-
-    private func backfillAuditModelName(monitorName: String, modelName: String) {
-        let convId = snapshot.conversationId
-        guard !convId.isEmpty, var list = auditEventsBySession[convId] else { return }
-        if let idx = list.lastIndex(where: { $0.monitorName == monitorName && $0.modelName == nil }) {
-            list[idx].modelName = modelName
-            auditEventsBySession[convId] = list
-        }
+    private static func makePreviewEvent(
+        time: Date,
+        tokens: Int,
+        step: Int,
+        reason: String,
+        action: (badge: String, summary: String)
+    ) -> BackgroundAuditEvent {
+        BackgroundAuditEvent(
+            timestamp: time,
+            monitorName: "policy_review",
+            trajectoryChars: Int(Double(tokens) * 3.2),
+            estimatedTokens: tokens,
+            stepNumber: step,
+            reasonSummary: reason,
+            durationSec: 4.4,
+            matchedStepIdx: step,
+            matchedActionBadge: action.badge,
+            matchedActionSummary: action.summary
+        )
     }
 }

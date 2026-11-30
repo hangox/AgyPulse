@@ -21,7 +21,36 @@ public enum BackgroundAuditAlertLevel: String, Codable, Equatable, Sendable, Com
     }
 }
 
-/// 单次后台重型安全复审日志事件（按文件增量读取解析）
+/// 会话单个步骤的轻量级时间锚点与工具摘要（用于与后台安检日志做毫秒级对齐）
+public struct SessionStepTimingAnchor: Equatable, Sendable {
+    public let idx: Int
+    public let stepType: Int
+    public let createdAtSec: Double
+    public let execStartSec: Double
+    public let completedAtSec: Double
+    public let actionBadge: String?
+    public let actionSummary: String?
+
+    public init(
+        idx: Int,
+        stepType: Int,
+        createdAtSec: Double,
+        execStartSec: Double,
+        completedAtSec: Double,
+        actionBadge: String? = nil,
+        actionSummary: String? = nil
+    ) {
+        self.idx = idx
+        self.stepType = stepType
+        self.createdAtSec = createdAtSec
+        self.execStartSec = execStartSec
+        self.completedAtSec = completedAtSec
+        self.actionBadge = actionBadge
+        self.actionSummary = actionSummary
+    }
+}
+
+/// 单次后台重型安全复审日志事件（按文件增量读取解析，支持毫秒级步骤对齐）
 public struct BackgroundAuditEvent: Codable, Equatable, Sendable, Identifiable {
     public let id: UUID
     public let timestamp: Date
@@ -31,6 +60,25 @@ public struct BackgroundAuditEvent: Codable, Equatable, Sendable, Identifiable {
     public let stepNumber: Int?
     public let reasonSummary: String?
     public var modelName: String?
+    /// 前置轻量初审开始时间戳（最贴近工具 step 执行起始时刻）
+    public let precheckStartTime: Date?
+    /// 重型复审结束时间戳
+    public var completedAt: Date?
+    /// 重型复审阻塞耗时（秒）
+    public var durationSec: Double?
+    /// 毫秒对齐命中的会话 SQLite 步骤序号
+    public var matchedStepIdx: Int?
+    /// 命中步骤对应的工具短徽章（如「终端」「编辑」）
+    public var matchedActionBadge: String?
+    /// 命中步骤对应的真实工具动作摘要
+    public var matchedActionSummary: String?
+    /// 是否由初审超时/失败兜底升级触发（parent failed, running it anyway）
+    public let isFailOpenTimeout: Bool
+
+    /// 优先展示对齐后的真实数据库步骤序号，否则回退日志提及的 Step 编号
+    public var displayStepNumber: Int? {
+        matchedStepIdx ?? stepNumber
+    }
 
     public init(
         id: UUID = UUID(),
@@ -40,7 +88,14 @@ public struct BackgroundAuditEvent: Codable, Equatable, Sendable, Identifiable {
         estimatedTokens: Int,
         stepNumber: Int? = nil,
         reasonSummary: String? = nil,
-        modelName: String? = nil
+        modelName: String? = nil,
+        precheckStartTime: Date? = nil,
+        completedAt: Date? = nil,
+        durationSec: Double? = nil,
+        matchedStepIdx: Int? = nil,
+        matchedActionBadge: String? = nil,
+        matchedActionSummary: String? = nil,
+        isFailOpenTimeout: Bool = false
     ) {
         self.id = id
         self.timestamp = timestamp
@@ -50,6 +105,22 @@ public struct BackgroundAuditEvent: Codable, Equatable, Sendable, Identifiable {
         self.stepNumber = stepNumber
         self.reasonSummary = reasonSummary
         self.modelName = modelName
+        self.precheckStartTime = precheckStartTime
+        self.completedAt = completedAt
+        self.durationSec = durationSec
+        self.matchedStepIdx = matchedStepIdx
+        self.matchedActionBadge = matchedActionBadge
+        self.matchedActionSummary = matchedActionSummary
+        self.isFailOpenTimeout = isFailOpenTimeout
+    }
+
+    /// 返回附加了会话步骤毫秒对齐结果的新事件实例
+    public func attachingStepMatch(_ anchor: SessionStepTimingAnchor) -> BackgroundAuditEvent {
+        var copy = self
+        copy.matchedStepIdx = anchor.idx
+        copy.matchedActionBadge = anchor.actionBadge
+        copy.matchedActionSummary = anchor.actionSummary
+        return copy
     }
 }
 
@@ -57,7 +128,7 @@ public struct BackgroundAuditEvent: Codable, Equatable, Sendable, Identifiable {
 public struct BackgroundAuditAlertConfig: Codable, Equatable, Sendable {
     /// 冷启动防误报底线：至少触发 2 次重型复审
     public static let minEventCount = 2
-    /// 冷启动防误报底线：至少累计估算 150K tokens
+    /// 冷启动防误报底线：至少累计估算 150K tokens（保留给外部/设置提示兼容性）
     public static let minEstimatedTokens = 150_000
     /// 高危占比红线：安检消耗达到或超过本会话总计费量的 50%
     public static let criticalShareRatio = 0.50
@@ -137,6 +208,11 @@ public struct BackgroundAuditSessionSummary: Codable, Equatable, Sendable {
         max(0, 100 - sharePercentInt)
     }
 
+    /// 累计后台安检实际阻塞总耗时（秒）
+    public var totalDurationSec: Double {
+        events.compactMap(\.durationSec).reduce(0, +)
+    }
+
     /// 是否应当在水滴上方弹出警示卡
     public var shouldShowDropletPopup: Bool {
         !isMuted && (level == .warning || level == .critical)
@@ -163,7 +239,7 @@ public enum BackgroundAuditAlertEvaluator {
         return max(weighted, summary.latestContextTokens)
     }
 
-    /// 结合事件列表、主会话消耗、配置与静音状态计算当前会话安检告警汇总
+    /// 结合事件列表、主会话消耗、配置与静音状态计算当前会话安检告警汇总（双维度门禁：发生即记入详情，超标才告警）
     public static func evaluate(
         conversationId: String,
         events: [BackgroundAuditEvent],
@@ -188,22 +264,23 @@ public enum BackgroundAuditAlertEvaluator {
         let safeMainTokens = max(0, mainSessionTokens)
         let denominator = safeMainTokens + totalAuditTokens
         let shareRatio = denominator > 0 ? min(max(Double(totalAuditTokens) / Double(denominator), 0), 1) : 0
-        let latestReason = events.reversed().compactMap(\.reasonSummary).first
+        let latestReason = resolveLatestReadableReason(from: events)
 
         let level: BackgroundAuditAlertLevel
-        if !config.isEnabled {
-            level = .silent
-        } else if events.count < BackgroundAuditAlertConfig.minEventCount
-                    || totalAuditTokens < BackgroundAuditAlertConfig.minEstimatedTokens {
+        if !config.isEnabled || events.count < BackgroundAuditAlertConfig.minEventCount {
             level = .silent
         } else {
             let warningShare = Double(max(1, config.shareThresholdPercent)) / 100.0
             let warningTokens = max(1, config.tokenThresholdK) * 1000
             let criticalTokens = warningTokens * 2
 
-            if shareRatio >= BackgroundAuditAlertConfig.criticalShareRatio || totalAuditTokens >= criticalTokens {
+            let isCritical = (shareRatio >= BackgroundAuditAlertConfig.criticalShareRatio && totalAuditTokens >= warningTokens)
+                || (shareRatio >= warningShare && totalAuditTokens >= criticalTokens)
+            let isWarning = shareRatio >= warningShare && totalAuditTokens >= warningTokens
+
+            if isCritical {
                 level = .critical
-            } else if shareRatio >= warningShare || totalAuditTokens >= warningTokens {
+            } else if isWarning {
                 level = .warning
             } else {
                 level = .silent
@@ -220,5 +297,20 @@ public enum BackgroundAuditAlertEvaluator {
             isMuted: isMuted,
             latestReason: latestReason
         )
+    }
+
+    private static func resolveLatestReadableReason(from events: [BackgroundAuditEvent]) -> String? {
+        for event in events.reversed() {
+            if let summary = event.matchedActionSummary, !summary.isEmpty {
+                if let badge = event.matchedActionBadge, !badge.isEmpty {
+                    return "[\(badge)] \(summary)"
+                }
+                return summary
+            }
+            if let reason = event.reasonSummary, !reason.isEmpty {
+                return reason
+            }
+        }
+        return nil
     }
 }

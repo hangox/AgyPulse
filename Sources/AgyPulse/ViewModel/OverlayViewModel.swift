@@ -110,9 +110,10 @@ public final class OverlayViewModel {
     @ObservationIgnored var lastNotifiedMenuBarIconName: String?
     @ObservationIgnored var lastStatusBarDisplayRefreshUptime: TimeInterval = 0
     @ObservationIgnored var lastTimelineSyncStats: ConversationStatsSnapshot?
-    @ObservationIgnored var auditLogMonitor = BackgroundAuditLogMonitor()
-    @ObservationIgnored var auditEventsBySession: [String: [BackgroundAuditEvent]] = [:]
-    @ObservationIgnored var auditSessionLRUOrder: [String] = []
+    @ObservationIgnored var auditLogMonitor = BackgroundAuditLogMonitor(startupCutoffDate: nil)
+    @ObservationIgnored var cachedGlobalAuditEvents: [BackgroundAuditEvent] = []
+    @ObservationIgnored var cachedAuditLogRevision: UInt64 = 0
+    @ObservationIgnored var lastAuditEvalKey: String?
     @ObservationIgnored var mutedAuditSessionIds: Set<String> = []
     @ObservationIgnored var lastAuditExpandedSessionKey: String?
 

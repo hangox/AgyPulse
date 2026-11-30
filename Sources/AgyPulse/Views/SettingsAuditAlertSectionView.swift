@@ -56,8 +56,8 @@ struct SettingsAuditAlertSectionView: View {
         } footer: {
             Text(
                 L10n.tr(
-                    "需先满足底线（本会话复审 ≥ 2 次且 ≥ 150K tokens）后弹出，避免冷启动偶发误报。",
-                    en: "Requires ≥ 2 audits and ≥ 150K tokens in the session to avoid cold-start false positives."
+                    "发生时在大面板详情折叠记录；仅当本会话复审 ≥ 2 次且同时达到占比与绝对量红线时弹出小球提醒。",
+                    en: "Recorded collapsed in panel when triggered; alerts pop up only when ≥ 2 audits hit both thresholds."
                 )
             )
         }
