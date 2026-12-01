@@ -22,6 +22,7 @@ struct PetEmoji3DPalette {
     let isCat: Bool
     let tailStyle: TailStyle
     let earStyle: EarStyle
+    var customPattern: CustomPetPattern?
     let light: CGColor
     let mid: CGColor
     let dark: CGColor
@@ -66,6 +67,77 @@ struct PetEmoji3DPalette {
 
     static func resolve(for companion: ComposerStatusBarPetCompanion) -> PetEmoji3DPalette {
         buildPalette(rawSpec(for: companion))
+    }
+
+    static func resolve(for customPet: CustomPetDefinition) -> PetEmoji3DPalette {
+        let p = customPet.appearance.parametric
+        let isCat = customPet.species != .dog
+        let midHex = parseHexValue(p.furHex, fallback: 0xA855F7)
+        let bellyHex = parseHexValue(p.bellyHex, fallback: 0xFAF5FF)
+        let markHex = parseHexValue(p.markingHex, fallback: 0x6B21A8)
+        let collarHex = parseHexValue(p.collarHex, fallback: 0x38BDF8)
+        let eyeHex = parseHexValue(p.eyeHex, fallback: 0xFDE047)
+        let mid = cgColor(midHex)
+        let light = blendCGColor(mid, with: cgColor(0xFFFFFF), ratio: 0.34)
+        let dark = blendCGColor(mid, with: cgColor(0x111827), ratio: 0.36)
+        let backDark = blendCGColor(mid, with: cgColor(0x090D16), ratio: 0.48)
+        let bellyTop = cgColor(bellyHex)
+        let bellyShade = blendCGColor(bellyTop, with: cgColor(0x94A3B8), ratio: 0.16)
+        let marking = cgColor(markHex)
+        let markingDark = blendCGColor(marking, with: cgColor(0x0F172A), ratio: 0.32)
+        let outlineL = blendCGColor(mid, with: cgColor(0x111827), ratio: 0.58)
+        let outlineD = blendCGColor(mid, with: cgColor(0xE2E8F0), ratio: 0.28)
+        let irisCore = cgColor(eyeHex)
+        let cheek = cgColor(0xF68F9A)
+
+        let pixelMap: [Character: CGColor] = [
+            "O": outlineL, "F": mid, "S": marking, "W": bellyTop,
+            "P": cheek, "E": irisCore, "B": cgColor(collarHex),
+        ]
+        return PetEmoji3DPalette(
+            companion: isCat ? .orangeCat : .husky, isCat: isCat,
+            tailStyle: mapTailStyle(p.tailStyle),
+            earStyle: p.earStyle == .floppy ? .floppy : .pointed,
+            customPattern: p.pattern,
+            light: light, mid: mid, dark: dark, backDark: backDark,
+            bellyTop: bellyTop, bellyShade: bellyShade,
+            marking: marking, markingDark: markingDark,
+            earInnerTop: cgColor(0xFCD3CE), earInnerBottom: cgColor(0xE2958E),
+            irisCore: irisCore, irisGlow: blendCGColor(irisCore, with: cgColor(0xFFFFFF), ratio: 0.42),
+            nose: cgColor(isCat ? 0xEC7687 : 0x331E12), collar: cgColor(collarHex),
+            outlineLight: outlineL, outlineDark: outlineD,
+            pixelPalette: pixelMap
+        )
+    }
+
+    private static func mapTailStyle(_ style: CustomPetTailStyle) -> TailStyle {
+        switch style {
+        case .longCat: return .longCat
+        case .fluffyCat: return .fluffyCat
+        case .stubbyCorgi: return .stubbyCorgi
+        case .curlyShiba: return .curlyShiba
+        case .huskyTail: return .huskyTail
+        case .goldenTail: return .goldenTail
+        }
+    }
+
+    static func parseHexValue(_ raw: String, fallback: UInt32) -> UInt32 {
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "#", with: "")
+        guard cleaned.count == 6, let parsed = UInt32(cleaned, radix: 16) else {
+            return fallback
+        }
+        return parsed
+    }
+
+    static func blendCGColor(_ lhs: CGColor, with rhs: CGColor, ratio: CGFloat) -> CGColor {
+        let lc = lhs.components ?? [0.5, 0.5, 0.5, 1.0]
+        let rc = rhs.components ?? [1.0, 1.0, 1.0, 1.0]
+        let t = min(1, max(0, ratio))
+        let r = (lc[0]) * (1 - t) + (rc[0]) * t
+        let g = (lc.count > 1 ? lc[1] : lc[0]) * (1 - t) + (rc.count > 1 ? rc[1] : rc[0]) * t
+        let b = (lc.count > 2 ? lc[2] : lc[0]) * (1 - t) + (rc.count > 2 ? rc[2] : rc[0]) * t
+        return CGColor(red: r, green: g, blue: b, alpha: 1.0)
     }
 
     private static func buildPalette(_ r: RawSpec) -> PetEmoji3DPalette {

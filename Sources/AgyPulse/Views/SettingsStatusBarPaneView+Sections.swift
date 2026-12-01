@@ -74,84 +74,6 @@ extension SettingsStatusBarPaneView {
         .animation(.easeInOut(duration: 0.18), value: motionStyle.isEnabled)
     }
 
-    var petSection: some View {
-        let petCompanion = viewModel.dropletPreferences.statusBarPetCompanion
-        let petStyle = viewModel.dropletPreferences.statusBarPetRenderStyle
-        let dailyStats = viewModel.petDailyStats
-        return Section {
-            Toggle(isOn: statusBarPetEnabledBinding) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.tr("显示屋顶萌宠", en: "Show Rooftop Pet"))
-                    Text(
-                        L10n.tr(
-                            "独立控制屋顶宠物显隐，会自动记住上次选中的品种"
-                                + "（支持单击摸头、悬停撸毛、双击喂食、拖拽与右键）",
-                            en: "Toggle pet visibility & remember last pick (click, stroke, double-click treat, drag)"
-                        )
-                    )
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if petCompanion.isEnabled {
-                HStack(spacing: 6) {
-                    Image(systemName: "heart.fill")
-                        .font(.caption2)
-                        .foregroundStyle(.pink)
-                    Text(
-                        L10n.tr(
-                            "\(petCompanion.shortTitle) · 今日已互动 \(dailyStats.totalInteractions) 次"
-                                + "（摸头 \(dailyStats.petCount) · 零食 \(dailyStats.treatCount)）",
-                            en: "\(petCompanion.shortTitle) · \(dailyStats.totalInteractions) interactions today"
-                                + " (\(dailyStats.petCount) pats · \(dailyStats.treatCount) treats)"
-                        )
-                    )
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.tr("屋顶萌宠伴侣（4 猫 + 4 狗）", en: "Rooftop Pet Companion"))
-                    SettingsStatusBarPetPickerGrid(
-                        selectedCompanion: petCompanion,
-                        renderStyle: petStyle,
-                        isDarkHost: previewDarkHost
-                    ) { nextPet in
-                        viewModel.setStatusBarPetCompanion(nextPet)
-                    }
-                    Text(petCompanion.subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.tr("萌宠画风（4 套全内建）", en: "Pet Render Style"))
-                    SettingsStatusBarPetStyleCardGrid(
-                        selectedStyle: petStyle,
-                        sampleCompanion: petCompanion,
-                        isDarkHost: previewDarkHost
-                    ) { nextStyle in
-                        viewModel.setStatusBarPetRenderStyle(nextStyle)
-                    }
-                    Text(petStyle.subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        } header: {
-            Text(L10n.tr("屋顶萌宠与画风", en: "Rooftop Pet & Style"))
-        } footer: {
-            Text(
-                L10n.tr(
-                    "所选萌宠直接踩在状态条玻璃顶缘陪你写代码，待机静置会打盹、调工具拍击边缘、遇「↓ 回底球」自动抛物线跃过。",
-                    en: "Your pet runs along the glass roof edge, naps when idle, taps on tool calls, and vaults over split gaps."
-                )
-            )
-        }
-        .animation(.easeInOut(duration: 0.18), value: petCompanion.isEnabled)
-    }
-
     var customConfigSection: some View {
         let isCustomized = previewResult.isCustomized || viewModel.composerStatusBarState.isCustomized
         return Section {
@@ -272,13 +194,6 @@ extension SettingsStatusBarPaneView {
         Binding(
             get: { viewModel.dropletPreferences.statusBarMotionStyle.isEnabled },
             set: { viewModel.setStatusBarMotionEnabled($0) }
-        )
-    }
-
-    private var statusBarPetEnabledBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.dropletPreferences.statusBarPetCompanion.isEnabled },
-            set: { viewModel.setStatusBarPetEnabled($0) }
         )
     }
 

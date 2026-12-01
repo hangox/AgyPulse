@@ -80,12 +80,14 @@ extension ComposerStatusBarController {
 
     private func buildPetInteractionContextMenu() -> NSMenu {
         let currentPet = currentPetCompanionProvider?() ?? .defaultStyle
+        let activeCustom = activeCustomPetDefinition
+        let petName = activeCustom?.shortName ?? currentPet.shortTitle
         let stats = currentPetDailyStatsProvider?() ?? .empty(for: ComposerStatusBarPetDailyStats.currentDateKey())
-        let menu = NSMenu(title: currentPet.displayTitle)
+        let menu = NSMenu(title: activeCustom?.name ?? currentPet.displayTitle)
 
         let headerTitle = L10n.tr(
-            "\(currentPet.shortTitle) · 今日摸头 \(stats.totalInteractions) 次",
-            en: "\(currentPet.shortTitle) · \(stats.totalInteractions) pats today"
+            "\(petName) · 今日摸头 \(stats.totalInteractions) 次",
+            en: "\(petName) · \(stats.totalInteractions) pats today"
         )
         let headerItem = NSMenuItem(title: headerTitle, action: nil, keyEquivalent: "")
         headerItem.image = NSImage(systemSymbolName: "heart.fill", accessibilityDescription: headerTitle)
@@ -96,9 +98,14 @@ extension ComposerStatusBarController {
             title: L10n.tr("摸摸头", en: "Pat Head"),
             symbol: "hand.raised.fill", action: #selector(handleMenuPetHead)
         ))
-        let treatTitle = currentPet.isDog
-            ? L10n.tr("喂小骨头", en: "Give Bone Treat")
-            : L10n.tr("喂小鱼干", en: "Give Fish Treat")
+        let treatTitle: String
+        if let activeCustom {
+            treatTitle = L10n.tr("喂\(activeCustom.treat.label)", en: "Give \(activeCustom.treat.label)")
+        } else {
+            treatTitle = currentPet.isDog
+                ? L10n.tr("喂小骨头", en: "Give Bone Treat")
+                : L10n.tr("喂小鱼干", en: "Give Fish Treat")
+        }
         menu.addItem(makeMenuItem(title: treatTitle, symbol: "gift.fill", action: #selector(handleMenuFeedTreat)))
         menu.addItem(makeMenuItem(
             title: L10n.tr("哄它打盹", en: "Tuck Into Nap"),
@@ -157,13 +164,34 @@ extension ComposerStatusBarController {
         return root
     }
 
+    private var activeCustomPetDefinition: CustomPetDefinition? {
+        guard let selectedId = currentCustomPetIdProvider?() else { return nil }
+        return (customPetsProvider?() ?? []).first(where: { $0.id == selectedId })
+    }
+
     private func appendCompanionItems(to menu: NSMenu, currentPet: ComposerStatusBarPetCompanion) {
+        let activeCustomId = currentCustomPetIdProvider?()
         for companion in ComposerStatusBarPetCompanion.enabledCases {
             let item = NSMenuItem(title: companion.displayTitle, action: #selector(handleMenuSelectPet(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = companion.rawValue
-            item.state = (companion == currentPet) ? .on : .off
+            item.state = (activeCustomId == nil && companion == currentPet) ? .on : .off
             menu.addItem(item)
+        }
+        let customs = customPetsProvider?() ?? []
+        if !customs.isEmpty {
+            menu.addItem(.separator())
+            for custom in customs {
+                let item = NSMenuItem(
+                    title: "\(custom.name) · " + L10n.tr("自定义", en: "Custom"),
+                    action: #selector(handleMenuSelectCustomPet(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.representedObject = custom.id
+                item.state = (custom.id == activeCustomId) ? .on : .off
+                menu.addItem(item)
+            }
         }
     }
 
@@ -208,6 +236,11 @@ extension ComposerStatusBarController {
             return
         }
         onSelectPetCompanion?(companion)
+    }
+
+    @objc func handleMenuSelectCustomPet(_ sender: NSMenuItem) {
+        guard let petId = sender.representedObject as? String else { return }
+        onSelectCustomPet?(petId)
     }
 
     @objc func handleMenuSelectPetRenderStyle(_ sender: NSMenuItem) {

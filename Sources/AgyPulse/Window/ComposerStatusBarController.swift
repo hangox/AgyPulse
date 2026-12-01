@@ -41,6 +41,9 @@ public final class ComposerStatusBarController {
     public var currentPetDailyStatsProvider: (() -> ComposerStatusBarPetDailyStats)?
     public var onTogglePetEnabled: ((Bool) -> Void)?
     public var onSelectPetCompanion: ((ComposerStatusBarPetCompanion) -> Void)?
+    public var customPetsProvider: (() -> [CustomPetDefinition])?
+    public var currentCustomPetIdProvider: (() -> String?)?
+    public var onSelectCustomPet: ((String) -> Void)?
     public var currentPetRenderStyleProvider: (() -> ComposerStatusBarPetRenderStyle)?
     public var onSelectPetRenderStyle: ((ComposerStatusBarPetRenderStyle) -> Void)?
     public var onAvailableWidthChanged: ((CGFloat) -> Void)?
@@ -248,7 +251,18 @@ public final class ComposerStatusBarController {
     public func tearDown() {
         tearDownActiveTrackingAndHide()
     }
+}
 
+enum ResolvedComposerOutcome {
+    case resolved(layout: ComposerStatusBarLayout, composerFrame: CGRect)
+    case obscuredByPopup
+    case occludedByExternalWindow
+    case unavailable
+}
+
+// MARK: - 实时布局跟随、命中区与 60fps 热采样调度
+
+extension ComposerStatusBarController {
     /// 判断给定全局屏幕点是否命中状态条可交互本体区域（供主浮窗过滤同应用外部点击收起冲突）
     public func containsInteractiveScreenPoint(_ screenPoint: CGPoint) -> Bool {
         guard panel.isVisible, !isHostWindowTransitioning, !isHiddenByPopup, let layout = currentLayout else {
@@ -289,18 +303,7 @@ public final class ComposerStatusBarController {
         }
         syncMousePassthrough(at: NSEvent.mouseLocation)
     }
-}
 
-enum ResolvedComposerOutcome {
-    case resolved(layout: ComposerStatusBarLayout, composerFrame: CGRect)
-    case obscuredByPopup
-    case occludedByExternalWindow
-    case unavailable
-}
-
-// MARK: - 实时布局跟随与 60fps 热采样调度
-
-extension ComposerStatusBarController {
     func boostHotTracking(duration: TimeInterval) {
         let target = ProcessInfo.processInfo.systemUptime + duration
         if target > hotTrackingUntilUptime { hotTrackingUntilUptime = target }
@@ -320,7 +323,9 @@ extension ComposerStatusBarController {
             self.refreshComposerPlacement(forceRebind: force)
         }
     }
+}
 
+extension ComposerStatusBarController {
     func refreshComposerPlacement(
         forceRebind: Bool,
         hostFrameOverride: CGRect? = nil,

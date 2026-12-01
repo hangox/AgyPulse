@@ -14,15 +14,64 @@ public enum ComposerStatusBarPetPose: String, Equatable, Sendable {
     case falling
     case backflip
     case eating
+    case celebrate
 
     /// 是否属于鼠标交互专属强接管姿态（60fps 驱动，优先于自动活动状态机）
     public var isInteractivePose: Bool {
         switch self {
-        case .dragged, .falling, .backflip, .eating:
+        case .dragged, .falling, .backflip, .eating, .celebrate:
             return true
         case .sit, .stretch, .sleep, .walk, .run, .paw, .compact, .jump:
             return false
         }
+    }
+}
+
+/// 任务完成庆祝动作档位（轻任务小蹦亮星 / 长任务或压缩后高能胜利空翻撒花）
+public enum ComposerStatusBarPetCelebrationTier: String, Equatable, Sendable {
+    case light
+    case heavy
+}
+
+/// 庆祝粒子种类（闪星 / 彩屑 / 爱心）
+public enum PetCelebrationParticleKind: Equatable, Sendable {
+    case star
+    case confetti
+    case heart
+}
+
+/// 任务完成庆祝抛洒粒子
+public struct ComposerStatusBarPetCelebrationParticle: Equatable, Sendable {
+    public var kind: PetCelebrationParticleKind
+    public var x: Double
+    public var y: Double
+    public var vx: Double
+    public var vy: Double
+    public var colorHex: UInt32
+    public var size: Double
+    public var life: Double
+    public var maxLife: Double
+
+    public init(
+        kind: PetCelebrationParticleKind,
+        x: Double,
+        y: Double,
+        vx: Double,
+        vy: Double,
+        colorHex: UInt32,
+        size: Double = 3.2,
+        life: Double,
+        maxLife: Double
+    ) {
+        self.kind = kind
+        self.x = x
+        self.y = y
+        self.vx = vx
+        self.vy = vy
+        self.colorHex = colorHex
+        self.size = size
+        self.life = life
+        self.maxLife = maxLife
     }
 }
 
@@ -41,7 +90,7 @@ public enum ComposerStatusBarPetTreatKind: String, Equatable, Sendable {
     case bone
 }
 
-/// 屋顶在途或啃食中的小零食实体
+/// 屋顶在途或啃食中的小零食实体（支持自定义宠物零食 Emoji）
 public struct ComposerStatusBarPetTreat: Equatable, Sendable {
     public var kind: ComposerStatusBarPetTreatKind
     public var x: Double
@@ -49,6 +98,8 @@ public struct ComposerStatusBarPetTreat: Equatable, Sendable {
     public var vy: Double
     public var landed: Bool
     public var eatProgress: Double
+    public var customEmoji: String?
+    public var customLabel: String?
 
     public init(
         kind: ComposerStatusBarPetTreatKind,
@@ -56,7 +107,9 @@ public struct ComposerStatusBarPetTreat: Equatable, Sendable {
         y: Double,
         vy: Double = 0,
         landed: Bool = false,
-        eatProgress: Double = 0
+        eatProgress: Double = 0,
+        customEmoji: String? = nil,
+        customLabel: String? = nil
     ) {
         self.kind = kind
         self.x = x
@@ -64,6 +117,8 @@ public struct ComposerStatusBarPetTreat: Equatable, Sendable {
         self.vy = vy
         self.landed = landed
         self.eatProgress = eatProgress
+        self.customEmoji = customEmoji
+        self.customLabel = customLabel
     }
 }
 
@@ -80,11 +135,12 @@ public struct ComposerStatusBarPetSpeechBubble: Equatable, Sendable {
     }
 }
 
-/// 外部交互菜单或双击派发给物理引擎的指令
+/// 外部交互菜单、双击或预览测试派发给物理引擎的指令
 public enum ComposerStatusBarPetCommand: Equatable, Sendable {
     case petHead
     case feedTreat
     case napNow
+    case previewCelebration(ComposerStatusBarPetCelebrationTier)
 }
 
 /// 单击摸头时的会话上下文快照（用于生成状态联动短气泡）
@@ -93,17 +149,20 @@ public struct ComposerStatusBarPetTapContext: Equatable, Sendable {
     public let activityState: LiveActivityState
     public let streamTps: Double
     public let isCriticalContext: Bool
+    public let customPet: CustomPetDefinition?
 
     public init(
         companion: ComposerStatusBarPetCompanion,
         activityState: LiveActivityState,
         streamTps: Double = 0,
-        isCriticalContext: Bool = false
+        isCriticalContext: Bool = false,
+        customPet: CustomPetDefinition? = nil
     ) {
         self.companion = companion
         self.activityState = activityState
         self.streamTps = streamTps
         self.isCriticalContext = isCriticalContext
+        self.customPet = customPet
     }
 }
 
@@ -136,21 +195,11 @@ public struct ComposerStatusBarPetFloater: Equatable, Sendable {
     public var maxLife: Double
 
     public init(
-        kind: ComposerStatusBarPetFloaterKind,
-        x: Double,
-        y: Double,
-        vx: Double,
-        vy: Double,
-        life: Double,
-        maxLife: Double
+        kind: ComposerStatusBarPetFloaterKind, x: Double, y: Double,
+        vx: Double, vy: Double, life: Double, maxLife: Double
     ) {
-        self.kind = kind
-        self.x = x
-        self.y = y
-        self.vx = vx
-        self.vy = vy
-        self.life = life
-        self.maxLife = maxLife
+        self.kind = kind; self.x = x; self.y = y
+        self.vx = vx; self.vy = vy; self.life = life; self.maxLife = maxLife
     }
 }
 
@@ -161,9 +210,7 @@ public struct ComposerStatusBarPetFootprint: Equatable, Sendable {
     public var maxLife: Double
 
     public init(x: Double, life: Double, maxLife: Double) {
-        self.x = x
-        self.life = life
-        self.maxLife = maxLife
+        self.x = x; self.life = life; self.maxLife = maxLife
     }
 }
 
@@ -178,21 +225,11 @@ public struct ComposerStatusBarPetDust: Equatable, Sendable {
     public var maxLife: Double
 
     public init(
-        x: Double,
-        y: Double,
-        vx: Double,
-        vy: Double,
-        radius: Double,
-        life: Double,
-        maxLife: Double
+        x: Double, y: Double, vx: Double, vy: Double,
+        radius: Double, life: Double, maxLife: Double
     ) {
-        self.x = x
-        self.y = y
-        self.vx = vx
-        self.vy = vy
-        self.radius = radius
-        self.life = life
-        self.maxLife = maxLife
+        self.x = x; self.y = y; self.vx = vx; self.vy = vy
+        self.radius = radius; self.life = life; self.maxLife = maxLife
     }
 }
 
@@ -205,11 +242,8 @@ public struct ComposerStatusBarPetRipple: Equatable, Sendable {
     public var maxLife: Double
 
     public init(x: Double, radius: Double, maxRadius: Double, life: Double, maxLife: Double) {
-        self.x = x
-        self.radius = radius
-        self.maxRadius = maxRadius
-        self.life = life
-        self.maxLife = maxLife
+        self.x = x; self.radius = radius; self.maxRadius = maxRadius
+        self.life = life; self.maxLife = maxLife
     }
 }
 
@@ -258,6 +292,10 @@ public struct ComposerStatusBarPetStepInput: Equatable, Sendable {
     public let splitGap: ComposerStatusBarSplitGap?
     public let isCriticalContext: Bool
     public let reduceMotion: Bool
+    public let sessionSwitchToken: Int
+    public let conversationId: String
+    public let celebrationStyle: ComposerStatusBarPetCelebrationStyle
+    public let customPet: CustomPetDefinition?
 
     public init(
         dt: Double,
@@ -275,5 +313,35 @@ public struct ComposerStatusBarPetStepInput: Equatable, Sendable {
         self.splitGap = splitGap
         self.isCriticalContext = isCriticalContext
         self.reduceMotion = reduceMotion
+        self.sessionSwitchToken = 0
+        self.conversationId = ""
+        self.celebrationStyle = .tieredCeremony
+        self.customPet = nil
+    }
+
+    public init(
+        dt: Double,
+        barWidth: Double,
+        activityState: LiveActivityState,
+        streamTps: Double,
+        splitGap: ComposerStatusBarSplitGap? = nil,
+        isCriticalContext: Bool = false,
+        reduceMotion: Bool = false,
+        sessionSwitchToken: Int = 0,
+        conversationId: String = "",
+        celebrationStyle: ComposerStatusBarPetCelebrationStyle = .tieredCeremony,
+        customPet: CustomPetDefinition? = nil
+    ) {
+        self.dt = dt
+        self.barWidth = barWidth
+        self.activityState = activityState
+        self.streamTps = streamTps
+        self.splitGap = splitGap
+        self.isCriticalContext = isCriticalContext
+        self.reduceMotion = reduceMotion
+        self.sessionSwitchToken = sessionSwitchToken
+        self.conversationId = conversationId
+        self.celebrationStyle = celebrationStyle
+        self.customPet = customPet
     }
 }

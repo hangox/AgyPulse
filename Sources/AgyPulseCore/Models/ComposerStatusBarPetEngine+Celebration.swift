@@ -1,0 +1,330 @@
+import Foundation
+
+/// 屋顶萌宠任务完成庆祝物理编排、防秒闪/切会话防误触、打断收敛与撒花粒子扩展
+extension ComposerStatusBarPetState {
+    private struct CelebrationBounds {
+        let minX: Double
+        let maxX: Double
+    }
+
+    /// 跟踪会话活跃时长与切换，决定是否在任务收尾时触发完成庆祝或打断进行中的庆祝
+    mutating func trackSessionAndCelebrationTrigger(input: ComposerStatusBarPetStepInput) {
+        if trackedSessionSwitchToken == nil {
+            trackedSessionSwitchToken = input.sessionSwitchToken
+            trackedConversationId = input.conversationId
+        } else {
+            let tokenChanged = trackedSessionSwitchToken != input.sessionSwitchToken
+            let convChanged = !input.conversationId.isEmpty && trackedConversationId != input.conversationId
+            if tokenChanged || convChanged {
+                trackedSessionSwitchToken = input.sessionSwitchToken
+                trackedConversationId = input.conversationId
+                activeWorkDuration = 0
+                hadHeavyWorkInRun = false
+                wasActiveInSession = false
+                cancelCelebrationIfNeeded()
+                return
+            }
+        }
+
+        if input.activityState != .idle {
+            cancelCelebrationIfNeeded()
+            wasActiveInSession = true
+            activeWorkDuration += input.dt
+            if input.activityState == .compacting || input.activityState == .tool {
+                hadHeavyWorkInRun = true
+            }
+            return
+        }
+
+        guard wasActiveInSession else { return }
+        let duration = activeWorkDuration
+        let hadHeavy = hadHeavyWorkInRun
+        wasActiveInSession = false
+        activeWorkDuration = 0
+        hadHeavyWorkInRun = false
+
+        let effectiveStyle = input.customPet?.behavior.celebrationStyle ?? input.celebrationStyle
+        guard duration >= 2.5,
+              celebrationCooldown <= 0,
+              effectiveStyle != .off,
+              !isInteractingPose,
+              !isJumpingGap else {
+            return
+        }
+
+        let tier: ComposerStatusBarPetCelebrationTier = (duration >= 18.0 || hadHeavy) ? .heavy : .light
+        startCelebration(
+            tier: tier,
+            style: effectiveStyle,
+            reduceMotion: input.reduceMotion,
+            customPet: input.customPet
+        )
+    }
+
+    /// 启动任务完成庆祝动作（供完成触发器与设置页试玩按钮共用）
+    public mutating func startCelebration(
+        tier: ComposerStatusBarPetCelebrationTier,
+        style: ComposerStatusBarPetCelebrationStyle,
+        reduceMotion: Bool,
+        customPet: CustomPetDefinition? = nil
+    ) {
+        guard style != .off else { return }
+        activeCustomPet = customPet
+        celebrationTier = tier
+        celebrationStyleActive = style
+        celebrationCooldown = 4.0
+        idleTimer = 0
+        stretchTimer = 0
+        flipAngle = 0
+        vy = 0
+        celebrationSprintOriginX = x
+        pose = .celebrate
+        happyTimer = max(happyTimer, 1.4)
+
+        let speechKey: CustomPetSpeechKey = tier == .heavy ? .completedHeavy : .completedLight
+        let bubbleText = resolveCelebrationBubbleText(tier: tier, key: speechKey, customPet: customPet)
+        if let bubbleText {
+            showSpeechBubble(bubbleText, duration: 2.0)
+        }
+
+        if reduceMotion {
+            celebrationDuration = 1.4
+            celebrationTimer = 1.4
+            return
+        }
+
+        switch style {
+        case .tieredCeremony:
+            celebrationDuration = tier == .heavy ? 2.1 : 1.3
+            celebrationTimer = celebrationDuration
+            if tier == .heavy {
+                y = 0.6
+                vy = 136.0
+            } else {
+                y = 0.5
+                vy = 94.0
+                spawnCelebrationBurst(count: 2, confetti: false)
+            }
+        case .gentleBow:
+            celebrationDuration = 1.15
+            celebrationTimer = 1.15
+            spawnCelebrationBurst(count: 2, confetti: false)
+        case .joyfulSprint:
+            celebrationDuration = 1.9
+            celebrationTimer = 1.9
+        case .off:
+            celebrationTimer = 0
+            pose = .sit
+        }
+    }
+
+    /// 鼠标高优交互或新任务启动时立即中断未完成的庆祝并平稳归零姿态
+    mutating func cancelCelebrationIfNeeded() {
+        guard pose == .celebrate || celebrationTimer > 0 else { return }
+        celebrationTimer = 0
+        celebrationDuration = 0
+        flipAngle = 0
+        vy = 0
+        if pose == .celebrate {
+            y = 0
+            pose = .sit
+        }
+    }
+
+    mutating func stepActiveCelebration(
+        dt: Double,
+        minX: Double,
+        maxX: Double,
+        input: ComposerStatusBarPetStepInput
+    ) -> Bool {
+        guard pose == .celebrate && celebrationTimer > 0 else { return false }
+        celebrationTimer -= dt
+        if celebrationTimer <= 0 {
+            celebrationTimer = 0
+            celebrationDuration = 0
+            flipAngle = 0
+            vy = 0
+            y = 0
+            pose = .sit
+            squashX = 1.12
+            squashY = 0.88
+            return true
+        }
+
+        if input.reduceMotion {
+            y = 0
+            flipAngle = 0
+            gaitPhase += dt * 4.0
+            happyTimer = max(happyTimer, 0.25)
+            return true
+        }
+
+        let bounds = CelebrationBounds(minX: minX, maxX: maxX)
+        switch celebrationStyleActive {
+        case .tieredCeremony:
+            stepTieredCeremonyFrame(dt: dt)
+        case .gentleBow:
+            y = 0
+            flipAngle = 0
+            gaitPhase += dt * 5.2
+            happyTimer = max(happyTimer, 0.25)
+        case .joyfulSprint:
+            stepJoyfulSprintFrame(dt: dt, bounds: bounds, splitGap: input.splitGap)
+        case .off:
+            cancelCelebrationIfNeeded()
+        }
+        return true
+    }
+
+    private mutating func stepTieredCeremonyFrame(dt: Double) {
+        let elapsed = celebrationDuration - celebrationTimer
+        if elapsed < 0.08 && y <= 1.0 {
+            squashX = 1.12
+            squashY = 0.88
+            gaitPhase += dt * 6.0
+            return
+        }
+        if y > 0 || vy > 0 {
+            y += vy * dt
+            vy -= 480.0 * dt
+            if celebrationTier == .heavy {
+                flipAngle -= (.pi * 2.0) * (dt / 0.56)
+            }
+            gaitPhase += dt * 11.0
+            if y <= 0 {
+                y = 0
+                vy = 0
+                flipAngle = 0
+                squashX = 1.22
+                squashY = 0.78
+                spawnLandingDust(at: x)
+                if celebrationTier == .heavy {
+                    spawnCelebrationBurst(count: 5, confetti: true)
+                }
+            }
+            return
+        }
+        flipAngle = 0
+        happyTimer = max(happyTimer, 0.3)
+        gaitPhase += dt * (celebrationTier == .heavy ? 9.5 : 5.5)
+    }
+
+    private mutating func stepJoyfulSprintFrame(
+        dt: Double,
+        bounds: CelebrationBounds,
+        splitGap: ComposerStatusBarSplitGap?
+    ) {
+        let elapsed = celebrationDuration - celebrationTimer
+        let wing = resolveSafeWingBounds(for: x, bounds: bounds, splitGap: splitGap)
+        if elapsed < 0.78 {
+            let nextX = x + direction * 96.0 * dt
+            if nextX >= wing.maxX {
+                x = wing.maxX
+                direction = -1
+            } else if nextX <= wing.minX {
+                x = wing.minX
+                direction = 1
+            } else {
+                x = nextX
+            }
+            gaitPhase += dt * 15.0
+            y = max(0, sin(gaitPhase) * 0.5)
+            return
+        }
+        if elapsed < 0.84 && y <= 0.1 {
+            y = 0.5
+            vy = 110.0
+            spawnCelebrationBurst(count: 4, confetti: true)
+        }
+        if y > 0 || vy > 0 {
+            y += vy * dt
+            vy -= 440.0 * dt
+            if y <= 0 {
+                y = 0
+                vy = 0
+                squashX = 1.2
+                squashY = 0.8
+                spawnLandingDust(at: x)
+            }
+        }
+        gaitPhase += dt * 9.0
+        happyTimer = max(happyTimer, 0.25)
+    }
+
+    private func resolveSafeWingBounds(
+        for currentX: Double,
+        bounds: CelebrationBounds,
+        splitGap: ComposerStatusBarSplitGap?
+    ) -> CelebrationBounds {
+        guard let gap = splitGap else { return bounds }
+        let leftLimit = max(bounds.minX, Double(gap.gapMinXInBar) - 16.0)
+        let rightLimit = min(bounds.maxX, Double(gap.gapMaxXInBar) + 16.0)
+        if currentX <= Double(gap.gapMinXInBar) && leftLimit > bounds.minX + 12.0 {
+            return CelebrationBounds(minX: bounds.minX, maxX: leftLimit)
+        }
+        if bounds.maxX > rightLimit + 12.0 {
+            return CelebrationBounds(minX: rightLimit, maxX: bounds.maxX)
+        }
+        return bounds
+    }
+
+    private mutating func spawnCelebrationBurst(count: Int, confetti: Bool) {
+        let palette: [UInt32] = [0xFBBF24, 0x34D399, 0x38BDF8, 0xF472B6, 0xA78BFA]
+        for idx in 0..<max(1, count) {
+            let spread = Double(idx) - Double(max(0, count - 1)) * 0.5
+            let kind: PetCelebrationParticleKind = confetti && idx % 2 == 1 ? .confetti : .star
+            let color = palette[idx % palette.count]
+            let particle = ComposerStatusBarPetCelebrationParticle(
+                kind: kind,
+                x: x + spread * 4.0,
+                y: max(12.0, y + 18.0),
+                vx: spread * 14.0,
+                vy: confetti ? (28.0 + Double(idx % 3) * 10.0) : (18.0 + Double(idx % 2) * 6.0),
+                colorHex: color,
+                size: kind == .star ? 3.8 : 2.8,
+                life: 1.05,
+                maxLife: 1.05
+            )
+            celebrationParticles.append(particle)
+        }
+    }
+
+    mutating func stepCelebrationParticles(dt: Double) {
+        if celebrationCooldown > 0 {
+            celebrationCooldown = max(0, celebrationCooldown - dt)
+        }
+        celebrationParticles = celebrationParticles.compactMap { item in
+            var next = item
+            next.x += next.vx * dt
+            next.y += next.vy * dt
+            next.vy -= 52.0 * dt
+            next.life -= dt
+            return next.life > 0 && next.y >= -2.0 ? next : nil
+        }
+    }
+
+    private func resolveCelebrationBubbleText(
+        tier: ComposerStatusBarPetCelebrationTier,
+        key: CustomPetSpeechKey,
+        customPet: CustomPetDefinition?
+    ) -> String? {
+        if let customPet {
+            guard customPet.behavior.enableBubbles else { return nil }
+            if let line = customPet.pickSpeech(for: key) { return line }
+            if tier == .light {
+                return L10n.tr("搞定啦 ✨", en: "Done ✨")
+            }
+            if customPet.species == .dog {
+                return L10n.tr("大工程搞定！汪！", en: "Big win! Woof!")
+            }
+            if customPet.species == .cat {
+                return L10n.tr("大功告成，快夸我～", en: "Purrfect finish~")
+            }
+            return L10n.tr("大功告成！✨", en: "Mission complete! ✨")
+        }
+        if tier == .light {
+            return L10n.tr("搞定啦 ✨", en: "Done ✨")
+        }
+        return L10n.tr("大功告成！✨", en: "Mission complete! ✨")
+    }
+}

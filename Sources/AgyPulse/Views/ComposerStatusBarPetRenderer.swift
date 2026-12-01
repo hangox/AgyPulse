@@ -13,6 +13,7 @@ enum ComposerStatusBarPetRenderer {
         let scale: CGFloat
         let state: ComposerStatusBarPetState
         let companion: ComposerStatusBarPetCompanion
+        let customPet: CustomPetDefinition?
         let renderStyle: ComposerStatusBarPetRenderStyle
         let activityColor: CGColor
         let splitGap: ComposerStatusBarSplitGap?
@@ -26,6 +27,7 @@ enum ComposerStatusBarPetRenderer {
             scale: CGFloat,
             state: ComposerStatusBarPetState,
             companion: ComposerStatusBarPetCompanion,
+            customPet: CustomPetDefinition? = nil,
             renderStyle: ComposerStatusBarPetRenderStyle = .emoji3d,
             activityColor: CGColor,
             splitGap: ComposerStatusBarSplitGap? = nil,
@@ -38,6 +40,7 @@ enum ComposerStatusBarPetRenderer {
             self.scale = scale
             self.state = state
             self.companion = companion
+            self.customPet = customPet
             self.renderStyle = renderStyle
             self.activityColor = activityColor
             self.splitGap = splitGap
@@ -57,7 +60,9 @@ enum ComposerStatusBarPetRenderer {
 
     static func render(_ request: RenderRequest) -> CGImage? {
         let size = request.size
-        guard request.companion.isEnabled, size.width > 4, size.height > 4 else { return nil }
+        guard request.companion.isEnabled || request.customPet != nil, size.width > 4, size.height > 4 else {
+            return nil
+        }
         let pxW = max(1, Int((size.width * request.scale).rounded()))
         let pxH = max(1, Int((size.height * request.scale).rounded()))
         guard let ctx = CGContext(
@@ -69,8 +74,10 @@ enum ComposerStatusBarPetRenderer {
         ctx.translateBy(x: 0, y: CGFloat(pxH))
         ctx.scaleBy(x: request.scale, y: -request.scale)
 
-        let palette = PetEmoji3DPalette.resolve(for: request.companion)
-        let metrics = ComposerStatusBarPetBodyMetrics.metrics(for: request.companion)
+        let palette = request.customPet.map { PetEmoji3DPalette.resolve(for: $0) }
+            ?? PetEmoji3DPalette.resolve(for: request.companion)
+        let metrics = request.customPet?.effectiveMetrics
+            ?? ComposerStatusBarPetBodyMetrics.metrics(for: request.companion)
         let state = request.state
         let ps = request.petScale
 
@@ -95,13 +102,32 @@ enum ComposerStatusBarPetRenderer {
         applyBodyRenderStyle(in: ctx, request: request, metrics: metrics, palette: palette)
         ctx.restoreGState()
 
+        drawCelebrationParticles(in: ctx, request: request)
         drawFloaters(in: ctx, floaters: state.floaters, roofY: request.roofY, isDark: request.isDark)
         drawSpeechBubble(in: ctx, request: request)
         ctx.restoreGState()
         return ctx.makeImage()
     }
 
-    /// 为设置页图文选择器渲染指定宠物与画风的高清静态缩略图
+    /// 为设置页图文选择器渲染指定自定义宠物的高清静态缩略图
+    static func renderThumbnail(
+        customPet: CustomPetDefinition,
+        renderStyle: ComposerStatusBarPetRenderStyle,
+        isDark: Bool,
+        size: CGSize,
+        scale: CGFloat
+    ) -> NSImage? {
+        renderSampleThumbnail(ThumbnailSpec(
+            companion: customPet.species == .dog ? .husky : .orangeCat,
+            customPet: customPet,
+            renderStyle: renderStyle,
+            isDark: isDark,
+            size: size,
+            scale: scale
+        ))
+    }
+
+    /// 为设置页图文选择器渲染指定内置宠物与画风的高清静态缩略图
     static func renderThumbnail(
         companion: ComposerStatusBarPetCompanion,
         renderStyle: ComposerStatusBarPetRenderStyle,
@@ -110,26 +136,47 @@ enum ComposerStatusBarPetRenderer {
         scale: CGFloat
     ) -> NSImage? {
         guard companion.isEnabled else { return nil }
-        var sampleState = ComposerStatusBarPetState(initialX: size.width * 0.5)
+        return renderSampleThumbnail(ThumbnailSpec(
+            companion: companion,
+            customPet: nil,
+            renderStyle: renderStyle,
+            isDark: isDark,
+            size: size,
+            scale: scale
+        ))
+    }
+
+    private struct ThumbnailSpec {
+        let companion: ComposerStatusBarPetCompanion
+        let customPet: CustomPetDefinition?
+        let renderStyle: ComposerStatusBarPetRenderStyle
+        let isDark: Bool
+        let size: CGSize
+        let scale: CGFloat
+    }
+
+    private static func renderSampleThumbnail(_ spec: ThumbnailSpec) -> NSImage? {
+        var sampleState = ComposerStatusBarPetState(initialX: spec.size.width * 0.5)
         sampleState.pose = .run
         sampleState.gaitPhase = 0.55
         sampleState.direction = 1
-        let cgColor = SemanticTokens.accentSpec.color(isDark: isDark)
+        let cgColor = SemanticTokens.accentSpec.color(isDark: spec.isDark)
         let activityCG = ComposerStatusBarOpticalPalette.resolveCGColor(cgColor)
         let request = RenderRequest(
-            size: size,
-            roofY: size.height * 0.78,
-            scale: scale,
+            size: spec.size,
+            roofY: spec.size.height * 0.78,
+            scale: spec.scale,
             state: sampleState,
-            companion: companion,
-            renderStyle: renderStyle,
+            companion: spec.companion,
+            customPet: spec.customPet,
+            renderStyle: spec.renderStyle,
             activityColor: activityCG,
-            isDark: isDark,
+            isDark: spec.isDark,
             isCritical: false,
             petScale: 1.55
         )
         guard let cgImage = render(request) else { return nil }
-        return NSImage(cgImage: cgImage, size: size)
+        return NSImage(cgImage: cgImage, size: spec.size)
     }
 
     private static func applyBodyRenderStyle(
@@ -139,6 +186,22 @@ enum ComposerStatusBarPetRenderer {
         palette: PetEmoji3DPalette
     ) {
         let state = request.state
+        if let customPet = request.customPet {
+            switch customPet.appearance.mode {
+            case .emoji:
+                drawNativeEmojiPet(
+                    in: ctx, state: state, companion: request.companion, glyphOverride: customPet.appearance.emoji
+                )
+                return
+            case .pixelMatrix:
+                drawCustomPixelMatrix(
+                    in: ctx, state: state, spec: customPet.appearance.pixelMatrix, isDark: request.isDark
+                )
+                return
+            case .parametric:
+                break
+            }
+        }
         switch request.renderStyle {
         case .emoji3d:
             let shadowColor = request.isDark
@@ -151,7 +214,8 @@ enum ComposerStatusBarPetRenderer {
                 drawActivePet(in: ctx, state: state, metrics: metrics, palette: palette, isCritical: request.isCritical)
             }
         case .nativeEmoji:
-            drawNativeEmojiPet(in: ctx, state: state, companion: request.companion)
+            let glyph = request.customPet.map { $0.species == .dog ? "🐕" : ($0.species == .cat ? "🐈" : $0.appearance.emoji) }
+            drawNativeEmojiPet(in: ctx, state: state, companion: request.companion, glyphOverride: glyph)
         case .cartoon:
             drawCartoonPet(in: ctx, request: request, metrics: metrics, palette: palette)
         case .pixel:

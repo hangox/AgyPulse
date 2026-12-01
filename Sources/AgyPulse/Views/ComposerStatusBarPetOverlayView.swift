@@ -6,7 +6,9 @@ import SwiftUI
 /// 输入框顶部状态条屋顶萌宠叠加层（仅宠物动态热区响应鼠标摸头/喂食/拖拽，周围透明区完全穿透）
 struct ComposerStatusBarPetOverlayView: View {
     let petCompanion: ComposerStatusBarPetCompanion
+    var customPet: CustomPetDefinition?
     var petRenderStyle: ComposerStatusBarPetRenderStyle = .emoji3d
+    var celebrationStyle: ComposerStatusBarPetCelebrationStyle = .tieredCeremony
     let activityState: LiveActivityState
     let streamTps: Double
     let isDarkBackdrop: Bool
@@ -14,6 +16,8 @@ struct ComposerStatusBarPetOverlayView: View {
     let splitGap: ComposerStatusBarSplitGap?
     let roofHeight: CGFloat
     let reactionToken: Int
+    var sessionSwitchToken: Int = 0
+    var conversationId: String = ""
     var petBeamSync: ComposerStatusBarPetBeamSync?
     var interactionBridge: ComposerStatusBarPetInteractionBridge?
     var onInteractionEvent: ((ComposerStatusBarPetInteractionEvent) -> Void)?
@@ -23,7 +27,9 @@ struct ComposerStatusBarPetOverlayView: View {
     var body: some View {
         let config = PetOverlayConfig(
             petCompanion: petCompanion,
+            customPet: customPet,
             petRenderStyle: petRenderStyle,
+            celebrationStyle: celebrationStyle,
             activityState: activityState,
             streamTps: streamTps,
             isDarkBackdrop: isDarkBackdrop,
@@ -31,7 +37,9 @@ struct ComposerStatusBarPetOverlayView: View {
             splitGap: splitGap,
             reduceMotion: reduceMotion,
             roofHeight: roofHeight,
-            reactionToken: reactionToken
+            reactionToken: reactionToken,
+            sessionSwitchToken: sessionSwitchToken,
+            conversationId: conversationId
         )
         PetRoofHostView(
             config: config,
@@ -44,7 +52,9 @@ struct ComposerStatusBarPetOverlayView: View {
 
 struct PetOverlayConfig: Equatable {
     let petCompanion: ComposerStatusBarPetCompanion
+    let customPet: CustomPetDefinition?
     let petRenderStyle: ComposerStatusBarPetRenderStyle
+    let celebrationStyle: ComposerStatusBarPetCelebrationStyle
     let activityState: LiveActivityState
     let streamTps: Double
     let isDarkBackdrop: Bool
@@ -53,6 +63,12 @@ struct PetOverlayConfig: Equatable {
     let reduceMotion: Bool
     let roofHeight: CGFloat
     let reactionToken: Int
+    let sessionSwitchToken: Int
+    let conversationId: String
+
+    var isPetEnabled: Bool {
+        petCompanion.isEnabled || customPet != nil
+    }
 }
 
 private struct PetRoofHostView: NSViewRepresentable {
@@ -125,7 +141,7 @@ final class PetRoofCALayerView: NSView {
             petBeamSync?.isExternalDriven = false
             interactionBridge?.resetHitSurface()
         } else if let config {
-            petBeamSync?.isExternalDriven = config.petCompanion.isEnabled
+            petBeamSync?.isExternalDriven = config.isPetEnabled
             updateTimerAndRenderIfNeeded()
         }
     }
@@ -160,30 +176,30 @@ final class PetRoofCALayerView: NSView {
             self?.executeCommand(command)
         }
         if let config {
-            beamSync?.isExternalDriven = config.petCompanion.isEnabled
+            beamSync?.isExternalDriven = config.isPetEnabled
         }
     }
 
     func applyConfig(_ next: PetOverlayConfig) {
-        let wasEnabled = config?.petCompanion.isEnabled ?? false
+        let wasEnabled = config?.isPetEnabled ?? false
         let prevReaction = lastReactionToken
         config = next
-        petBeamSync?.isExternalDriven = next.petCompanion.isEnabled
+        petBeamSync?.isExternalDriven = next.isPetEnabled
 
         if next.reactionToken != prevReaction {
             lastReactionToken = next.reactionToken
-            if next.petCompanion.isEnabled {
+            if next.isPetEnabled {
                 petState.triggerHappyReaction()
             }
         }
 
-        if !wasEnabled && next.petCompanion.isEnabled {
+        if !wasEnabled && next.isPetEnabled {
             let initX = max(48.0, min(140.0, bounds.width * 0.25))
             petState = ComposerStatusBarPetState(initialX: initX)
             lastTickUptime = ProcessInfo.processInfo.systemUptime
         }
 
-        if !next.petCompanion.isEnabled {
+        if !next.isPetEnabled {
             stopTimer()
             petLayer.isHidden = true
             petLayer.contents = nil
@@ -196,7 +212,7 @@ final class PetRoofCALayerView: NSView {
     }
 
     func updateTimerAndRenderIfNeeded() {
-        guard let config, config.petCompanion.isEnabled, window != nil else {
+        guard let config, config.isPetEnabled, window != nil else {
             stopTimer()
             return
         }
@@ -233,7 +249,7 @@ final class PetRoofCALayerView: NSView {
     }
 
     private func handleTick() {
-        guard let config, config.petCompanion.isEnabled, window != nil else {
+        guard let config, config.isPetEnabled, window != nil else {
             stopTimer()
             return
         }
@@ -258,7 +274,11 @@ final class PetRoofCALayerView: NSView {
             streamTps: config.streamTps,
             splitGap: config.splitGap,
             isCriticalContext: config.isCriticalContext,
-            reduceMotion: config.reduceMotion
+            reduceMotion: config.reduceMotion,
+            sessionSwitchToken: config.sessionSwitchToken,
+            conversationId: config.conversationId,
+            celebrationStyle: config.celebrationStyle,
+            customPet: config.customPet
         )
         petState.step(input)
 
@@ -268,7 +288,7 @@ final class PetRoofCALayerView: NSView {
     }
 
     func renderCurrentFrame() {
-        guard let config, config.petCompanion.isEnabled,
+        guard let config, config.isPetEnabled,
               bounds.width > 4, bounds.height > 4 else {
             interactionBridge?.resetHitSurface()
             return
@@ -288,6 +308,7 @@ final class PetRoofCALayerView: NSView {
             scale: scale,
             state: petState,
             companion: config.petCompanion,
+            customPet: config.customPet,
             renderStyle: config.petRenderStyle,
             activityColor: activityCG,
             splitGap: config.splitGap,

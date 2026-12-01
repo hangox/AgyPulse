@@ -9,15 +9,20 @@ struct ComposerStatusBarView: View {
         let displayModel = viewModel.composerStatusBarState.displayModel
         let isDark = viewModel.resolvedComposerStatusBarDarkBackdrop
         let petCompanion = viewModel.dropletPreferences.statusBarPetCompanion
+        let isPetEnabled = petCompanion.isEnabled || viewModel.activeCustomPet != nil
         let bleed = ComposerStatusBarLayoutCalculator.panelShadowBleed
-        let extraTop = petCompanion.isEnabled ? ComposerStatusBarLayoutCalculator.petRoofExtraBleed : 0
+        let extraTop = isPetEnabled ? ComposerStatusBarLayoutCalculator.petRoofExtraBleed : 0
 
         ComposerStatusBarContentView(
             displayModel: displayModel,
             isDarkBackdrop: isDark,
             motionStyle: viewModel.dropletPreferences.statusBarMotionStyle,
             petCompanion: petCompanion,
+            customPet: viewModel.activeCustomPet,
             petRenderStyle: viewModel.dropletPreferences.statusBarPetRenderStyle,
+            celebrationStyle: viewModel.dropletPreferences.statusBarPetCelebrationStyle,
+            sessionSwitchToken: viewModel.sessionSwitchToken,
+            conversationId: viewModel.snapshot.conversationId,
             streamTps: viewModel.snapshot.stats.summary.latestStreamTps,
             showsExternalShadow: viewModel.showsComposerStatusBarExternalShadow,
             splitGap: viewModel.composerStatusBarSplitGap,
@@ -42,7 +47,11 @@ struct ComposerStatusBarContentView: View {
     let isDarkBackdrop: Bool
     var motionStyle: ComposerStatusBarMotionStyle = .plainLine
     var petCompanion: ComposerStatusBarPetCompanion = .off
+    var customPet: CustomPetDefinition?
     var petRenderStyle: ComposerStatusBarPetRenderStyle = .emoji3d
+    var celebrationStyle: ComposerStatusBarPetCelebrationStyle = .tieredCeremony
+    var sessionSwitchToken: Int = 0
+    var conversationId: String = ""
     var streamTps: Double = 60.0
     var showsExternalShadow: Bool = true
     var splitGap: ComposerStatusBarSplitGap?
@@ -98,7 +107,7 @@ struct ComposerStatusBarContentView: View {
                 }
             },
             onTogglePanel: {
-                if petCompanion.isEnabled {
+                if petCompanion.isEnabled || customPet != nil {
                     petReactionToken &+= 1
                 }
                 onTogglePanel?()
@@ -107,10 +116,12 @@ struct ComposerStatusBarContentView: View {
         .frame(maxWidth: .infinity)
         .frame(height: displayModel.computedBarHeight)
         .overlay(alignment: .topLeading) {
-            if petCompanion.isEnabled {
+            if petCompanion.isEnabled || customPet != nil {
                 ComposerStatusBarPetOverlayView(
                     petCompanion: petCompanion,
+                    customPet: customPet,
                     petRenderStyle: petRenderStyle,
+                    celebrationStyle: celebrationStyle,
                     activityState: displayModel.activityState,
                     streamTps: streamTps,
                     isDarkBackdrop: isDarkBackdrop,
@@ -118,6 +129,8 @@ struct ComposerStatusBarContentView: View {
                     splitGap: splitGap,
                     roofHeight: roofHeight,
                     reactionToken: petReactionToken,
+                    sessionSwitchToken: sessionSwitchToken,
+                    conversationId: conversationId,
                     petBeamSync: petBeamSync,
                     interactionBridge: petInteractionBridge,
                     onInteractionEvent: onPetInteractionEvent

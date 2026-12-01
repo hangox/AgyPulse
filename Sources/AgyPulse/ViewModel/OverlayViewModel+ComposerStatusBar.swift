@@ -185,6 +185,10 @@ extension OverlayViewModel {
             guard let self else { return }
             Task { await self.refreshTelemetry(force: true, forceRefreshQuota: true) }
         }
+        bindStatusBarPetCallbacks(to: controller)
+    }
+
+    private func bindStatusBarPetCallbacks(to controller: ComposerStatusBarController) {
         controller.currentPetCompanionProvider = { [weak self] in
             self?.dropletPreferences.statusBarPetCompanion ?? .defaultStyle
         }
@@ -196,6 +200,15 @@ extension OverlayViewModel {
         }
         controller.onSelectPetCompanion = { [weak self] companion in
             self?.setStatusBarPetCompanion(companion)
+        }
+        controller.customPetsProvider = { [weak self] in
+            self?.customPets ?? []
+        }
+        controller.currentCustomPetIdProvider = { [weak self] in
+            self?.activeCustomPet?.id
+        }
+        controller.onSelectCustomPet = { [weak self] petId in
+            self?.selectCustomPet(id: petId)
         }
         controller.currentPetRenderStyleProvider = { [weak self] in
             self?.dropletPreferences.statusBarPetRenderStyle ?? .defaultStyle

@@ -27,6 +27,9 @@ struct SettingsStatusBarPaneView: View {
     @State var manualReloadToken = 0
     @State var didCopyPrompt = false
     @State var copyFeedbackTask: Task<Void, Never>?
+    @State var didCopyPetPrompt = false
+    @State var petCopyFeedbackTask: Task<Void, Never>?
+    @State var petEditorDraft: CustomPetEditorDraft?
     @State var permissionManager = AccessibilityPermissionManager.shared
 
     init(viewModel: OverlayViewModel) {
@@ -54,17 +57,35 @@ struct SettingsStatusBarPaneView: View {
             permissionManager.beginMonitoring()
             permissionManager.refreshAllStatuses()
             viewModel.reloadComposerStatusBarConfig()
+            viewModel.reloadCustomPets()
         }
         .onDisappear {
             permissionManager.endMonitoring()
             copyFeedbackTask?.cancel()
             copyFeedbackTask = nil
+            petCopyFeedbackTask?.cancel()
+            petCopyFeedbackTask = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             permissionManager.refreshAllStatuses()
         }
         .task(id: refreshKey) {
             await runPreviewRefresh()
+        }
+        .sheet(item: $petEditorDraft) { draft in
+            SettingsCustomPetEditorSheet(
+                initialDraft: draft,
+                existingIds: Set(viewModel.customPets.map(\.id)),
+                renderStyle: viewModel.dropletPreferences.statusBarPetRenderStyle,
+                defaultCelebrationStyle: viewModel.dropletPreferences.statusBarPetCelebrationStyle,
+                isDarkHost: previewDarkHost,
+                onSave: { definition in
+                    try viewModel.saveCustomPet(definition, selectImmediately: true)
+                },
+                onDelete: { petId in
+                    try viewModel.deleteCustomPet(id: petId)
+                }
+            )
         }
     }
 }
@@ -108,7 +129,9 @@ extension SettingsStatusBarPaneView {
                 glassIntensity: viewModel.dropletPreferences.glassIntensity,
                 motionStyle: viewModel.dropletPreferences.statusBarMotionStyle,
                 petCompanion: viewModel.dropletPreferences.statusBarPetCompanion,
+                customPet: viewModel.activeCustomPet,
                 petRenderStyle: viewModel.dropletPreferences.statusBarPetRenderStyle,
+                celebrationStyle: viewModel.dropletPreferences.statusBarPetCelebrationStyle,
                 streamTps: activePreviewSnapshot.stats.summary.latestStreamTps,
                 previewDarkHost: $previewDarkHost,
                 showsExternalShadow: dataSource == .sample || viewModel.showsComposerStatusBarExternalShadow

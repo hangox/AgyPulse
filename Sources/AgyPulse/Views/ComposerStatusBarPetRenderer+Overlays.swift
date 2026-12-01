@@ -18,13 +18,60 @@ extension ComposerStatusBarPetRenderer {
             : CGColor(red: 0.15, green: 0.10, blue: 0.05, alpha: 0.18)
         ctx.setShadow(offset: CGSize(width: 0, height: 0.8), blur: 1.8, color: shadowColor)
 
-        switch treat.kind {
-        case .fish:
-            drawFishTreat(in: ctx)
-        case .bone:
-            drawBoneTreat(in: ctx)
+        if let emoji = treat.customEmoji, !emoji.isEmpty {
+            let font = NSFont(name: "Apple Color Emoji", size: 13.5) ?? NSFont.systemFont(ofSize: 13.5)
+            let str = NSAttributedString(string: emoji, attributes: [.font: font])
+            let strSize = str.size()
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+            str.draw(at: NSPoint(x: -strSize.width * 0.5, y: -strSize.height * 0.55))
+            NSGraphicsContext.restoreGraphicsState()
+        } else {
+            switch treat.kind {
+            case .fish:
+                drawFishTreat(in: ctx)
+            case .bone:
+                drawBoneTreat(in: ctx)
+            }
         }
         ctx.restoreGState()
+    }
+
+    static func drawCelebrationParticles(in ctx: CGContext, request: RenderRequest) {
+        let isPixelStyle = request.renderStyle == .pixel || request.customPet?.appearance.mode == .pixelMatrix
+        for pt in request.state.celebrationParticles {
+            let alpha = CGFloat(min(1.0, max(0.0, pt.life / max(0.01, pt.maxLife))))
+            let px = CGFloat(pt.x)
+            let py = request.roofY - CGFloat(pt.y)
+            let color = PetEmoji3DPalette.cgColor(pt.colorHex, alpha: alpha)
+
+            ctx.saveGState()
+            ctx.translateBy(x: px, y: py)
+            ctx.setFillColor(color)
+            if isPixelStyle {
+                let s = CGFloat(max(2.0, pt.size * 0.7))
+                ctx.fill(CGRect(x: (-s * 0.5).rounded(), y: (-s * 0.5).rounded(), width: s.rounded(), height: s.rounded()))
+            } else if pt.kind == .star {
+                drawSparkleStar(in: ctx, radius: CGFloat(pt.size), color: color)
+            } else {
+                ctx.rotate(by: CGFloat((pt.maxLife - pt.life) * 5.0))
+                ctx.fillEllipse(in: CGRect(x: -2.2, y: -1.1, width: 4.4, height: 2.2))
+            }
+            ctx.restoreGState()
+        }
+    }
+
+    private static func drawSparkleStar(in ctx: CGContext, radius r: CGFloat, color: CGColor) {
+        let star = CGMutablePath()
+        star.move(to: CGPoint(x: 0, y: -r))
+        star.addQuadCurve(to: CGPoint(x: r, y: 0), control: CGPoint(x: r * 0.22, y: -r * 0.22))
+        star.addQuadCurve(to: CGPoint(x: 0, y: r), control: CGPoint(x: r * 0.22, y: r * 0.22))
+        star.addQuadCurve(to: CGPoint(x: -r, y: 0), control: CGPoint(x: -r * 0.22, y: r * 0.22))
+        star.addQuadCurve(to: CGPoint(x: 0, y: -r), control: CGPoint(x: -r * 0.22, y: -r * 0.22))
+        star.closeSubpath()
+        ctx.setFillColor(color)
+        ctx.addPath(star)
+        ctx.fillPath()
     }
 
     static func drawSpeechBubble(in ctx: CGContext, request: RenderRequest) {

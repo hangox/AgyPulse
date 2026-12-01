@@ -101,7 +101,7 @@ extension ComposerStatusBarPetState {
                 bodyY: baseY, pitch: (jumpProgress - 0.5) * -0.55, headX: defHeadX,
                 headY: baseY - 4.8, legs: legs, earTilt: -0.18
             )
-        case .dragged, .falling, .backflip, .eating:
+        case .dragged, .falling, .backflip, .eating, .celebrate:
             return resolveInteractivePoseTransform(
                 PoseTransformInput(pose: pose, p: p, metrics: metrics, baseY: baseY, dragSwing: dragSwing)
             )
@@ -132,6 +132,13 @@ extension ComposerStatusBarPetState {
             return PoseTransform(
                 bodyY: y, pitch: 0.24, headX: input.metrics.bodyLen * 0.42,
                 headY: y - 0.8 + peck, legs: legs, earTilt: 0.12
+            )
+        case .celebrate:
+            let y = -input.metrics.legLen * 0.78 - 3.6
+            let legs = LegAngles(frontA: -0.62 + sin(p) * 0.22, frontB: 0.12, backA: 0.75, backB: 0.75)
+            return PoseTransform(
+                bodyY: y, pitch: -0.18 + sin(p * 0.5) * 0.14, headX: input.metrics.bodyLen * 0.28,
+                headY: y - 6.6, legs: legs, earTilt: -0.14
             )
         default:
             let legs = LegAngles(frontA: 0, frontB: 0, backA: 0, backB: 0)
@@ -203,14 +210,15 @@ extension ComposerStatusBarPetState {
         isJumpingGap = false
     }
 
-    mutating func stepIdle(dt: Double) {
+    mutating func stepIdle(dt: Double, sleepDelaySec: Double? = nil) {
+        let sleepThreshold = sleepDelaySec.map { min(120.0, max(5.0, $0)) } ?? Self.idleToSleepThresholdSec
         speedCurrent += (0 - speedCurrent) * min(1.0, dt * 8.0)
         y = 0
         idleTimer += dt
-        if idleTimer < Self.idleToSleepThresholdSec {
+        if idleTimer < sleepThreshold {
             pose = .sit
             gaitPhase += dt * 3.0
-        } else if idleTimer < Self.idleToSleepThresholdSec + Self.stretchDurationSec || stretchTimer > 0 {
+        } else if idleTimer < sleepThreshold + Self.stretchDurationSec || stretchTimer > 0 {
             if stretchTimer <= 0 { stretchTimer = Self.stretchDurationSec }
             stretchTimer = max(0, stretchTimer - dt)
             pose = .stretch
@@ -269,7 +277,9 @@ extension ComposerStatusBarPetState {
 
         let isRun = input.activityState == .streaming
         let tpsNorm = min(1.0, max(0.0, (input.streamTps - 12.0) / 108.0))
-        let targetSpeed = isRun ? (68.0 + tpsNorm * 104.0) : (input.isCriticalContext ? 46.0 : 34.0)
+        let speedScale = min(1.8, max(0.5, input.customPet?.behavior.speedMultiplier ?? 1.0))
+        let baseSpeed = isRun ? (68.0 + tpsNorm * 104.0) : (input.isCriticalContext ? 46.0 : 34.0)
+        let targetSpeed = baseSpeed * speedScale
 
         if !isRun && pauseTimer > 0 {
             pauseTimer -= dt

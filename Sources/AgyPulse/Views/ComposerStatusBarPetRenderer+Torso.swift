@@ -61,7 +61,8 @@ extension ComposerStatusBarPetRenderer {
         metrics: ComposerStatusBarPetBodyMetrics,
         palette: PetEmoji3DPalette
     ) {
-        if palette.companion == .corgi {
+        let pattern = resolveTorsoPattern(for: palette)
+        if pattern == .corgiButt {
             let buttRect = CGRect(x: -metrics.bodyLen * 0.43 - 5.4, y: 0.4 - 5.2, width: 10.8, height: 10.4)
             fillRadialGradient(
                 in: ctx, path: CGPath(ellipseIn: buttRect, transform: nil),
@@ -71,16 +72,16 @@ extension ComposerStatusBarPetRenderer {
                 ),
                 stops: [(0, palette.bellyTop), (1, palette.bellyShade)]
             )
-        } else if palette.companion == .orangeCat {
+        } else if pattern == .tabby {
             drawSoftStripes(in: ctx, color: palette.marking, origin: CGPoint(x: -2, y: -metrics.bodyH * 0.44))
-        } else if palette.companion == .calicoCat {
+        } else if pattern == .calico {
             let orangePatch = CGRect(x: -metrics.bodyLen * 0.36, y: -metrics.bodyH * 0.52, width: 9.2, height: 6.4)
             ctx.setFillColor(palette.marking)
             ctx.fillEllipse(in: orangePatch)
             let darkPatch = CGRect(x: 0.8, y: -metrics.bodyH * 0.48, width: 6.2, height: 4.8)
             ctx.setFillColor(palette.markingDark)
             ctx.fillEllipse(in: darkPatch)
-        } else if palette.companion == .ragdollCat || palette.companion == .husky {
+        } else if pattern == .mask {
             let saddleRect = CGRect(x: -1.5 - 8.2, y: -2.2 - 4.2, width: 16.4, height: 8.4)
             let saddleColor = palette.marking
             let peakAlpha: CGFloat = palette.companion == .husky ? 0.45 : 0.32
@@ -110,6 +111,19 @@ extension ComposerStatusBarPetRenderer {
             control: CGPoint(x: metrics.bodyLen * 0.36, y: 0)
         )
         ctx.strokePath()
+    }
+
+    private static func resolveTorsoPattern(for palette: PetEmoji3DPalette) -> CustomPetPattern {
+        if let customPattern = palette.customPattern {
+            return customPattern
+        }
+        switch palette.companion {
+        case .corgi: return .corgiButt
+        case .orangeCat: return .tabby
+        case .calicoCat: return .calico
+        case .ragdollCat, .husky: return .mask
+        default: return .solid
+        }
     }
 
     static func makeOrganicTorsoPath(len: Double, h: Double) -> CGPath {

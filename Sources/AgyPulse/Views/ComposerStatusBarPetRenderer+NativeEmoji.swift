@@ -14,7 +14,8 @@ extension ComposerStatusBarPetRenderer {
     static func drawNativeEmojiPet(
         in ctx: CGContext,
         state: ComposerStatusBarPetState,
-        companion: ComposerStatusBarPetCompanion
+        companion: ComposerStatusBarPetCompanion,
+        glyphOverride: String? = nil
     ) {
         let motion = resolveNativeEmojiMotion(pose: state.pose, phase: state.gaitPhase)
 
@@ -26,7 +27,10 @@ extension ComposerStatusBarPetRenderer {
 
         let font = NSFont(name: "Apple Color Emoji", size: 21) ?? NSFont.systemFont(ofSize: 21)
         let attrs: [NSAttributedString.Key: Any] = [.font: font]
-        let glyph = companion.nativeEmojiGlyph as NSString
+        let rawGlyph = (glyphOverride?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            ? (glyphOverride ?? companion.nativeEmojiGlyph)
+            : companion.nativeEmojiGlyph
+        let glyph = rawGlyph as NSString
         let strSize = glyph.size(withAttributes: attrs)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
@@ -55,7 +59,7 @@ extension ComposerStatusBarPetRenderer {
             return NativeEmojiMotionTransform(tilt: 0.22, scaleY: 0.84)
         case .compact:
             return NativeEmojiMotionTransform(scaleY: 0.85 + abs(sin(p)) * 0.15)
-        case .dragged, .falling, .backflip, .eating:
+        case .dragged, .falling, .backflip, .eating, .celebrate:
             return resolveInteractiveNativeEmojiMotion(pose: pose, phase: p)
         case .sit, .jump:
             return NativeEmojiMotionTransform()
@@ -75,6 +79,8 @@ extension ComposerStatusBarPetRenderer {
             return NativeEmojiMotionTransform(scaleY: 0.94)
         case .eating:
             return NativeEmojiMotionTransform(tilt: 0.20 + sin(p) * 0.08, offsetY: 1.0)
+        case .celebrate:
+            return NativeEmojiMotionTransform(tilt: -0.14 + sin(p * 0.5) * 0.16, offsetY: -1.5, scaleY: 1.04)
         default:
             return NativeEmojiMotionTransform()
         }

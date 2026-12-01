@@ -120,23 +120,51 @@ extension ComposerStatusBarPetRenderer {
         isDark: Bool
     ) {
         let frameMap = palette.isCat ? catPixelFrames : dogPixelFrames
-        let key: ComposerStatusBarPetPose = frameMap[state.pose] != nil ? state.pose : .walk
+        let lookupPose: ComposerStatusBarPetPose = state.pose == .celebrate ? .paw : state.pose
+        let key: ComposerStatusBarPetPose = frameMap[lookupPose] != nil ? lookupPose : .walk
         guard let frames = frameMap[key], !frames.isEmpty else { return }
         let idx = Int(max(0, state.gaitPhase * 0.65)) % frames.count
         let grid = frames[idx]
 
         var colors = palette.pixelPalette
         colors["O"] = isDark ? palette.outlineDark : palette.outlineLight
+        drawPixelGrid(in: ctx, grid: grid, colors: colors)
+    }
 
-        let pxSize = 1.25
-        let startX = -12.0 * pxSize
-        let startY = -14.2 * pxSize
+    static func drawCustomPixelMatrix(
+        in ctx: CGContext,
+        state: ComposerStatusBarPetState,
+        spec: CustomPetPixelMatrixSpec,
+        isDark: Bool
+    ) {
+        guard spec.isValid, !spec.frames.isEmpty else {
+            let fallbackPalette = PetEmoji3DPalette.resolve(for: .orangeCat)
+            drawPixelPet(in: ctx, state: state, palette: fallbackPalette, isDark: isDark)
+            return
+        }
+        let idx = Int(max(0, state.gaitPhase * 0.65)) % spec.frames.count
+        let grid = spec.frames[idx]
+        var colorMap: [Character: CGColor] = [:]
+        for (key, hexStr) in spec.palette {
+            guard let ch = key.first else { continue }
+            let hex = PetEmoji3DPalette.parseHexValue(hexStr, fallback: 0x94A3B8)
+            colorMap[ch] = PetEmoji3DPalette.cgColor(hex)
+        }
+        drawPixelGrid(in: ctx, grid: grid, colors: colorMap)
+    }
+
+    private static func drawPixelGrid(in ctx: CGContext, grid: [String], colors: [Character: CGColor]) {
+        let rows = max(1, grid.count)
+        let cols = max(1, grid.first?.count ?? 24)
+        let pxSize = min(30.0 / Double(cols), 20.0 / Double(rows))
+        let startX = -Double(cols) * 0.5 * pxSize
+        let startY = -Double(rows) * 0.89 * pxSize
 
         ctx.saveGState()
         ctx.interpolationQuality = .none
         for (r, row) in grid.enumerated() {
             for (c, ch) in row.enumerated() {
-                if ch == "." { continue }
+                if ch == "." || ch == " " { continue }
                 guard let fill = colors[ch] else { continue }
                 ctx.setFillColor(fill)
                 ctx.fill(CGRect(

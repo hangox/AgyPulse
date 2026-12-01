@@ -108,6 +108,12 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public var lastEnabledStatusBarPetCompanion: ComposerStatusBarPetCompanion
     /// 输入框顶部状态条屋顶萌宠渲染画风（默认 3D Emoji）
     public var statusBarPetRenderStyle: ComposerStatusBarPetRenderStyle
+    /// 当前选中的开放式自定义宠物 ID（非 nil 时覆盖内置伴侣）
+    public var selectedCustomPetId: String?
+    /// 最近一次选中过的自定义宠物 ID（开关切换时协同记忆恢复）
+    public var lastSelectedCustomPetId: String?
+    /// 任务完成庆祝动作风格（默认分档仪式感）
+    public var statusBarPetCelebrationStyle: ComposerStatusBarPetCelebrationStyle
     /// 切换会话时水滴播放的微动效样式
     public var sessionSwitchAnimationStyle: SessionSwitchAnimationStyle
     /// 鼠标离开固定或展开大面板时的不透明度（0.20 ... 1.0）
@@ -140,6 +146,9 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         statusBarPetCompanion: .defaultStyle,
         lastEnabledStatusBarPetCompanion: .defaultStyle,
         statusBarPetRenderStyle: .defaultStyle,
+        selectedCustomPetId: nil,
+        lastSelectedCustomPetId: nil,
+        statusBarPetCelebrationStyle: .defaultStyle,
         sessionSwitchAnimationStyle: .refractSweep,
         inactivePanelOpacity: defaultInactivePanelOpacity,
         hudScale: defaultHudScale,
@@ -166,6 +175,9 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         statusBarPetCompanion: ComposerStatusBarPetCompanion = .defaultStyle,
         lastEnabledStatusBarPetCompanion: ComposerStatusBarPetCompanion? = nil,
         statusBarPetRenderStyle: ComposerStatusBarPetRenderStyle = .defaultStyle,
+        selectedCustomPetId: String? = nil,
+        lastSelectedCustomPetId: String? = nil,
+        statusBarPetCelebrationStyle: ComposerStatusBarPetCelebrationStyle = .defaultStyle,
         sessionSwitchAnimationStyle: SessionSwitchAnimationStyle = .refractSweep,
         inactivePanelOpacity: Double = DropletDisplayPreferences.defaultInactivePanelOpacity,
         hudScale: Double = DropletDisplayPreferences.defaultHudScale,
@@ -196,6 +208,9 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
             current: statusBarPetCompanion
         )
         self.statusBarPetRenderStyle = statusBarPetRenderStyle
+        self.selectedCustomPetId = selectedCustomPetId
+        self.lastSelectedCustomPetId = lastSelectedCustomPetId
+        self.statusBarPetCelebrationStyle = statusBarPetCelebrationStyle
         self.sessionSwitchAnimationStyle = sessionSwitchAnimationStyle
         self.inactivePanelOpacity = Self.clampInactivePanelOpacity(inactivePanelOpacity)
         self.hudScale = Self.clampHudScale(hudScale)
@@ -226,12 +241,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.showComposerStatusBar = try c.decodeIfPresent(Bool.self, forKey: .showComposerStatusBar) ?? true
         self.showQuotaDecimals = try c.decodeIfPresent(Bool.self, forKey: .showQuotaDecimals) ?? true
         self.appLanguage = try c.decodeIfPresent(AppLanguage.self, forKey: .appLanguage) ?? .system
-        let motionStyle = try c.decodeIfPresent(
-            ComposerStatusBarMotionStyle.self, forKey: .statusBarMotionStyle
-        ) ?? .defaultStyle
-        let petCompanion = try c.decodeIfPresent(
-            ComposerStatusBarPetCompanion.self, forKey: .statusBarPetCompanion
-        ) ?? .defaultStyle
+        let motionStyle = try c.decodeIfPresent(ComposerStatusBarMotionStyle.self, forKey: .statusBarMotionStyle) ?? .defaultStyle
+        let petCompanion = try c.decodeIfPresent(ComposerStatusBarPetCompanion.self, forKey: .statusBarPetCompanion) ?? .defaultStyle
         self.statusBarMotionStyle = motionStyle
         self.lastEnabledStatusBarMotionStyle = Self.resolveLastEnabledMotion(
             candidate: try c.decodeIfPresent(ComposerStatusBarMotionStyle.self, forKey: .lastEnabledStatusBarMotionStyle),
@@ -245,9 +256,15 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.statusBarPetRenderStyle = try c.decodeIfPresent(
             ComposerStatusBarPetRenderStyle.self, forKey: .statusBarPetRenderStyle
         ) ?? .defaultStyle
-        self.sessionSwitchAnimationStyle = try c.decodeIfPresent(
-            SessionSwitchAnimationStyle.self, forKey: .sessionSwitchAnimationStyle
-        ) ?? .refractSweep
+        let rawSel = try c.decodeIfPresent(String.self, forKey: .selectedCustomPetId)
+        let rawLast = try c.decodeIfPresent(String.self, forKey: .lastSelectedCustomPetId)
+        self.selectedCustomPetId = rawSel.flatMap { ComposerStatusBarPetPaths.isValidPetId($0) ? $0 : nil }
+        self.lastSelectedCustomPetId = rawLast.flatMap { ComposerStatusBarPetPaths.isValidPetId($0) ? $0 : nil } ?? self.selectedCustomPetId
+        self.statusBarPetCelebrationStyle = try c.decodeIfPresent(
+            ComposerStatusBarPetCelebrationStyle.self, forKey: .statusBarPetCelebrationStyle
+        ) ?? .defaultStyle
+        self.sessionSwitchAnimationStyle = try c.decodeIfPresent(SessionSwitchAnimationStyle.self, forKey: .sessionSwitchAnimationStyle)
+            ?? .refractSweep
         self.inactivePanelOpacity = Self.clampInactivePanelOpacity(leaveOpacity ?? Self.defaultInactivePanelOpacity)
         self.hudScale = Self.clampHudScale(savedHudScale ?? Self.defaultHudScale)
         self.hudHeight = Self.clampHudHeight(savedHudHeight ?? Self.defaultHudHeight)

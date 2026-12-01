@@ -32,12 +32,44 @@ enum SettingsStatusBarPetThumbnailCache {
         cache.setObject(image, forKey: key)
         return image
     }
+
+    static func thumbnail(
+        customPet: CustomPetDefinition,
+        renderStyle: ComposerStatusBarPetRenderStyle,
+        isDark: Bool,
+        size: CGSize,
+        scale: CGFloat
+    ) -> NSImage? {
+        let rawKey = [
+            "custom",
+            customPet.contentFingerprint,
+            renderStyle.rawValue,
+            "\(isDark ? 1 : 0)",
+            "\(Int(size.width))x\(Int(size.height))-\(scale)"
+        ].joined(separator: "-")
+        let key = rawKey as NSString
+        if let hit = cache.object(forKey: key) {
+            return hit
+        }
+        guard let image = ComposerStatusBarPetRenderer.renderThumbnail(
+            customPet: customPet,
+            renderStyle: renderStyle,
+            isDark: isDark,
+            size: size,
+            scale: scale
+        ) else {
+            return nil
+        }
+        cache.setObject(image, forKey: key)
+        return image
+    }
 }
 
 /// 4 卡横向铺开的屋顶萌宠画风图选网格（3D Emoji / 原生 Emoji / 描边卡通 / 微像素）
 struct SettingsStatusBarPetStyleCardGrid: View {
     let selectedStyle: ComposerStatusBarPetRenderStyle
     let sampleCompanion: ComposerStatusBarPetCompanion
+    var activeCustomPet: CustomPetDefinition?
     let isDarkHost: Bool
     let onSelect: (ComposerStatusBarPetRenderStyle) -> Void
 
@@ -64,6 +96,7 @@ struct SettingsStatusBarPetStyleCardGrid: View {
             VStack(spacing: 6) {
                 PetCardThumbnailCanvas(
                     companion: previewPet,
+                    customPet: activeCustomPet,
                     renderStyle: style,
                     isDarkHost: isDarkHost,
                     height: 48
@@ -83,12 +116,17 @@ struct SettingsStatusBarPetStyleCardGrid: View {
     }
 }
 
-/// 4 列 × 2 行铺开的屋顶萌宠伴侣图鉴卡片网格（首行 4 猫、次行 4 狗，所见即所得直接选图）
+/// 4 列铺开的屋顶萌宠伴侣图鉴（首两行内置 4 猫 + 4 狗，紧随自定义宠物与「+ 自定义」入口）
 struct SettingsStatusBarPetPickerGrid: View {
     let selectedCompanion: ComposerStatusBarPetCompanion
+    var selectedCustomPetId: String?
+    var customPets: [CustomPetDefinition] = []
     let renderStyle: ComposerStatusBarPetRenderStyle
     let isDarkHost: Bool
     let onSelect: (ComposerStatusBarPetCompanion) -> Void
+    var onSelectCustom: ((CustomPetDefinition) -> Void)?
+    var onEditCustom: ((CustomPetDefinition) -> Void)?
+    var onCreateCustom: (() -> Void)?
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
 
@@ -97,12 +135,28 @@ struct SettingsStatusBarPetPickerGrid: View {
             ForEach(ComposerStatusBarPetCompanion.enabledCases) { companion in
                 petCard(for: companion)
             }
+            ForEach(customPets) { pet in
+                SettingsStatusBarCustomPetCard(
+                    pet: pet,
+                    isSelected: selectedCustomPetId == pet.id,
+                    renderStyle: renderStyle,
+                    isDarkHost: isDarkHost,
+                    onSelect: { onSelectCustom?(pet) },
+                    onEdit: { onEditCustom?(pet) }
+                )
+            }
+            if let onCreateCustom {
+                SettingsStatusBarCreateCustomPetCard(
+                    isDarkHost: isDarkHost,
+                    action: onCreateCustom
+                )
+            }
         }
         .padding(.vertical, 4)
     }
 
     private func petCard(for companion: ComposerStatusBarPetCompanion) -> some View {
-        let isSelected = selectedCompanion == companion
+        let isSelected = selectedCustomPetId == nil && selectedCompanion == companion
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let accent = SemanticTokens.accent
         let strokeColor = isSelected ? accent : Color.primary.opacity(0.08)
@@ -133,8 +187,9 @@ struct SettingsStatusBarPetPickerGrid: View {
     }
 }
 
-private struct PetCardThumbnailCanvas: View {
+struct PetCardThumbnailCanvas: View {
     let companion: ComposerStatusBarPetCompanion
+    var customPet: CustomPetDefinition?
     let renderStyle: ComposerStatusBarPetRenderStyle
     let isDarkHost: Bool
     let height: CGFloat
@@ -148,6 +203,7 @@ private struct PetCardThumbnailCanvas: View {
         let glassFill = isDarkHost ? Color(red: 0.125, green: 0.149, blue: 0.200).opacity(0.82) : Color.white.opacity(0.86)
         let glassStroke = isDarkHost ? SemanticTokens.darkCoolEdgeBase.color.opacity(0.24) : Color.black.opacity(0.10)
         let beamColor = SemanticTokens.accentSpec.color(isDark: isDarkHost)
+        let usesPixelInterp = renderStyle == .pixel || customPet?.appearance.mode == .pixelMatrix
 
         return ZStack(alignment: .bottom) {
             bg
@@ -170,16 +226,10 @@ private struct PetCardThumbnailCanvas: View {
                 .padding(.horizontal, 10)
                 .padding(.bottom, 5)
 
-            if let nsImage = SettingsStatusBarPetThumbnailCache.thumbnail(
-                companion: companion,
-                renderStyle: renderStyle,
-                isDark: isDarkHost,
-                size: CGSize(width: 96, height: height),
-                scale: max(2.0, displayScale)
-            ) {
+            if let nsImage = renderedImage {
                 Image(nsImage: nsImage)
                     .resizable()
-                    .interpolation(renderStyle == .pixel ? .none : .high)
+                    .interpolation(usesPixelInterp ? .none : .high)
                     .scaledToFit()
                     .frame(height: height)
                     .offset(y: -2)
@@ -188,5 +238,18 @@ private struct PetCardThumbnailCanvas: View {
         .frame(height: height)
         .clipShape(outerShape)
         .overlay(outerShape.strokeBorder(border, lineWidth: 0.6))
+    }
+
+    private var renderedImage: NSImage? {
+        let size = CGSize(width: 96, height: height)
+        let scale = max(2.0, displayScale)
+        if let customPet {
+            return SettingsStatusBarPetThumbnailCache.thumbnail(
+                customPet: customPet, renderStyle: renderStyle, isDark: isDarkHost, size: size, scale: scale
+            )
+        }
+        return SettingsStatusBarPetThumbnailCache.thumbnail(
+            companion: companion, renderStyle: renderStyle, isDark: isDarkHost, size: size, scale: scale
+        )
     }
 }

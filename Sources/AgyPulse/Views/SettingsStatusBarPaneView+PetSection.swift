@@ -1,0 +1,209 @@
+import AgyPulseCore
+import SwiftUI
+
+/// 「状态条」设置分栏：屋顶萌宠与画风、完成庆祝动作与开放式自定义宠物管理
+extension SettingsStatusBarPaneView {
+    var petSection: some View {
+        let petCompanion = viewModel.dropletPreferences.statusBarPetCompanion
+        let activeCustom = viewModel.activeCustomPet
+        let isPetActive = petCompanion.isEnabled || activeCustom != nil
+        let petStyle = viewModel.dropletPreferences.statusBarPetRenderStyle
+        let celebrationStyle = viewModel.dropletPreferences.statusBarPetCelebrationStyle
+        let dailyStats = viewModel.petDailyStats
+        let activeName = activeCustom?.shortName ?? petCompanion.shortTitle
+        let activeSubtitle = activeCustom?.subtitle ?? petCompanion.subtitle
+
+        return Section {
+            Toggle(isOn: statusBarPetEnabledBinding) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.tr("显示屋顶萌宠", en: "Show Rooftop Pet"))
+                    Text(
+                        L10n.tr(
+                            "独立控制屋顶宠物显隐，会自动记住上次选中的品种"
+                                + "（支持单击摸头、悬停撸毛、双击喂食、拖拽与右键）",
+                            en: "Toggle pet visibility & remember last pick (click, stroke, double-click treat, drag)"
+                        )
+                    )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if isPetActive {
+                HStack(spacing: 6) {
+                    Image(systemName: "heart.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.pink)
+                    Text(
+                        L10n.tr(
+                            "\(activeName) · 今日已互动 \(dailyStats.totalInteractions) 次"
+                                + "（摸头 \(dailyStats.petCount) · 零食 \(dailyStats.treatCount)）",
+                            en: "\(activeName) · \(dailyStats.totalInteractions) interactions today"
+                                + " (\(dailyStats.petCount) pats · \(dailyStats.treatCount) treats)"
+                        )
+                    )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L10n.tr("屋顶萌宠伴侣（内置 + 自定义）", en: "Rooftop Pet Companion"))
+                    SettingsStatusBarPetPickerGrid(
+                        selectedCompanion: petCompanion,
+                        selectedCustomPetId: activeCustom?.id,
+                        customPets: viewModel.customPets,
+                        renderStyle: petStyle,
+                        isDarkHost: previewDarkHost,
+                        onSelect: { viewModel.setStatusBarPetCompanion($0) },
+                        onSelectCustom: { viewModel.selectCustomPet(id: $0.id) },
+                        onEditCustom: { petEditorDraft = .editing($0) },
+                        onCreateCustom: { openNewCustomPetDraft() }
+                    )
+                    Text(activeSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L10n.tr("萌宠画风（4 套全内建）", en: "Pet Render Style"))
+                    SettingsStatusBarPetStyleCardGrid(
+                        selectedStyle: petStyle,
+                        sampleCompanion: petCompanion,
+                        activeCustomPet: activeCustom,
+                        isDarkHost: previewDarkHost
+                    ) { nextStyle in
+                        viewModel.setStatusBarPetRenderStyle(nextStyle)
+                    }
+                    Text(petStyle.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Picker(L10n.tr("任务完成庆祝动作", en: "Task Completion Celebration"), selection: celebrationStyleBinding) {
+                        ForEach(ComposerStatusBarPetCelebrationStyle.allCases) { style in
+                            Text(style.shortTitle).tag(style)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Text(celebrationStyle.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                customPetToolbarRow(activeCustom: activeCustom, petCompanion: petCompanion)
+
+                if !viewModel.customPetIssues.isEmpty {
+                    customPetIssuesBanner
+                }
+            }
+        } header: {
+            Text(L10n.tr("屋顶萌宠与画风", en: "Rooftop Pet & Style"))
+        } footer: {
+            Text(
+                L10n.tr(
+                    "所选萌宠直接踩在状态条玻璃顶缘陪你写代码，待机打盹、调工具拍击、任务完成撒花庆祝；"
+                        + "将角色放到 ~/.config/agypulse/pets/<pet-id>/pet.json 即可热重载。",
+                    en: "Runs along the glass roof, celebrates finished tasks, and hot-reloads custom pets from ~/.config/agypulse/pets/."
+                )
+            )
+        }
+        .animation(.easeInOut(duration: 0.18), value: isPetActive)
+    }
+
+    private func customPetToolbarRow(
+        activeCustom: CustomPetDefinition?,
+        petCompanion: ComposerStatusBarPetCompanion
+    ) -> some View {
+        LabeledContent {
+            HStack(spacing: 6) {
+                Button(L10n.tr("+ 新建", en: "+ New")) {
+                    openNewCustomPetDraft()
+                }
+                if activeCustom != nil || petCompanion.isEnabled {
+                    Button(L10n.tr("克隆当前", en: "Clone")) {
+                        cloneCurrentPet(activeCustom: activeCustom, petCompanion: petCompanion)
+                    }
+                }
+                Button(L10n.tr("打开目录", en: "Folder")) {
+                    viewModel.openCustomPetsDirectory()
+                }
+                Button(didCopyPetPrompt ? L10n.tr("已复制", en: "Copied") : L10n.tr("AI 造宠提示词", en: "AI Prompt")) {
+                    handleCopyPetAIPrompt()
+                }
+                Button(L10n.tr("重载", en: "Reload")) {
+                    viewModel.reloadCustomPets()
+                }
+            }
+            .controlSize(.small)
+        } label: {
+            Text(L10n.tr("开放式自定义宠物", en: "Open Custom Pets"))
+            Text("~/.config/agypulse/pets/")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var customPetIssuesBanner: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(viewModel.customPetIssues, id: \.folderName) { issue in
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    Text("\(issue.folderName): \(issue.message)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var statusBarPetEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.dropletPreferences.statusBarPetCompanion.isEnabled || viewModel.activeCustomPet != nil },
+            set: { viewModel.setStatusBarPetEnabled($0) }
+        )
+    }
+
+    private var celebrationStyleBinding: Binding<ComposerStatusBarPetCelebrationStyle> {
+        Binding(
+            get: { viewModel.dropletPreferences.statusBarPetCelebrationStyle },
+            set: { viewModel.setStatusBarPetCelebrationStyle($0) }
+        )
+    }
+
+    private func openNewCustomPetDraft() {
+        let existing = Set(viewModel.customPets.map(\.id))
+        petEditorDraft = .newBlank(existingIds: existing)
+    }
+
+    private func cloneCurrentPet(
+        activeCustom: CustomPetDefinition?,
+        petCompanion: ComposerStatusBarPetCompanion
+    ) {
+        let existing = Set(viewModel.customPets.map(\.id))
+        if let activeCustom {
+            petEditorDraft = .cloning(customPet: activeCustom, existingIds: existing)
+            return
+        }
+        var draft = CustomPetEditorDraft.newBlank(existingIds: existing)
+        let isDog = [.corgi, .shiba, .husky, .goldenRetriever].contains(petCompanion)
+        draft.species = isDog ? .dog : .cat
+        draft.name = "\(petCompanion.shortTitle) Plus"
+        draft.shortName = petCompanion.shortTitle
+        petEditorDraft = draft
+    }
+
+    private func handleCopyPetAIPrompt() {
+        viewModel.copyCustomPetAIPrompt()
+        didCopyPetPrompt = true
+        petCopyFeedbackTask?.cancel()
+        petCopyFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            didCopyPetPrompt = false
+        }
+    }
+}

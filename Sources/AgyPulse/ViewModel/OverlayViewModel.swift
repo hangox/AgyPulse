@@ -22,7 +22,7 @@ public final class OverlayViewModel {
     public internal(set) var hudHeroSlice: HUDHeroRenderSlice = .empty
     public internal(set) var hudTrendSlice: HUDTrendRenderSlice = .empty
     public internal(set) var hudQuotas: [QuotaBucket] = []
-    public private(set) var stateMachine: OverlayStateMachine
+    public internal(set) var stateMachine: OverlayStateMachine
     public internal(set) var anchorPosition: DockAnchorPosition
     public internal(set) var trackedWindow: TrackedWindowState = .initial
     public private(set) var selectedConversationId: String = "auto"
@@ -72,6 +72,10 @@ public final class OverlayViewModel {
     public internal(set) var languageRevision: Int = 0
     /// 屋顶萌宠每日温柔陪伴计数（仅正向记录摸头与投喂次数，跨天自动归零）
     public internal(set) var petDailyStats: ComposerStatusBarPetDailyStats
+    /// ~/.config/agypulse/pets/ 目录热重载出来的开放式自定义宠物列表
+    public internal(set) var customPets: [CustomPetDefinition] = []
+    public internal(set) var customPetIssues: [CustomPetLoadIssue] = []
+    public internal(set) var customPetCatalogRevision: Int = 0
 
     @ObservationIgnored public let telemetryService: TelemetryService
     @ObservationIgnored public let windowTracker: AntigravityWindowTracker
@@ -79,6 +83,7 @@ public final class OverlayViewModel {
     @ObservationIgnored public let preferencesStore: DropletPreferencesStore
     @ObservationIgnored public let petStatsStore = ComposerStatusBarPetStatsStore()
     @ObservationIgnored let petInteractionBridge = ComposerStatusBarPetInteractionBridge()
+    @ObservationIgnored var customPetCoordinator: CustomPetCatalogCoordinator?
     @ObservationIgnored public let recapPreferencesStore: SessionRecapPreferencesStore
     @ObservationIgnored public let recapCacheStore: SessionRecapCacheStore
     @ObservationIgnored public let recapSecretStore: SessionRecapSecretStore
@@ -94,7 +99,7 @@ public final class OverlayViewModel {
     @ObservationIgnored var lastAppliedQuotaRevision: UInt64 = 0
     @ObservationIgnored var lastLoadMoreFailureUptime: TimeInterval?
     @ObservationIgnored var lastObservedSessionKey: String?
-    @ObservationIgnored private var toastDismissTask: Task<Void, Never>?
+    @ObservationIgnored var toastDismissTask: Task<Void, Never>?
     @ObservationIgnored var taskHintFeed = DropletTaskHintFeedCoordinator()
     @ObservationIgnored var taskHintWakeTask: Task<Void, Never>?
     @ObservationIgnored var taskHintLayoutDebounceTask: Task<Void, Never>?
@@ -214,6 +219,7 @@ public final class OverlayViewModel {
         installBackgroundQuotaHandler()
         configureWindowTrackerCallbacks()
         startComposerStatusBarConfigCoordinator()
+        startCustomPetCatalogCoordinator()
         windowTracker.startTracking()
         handleTrackedWindowUpdate(windowTracker.state)
         notifyMenuBarIconIfNeeded()
@@ -240,6 +246,7 @@ public final class OverlayViewModel {
         panelController?.tearDownMonitors()
         composerStatusBarController?.tearDown()
         stopComposerStatusBarConfigCoordinator()
+        stopCustomPetCatalogCoordinator()
     }
 
     // MARK: - 界面交互动作接口
@@ -337,60 +344,5 @@ public extension OverlayViewModel {
             ScreenCoordinateConverter.swiftUIToAppKitRect($0, containerHeight: containerHeight)
         }
         panelController?.setCustomInteractiveRects(convertedRects, anchorRect: convertedAnchor)
-    }
-}
-
-// MARK: - 内部轮询调度、状态同步与 Toast 计时器
-
-extension OverlayViewModel {
-    func applyStateMutation(_ mutate: (inout OverlayStateMachine) -> Void) {
-        if let panelController {
-            panelController.mutateState(mutate)
-        } else {
-            let prevPhase = stateMachine.phase
-            var copy = stateMachine
-            mutate(&copy)
-            let anim = OverlayAnimationPolicy.animation(from: prevPhase, to: copy.phase)
-            withAnimation(anim) {
-                stateMachine = copy
-            }
-            syncTaskHintDisplay()
-        }
-    }
-
-    func syncFromPanelController(
-        nextState: OverlayStateMachine,
-        nextAnchor: DockAnchorPosition
-    ) {
-        let prevPhase = stateMachine.phase
-        if anchorPosition != nextAnchor {
-            anchorPosition = nextAnchor
-            scheduleTaskHintLayoutRefresh(immediate: false)
-        }
-        guard stateMachine != nextState else { return }
-        let expansionChanged = stateMachine.isExpanded != nextState.isExpanded
-        if nextState.isDragging {
-            stateMachine = nextState
-        } else {
-            let anim = OverlayAnimationPolicy.animation(from: prevPhase, to: nextState.phase)
-            withAnimation(anim) {
-                stateMachine = nextState
-            }
-        }
-        if expansionChanged {
-            syncTelemetryRunningState(forceRefreshIfStarted: nextState.isExpanded)
-            notifyMenuBarIconIfNeeded()
-        }
-        syncTaskHintDisplay()
-    }
-
-    func presentToast(_ message: String) {
-        toastDismissTask?.cancel()
-        applyStateMutation { $0.showToast(message) }
-        toastDismissTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: Self.toastDismissNs)
-            guard !Task.isCancelled, let self else { return }
-            self.applyStateMutation { $0.clearToast() }
-        }
     }
 }

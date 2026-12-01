@@ -5,7 +5,7 @@ import Foundation
 /// 屋顶萌宠命中测试、悬停撸毛、单双击摸头喂食、拎后颈拖拽与快捷键指令扩展
 extension PetRoofCALayerView {
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let config, config.petCompanion.isEnabled else { return nil }
+        guard let config, config.isPetEnabled else { return nil }
         let local = superview != nil ? convert(point, from: superview) : point
         if isDraggingPet {
             return self
@@ -36,7 +36,7 @@ extension PetRoofCALayerView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        guard let config, config.petCompanion.isEnabled else { return }
+        guard let config, config.isPetEnabled else { return }
         let local = convert(event.locationInWindow, from: nil)
         let hitRect = petState.petHitRectInBar(roofHeight: Double(config.roofHeight))
         let inside = hitRect.contains(local)
@@ -71,7 +71,7 @@ extension PetRoofCALayerView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard let config, config.petCompanion.isEnabled else {
+        guard let config, config.isPetEnabled else {
             super.mouseDown(with: event)
             return
         }
@@ -89,7 +89,7 @@ extension PetRoofCALayerView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let config, config.petCompanion.isEnabled, let startPt = mouseDownLocalPoint else { return }
+        guard let config, config.isPetEnabled, let startPt = mouseDownLocalPoint else { return }
         let local = convert(event.locationInWindow, from: nil)
         let movedDist = hypot(local.x - startPt.x, local.y - startPt.y)
         if !isDraggingPet && movedDist >= 4.0 {
@@ -113,7 +113,7 @@ extension PetRoofCALayerView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let config, config.petCompanion.isEnabled else {
+        guard let config, config.isPetEnabled else {
             mouseDownLocalPoint = nil
             return
         }
@@ -145,11 +145,22 @@ extension PetRoofCALayerView {
         case .napNow:
             petState.triggerNapNow()
             updateTimerAndRenderIfNeeded()
+        case .previewCelebration(let tier):
+            guard let config, config.isPetEnabled else { return }
+            let rawStyle = config.customPet?.behavior.celebrationStyle ?? config.celebrationStyle
+            let previewStyle: ComposerStatusBarPetCelebrationStyle = rawStyle == .off ? .tieredCeremony : rawStyle
+            petState.startCelebration(
+                tier: tier,
+                style: previewStyle,
+                reduceMotion: config.reduceMotion,
+                customPet: config.customPet
+            )
+            updateTimerAndRenderIfNeeded()
         }
     }
 
     func reportHitSurface() {
-        guard let config, config.petCompanion.isEnabled else {
+        guard let config, config.isPetEnabled else {
             interactionBridge?.resetHitSurface()
             return
         }
@@ -174,12 +185,13 @@ extension PetRoofCALayerView {
 
     private func performSingleTap() {
         pendingSingleClickWorkItem = nil
-        guard let config, config.petCompanion.isEnabled else { return }
+        guard let config, config.isPetEnabled else { return }
         let context = ComposerStatusBarPetTapContext(
             companion: config.petCompanion,
             activityState: config.activityState,
             streamTps: config.streamTps,
-            isCriticalContext: config.isCriticalContext
+            isCriticalContext: config.isCriticalContext,
+            customPet: config.customPet
         )
         let event = petState.triggerTapInteraction(context: context)
         emitInteraction(event)
@@ -189,11 +201,12 @@ extension PetRoofCALayerView {
     private func performFeedTreat() {
         pendingSingleClickWorkItem?.cancel()
         pendingSingleClickWorkItem = nil
-        guard let config, config.petCompanion.isEnabled else { return }
+        guard let config, config.isPetEnabled else { return }
         let event = petState.triggerFeedTreat(
             companion: config.petCompanion,
             barWidth: Double(bounds.width),
-            splitGap: config.splitGap
+            splitGap: config.splitGap,
+            customPet: config.customPet
         )
         emitInteraction(event)
         updateTimerAndRenderIfNeeded()

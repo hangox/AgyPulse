@@ -20,6 +20,8 @@ extension ComposerStatusBarPetState {
     public mutating func triggerTapInteraction(
         context: ComposerStatusBarPetTapContext
     ) -> ComposerStatusBarPetInteractionEvent {
+        cancelCelebrationIfNeeded()
+        activeCustomPet = context.customPet ?? activeCustomPet
         idleTimer = 0
         stretchTimer = 0
 
@@ -35,26 +37,22 @@ extension ComposerStatusBarPetState {
             floaters.append(
                 ComposerStatusBarPetFloater(kind: .bang, x: x, y: 26, vx: 0, vy: 15, life: 0.75, maxLife: 0.75)
             )
-            showSpeechBubble(L10n.tr("再眯 5 分钟嘛…", en: "Five more mins..."))
+            let wakeLine = context.customPet?.pickSpeech(for: .wakeUp)
+                ?? L10n.tr("再眯 5 分钟嘛…", en: "Five more mins...")
+            showSpeechBubble(wakeLine)
             return .petHead
         }
 
-        if tapComboResetTimer > 0 {
-            tapComboCount += 1
-        } else {
-            tapComboCount = 1
-        }
+        tapComboCount = tapComboResetTimer > 0 ? (tapComboCount + 1) : 1
         tapComboResetTimer = 0.75
 
         if tapComboCount >= 3 {
             tapComboCount = 0
             tapComboResetTimer = 0
             triggerBackflip()
-            showSpeechBubble(
-                context.companion.isDog
-                    ? L10n.tr("汪！超开心飞起来啦！", en: "Woof! So happy!")
-                    : L10n.tr("呼噜～开心转圈圈！", en: "Purr~ happy flip!")
-            )
+            let comboLine = context.customPet?.pickSpeech(for: .comboCheer)
+                ?? resolveComboDefaultLine(context: context)
+            showSpeechBubble(comboLine)
             return .comboCheer
         }
 
@@ -106,13 +104,16 @@ extension ComposerStatusBarPetState {
         return true
     }
 
-    /// 投放专属小零食（猫小鱼干 / 狗小骨头），自动避开裂口并引导宠物小跑过去啃食
+    /// 投放专属小零食（猫小鱼干 / 狗小骨头 / 自定义零食），自动避开裂口并引导小跑啃食
     @discardableResult
     public mutating func triggerFeedTreat(
         companion: ComposerStatusBarPetCompanion,
         barWidth: Double,
-        splitGap: ComposerStatusBarSplitGap?
+        splitGap: ComposerStatusBarSplitGap?,
+        customPet: CustomPetDefinition? = nil
     ) -> ComposerStatusBarPetInteractionEvent {
+        cancelCelebrationIfNeeded()
+        activeCustomPet = customPet ?? activeCustomPet
         let minX = 30.0
         let maxX = max(minX + 20.0, barWidth - 30.0)
         var targetX = min(maxX, max(minX, x + direction * 28.0))
@@ -129,17 +130,20 @@ extension ComposerStatusBarPetState {
             }
         }
 
-        let kind: ComposerStatusBarPetTreatKind = companion.isDog ? .bone : .fish
-        activeTreat = ComposerStatusBarPetTreat(kind: kind, x: targetX, y: 24.0, vy: 0, landed: false, eatProgress: 0)
+        let kind: ComposerStatusBarPetTreatKind = customPet?.effectiveTreatKind ?? (companion.isDog ? .bone : .fish)
+        activeTreat = ComposerStatusBarPetTreat(
+            kind: kind, x: targetX, y: 24.0, vy: 0, landed: false, eatProgress: 0,
+            customEmoji: customPet?.effectiveTreatEmoji, customLabel: customPet?.treat.label
+        )
         eatTimer = 0
         idleTimer = 0
         stretchTimer = 0
         isJumpingGap = false
         direction = targetX >= x ? 1 : -1
-        let msg = kind == .fish
+        let defaultMsg = kind == .fish
             ? L10n.tr("小鱼干来啦！", en: "Yummy fish!")
             : L10n.tr("香香大骨头！", en: "Tasty bone!")
-        showSpeechBubble(msg, duration: 1.5)
+        showSpeechBubble(customPet?.pickSpeech(for: .treat) ?? defaultMsg, duration: 1.5)
         return .feedTreat
     }
 
@@ -150,6 +154,7 @@ extension ComposerStatusBarPetState {
         barWidth: Double,
         maxLiftHeight: Double = 30.0
     ) {
+        cancelCelebrationIfNeeded()
         let prevX = x
         let minX = 24.0
         let maxX = max(minX + 20.0, barWidth - 24.0)
@@ -197,6 +202,7 @@ extension ComposerStatusBarPetState {
 
     /// 菜单指令：立刻伸懒腰进入团睡打盹
     public mutating func triggerNapNow() {
+        cancelCelebrationIfNeeded()
         pose = .sleep
         y = 0
         vy = 0
@@ -228,27 +234,43 @@ extension ComposerStatusBarPetState {
     }
 
     mutating func showSpeechBubble(_ text: String, duration: Double = 1.95) {
+        guard activeCustomPet?.behavior.enableBubbles ?? true else { return }
         speechBubble = ComposerStatusBarPetSpeechBubble(text: text, life: duration, maxLife: duration)
+    }
+
+    private func resolveComboDefaultLine(context: ComposerStatusBarPetTapContext) -> String {
+        let isDog = context.customPet.map { $0.species == .dog } ?? context.companion.isDog
+        return isDog
+            ? L10n.tr("汪！超开心飞起来啦！", en: "Woof! So happy!")
+            : L10n.tr("呼噜～开心转圈圈！", en: "Purr~ happy flip!")
     }
 
     private func resolveContextualBubbleText(context: ComposerStatusBarPetTapContext) -> String {
         if context.isCriticalContext {
-            return L10n.tr("上下文快满啦，记得开新会话喔", en: "Context almost full, consider a new chat")
+            return context.customPet?.pickSpeech(for: .criticalContext)
+                ?? L10n.tr("上下文快满啦，记得开新会话喔", en: "Context almost full, consider a new chat")
         }
         switch context.activityState {
         case .streaming:
             if context.streamTps >= 80 {
-                return L10n.tr("好快好快，跑不过来啦！", en: "Whoa, sprinting fast!")
+                return context.customPet?.pickSpeech(for: .streamingFast)
+                    ?? L10n.tr("好快好快，跑不过来啦！", en: "Whoa, sprinting fast!")
             }
-            return L10n.tr("输出好顺滑，冲呀！", en: "Smooth streaming!")
+            return context.customPet?.pickSpeech(for: .streaming)
+                ?? L10n.tr("输出好顺滑，冲呀！", en: "Smooth streaming!")
         case .thinking:
-            return L10n.tr("在认真想方案呢…", en: "Thinking carefully...")
+            return context.customPet?.pickSpeech(for: .thinking)
+                ?? L10n.tr("在认真想方案呢…", en: "Thinking carefully...")
         case .tool:
-            return L10n.tr("帮手正在干活啦！", en: "Running tools!")
+            return context.customPet?.pickSpeech(for: .tool)
+                ?? L10n.tr("帮手正在干活啦！", en: "Running tools!")
         case .compacting:
-            return L10n.tr("踩实踩实～省内存！", en: "Compacting context~")
+            return context.customPet?.pickSpeech(for: .compacting)
+                ?? L10n.tr("踩实踩实～省内存！", en: "Compacting context~")
         case .idle:
-            return context.companion.isDog
+            if let line = context.customPet?.pickSpeech(for: .idle) { return line }
+            let isDog = context.customPet.map { $0.species == .dog } ?? context.companion.isDog
+            return isDog
                 ? L10n.tr("摇尾巴陪你写代码！", en: "Wagging beside your code!")
                 : L10n.tr("蹭蹭～陪你写代码呀", en: "Purr~ coding with you")
         }

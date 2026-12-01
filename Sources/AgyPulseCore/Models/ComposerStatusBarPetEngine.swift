@@ -40,6 +40,19 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
     public var safeFallTargetX: Double?
     public var activeTreat: ComposerStatusBarPetTreat?
     public var speechBubble: ComposerStatusBarPetSpeechBubble?
+    public var celebrationTimer: Double = 0
+    public var celebrationDuration: Double = 0
+    public var celebrationTier: ComposerStatusBarPetCelebrationTier = .light
+    public var celebrationStyleActive: ComposerStatusBarPetCelebrationStyle = .tieredCeremony
+    public var celebrationCooldown: Double = 0
+    public var celebrationParticles: [ComposerStatusBarPetCelebrationParticle] = []
+    public var activeWorkDuration: Double = 0
+    public var hadHeavyWorkInRun: Bool = false
+    public var wasActiveInSession: Bool = false
+    public var trackedSessionSwitchToken: Int?
+    public var trackedConversationId: String?
+    public var celebrationSprintOriginX: Double = 0
+    public var activeCustomPet: CustomPetDefinition?
     public var footprints: [ComposerStatusBarPetFootprint] = []
     public var landingDust: [ComposerStatusBarPetDust] = []
     public var ripples: [ComposerStatusBarPetRipple] = []
@@ -77,15 +90,17 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
         pose.isInteractivePose
     }
 
-    /// 处于静止坐姿或打盹态且无互动粒子/气泡时，视图层可降至 12fps 节能
+    /// 处于静止坐姿或打盹态且无互动/庆祝粒子/气泡时，视图层可降至 12fps 节能
     public var prefersLowPowerCadence: Bool {
         (pose == .sleep || pose == .sit)
             && !isJumpingGap
             && happyTimer <= 0
             && hoverLookTimer <= 0
+            && celebrationTimer <= 0
             && activeTreat == nil
             && speechBubble == nil
             && !isInteractingPose
+            && celebrationParticles.isEmpty
             && floaters.isEmpty
             && landingDust.isEmpty
             && footprints.isEmpty
@@ -137,14 +152,20 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
         let maxX = max(minX + 20.0, width - pad)
         x = min(maxX, max(minX, x))
 
+        activeCustomPet = input.customPet
         squashX += (1.0 - squashX) * min(1.0, dt * 14.0)
         squashY += (1.0 - squashY) * min(1.0, dt * 14.0)
 
+        trackSessionAndCelebrationTrigger(input: input)
         stepBlinkAndTimers(dt: dt)
         stepInteractionTimers(dt: dt)
         stepParticles(dt: dt)
+        stepCelebrationParticles(dt: dt)
 
         if stepPriorityInteraction(dt: dt, minX: minX, maxX: maxX, input: input) {
+            return
+        }
+        if stepActiveCelebration(dt: dt, minX: minX, maxX: maxX, input: input) {
             return
         }
         if input.reduceMotion {
@@ -161,7 +182,7 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
 
         switch input.activityState {
         case .idle:
-            stepIdle(dt: dt)
+            stepIdle(dt: dt, sleepDelaySec: input.customPet?.behavior.sleepDelaySec)
         case .tool:
             stepTool(dt: dt)
         case .compacting:
