@@ -24,6 +24,9 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
     public let contextText: String
     public let compactTimeText: String
     public let fullTimeText: String
+    public let shortDurationText: String
+    public let stepCache: TimelineStepCacheDisplay?
+    public let subMetadataTooltip: String?
     public let timestampText: String?
     public let attachmentCount: Int
     public let isManualCompact: Bool
@@ -48,6 +51,9 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
         contextText: String,
         compactTimeText: String,
         fullTimeText: String,
+        shortDurationText: String = "",
+        stepCache: TimelineStepCacheDisplay? = nil,
+        subMetadataTooltip: String? = nil,
         timestampText: String? = nil,
         attachmentCount: Int = 0,
         isManualCompact: Bool = false,
@@ -71,6 +77,9 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
         self.contextText = contextText
         self.compactTimeText = compactTimeText
         self.fullTimeText = fullTimeText
+        self.shortDurationText = shortDurationText
+        self.stepCache = stepCache
+        self.subMetadataTooltip = subMetadataTooltip
         self.timestampText = timestampText
         self.attachmentCount = attachmentCount
         self.isManualCompact = isManualCompact
@@ -96,11 +105,8 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
             detail: step.thinkingPreview
         )
         let copyable = step.actions.first { $0.copyPayload?.isEmpty == false }
-        let totalActions = step.actions.reduce(0) { $0 + max(1, $1.count) }
-        let extraCount = max(0, totalActions - 1)
-        let rateText = step.streamTps.map { String(format: "%.1f tok/s", $0) }
-            ?? String(format: "%.1f tok/s", step.e2eTps)
-        let contextText = TelemetryCopyFormatter.formatCompactTokens(step.contextTokens)
+        let extraCount = max(0, step.actions.reduce(0) { $0 + max(1, $1.count) } - 1)
+        let rateText = String(format: "%.1f tok/s", step.streamTps ?? step.e2eTps)
         let compactTimeText = L10n.tr(
             String(format: "%.1fs (首 %.1fs)", step.totalSec, step.ttftSec),
             en: String(format: "%.1fs (TTFT %.1fs)", step.totalSec, step.ttftSec)
@@ -109,37 +115,39 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
             String(format: "耗时 %.1fs (TTFT %.1fs)", step.totalSec, step.ttftSec),
             en: String(format: "Total %.1fs (TTFT %.1fs)", step.totalSec, step.ttftSec)
         )
-
-        let modelBadgeText: String?
-        if showModelTag {
-            let modelTag = TelemetryCopyFormatter.stepModelTag(step.modelLabel, in: allModelsUsed)
-            let prefix = phasePrefix(for: step.orchestratorPhase)
-            modelBadgeText = prefix.map { "\($0) \(modelTag)" } ?? modelTag
-        } else {
-            modelBadgeText = nil
-        }
+        let stepCache = TimelineStepCacheDisplay.build(from: step)
+        let modelBadgeText = buildModelBadgeText(
+            step: step,
+            showModelTag: showModelTag,
+            allModelsUsed: allModelsUsed
+        )
 
         return TimelineRenderItem(
-            stepIdx: step.idx,
-            kind: .modelStep,
-            primaryKind: primary.kind,
-            primaryBadge: primary.badge,
-            primaryText: primary.text,
-            extraActionCount: extraCount,
+            stepIdx: step.idx, kind: .modelStep, primaryKind: primary.kind,
+            primaryBadge: primary.badge, primaryText: primary.text, extraActionCount: extraCount,
             copyPayload: copyable?.copyPayload,
             copyButtonLabel: copyable.map { TelemetryCopyFormatter.copyButtonLabel(for: $0) },
-            rateText: rateText,
-            isStreamRate: step.streamTps != nil,
+            rateText: rateText, isStreamRate: step.streamTps != nil,
             outputTokens: step.outputTokens,
-            contextText: contextText,
-            compactTimeText: compactTimeText,
-            fullTimeText: fullTimeText,
-            orchestratorPhase: step.orchestratorPhase,
-            modelBadgeText: modelBadgeText,
+            contextText: TelemetryCopyFormatter.formatCompactTokens(step.contextTokens),
+            compactTimeText: compactTimeText, fullTimeText: fullTimeText,
+            shortDurationText: String(format: "%.1fs", step.totalSec),
+            stepCache: stepCache,
+            subMetadataTooltip: TimelineStepMetadataFormatter.buildSubRowTooltip(step: step, cache: stepCache),
+            orchestratorPhase: step.orchestratorPhase, modelBadgeText: modelBadgeText,
             modelTooltip: TelemetryCopyFormatter.stepModelTooltip(for: step),
-            transitionAfter: transitionAfter,
-            isPrefetchTrigger: isPrefetchTrigger
+            transitionAfter: transitionAfter, isPrefetchTrigger: isPrefetchTrigger
         )
+    }
+
+    private static func buildModelBadgeText(
+        step: StepMetrics,
+        showModelTag: Bool,
+        allModelsUsed: [String]
+    ) -> String? {
+        guard showModelTag else { return nil }
+        let modelTag = TelemetryCopyFormatter.stepModelTag(step.modelLabel, in: allModelsUsed)
+        return phasePrefix(for: step.orchestratorPhase).map { "\($0) \(modelTag)" } ?? modelTag
     }
 
     private static func phasePrefix(for phase: OrchestratorPhase?) -> String? {

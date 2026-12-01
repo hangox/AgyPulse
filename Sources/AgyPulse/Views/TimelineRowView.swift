@@ -228,26 +228,34 @@ public struct TimelineRowView: View, Equatable {
             }
         }
     }
+}
 
-    private var subMetadataRow: some View {
+private extension TimelineRowView {
+    var subMetadataRow: some View {
         HStack(spacing: 4) {
             if showModelTag, let badgeText = item.modelBadgeText {
                 stepModelCapsule(badgeText: badgeText)
                 Text(
                     verbatim: L10n.tr(
-                        "出 \(item.outputTokens) · 上下文 \(item.contextText) · \(item.compactTimeText)",
-                        en: "Out \(item.outputTokens) · Ctx \(item.contextText) · \(item.compactTimeText)"
+                        "出 \(item.outputTokens) · \(item.contextText) · \(item.shortDurationText)",
+                        en: "Out \(item.outputTokens) · \(item.contextText) · \(item.shortDurationText)"
                     )
                 )
                 .minimumScaleFactor(0.84)
             } else {
-                Text(verbatim: L10n.tr("输出 \(item.outputTokens)", en: "Out \(item.outputTokens)"))
-                Text("·")
-                    .foregroundStyle(SemanticTokens.textMuted.opacity(0.6))
-                Text(L10n.tr("上下文 \(item.contextText)", en: "Ctx \(item.contextText)"))
-                Text("·")
-                    .foregroundStyle(SemanticTokens.textMuted.opacity(0.6))
-                Text(item.fullTimeText)
+                Text(
+                    verbatim: L10n.tr(
+                        "出 \(item.outputTokens) · \(item.contextText) · \(item.compactTimeText)",
+                        en: "Out \(item.outputTokens) · \(item.contextText) · \(item.compactTimeText)"
+                    )
+                )
+                .minimumScaleFactor(0.84)
+            }
+
+            Spacer(minLength: 4)
+
+            if let stepCache = item.stepCache {
+                stepCacheTrailingLabel(stepCache)
             }
         }
         .font(.system(size: 10, weight: .regular, design: .monospaced))
@@ -255,9 +263,34 @@ public struct TimelineRowView: View, Equatable {
         .foregroundStyle(SemanticTokens.textMuted)
         .lineLimit(1)
         .padding(.leading, 44)
+        .help(item.subMetadataTooltip ?? "")
     }
 
-    private func stepModelCapsule(badgeText: String) -> some View {
+    func stepCacheTrailingLabel(_ cache: TimelineStepCacheDisplay) -> some View {
+        let fgColor: Color
+        let fontWeight: Font.Weight
+        switch cache.tone {
+        case .healthy, .neutral:
+            fgColor = SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)
+            fontWeight = .medium
+        case .warning:
+            fgColor = SemanticTokens.warningSpec.color(isDark: isDarkBackdrop)
+            fontWeight = .semibold
+        case .critical:
+            fgColor = SemanticTokens.dangerSpec.color(isDark: isDarkBackdrop)
+            fontWeight = .semibold
+        }
+
+        return Text(verbatim: cache.label)
+            .font(.system(size: 10, weight: fontWeight, design: .monospaced))
+            .monospacedDigit()
+            .foregroundStyle(fgColor)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .help(cache.tooltip)
+    }
+
+    func stepModelCapsule(badgeText: String) -> some View {
         let fgColor = StepModelBadgeStyle.foreground(for: item.orchestratorPhase, isDarkBackdrop: isDarkBackdrop)
         let bgColor = StepModelBadgeStyle.background(for: item.orchestratorPhase, isDarkBackdrop: isDarkBackdrop)
 

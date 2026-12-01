@@ -131,6 +131,50 @@ final class AppLocalizationTests: XCTestCase {
             assertNoCJK(prompt)
         }
     }
+
+    func testEnglishModeCacheHitEvaluationContainsNoCJK() {
+        L10n.withLanguage(.english) {
+            let warmup = CacheHitEvaluator.evaluate(stats: makeSampleSnapshot().stats)
+            assertNoCJK(warmup.primaryText)
+            assertNoCJK(warmup.badgeText ?? "")
+            assertNoCJK(warmup.footnoteText)
+            assertNoCJK(warmup.tooltipText ?? "")
+
+            let active = CacheHitEvaluator.evaluate(stats: StepRowParser.buildStatsSnapshot(
+                conversationId: "en-cache",
+                allSteps: [
+                    StepMetrics(
+                        idx: 1, modelId: 1535, modelLabel: "Gemini 2.5 Pro",
+                        ttftSec: 1.0, streamSec: 1.0, totalSec: 2.0,
+                        inputTokens: 10_000, cachedTokens: 90_000, contextTokens: 100_000,
+                        thinkingTokens: 50, candidateTokens: 100, outputTokens: 150,
+                        streamTps: 150, e2eTps: 75, displayTps: 150, isOneShot: false,
+                        actions: [], thinkingPreview: ""
+                    )
+                ],
+                liveActivity: .idleWaiting,
+                options: SnapshotSliceOptions(clampedLimit: 40, maxStepLimit: 2000, trendBarCount: 24)
+            ))
+            assertNoCJK(active.primaryText)
+            assertNoCJK(active.badgeText ?? "")
+            assertNoCJK(active.footnoteText)
+            assertNoCJK(active.tooltipText ?? "")
+
+            let timelineStep = StepMetrics(
+                idx: 2, modelId: 1535, modelLabel: "Gemini 2.5 Pro",
+                ttftSec: 1.2, streamSec: 2.0, totalSec: 3.2,
+                inputTokens: 10_000, cachedTokens: 90_000, contextTokens: 100_000,
+                thinkingTokens: 50, candidateTokens: 100, outputTokens: 150,
+                streamTps: 150, e2eTps: 75, displayTps: 150, isOneShot: false,
+                actions: [], thinkingPreview: ""
+            )
+            let timelineItem = TimelineRenderItem.build(step: timelineStep, showModelTag: true, allModelsUsed: ["Gemini 2.5 Pro"])
+            assertNoCJK(timelineItem.shortDurationText)
+            assertNoCJK(timelineItem.stepCache?.label ?? "")
+            assertNoCJK(timelineItem.stepCache?.tooltip ?? "")
+            assertNoCJK(timelineItem.subMetadataTooltip ?? "")
+        }
+    }
 }
 
 private extension AppLocalizationTests {

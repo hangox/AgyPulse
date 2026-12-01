@@ -47,10 +47,12 @@ public struct HUDHeroMetricsCardView: View, Equatable {
 private extension HUDHeroMetricsCardView {
     struct CacheDisplaySpec {
         let color: Color
+        let footnoteColor: Color
         let badgeText: String?
         let valueText: String
         let ratio: Double
         let footnoteText: String
+        let tooltipText: String?
         let showsPercentSymbol: Bool
         let isTextStatus: Bool
     }
@@ -79,12 +81,27 @@ private extension HUDHeroMetricsCardView {
         case .critical:
             color = SemanticTokens.dangerSpec.color(isDark: isDarkBackdrop)
         }
+        let footnoteColor: Color
+        if evaluated.latestStepRate != nil {
+            switch evaluated.latestStepTone {
+            case .warning:
+                footnoteColor = SemanticTokens.warningSpec.color(isDark: isDarkBackdrop)
+            case .critical:
+                footnoteColor = SemanticTokens.dangerSpec.color(isDark: isDarkBackdrop)
+            case .neutral, .healthy:
+                footnoteColor = SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)
+            }
+        } else {
+            footnoteColor = SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)
+        }
         return CacheDisplaySpec(
             color: color,
+            footnoteColor: footnoteColor,
             badgeText: evaluated.badgeText,
             valueText: evaluated.primaryText,
             ratio: evaluated.barRatio,
             footnoteText: evaluated.footnoteText,
+            tooltipText: evaluated.tooltipText,
             showsPercentSymbol: evaluated.showsPercentSymbol,
             isTextStatus: isTextStatus
         )
@@ -213,11 +230,12 @@ private extension HUDHeroMetricsCardView {
             Text(cache.footnoteText)
                 .font(.system(size: 9.5, weight: .regular, design: .monospaced))
                 .monospacedDigit()
-                .foregroundStyle(SemanticTokens.textMuted)
+                .foregroundStyle(cache.footnoteColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
         }
         .frame(width: 112, alignment: .leading)
+        .help(cache.tooltipText ?? L10n.tr("缓存命中率", en: "Cache Hit"))
     }
 }
 
