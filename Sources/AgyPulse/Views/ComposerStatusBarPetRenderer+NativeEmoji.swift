@@ -41,7 +41,25 @@ extension ComposerStatusBarPetRenderer {
         NSGraphicsContext.restoreGraphicsState()
         if companion == .chineseZombie && glyphOverride == nil {
             drawNativeEmojiJiangshiAccent(in: ctx, state: state)
+        } else if companion == .basketballChick && glyphOverride == nil {
+            drawNativeEmojiBasketball(in: ctx, state: state)
         }
+        ctx.restoreGState()
+    }
+
+    private static func drawNativeEmojiBasketball(in ctx: CGContext, state: ComposerStatusBarPetState) {
+        ctx.saveGState()
+        ctx.scaleBy(x: -1.0, y: 1.0)
+        ctx.translateBy(x: state.basketballXOffset, y: -state.basketballY - 5.0)
+        ctx.rotate(by: state.basketballSpinAngle)
+        let font = NSFont(name: "Apple Color Emoji", size: 11.5) ?? NSFont.systemFont(ofSize: 11.5)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font]
+        let ball = "🏀" as NSString
+        let size = ball.size(withAttributes: attrs)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        ball.draw(at: NSPoint(x: -size.width * 0.5, y: -size.height * 0.5), withAttributes: attrs)
+        NSGraphicsContext.restoreGraphicsState()
         ctx.restoreGState()
     }
 

@@ -117,31 +117,54 @@ struct CustomPetEditorDraft: Identifiable, Equatable {
         draft.shortName = companion.shortTitle
         draft.subtitle = companion.subtitle
         if companion == .westernZombie {
-            draft.species = .custom
-            draft.furHex = "#8EC5A2"; draft.bellyHex = "#E2E8F0"; draft.markingHex = "#475569"
-            draft.collarHex = "#F59E0B"; draft.eyeHex = "#1E293B"
-            draft.treatKind = .emoji; draft.treatLabel = companion.defaultTreatLabel; draft.treatEmoji = "🧠"
-            draft.gaitProfile = .zombieShuffle; draft.supportsTalismanFreeze = false
-            draft.speechIdle = L10n.tr("缺 Token… 再摸摸创可贴要掉了…", en: "Low tokens... bandage slipping...")
-            draft.speechTreat = L10n.tr("啊呜！小脑子满血 🧠", en: "Nom! Brain boost 🧠")
-            draft.speechCompletedLight = L10n.tr("歪头比耶 ✌️ 搞定！", en: "Peace ✌️ Done!")
-            draft.speechCompletedHeavy = L10n.tr("扶正脑袋！大功告成 🎉", en: "Head straight! Shipped 🎉")
+            applyWesternZombiePreset(&draft, treatLabel: companion.defaultTreatLabel)
         } else if companion == .chineseZombie {
-            draft.species = .custom
-            draft.furHex = "#DDE6ED"; draft.bellyHex = "#FEF08A"; draft.markingHex = "#1E2B48"
-            draft.collarHex = "#EF4444"; draft.eyeHex = "#1E293B"
-            draft.treatKind = .emoji; draft.treatLabel = companion.defaultTreatLabel; draft.treatEmoji = "🍡"
-            draft.gaitProfile = .jiangshiHop; draft.supportsTalismanFreeze = true
-            draft.speechIdle = L10n.tr("啪！镇尸定身 1.5 秒…", en: "Pat! Sealed for 1.5s...")
-            draft.speechTreat = L10n.tr("糯米真香，灵力恢复 🍡", en: "Sweet rice ball 🍡")
-            draft.speechCompletedLight = L10n.tr("承让承让 🙏 小事搞定！", en: "Humbly yours 🙏 Done!")
-            draft.speechCompletedHeavy = L10n.tr("啪！符纸归位，圆满收工！", en: "Talisman back! Grand finish!")
+            applyChineseZombiePreset(&draft, treatLabel: companion.defaultTreatLabel)
+        } else if companion == .basketballChick {
+            applyBasketballChickPreset(&draft, treatLabel: companion.defaultTreatLabel)
         } else {
             draft.species = companion.isDog ? .dog : .cat
             draft.treatKind = companion.isDog ? .bone : .fish
             draft.gaitProfile = .quadruped
         }
         return draft
+    }
+
+    private static func applyWesternZombiePreset(_ draft: inout Self, treatLabel: String) {
+        draft.species = .custom
+        draft.furHex = "#8EC5A2"; draft.bellyHex = "#E2E8F0"; draft.markingHex = "#475569"
+        draft.collarHex = "#F59E0B"; draft.eyeHex = "#1E293B"
+        draft.treatKind = .emoji; draft.treatLabel = treatLabel; draft.treatEmoji = "🧠"
+        draft.gaitProfile = .zombieShuffle; draft.supportsTalismanFreeze = false
+        draft.speechIdle = L10n.tr("缺 Token… 再摸摸创可贴要掉了…", en: "Low tokens... bandage slipping...")
+        draft.speechTreat = L10n.tr("啊呜！小脑子满血 🧠", en: "Nom! Brain boost 🧠")
+        draft.speechCompletedLight = L10n.tr("歪头比耶 ✌️ 搞定！", en: "Peace ✌️ Done!")
+        draft.speechCompletedHeavy = L10n.tr("扶正脑袋！大功告成 🎉", en: "Head straight! Shipped 🎉")
+    }
+
+    private static func applyChineseZombiePreset(_ draft: inout Self, treatLabel: String) {
+        draft.species = .custom
+        draft.furHex = "#DDE6ED"; draft.bellyHex = "#FEF08A"; draft.markingHex = "#1E2B48"
+        draft.collarHex = "#EF4444"; draft.eyeHex = "#1E293B"
+        draft.treatKind = .emoji; draft.treatLabel = treatLabel; draft.treatEmoji = "🍡"
+        draft.gaitProfile = .jiangshiHop; draft.supportsTalismanFreeze = true
+        draft.speechIdle = L10n.tr("啪！镇尸定身 1.5 秒…", en: "Pat! Sealed for 1.5s...")
+        draft.speechTreat = L10n.tr("糯米真香，灵力恢复 🍡", en: "Sweet rice ball 🍡")
+        draft.speechCompletedLight = L10n.tr("承让承让 🙏 小事搞定！", en: "Humbly yours 🙏 Done!")
+        draft.speechCompletedHeavy = L10n.tr("啪！符纸归位，圆满收工！", en: "Talisman back! Grand finish!")
+    }
+
+    private static func applyBasketballChickPreset(_ draft: inout Self, treatLabel: String) {
+        draft.species = .custom
+        draft.furHex = "#FFFBEB"; draft.bellyHex = "#CBD5E1"; draft.markingHex = "#1E293B"
+        draft.collarHex = "#EA580C"; draft.eyeHex = "#1E293B"
+        draft.treatKind = .emoji; draft.treatLabel = treatLabel; draft.treatEmoji = "🌽"
+        draft.gaitProfile = .dribbleBounce; draft.supportsTalismanFreeze = false
+        draft.speechIdle = L10n.tr("练习时长两年半，理理思路…", en: "Practicing two and a half years, thinking...")
+        draft.speechStreaming = L10n.tr("快攻推进！节奏拉满 ♪", en: "Fast break! Rhythm at max ♪")
+        draft.speechTreat = L10n.tr("嘎嘣脆！香酥玉米粒 🌽", en: "Crunchy sweet corn! 🌽")
+        draft.speechCompletedLight = L10n.tr("漂亮，轻松上篮！🏀", en: "Swish! Easy layup! 🏀")
+        draft.speechCompletedHeavy = L10n.tr("压哨绝杀！两年半就等这一刻 ✨", en: "Buzzer-beater slam! Worth the practice ✨")
     }
 
     static func editing(_ pet: CustomPetDefinition) -> Self {
@@ -210,7 +233,9 @@ struct CustomPetEditorDraft: Identifiable, Equatable {
             .filter { !$0.isEmpty }
         return CustomPetPixelMatrixSpec(palette: palette, frames: blocks)
     }
+}
 
+extension CustomPetEditorDraft {
     func toDefinition() -> CustomPetDefinition {
         let cleanId = petId.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -41,30 +41,6 @@ struct PetEmoji3DPalette {
     let outlineDark: CGColor
     let pixelPalette: [Character: CGColor]
 
-    private struct RawSpec {
-        let companion: ComposerStatusBarPetCompanion
-        let isCat: Bool
-        let tail: TailStyle
-        let ear: EarStyle
-        let light: UInt32
-        let mid: UInt32
-        let dark: UInt32
-        let backDark: UInt32
-        let bellyTop: UInt32
-        let bellyShade: UInt32
-        let marking: UInt32
-        let markingDark: UInt32
-        let earTop: UInt32
-        let earBot: UInt32
-        let irisCore: UInt32
-        let irisGlow: UInt32
-        let nose: UInt32
-        let collar: UInt32
-        let outlineL: UInt32
-        let outlineD: UInt32
-        let cheek: UInt32
-    }
-
     static func resolve(for companion: ComposerStatusBarPetCompanion) -> PetEmoji3DPalette {
         buildPalette(rawSpec(for: companion))
     }
@@ -119,6 +95,32 @@ struct PetEmoji3DPalette {
         case .huskyTail: return .huskyTail
         case .goldenTail: return .goldenTail
         }
+    }
+}
+
+extension PetEmoji3DPalette {
+    private struct RawSpec {
+        let companion: ComposerStatusBarPetCompanion
+        let isCat: Bool
+        let tail: TailStyle
+        let ear: EarStyle
+        let light: UInt32
+        let mid: UInt32
+        let dark: UInt32
+        let backDark: UInt32
+        let bellyTop: UInt32
+        let bellyShade: UInt32
+        let marking: UInt32
+        let markingDark: UInt32
+        let earTop: UInt32
+        let earBot: UInt32
+        let irisCore: UInt32
+        let irisGlow: UInt32
+        let nose: UInt32
+        let collar: UInt32
+        let outlineL: UInt32
+        let outlineD: UInt32
+        let cheek: UInt32
     }
 
     static func parseHexValue(_ raw: String, fallback: UInt32) -> UInt32 {
@@ -201,7 +203,19 @@ struct PetEmoji3DPalette {
             return dogRawSpec(for: companion)
         case .westernZombie, .chineseZombie:
             return zombieRawSpec(for: companion)
+        case .basketballChick:
+            return basketballChickRawSpec()
         }
+    }
+
+    private static func basketballChickRawSpec() -> RawSpec {
+        RawSpec(
+            companion: .basketballChick, isCat: false, tail: .longCat, ear: .pointed,
+            light: 0xFFFBEB, mid: 0xFEF3C7, dark: 0xFDE68A, backDark: 0xF59E0B,
+            bellyTop: 0xCBD5E1, bellyShade: 0x94A3B8, marking: 0x1E293B, markingDark: 0x0F172A,
+            earTop: 0xFDA4AF, earBot: 0xFB7185, irisCore: 0x1E293B, irisGlow: 0xF97316,
+            nose: 0xF59E0B, collar: 0xEA580C, outlineL: 0x1E293B, outlineD: 0x94A3B8, cheek: 0xFB7185
+        )
     }
 
     private static func zombieRawSpec(for companion: ComposerStatusBarPetCompanion) -> RawSpec {

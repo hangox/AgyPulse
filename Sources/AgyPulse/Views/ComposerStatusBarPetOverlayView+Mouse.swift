@@ -153,6 +153,14 @@ extension PetRoofCALayerView {
             )
             emitInteraction(event)
             updateTimerAndRenderIfNeeded()
+        case .spinBasketball:
+            guard let config, config.isPetEnabled else { return }
+            let event = petState.triggerSpinBasketball(
+                companion: config.petCompanion,
+                customPet: config.customPet
+            )
+            emitInteraction(event)
+            updateTimerAndRenderIfNeeded()
         case .previewCelebration(let tier):
             guard let config, config.isPetEnabled else { return }
             let rawStyle = config.customPet?.behavior.celebrationStyle ?? config.celebrationStyle

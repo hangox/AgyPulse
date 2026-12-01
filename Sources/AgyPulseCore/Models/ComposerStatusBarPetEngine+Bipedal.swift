@@ -51,6 +51,11 @@ extension ComposerStatusBarPetState {
             stepZombieShuffle(moveCtx)
         case .jiangshiHop:
             stepJiangshiHop(moveCtx)
+        case .dribbleBounce:
+            stepDribbleLocomotion(BasketballMoveContext(
+                dt: dt, minX: minX, maxX: maxX, input: input,
+                isRun: moveCtx.isRun, tpsNorm: moveCtx.tpsNorm, speedScale: moveCtx.speedScale
+            ))
         case .quadruped:
             break
         }

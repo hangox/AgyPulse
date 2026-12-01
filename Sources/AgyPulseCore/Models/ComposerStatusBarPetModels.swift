@@ -83,6 +83,8 @@ public enum ComposerStatusBarPetFloaterKind: Equatable, Sendable {
     case bang
     case dots
     case sweat
+    case note
+    case sparkle
 }
 
 /// 宠物专属投喂小零食种类（猫给小鱼干、狗给小骨头）
@@ -142,6 +144,7 @@ public enum ComposerStatusBarPetCommand: Equatable, Sendable {
     case feedTreat
     case napNow
     case ringBellWake
+    case spinBasketball
     case previewCelebration(ComposerStatusBarPetCelebrationTier)
 }
 
@@ -268,7 +271,7 @@ public struct ComposerStatusBarPetBodyMetrics: Equatable, Sendable {
             return Self(bodyLen: 21.5, bodyH: 10.8, legLen: 6.4, earSize: 5.8)
         case .husky, .goldenRetriever:
             return Self(bodyLen: 22.5, bodyH: 10.8, legLen: 6.6, earSize: 5.6)
-        case .westernZombie, .chineseZombie:
+        case .westernZombie, .chineseZombie, .basketballChick:
             return Self(bodyLen: 15.0, bodyH: 12.6, legLen: 5.6, earSize: 5.0)
         }
     }

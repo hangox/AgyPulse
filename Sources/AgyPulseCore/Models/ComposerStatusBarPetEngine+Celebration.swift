@@ -105,6 +105,7 @@ extension ComposerStatusBarPetState {
                 vy = 94.0
                 spawnCelebrationBurst(count: 2, confetti: false)
             }
+            spawnBasketballCelebrationExtrasIfNeeded()
         case .gentleBow:
             celebrationDuration = 1.15
             celebrationTimer = 1.15
@@ -116,6 +117,16 @@ extension ComposerStatusBarPetState {
             celebrationTimer = 0
             pose = .sit
         }
+    }
+
+    private mutating func spawnBasketballCelebrationExtrasIfNeeded() {
+        guard isDribbleProfileActive else { return }
+        floaters.append(
+            ComposerStatusBarPetFloater(kind: .note, x: x - 6, y: 26, vx: -4, vy: 16, life: 1.0, maxLife: 1.0)
+        )
+        floaters.append(
+            ComposerStatusBarPetFloater(kind: .sparkle, x: x + 8, y: 28, vx: 4, vy: 16, life: 1.0, maxLife: 1.0)
+        )
     }
 
     /// 鼠标高优交互或新任务启动时立即中断未完成的庆祝并平稳归零姿态
@@ -204,6 +215,14 @@ extension ComposerStatusBarPetState {
                 spawnLandingDust(at: x)
                 if celebrationTier == .heavy {
                     spawnCelebrationBurst(count: 5, confetti: true)
+                    if isDribbleProfileActive {
+                        floaters.append(
+                            ComposerStatusBarPetFloater(kind: .note, x: x - 5, y: 24, vx: -6, vy: 18, life: 1.0, maxLife: 1.0)
+                        )
+                        floaters.append(
+                            ComposerStatusBarPetFloater(kind: .sparkle, x: x + 6, y: 25, vx: 6, vy: 18, life: 1.0, maxLife: 1.0)
+                        )
+                    }
                 }
             }
             return
@@ -325,6 +344,11 @@ extension ComposerStatusBarPetState {
                 return L10n.tr("大功告成，快夸我～", en: "Purrfect finish~")
             }
             return L10n.tr("大功告成！✨", en: "Mission complete! ✨")
+        }
+        if activeCompanion == .basketballChick {
+            return tier == .light
+                ? L10n.tr("漂亮，轻松上篮！🏀", en: "Swish! Easy layup! 🏀")
+                : L10n.tr("压哨绝杀！两年半就等这一刻 ✨", en: "Buzzer-beater slam! Worth the practice ✨")
         }
         if let zombieLine = resolveZombieCelebrationText(companion: activeCompanion, tier: tier) {
             return zombieLine

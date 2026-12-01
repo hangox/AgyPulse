@@ -1,6 +1,6 @@
 import Foundation
 
-/// 屋顶萌宠步态物理模式（支持四足标准步态、西方丧尸蹒跚拖步与中国僵尸双脚并拢跳）
+/// 屋顶萌宠步态物理模式（支持四足标准步态、西方丧尸蹒跚拖步、中国僵尸双脚并拢跳与篮球鸡双足运球）
 public enum ComposerStatusBarPetGaitProfile: String, Codable, CaseIterable, Identifiable, Sendable {
     /// 标准四足步态（猫狗默认）
     case quadruped
@@ -8,6 +8,8 @@ public enum ComposerStatusBarPetGaitProfile: String, Codable, CaseIterable, Iden
     case zombieShuffle
     /// 中国僵尸：双脚并拢有节奏弹跳 + 镇尸黄符惯性摆动 + 立正定身
     case jiangshiHop
+    /// 中分篮球鸡：双足运球拍球弹跳 + 单指转球 + 抱球拉杆飞跃
+    case dribbleBounce
 
     public var id: String { rawValue }
 
@@ -19,6 +21,8 @@ public enum ComposerStatusBarPetGaitProfile: String, Codable, CaseIterable, Iden
             return L10n.tr("丧尸蹒跚", en: "Zombie Shuffle")
         case .jiangshiHop:
             return L10n.tr("僵尸蹦跳", en: "Jiangshi Hop")
+        case .dribbleBounce:
+            return L10n.tr("双足运球", en: "Dribble Hop")
         }
     }
 
@@ -30,6 +34,8 @@ public enum ComposerStatusBarPetGaitProfile: String, Codable, CaseIterable, Iden
             return L10n.tr("一瘸一拐蹒跚晃动、双手拍击玻璃与躺平装死", en: "Asymmetric zombie shuffle, glass tapping, and play-dead nap")
         case .jiangshiHop:
             return L10n.tr("双脚并拢节律弹跳、黄符随惯性飘动与立正定身", en: "Two-foot rhythmic hopping, fluttering talisman, and freeze stance")
+        case .dribbleBounce:
+            return L10n.tr("双足慢走快攻运球、指尖转球与腾空拉杆上篮", en: "Two-foot dribbling stride, finger ball-spin, and layup leaps")
         }
     }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-/// 输入框顶部状态条屋顶萌宠伴侣（共 4 猫 + 4 狗 + 2 双足萌系僵尸 = 10 只官方萌宠）
+/// 输入框顶部状态条屋顶萌宠伴侣（共 4 猫 + 4 狗 + 2 僵尸 + 1 篮球鸡 = 11 只官方萌宠）
 public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identifiable, Sendable {
     /// 关闭萌宠伴侣（仅保留纯净状态条）
     case off
@@ -24,6 +24,8 @@ public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identi
     case westernZombie
     /// 中国僵尸（清代小官帽 + 亮黄朱砂符 + 祥云官服 + 双脚并拢蹦跳）
     case chineseZombie
+    /// 中分篮球鸡（银灰蓬松中分头 + 黑色背带裤 + 独立物理小篮球）
+    case basketballChick
 
     /// 默认开启哈士奇，让未自定义过萌宠伴侣的用户即可在状态条顶部见到屋顶陪伴
     public static let defaultStyle: Self = .husky
@@ -33,7 +35,7 @@ public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identi
     /// 是否启用了屋顶萌宠
     public var isEnabled: Bool { self != .off }
 
-    /// 供图鉴网格展示的所有萌宠品种（10 只官方萌宠，不含关闭项）
+    /// 供图鉴网格展示的所有萌宠品种（11 只官方萌宠，不含关闭项）
     public static let enabledCases: [Self] = allCases.filter(\.isEnabled)
 
     /// 是否为犬类（影响吐舌奔跑、垂耳/卷尾与嗅探摇尾细节）
@@ -46,15 +48,22 @@ public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identi
         self == .westernZombie || self == .chineseZombie
     }
 
+    /// 是否为中分篮球鸡（支持独立小篮球物理与指尖转球）
+    public var isBasketballChick: Bool {
+        self == .basketballChick
+    }
+
     /// 默认绑定的物理步态模式
     public var defaultGaitProfile: ComposerStatusBarPetGaitProfile {
         if self == .westernZombie { return .zombieShuffle }
         if self == .chineseZombie { return .jiangshiHop }
+        if self == .basketballChick { return .dribbleBounce }
         return .quadruped
     }
 
     /// 对应的系统原生 Apple Color Emoji 字符
     public var nativeEmojiGlyph: String {
+        if self == .basketballChick { return "🐔" }
         switch self {
         case .off, .orangeCat, .ragdollCat, .calicoCat:
             return "🐈"
@@ -68,6 +77,8 @@ public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identi
             return "🧟"
         case .chineseZombie:
             return "🧛"
+        case .basketballChick:
+            return "🐔"
         }
     }
 
@@ -75,6 +86,7 @@ public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identi
     public var defaultTreatLabel: String {
         if self == .westernZombie { return L10n.tr("小脑子", en: "Mini Brain") }
         if self == .chineseZombie { return L10n.tr("糯米团子", en: "Rice Ball") }
+        if self == .basketballChick { return L10n.tr("玉米粒", en: "Corn Kernel") }
         return isDog ? L10n.tr("小骨头", en: "Bone Treat") : L10n.tr("小鱼干", en: "Fish Treat")
     }
 
@@ -82,6 +94,7 @@ public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identi
     public var defaultTreatEmoji: String? {
         if self == .westernZombie { return "🧠" }
         if self == .chineseZombie { return "🍡" }
+        if self == .basketballChick { return "🌽" }
         return nil
     }
 
@@ -165,6 +178,11 @@ public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identi
                     "清代红珠小官帽配飘动黄符，双脚蹦跳、点击定身 1.5s 与再点揭符",
                     en: "Cute jiangshi hopping with fluttering talisman, click to seal & unseal"
                 )
+            ),
+            .basketballChick: Metadata(
+                shortTitle: L10n.tr("篮球鸡", en: "Hoop Chick"),
+                displayTitle: L10n.tr("中分篮球鸡", en: "Hoop Chick"),
+                subtitle: L10n.tr("篮球练习鸡 · 运球转球", en: "Practice hoop chick · dribbling & ball spinning")
             )
         ]
     }

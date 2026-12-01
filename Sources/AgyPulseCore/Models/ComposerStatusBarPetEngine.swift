@@ -60,6 +60,14 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
     public var talismanDetachedOffsetY: Double = 0
     public var lostBandageTimer: Double = 0
     var previousHopCycle: Int = 0
+    public var basketballY: Double = 0
+    public var basketballXOffset: Double = 8.0
+    public var basketballSpinAngle: Double = 0
+    public var basketballScale: Double = 1.0
+    public var fingerSpinTimer: Double = 0
+    public var partHairSwingAngle: Double = 0
+    var previousDribbleCycle: Int = 0
+    var noteSpawnTimer: Double = 0
     public var footprints: [ComposerStatusBarPetFootprint] = []
     public var landingDust: [ComposerStatusBarPetDust] = []
     public var ripples: [ComposerStatusBarPetRipple] = []
@@ -107,6 +115,8 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
             && talismanFreezeTimer <= 0
             && lostBandageTimer <= 0
             && talismanDetachedOffsetY <= 0
+            && fingerSpinTimer <= 0
+            && pose != .frozen
             && activeTreat == nil
             && speechBubble == nil
             && !isInteractingPose
@@ -172,6 +182,7 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
         stepBlinkAndTimers(dt: dt)
         stepInteractionTimers(dt: dt)
         stepBipedalSecondaryPhysics(dt: dt)
+        stepBasketballSecondaryPhysics(dt: dt, activity: input.activityState)
         stepParticles(dt: dt)
         stepCelebrationParticles(dt: dt)
 

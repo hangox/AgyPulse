@@ -34,21 +34,10 @@ extension ComposerStatusBarPetState {
         }
 
         if pose == .sleep {
-            pose = .falling
-            y = max(y, 5.0)
-            vy = -65.0
-            squashX = 0.88
-            squashY = 1.16
-            happyTimer = 1.25
-            tapComboCount = 1
-            tapComboResetTimer = 0.75
-            floaters.append(
-                ComposerStatusBarPetFloater(kind: .bang, x: x, y: 26, vx: 0, vy: 15, life: 0.75, maxLife: 0.75)
-            )
-            let wakeLine = context.customPet?.pickSpeech(for: .wakeUp)
-                ?? L10n.tr("再眯 5 分钟嘛…", en: "Five more mins...")
-            showSpeechBubble(wakeLine)
-            return .petHead
+            return wakeFromSleepByTap(context: context)
+        }
+        if let hoopEvent = handleBasketballTapIfSupported(context: context) {
+            return hoopEvent
         }
 
         tapComboCount = tapComboResetTimer > 0 ? (tapComboCount + 1) : 1
@@ -67,6 +56,24 @@ extension ComposerStatusBarPetState {
         triggerHappyReaction()
         let bubble = resolveZombieTapBubbleText(context: context) ?? resolveContextualBubbleText(context: context)
         showSpeechBubble(bubble)
+        return .petHead
+    }
+
+    private mutating func wakeFromSleepByTap(context: ComposerStatusBarPetTapContext) -> ComposerStatusBarPetInteractionEvent {
+        pose = .falling
+        y = max(y, 5.0)
+        vy = -65.0
+        squashX = 0.88
+        squashY = 1.16
+        happyTimer = 1.25
+        tapComboCount = 1
+        tapComboResetTimer = 0.75
+        floaters.append(
+            ComposerStatusBarPetFloater(kind: .bang, x: x, y: 26, vx: 0, vy: 15, life: 0.75, maxLife: 0.75)
+        )
+        let wakeLine = context.customPet?.pickSpeech(for: .wakeUp)
+            ?? L10n.tr("再眯 5 分钟嘛…", en: "Five more mins...")
+        showSpeechBubble(wakeLine)
         return .petHead
     }
 
@@ -156,6 +163,8 @@ extension ComposerStatusBarPetState {
             defaultMsg = L10n.tr("啊呜！小脑子满血 🧠", en: "Nom! Brain boost 🧠")
         } else if companion == .chineseZombie && customPet == nil {
             defaultMsg = L10n.tr("糯米真香，灵力恢复 🍡", en: "Sweet rice ball 🍡")
+        } else if companion == .basketballChick && customPet == nil {
+            defaultMsg = L10n.tr("嘎嘣脆！香酥玉米粒 🌽", en: "Crunchy sweet corn! 🌽")
         } else {
             defaultMsg = kind == .fish ? L10n.tr("小鱼干来啦！", en: "Yummy fish!") : L10n.tr("香香大骨头！", en: "Tasty bone!")
         }
@@ -233,6 +242,8 @@ extension ComposerStatusBarPetState {
             msg = L10n.tr("啪叽！躺平装死中…", en: "Plop! Playing dead...")
         } else if activeCompanion == .chineseZombie && activeCustomPet == nil {
             msg = L10n.tr("立正闭眼，原地定身…", en: "Standing still...")
+        } else if activeCompanion == .basketballChick && activeCustomPet == nil {
+            msg = L10n.tr("抱球眯一会～ Zzz", en: "Napping with my ball~ Zzz")
         } else {
             msg = L10n.tr("晚安，眯一会儿～", en: "Nap time~")
         }

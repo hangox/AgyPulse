@@ -47,7 +47,7 @@ extension SettingsStatusBarPaneView {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.tr("屋顶萌宠伴侣（4 猫 + 4 狗 + 2 僵尸 + 自定义）", en: "Rooftop Pet Companion (10 Built-in + Custom)"))
+                    Text(L10n.tr("屋顶萌宠伴侣（11 只官方 + 自定义）", en: "Rooftop Pet Companion (11 Built-in + Custom)"))
                     SettingsStatusBarPetPickerGrid(
                         selectedCompanion: petCompanion,
                         selectedCustomPetId: activeCustom?.id,

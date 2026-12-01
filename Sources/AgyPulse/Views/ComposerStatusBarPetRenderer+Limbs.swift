@@ -213,7 +213,7 @@ extension ComposerStatusBarPetRenderer {
                 ctx.addQuadCurve(to: CGPoint(x: fl.x, y: fy + 2.5), control: CGPoint(x: fl.x + 2.5, y: fy))
                 ctx.addQuadCurve(to: CGPoint(x: fl.x, y: fy - 4), control: CGPoint(x: fl.x - 2.5, y: fy))
                 ctx.fillPath()
-            case .zzz, .heart, .bang, .dots:
+            case .zzz, .heart, .bang, .dots, .note, .sparkle:
                 drawFloaterGlyph(in: ctx, fl: fl, fy: fy, isDark: isDark)
             }
             ctx.restoreGState()
@@ -259,6 +259,12 @@ extension ComposerStatusBarPetRenderer {
         case .dots, .sweat:
             let c = isDark ? NSColor(srgbRed: 0.98, green: 0.75, blue: 0.14, alpha: 1) : .orange
             return FloaterGlyphStyle(text: "···", color: c, size: 9, weight: .bold, dx: -6)
+        case .note:
+            let c = NSColor(srgbRed: 0.98, green: 0.55, blue: 0.18, alpha: 1)
+            return FloaterGlyphStyle(text: "♪", color: c, size: 10.5, weight: .bold, dx: -3)
+        case .sparkle:
+            let c = NSColor(srgbRed: 0.98, green: 0.80, blue: 0.15, alpha: 1)
+            return FloaterGlyphStyle(text: "✦", color: c, size: 10, weight: .bold, dx: -4)
         }
     }
 

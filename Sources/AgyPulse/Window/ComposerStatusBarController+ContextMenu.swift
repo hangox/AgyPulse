@@ -94,35 +94,7 @@ extension ComposerStatusBarController {
         menu.addItem(headerItem)
         menu.addItem(.separator())
 
-        menu.addItem(makeMenuItem(
-            title: L10n.tr("摸摸头", en: "Pat Head"),
-            symbol: "hand.raised.fill", action: #selector(handleMenuPetHead)
-        ))
-        let treatTitle: String
-        if let activeCustom {
-            treatTitle = L10n.tr("喂\(activeCustom.treat.label)", en: "Give \(activeCustom.treat.label)")
-        } else {
-            treatTitle = L10n.tr("喂\(currentPet.defaultTreatLabel)", en: "Give \(currentPet.defaultTreatLabel)")
-        }
-        menu.addItem(makeMenuItem(title: treatTitle, symbol: "gift.fill", action: #selector(handleMenuFeedTreat)))
-
-        let napTitle: String
-        if activeCustom == nil && currentPet == .westernZombie {
-            napTitle = L10n.tr("躺平装死", en: "Play Dead")
-        } else if activeCustom == nil && currentPet == .chineseZombie {
-            napTitle = L10n.tr("立正定身", en: "Stand Frozen")
-        } else {
-            napTitle = L10n.tr("哄它打盹", en: "Tuck Into Nap")
-        }
-        menu.addItem(makeMenuItem(title: napTitle, symbol: "moon.zzz.fill", action: #selector(handleMenuNapNow)))
-
-        let supportsTalisman = activeCustom?.behavior.supportsTalismanFreeze ?? (currentPet == .chineseZombie)
-        if supportsTalisman {
-            menu.addItem(makeMenuItem(
-                title: L10n.tr("摇铃叫醒 🔔", en: "Ring Bell Wake 🔔"),
-                symbol: "bell.fill", action: #selector(handleMenuRingBellWake)
-            ))
-        }
+        appendPetActionMenuItems(to: menu, currentPet: currentPet, activeCustom: activeCustom)
         menu.addItem(.separator())
         menu.addItem(makeCompanionSwitchSubmenu(currentPet: currentPet))
         menu.addItem(makeStyleSwitchSubmenu())
@@ -131,6 +103,49 @@ extension ComposerStatusBarController {
             symbol: "eye.slash", action: #selector(handleMenuHidePet)
         ))
         return menu
+    }
+
+    private func appendPetActionMenuItems(
+        to menu: NSMenu,
+        currentPet: ComposerStatusBarPetCompanion,
+        activeCustom: CustomPetDefinition?
+    ) {
+        menu.addItem(makeMenuItem(
+            title: L10n.tr("摸摸头", en: "Pat Head"),
+            symbol: "hand.raised.fill", action: #selector(handleMenuPetHead)
+        ))
+        let treatTitle = activeCustom.map { L10n.tr("喂\($0.treat.label)", en: "Give \($0.treat.label)") }
+            ?? L10n.tr("喂\(currentPet.defaultTreatLabel)", en: "Give \(currentPet.defaultTreatLabel)")
+        menu.addItem(makeMenuItem(title: treatTitle, symbol: "gift.fill", action: #selector(handleMenuFeedTreat)))
+
+        let napTitle = resolveNapMenuTitle(currentPet: currentPet, activeCustom: activeCustom)
+        menu.addItem(makeMenuItem(title: napTitle, symbol: "moon.zzz.fill", action: #selector(handleMenuNapNow)))
+
+        if activeCustom?.behavior.supportsTalismanFreeze ?? (currentPet == .chineseZombie) {
+            menu.addItem(makeMenuItem(
+                title: L10n.tr("摇铃叫醒 🔔", en: "Ring Bell Wake 🔔"),
+                symbol: "bell.fill", action: #selector(handleMenuRingBellWake)
+            ))
+        }
+        let supportsDribble = activeCustom?.behavior.gaitProfile == .dribbleBounce
+            || (activeCustom == nil && currentPet == .basketballChick)
+        if supportsDribble {
+            menu.addItem(makeMenuItem(
+                title: L10n.tr("指尖转球 🏀", en: "Spin Basketball 🏀"),
+                symbol: "basketball.fill", action: #selector(handleMenuSpinBasketball)
+            ))
+        }
+    }
+
+    private func resolveNapMenuTitle(
+        currentPet: ComposerStatusBarPetCompanion,
+        activeCustom: CustomPetDefinition?
+    ) -> String {
+        guard activeCustom == nil else { return L10n.tr("哄它打盹", en: "Tuck Into Nap") }
+        if currentPet == .westernZombie { return L10n.tr("躺平装死", en: "Play Dead") }
+        if currentPet == .chineseZombie { return L10n.tr("立正定身", en: "Stand Frozen") }
+        if currentPet == .basketballChick { return L10n.tr("抱球打盹", en: "Nap with Ball") }
+        return L10n.tr("哄它打盹", en: "Tuck Into Nap")
     }
 
     private func buildPetSubmenuItem() -> NSMenuItem {
@@ -236,6 +251,7 @@ extension ComposerStatusBarController {
     @objc func handleMenuFeedTreat() { petInteractionBridge.dispatch(.feedTreat) }
     @objc func handleMenuNapNow() { petInteractionBridge.dispatch(.napNow) }
     @objc func handleMenuRingBellWake() { petInteractionBridge.dispatch(.ringBellWake) }
+    @objc func handleMenuSpinBasketball() { petInteractionBridge.dispatch(.spinBasketball) }
     @objc func handleMenuHidePet() { onTogglePetEnabled?(false) }
 
     @objc func handleMenuTogglePetEnabled() {
