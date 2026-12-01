@@ -4,7 +4,8 @@
  *
  * 常用用法：
  *   bun scripts/build-app.ts --adhoc --no-install    # 无需付费开发者证书，本地 Ad-hoc 构建 dist/AgyPulse.app
- *   bun scripts/build-app.ts                         # 自动匹配本机 Developer ID / Apple Development 证书构建并安装
+ *   bun scripts/build-app.ts                         # 自动匹配证书构建 Universal (arm64 + x86_64) 并安装
+ *   bun scripts/build-app.ts --arch arm64            # 仅构建单架构（支持 universal | arm64 | x86_64）
  *   bun scripts/build-app.ts --sign "<Identity>"     # 显式指定代码签名证书名称或 SHA-1（亦支持 AGYPULSE_SIGN_IDENTITY）
  *   bun scripts/build-app.ts --notarize              # 正式签名后提交 Apple 公证、装订票据并生成 zip + appcast.xml
  *   bun scripts/build-app.ts --no-install            # 仅输出到 dist/，不覆盖 /Applications/AgyPulse.app
@@ -29,7 +30,6 @@ const ROOT_DIR = resolve(__dirname, "..");
 const DIST_DIR = join(ROOT_DIR, "dist");
 const APP_BUNDLE = join(DIST_DIR, "AgyPulse.app");
 const NOTARIZE_SUBMIT_ZIP = join(DIST_DIR, "AgyPulse-notarize.zip");
-const DIST_RELEASE_ZIP = join(DIST_DIR, "AgyPulse-macOS-arm64.zip");
 const DIST_APPCAST_XML = join(DIST_DIR, "appcast.xml");
 const CONTENTS_DIR = join(APP_BUNDLE, "Contents");
 const MACOS_DIR = join(CONTENTS_DIR, "MacOS");
@@ -40,9 +40,12 @@ const APP_ICON_NAME = "AppIcon";
 const INSTALL_TARGET_APP = "/Applications/AgyPulse.app";
 const DEFAULT_SPARKLE_ACCOUNT = "agypulse";
 const DEFAULT_RELEASE_REPO = "hangox/AgyPulse";
+const DEFAULT_ARCH_MODE: TargetArchMode = "universal";
 const MIN_MACOS_DEPLOYMENT_TARGET = "14.0";
 const REQUIRED_FRAMEWORKS_RPATH = "@executable_path/../Frameworks";
 const SPARKLE_ARTIFACT_ROOT = join(ROOT_DIR, ".build", "artifacts", "sparkle", "Sparkle");
+
+type TargetArchMode = "universal" | "arm64" | "x86_64";
 
 interface SigningIdentityChoice {
   identity: string;
@@ -58,6 +61,7 @@ interface ParsedCliOptions {
   preferredTeamId?: string;
   noTimestamp: boolean;
   explicitSign?: string;
+  archMode: TargetArchMode;
   sparkleAccount: string;
   releaseRepo: string;
   generateAppcast: boolean;
@@ -127,11 +131,67 @@ function readCliFlagValue(rawArgs: string[], flagName: string): string | undefin
   return undefined;
 }
 
+/** 解析并校验目标架构模式 */
+function resolveTargetArchMode(rawValue?: string): TargetArchMode {
+  const normalized = (rawValue || DEFAULT_ARCH_MODE).trim().toLowerCase();
+  if (normalized === "universal" || normalized === "arm64" || normalized === "x86_64") {
+    return normalized;
+  }
+  console.error(`[build-app] 不支持的目标架构 "${rawValue}"，可选值：universal | arm64 | x86_64`);
+  process.exit(1);
+}
+
+/** 生成传给 swift build 的 --arch 参数序列 */
+function resolveSwiftArchFlags(archMode: TargetArchMode): string[] {
+  switch (archMode) {
+    case "universal":
+      return ["--arch", "arm64", "--arch", "x86_64"];
+    case "arm64":
+      return ["--arch", "arm64"];
+    case "x86_64":
+      return ["--arch", "x86_64"];
+  }
+}
+
+/** 返回目标架构模式预期包含的 Mach-O 切片列表 */
+function resolveExpectedArchs(archMode: TargetArchMode): string[] {
+  switch (archMode) {
+    case "universal":
+      return ["arm64", "x86_64"];
+    case "arm64":
+      return ["arm64"];
+    case "x86_64":
+      return ["x86_64"];
+  }
+}
+
+function resolveReleaseZipName(archMode: TargetArchMode): string {
+  return `AgyPulse-macOS-${archMode}.zip`;
+}
+
+function resolveReleaseZipPath(archMode: TargetArchMode): string {
+  return join(DIST_DIR, resolveReleaseZipName(archMode));
+}
+
+function resolveArchDisplayLabel(archMode: TargetArchMode): string {
+  switch (archMode) {
+    case "universal":
+      return "universal (arm64 + x86_64)";
+    case "arm64":
+      return "arm64 (Apple Silicon)";
+    case "x86_64":
+      return "x86_64 (Intel)";
+  }
+}
+
 /** 解析命令行参数与环境变量 */
 function parseCliOptions(rawArgs: string[]): ParsedCliOptions {
   if (rawArgs.includes("--help") || rawArgs.includes("-h")) {
     console.log(
-      "用法：bun scripts/build-app.ts [--adhoc] [--no-install] [--sign <证书/SHA1>] [--team-id <TeamID>] [--notarize --notary-profile <profile>] [--appcast] [--sparkle-account <account>] [--release-repo <owner/repo>] [--download-url <URL>] [--release-notes <中文文本>] [--release-notes-en <英文文本>]"
+      "用法：bun scripts/build-app.ts [--arch <universal|arm64|x86_64>] [--adhoc] [--no-install] [--sign <证书/SHA1>] [--team-id <TeamID>] [--notarize --notary-profile <profile>] [--appcast] [--sparkle-account <account>] [--release-repo <owner/repo>] [--download-url <URL>] [--release-notes <中文文本>] [--release-notes-en <英文文本>]"
+    );
+    console.log(
+      `  --arch <模式>：目标架构，可选 universal | arm64 | x86_64（默认 ${DEFAULT_ARCH_MODE}，亦支持 AGYPULSE_ARCH）`
     );
     console.log("  --adhoc：使用临时 Ad-hoc 签名 '-'（无需付费 Apple 开发者证书）");
     console.log("  --no-install：仅生成 dist/AgyPulse.app，不拷贝覆盖 /Applications/AgyPulse.app");
@@ -150,11 +210,13 @@ function parseCliOptions(rawArgs: string[]): ParsedCliOptions {
   }
 
   const explicitSign = readCliFlagValue(rawArgs, "--sign");
+  const explicitArch = readCliFlagValue(rawArgs, "--arch");
   const explicitTeamId = readCliFlagValue(rawArgs, "--team-id");
   const explicitNotaryProfile = readCliFlagValue(rawArgs, "--notary-profile");
   const explicitSparkleAccount = readCliFlagValue(rawArgs, "--sparkle-account");
   const explicitReleaseRepo = readCliFlagValue(rawArgs, "--release-repo");
 
+  const archMode = resolveTargetArchMode(explicitArch || process.env.AGYPULSE_ARCH);
   const preferredTeamId = explicitTeamId || process.env.AGYPULSE_TEAM_ID?.trim() || undefined;
   const notaryProfile = explicitNotaryProfile || process.env.AGYPULSE_NOTARY_PROFILE?.trim() || undefined;
   const sparkleAccount =
@@ -173,6 +235,7 @@ function parseCliOptions(rawArgs: string[]): ParsedCliOptions {
     preferredTeamId,
     noTimestamp: rawArgs.includes("--no-timestamp"),
     explicitSign: explicitSign && explicitSign.length > 0 ? explicitSign : undefined,
+    archMode,
     sparkleAccount,
     releaseRepo,
     generateAppcast,
@@ -200,57 +263,78 @@ function detectActiveMacOSSdkVersion(): string {
   return sdkVersion;
 }
 
-/** 解析 Mach-O 二进制中的 LC_BUILD_VERSION 与 LC_RPATH，确保启用原生 Liquid Glass 且可加载 Sparkle */
-function verifyBinarySdkVersion(binaryPath: string, hostSdkVersion: string): void {
-  const otoolOutput = runCapture(
-    ["otool", "-l", binaryPath],
-    `无法检查二进制 Mach-O 头部 (${binaryPath})`
+/** 逐架构校验 Mach-O 切片、LC_BUILD_VERSION 与 LC_RPATH，确保兼容双架构并启用原生 Liquid Glass */
+function verifyBinarySdkVersion(
+  binaryPath: string,
+  hostSdkVersion: string,
+  expectedArchs: string[]
+): void {
+  const lipoArchsRaw = runCapture(
+    ["lipo", "-archs", binaryPath],
+    `无法读取二进制架构切片 (${binaryPath})`
   );
-  const lines = otoolOutput.split(/\r?\n/);
-  let inBuildVersion = false;
-  let binarySdk: string | undefined;
-  let binaryMinos: string | undefined;
-
-  for (const line of lines) {
-    if (line.includes("cmd LC_BUILD_VERSION")) {
-      inBuildVersion = true;
-      continue;
+  const actualArchs = lipoArchsRaw.split(/\s+/).filter(Boolean);
+  for (const arch of expectedArchs) {
+    if (!actualArchs.includes(arch)) {
+      console.error(
+        `[build-app] 错误：二进制 ${binaryPath} 缺少架构 "${arch}"（实际包含：${actualArchs.join(", ") || "无"}）`
+      );
+      process.exit(1);
     }
-    if (inBuildVersion && line.includes("Load command")) {
-      break;
-    }
-    if (!inBuildVersion) continue;
-    const minosMatch = line.match(/^\s*minos\s+(\S+)/);
-    if (minosMatch) binaryMinos = minosMatch[1];
-    const sdkMatch = line.match(/^\s*sdk\s+(\S+)/);
-    if (sdkMatch) binarySdk = sdkMatch[1];
   }
-
-  if (!binarySdk) {
-    console.error(`[build-app] 二进制缺少 LC_BUILD_VERSION sdk 字段：${binaryPath}`);
-    process.exit(1);
-  }
-
-  console.log(
-    `[build-app] Mach-O LC_BUILD_VERSION 校验：minos=${binaryMinos ?? "未知"}, sdk=${binarySdk} (宿主 SDK ${hostSdkVersion})`
-  );
+  console.log(`[build-app] Mach-O 架构校验通过：${actualArchs.join(" + ")}`);
 
   const hostMajor = Number.parseInt(hostSdkVersion.split(".")[0] ?? "0", 10);
-  const binaryMajor = Number.parseInt(binarySdk.split(".")[0] ?? "0", 10);
-  if (hostMajor >= 26 && binaryMajor < 26) {
-    console.error(
-      `[build-app] 错误：产物链接 SDK (${binarySdk}) 低于 26.0，macOS 26+ 将关闭原生 Liquid Glass 渲染！`
+  for (const arch of expectedArchs) {
+    const otoolOutput = runCapture(
+      ["otool", "-arch", arch, "-l", binaryPath],
+      `无法检查二进制 Mach-O 头部 (${binaryPath}, arch=${arch})`
     );
-    process.exit(1);
-  }
+    const lines = otoolOutput.split(/\r?\n/);
+    let inBuildVersion = false;
+    let binarySdk: string | undefined;
+    let binaryMinos: string | undefined;
 
-  if (!otoolOutput.includes(`path ${REQUIRED_FRAMEWORKS_RPATH}`)) {
-    console.error(
-      `[build-app] 错误：二进制缺少必需的 LC_RPATH (${REQUIRED_FRAMEWORKS_RPATH})，无法加载内嵌 Sparkle.framework！`
+    for (const line of lines) {
+      if (line.includes("cmd LC_BUILD_VERSION")) {
+        inBuildVersion = true;
+        continue;
+      }
+      if (inBuildVersion && line.includes("Load command")) {
+        break;
+      }
+      if (!inBuildVersion) continue;
+      const minosMatch = line.match(/^\s*minos\s+(\S+)/);
+      if (minosMatch) binaryMinos = minosMatch[1];
+      const sdkMatch = line.match(/^\s*sdk\s+(\S+)/);
+      if (sdkMatch) binarySdk = sdkMatch[1];
+    }
+
+    if (!binarySdk) {
+      console.error(`[build-app] 二进制 (${arch}) 缺少 LC_BUILD_VERSION sdk 字段：${binaryPath}`);
+      process.exit(1);
+    }
+
+    console.log(
+      `[build-app] Mach-O LC_BUILD_VERSION [${arch}]：minos=${binaryMinos ?? "未知"}, sdk=${binarySdk} (宿主 SDK ${hostSdkVersion})`
     );
-    process.exit(1);
+
+    const binaryMajor = Number.parseInt(binarySdk.split(".")[0] ?? "0", 10);
+    if (hostMajor >= 26 && binaryMajor < 26) {
+      console.error(
+        `[build-app] 错误：产物 (${arch}) 链接 SDK (${binarySdk}) 低于 26.0，macOS 26+ 将关闭原生 Liquid Glass 渲染！`
+      );
+      process.exit(1);
+    }
+
+    if (!otoolOutput.includes(`path ${REQUIRED_FRAMEWORKS_RPATH}`)) {
+      console.error(
+        `[build-app] 错误：二进制 (${arch}) 缺少必需的 LC_RPATH (${REQUIRED_FRAMEWORKS_RPATH})，无法加载内嵌 Sparkle.framework！`
+      );
+      process.exit(1);
+    }
   }
-  console.log(`[build-app] Mach-O LC_RPATH 校验通过：包含 ${REQUIRED_FRAMEWORKS_RPATH}`);
+  console.log(`[build-app] Mach-O LC_RPATH 全架构校验通过：包含 ${REQUIRED_FRAMEWORKS_RPATH}`);
 }
 
 /** 定位已解析的 Sparkle.framework 路径 */
@@ -620,23 +704,24 @@ function verifyReleaseZipArchive(
 /** 打包可对外分发的 zip 归档 */
 function packageReleaseZip(
   bundlePath: string,
+  releaseZipPath: string,
   choice: SigningIdentityChoice,
   requireNotarized: boolean,
   bundleIdentifier: string
 ): void {
   stripExtendedAttributes(bundlePath);
-  removeExistingPath(DIST_RELEASE_ZIP);
-  runStep(`打包可分发归档 (${DIST_RELEASE_ZIP})`, [
+  removeExistingPath(releaseZipPath);
+  runStep(`打包可分发归档 (${releaseZipPath})`, [
     "/usr/bin/ditto",
     "-c",
     "-k",
     "--norsrc",
     "--keepParent",
     bundlePath,
-    DIST_RELEASE_ZIP,
+    releaseZipPath,
   ]);
-  console.log(`[build-app] 可分发归档已生成：${DIST_RELEASE_ZIP}`);
-  verifyReleaseZipArchive(DIST_RELEASE_ZIP, choice, requireNotarized, bundleIdentifier);
+  console.log(`[build-app] 可分发归档已生成：${releaseZipPath}`);
+  verifyReleaseZipArchive(releaseZipPath, choice, requireNotarized, bundleIdentifier);
 }
 
 function escapeXml(value: string): string {
@@ -679,6 +764,17 @@ function escapeCdata(content: string): string {
   return content.replaceAll("]]>", "]]]]><![CDATA[>");
 }
 
+function resolvePlatformDescriptionPair(archMode: TargetArchMode): { en: string; zh: string } {
+  switch (archMode) {
+    case "universal":
+      return { en: "Apple Silicon & Intel", zh: "Apple Silicon 与 Intel 通用版" };
+    case "arm64":
+      return { en: "Apple Silicon", zh: "Apple Silicon" };
+    case "x86_64":
+      return { en: "Intel (x86_64)", zh: "Intel (x86_64)" };
+  }
+}
+
 function buildDescriptionXmlBlock(meta: BundleVersionMeta, options: ParsedCliOptions): string {
   const zhRaw = readNotesText(options.releaseNotes, options.releaseNotesFile);
   const enRaw = readNotesText(options.releaseNotesEn, options.releaseNotesEnFile);
@@ -698,11 +794,12 @@ function buildDescriptionXmlBlock(meta: BundleVersionMeta, options: ParsedCliOpt
     return `      <description><![CDATA[${html}]]></description>`;
   }
 
+  const platformCopy = resolvePlatformDescriptionPair(options.archMode);
   const defaultEnHtml = escapeCdata(
-    `<ul><li>AgyPulse v${escapeXml(meta.shortVersion)} (Build ${escapeXml(meta.buildNumber)}) release update</li><li>Supports macOS ${escapeXml(meta.minSystemVersion)}+ (Apple Silicon)</li></ul>`
+    `<ul><li>AgyPulse v${escapeXml(meta.shortVersion)} (Build ${escapeXml(meta.buildNumber)}) release update</li><li>Supports macOS ${escapeXml(meta.minSystemVersion)}+ (${platformCopy.en})</li></ul>`
   );
   const defaultZhHtml = escapeCdata(
-    `<ul><li>AgyPulse v${escapeXml(meta.shortVersion)} (Build ${escapeXml(meta.buildNumber)}) 正式版更新</li><li>支持 macOS ${escapeXml(meta.minSystemVersion)}+（Apple Silicon）</li></ul>`
+    `<ul><li>AgyPulse v${escapeXml(meta.shortVersion)} (Build ${escapeXml(meta.buildNumber)}) 正式版更新</li><li>支持 macOS ${escapeXml(meta.minSystemVersion)}+（${platformCopy.zh}）</li></ul>`
   );
   return [
     `      <description xml:lang="en"><![CDATA[${defaultEnHtml}]]></description>`,
@@ -743,12 +840,17 @@ function generateSignedAppcast(
 
   const archiveLength = statSync(zipPath).size;
   const tagName = `v${meta.shortVersion}`;
+  const releaseZipName = resolveReleaseZipName(options.archMode);
   const downloadUrl =
     options.downloadUrl ||
-    `https://github.com/${options.releaseRepo}/releases/download/${tagName}/AgyPulse-macOS-arm64.zip`;
+    `https://github.com/${options.releaseRepo}/releases/download/${tagName}/${releaseZipName}`;
   const releasePageUrl = `https://github.com/${options.releaseRepo}/releases/tag/${tagName}`;
   const pubDate = new Date().toUTCString();
   const descriptionBlock = buildDescriptionXmlBlock(meta, options);
+  const hardwareRequirementsLine =
+    options.archMode === "universal"
+      ? ""
+      : `\n      <sparkle:hardwareRequirements>${escapeXml(options.archMode)}</sparkle:hardwareRequirements>`;
 
   const xml = `<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
@@ -762,8 +864,7 @@ function generateSignedAppcast(
       <pubDate>${escapeXml(pubDate)}</pubDate>
       <sparkle:version>${escapeXml(meta.buildNumber)}</sparkle:version>
       <sparkle:shortVersionString>${escapeXml(meta.shortVersion)}</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>${escapeXml(meta.minSystemVersion)}</sparkle:minimumSystemVersion>
-      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <sparkle:minimumSystemVersion>${escapeXml(meta.minSystemVersion)}</sparkle:minimumSystemVersion>${hardwareRequirementsLine}
       <sparkle:fullReleaseNotesLink>${escapeXml(releasePageUrl)}</sparkle:fullReleaseNotesLink>
 ${descriptionBlock}
       <enclosure
@@ -787,6 +888,7 @@ ${descriptionBlock}
 /** 执行 Apple 公证、装订票据、Gatekeeper 核验并产出对外分发 zip */
 function notarizeAndStapleBundle(
   bundlePath: string,
+  releaseZipPath: string,
   choice: SigningIdentityChoice,
   options: ParsedCliOptions,
   bundleIdentifier: string
@@ -847,13 +949,16 @@ function notarizeAndStapleBundle(
     process.exit(1);
   }
 
-  packageReleaseZip(bundlePath, choice, true, bundleIdentifier);
+  packageReleaseZip(bundlePath, releaseZipPath, choice, true, bundleIdentifier);
 }
 
 function main(): void {
   const options = parseCliOptions(process.argv.slice(2));
   const sdkVersion = detectActiveMacOSSdkVersion();
   const signingChoice = resolveSigningIdentity(options);
+  const archFlags = resolveSwiftArchFlags(options.archMode);
+  const expectedArchs = resolveExpectedArchs(options.archMode);
+  const releaseZipPath = resolveReleaseZipPath(options.archMode);
 
   if (options.notarize) {
     if (!options.notaryProfile) {
@@ -872,15 +977,17 @@ function main(): void {
     }
   }
 
+  console.log(`[build-app] 目标架构: ${resolveArchDisplayLabel(options.archMode)}`);
   console.log(`[build-app] 目标链接 SDK: macOS ${sdkVersion} (minos ${MIN_MACOS_DEPLOYMENT_TARGET})`);
   console.log(`[build-app] 代码签名身份: ${signingChoice.label}`);
 
   // 1. 编译 Release 二进制（链接宿主新版 SDK 以启用原生 Liquid Glass，并注入 Frameworks rpath）
-  runStep("编译 Swift Release 二进制", [
+  runStep(`编译 Swift Release 二进制 (${resolveArchDisplayLabel(options.archMode)})`, [
     "swift",
     "build",
     "-c",
     "release",
+    ...archFlags,
     "-Xlinker",
     "-platform_version",
     "-Xlinker",
@@ -896,7 +1003,7 @@ function main(): void {
   ]);
 
   const binDir = runCapture(
-    ["swift", "build", "-c", "release", "--show-bin-path"],
+    ["swift", "build", "-c", "release", ...archFlags, "--show-bin-path"],
     "无法定位 Swift Release 产物目录"
   );
   const binarySrc = join(binDir, "AgyPulse");
@@ -904,7 +1011,7 @@ function main(): void {
     console.error(`[build-app] 找不到可执行文件：${binarySrc}`);
     process.exit(1);
   }
-  verifyBinarySdkVersion(binarySrc, sdkVersion);
+  verifyBinarySdkVersion(binarySrc, sdkVersion, expectedArchs);
 
   // 2. 组装标准 macOS .app 目录结构（含原生编译图标与内嵌 Sparkle.framework）
   mkdirSync(DIST_DIR, { recursive: true });
@@ -941,12 +1048,12 @@ function main(): void {
   signAndVerifyBundle(APP_BUNDLE, signingChoice, options, bundleMeta.bundleIdentifier);
   console.log(`[build-app] 打包与签名校验完成：${APP_BUNDLE}`);
   if (options.notarize) {
-    notarizeAndStapleBundle(APP_BUNDLE, signingChoice, options, bundleMeta.bundleIdentifier);
+    notarizeAndStapleBundle(APP_BUNDLE, releaseZipPath, signingChoice, options, bundleMeta.bundleIdentifier);
   } else if (options.generateAppcast) {
-    packageReleaseZip(APP_BUNDLE, signingChoice, false, bundleMeta.bundleIdentifier);
+    packageReleaseZip(APP_BUNDLE, releaseZipPath, signingChoice, false, bundleMeta.bundleIdentifier);
   }
   if (options.generateAppcast) {
-    generateSignedAppcast(DIST_RELEASE_ZIP, bundleMeta, options);
+    generateSignedAppcast(releaseZipPath, bundleMeta, options);
   }
 
   // 4. 按需拷贝安装至 /Applications/AgyPulse.app 并原样校验（绝不重签）

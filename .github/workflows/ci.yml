@@ -31,6 +31,9 @@ jobs:
       - name: Swift Build
         run: swift build
 
+      - name: Swift Build (Intel x86_64)
+        run: swift build --arch x86_64
+
       - name: Swift Test
         run: swift test
 

@@ -32,7 +32,7 @@
 
 ## 下载安装
 
-前往 [GitHub Releases](https://github.com/hangox/AgyPulse/releases) 下载最新公证版 `AgyPulse-macOS-arm64.zip`，解压后将 `AgyPulse.app` 拖入 `/Applications` 目录运行即可。
+前往 [GitHub Releases](https://github.com/hangox/AgyPulse/releases) 下载最新公证通用版 `AgyPulse-macOS-universal.zip`（同时支持 Apple Silicon 与 Intel Mac），解压后将 `AgyPulse.app` 拖入 `/Applications` 目录运行即可。
 
 应用内置基于 [Sparkle 2](https://sparkle-project.org/)（EdDSA 验签）的自动检查更新能力。
 
@@ -40,7 +40,7 @@
 
 ## 环境要求
 
-- **操作系统**：macOS 14.0 (Sonoma) 及以上（Apple Silicon；macOS 26+ 自动启用原生 `.clear` Liquid Glass 与高帧率 `displayLink`）
+- **操作系统**：macOS 14.0 (Sonoma) 及以上（Universal Binary：支持 Apple Silicon 与 Intel；macOS 26+ 自动启用原生 `.clear` Liquid Glass 与高帧率 `displayLink`）
 - **开发与构建工具**：Xcode 26+（含 macOS 26 SDK）/ Swift 6.2+，可选 [Bun](https://bun.sh/)（运行 `.app` 打包脚本）与 [SwiftLint](https://github.com/realm/SwiftLint)
 
 ---
@@ -60,7 +60,8 @@ swiftlint --strict
 # 4. 直接运行调试版可执行文件
 swift run AgyPulse
 
-# 5. 编译 Release 并组装 dist/AgyPulse.app（使用本地 Ad-hoc 签名，无需付费开发者证书）
+# 5. 编译 Release 并组装 Universal (arm64 + x86_64) dist/AgyPulse.app（使用本地 Ad-hoc 签名）
+#    如需仅编译单架构，可附加 --arch arm64 或 --arch x86_64
 bun scripts/build-app.ts --adhoc --no-install
 ```
 
