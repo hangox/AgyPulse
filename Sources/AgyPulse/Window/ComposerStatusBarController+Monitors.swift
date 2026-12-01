@@ -49,8 +49,8 @@ extension ComposerStatusBarController {
             let now = ProcessInfo.processInfo.systemUptime
             guard (now - lastLayoutEventReprobeUptime) >= 0.12 else { return }
             lastLayoutEventReprobeUptime = now
-            // 键鼠热窗口内收到布局变更（如 React 异步挂载/卸载 `/` 菜单），立即放行一次弹窗重检
-            if now < hotTrackingUntilUptime {
+            // 键鼠热窗口内或指针处于悬停避让热区/避让期收到布局变更（如 React 异步挂载/卸载菜单或 Tooltip），立即放行一次弹窗重检
+            if now < hotTrackingUntilUptime || hoverAvoidanceState.isPointerInHotZone || isHiddenByPopup {
                 pendingForcePopupCheck = true
             }
         } else {
@@ -279,10 +279,10 @@ extension ComposerStatusBarController {
         guard globalMouseMoveMonitor == nil else { return }
 
         globalMouseMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.syncMousePassthrough(at: NSEvent.mouseLocation) }
+            MainActor.assumeIsolated { self?.handleMouseMoved(at: NSEvent.mouseLocation) }
         }
         localMouseMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] event in
-            MainActor.assumeIsolated { self?.syncMousePassthrough(at: NSEvent.mouseLocation) }
+            MainActor.assumeIsolated { self?.handleMouseMoved(at: NSEvent.mouseLocation) }
             return event
         }
         globalMouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] _ in

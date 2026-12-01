@@ -164,6 +164,7 @@ public struct BackgroundAuditSessionSummary: Codable, Equatable, Sendable {
     public let level: BackgroundAuditAlertLevel
     public let isMuted: Bool
     public let latestReason: String?
+    public let quotaImpact: BackgroundAuditQuotaImpact?
 
     public static let empty = BackgroundAuditSessionSummary(
         conversationId: "",
@@ -173,7 +174,8 @@ public struct BackgroundAuditSessionSummary: Codable, Equatable, Sendable {
         shareRatio: 0,
         level: .none,
         isMuted: false,
-        latestReason: nil
+        latestReason: nil,
+        quotaImpact: nil
     )
 
     public init(
@@ -184,7 +186,8 @@ public struct BackgroundAuditSessionSummary: Codable, Equatable, Sendable {
         shareRatio: Double,
         level: BackgroundAuditAlertLevel,
         isMuted: Bool,
-        latestReason: String?
+        latestReason: String?,
+        quotaImpact: BackgroundAuditQuotaImpact? = nil
     ) {
         self.conversationId = conversationId
         self.events = events
@@ -194,6 +197,7 @@ public struct BackgroundAuditSessionSummary: Codable, Equatable, Sendable {
         self.level = level
         self.isMuted = isMuted
         self.latestReason = latestReason
+        self.quotaImpact = quotaImpact
     }
 
     public var eventCount: Int {
@@ -239,13 +243,39 @@ public enum BackgroundAuditAlertEvaluator {
         return max(weighted, summary.latestContextTokens)
     }
 
+    /// 安检估算总量与主会话占比中间快照
+    public struct TotalsAndShare: Equatable, Sendable {
+        public let totalAuditTokens: Int
+        public let safeMainTokens: Int
+        public let shareRatio: Double
+    }
+
+    /// 计算事件安检总估算量与占比
+    public static func computeTotalsAndShare(
+        events: [BackgroundAuditEvent],
+        mainSessionTokens: Int
+    ) -> TotalsAndShare {
+        let totalAuditTokens = events.reduce(0) { $0 + max(0, $1.estimatedTokens) }
+        let safeMainTokens = max(0, mainSessionTokens)
+        let denominator = safeMainTokens + totalAuditTokens
+        let shareRatio = denominator > 0
+            ? min(max(Double(totalAuditTokens) / Double(denominator), 0), 1)
+            : 0
+        return TotalsAndShare(
+            totalAuditTokens: totalAuditTokens,
+            safeMainTokens: safeMainTokens,
+            shareRatio: shareRatio
+        )
+    }
+
     /// 结合事件列表、主会话消耗、配置与静音状态计算当前会话安检告警汇总（双维度门禁：发生即记入详情，超标才告警）
     public static func evaluate(
         conversationId: String,
         events: [BackgroundAuditEvent],
         mainSessionTokens: Int,
         config: BackgroundAuditAlertConfig,
-        isMuted: Bool
+        isMuted: Bool,
+        quotaImpact: BackgroundAuditQuotaImpact? = nil
     ) -> BackgroundAuditSessionSummary {
         guard !events.isEmpty else {
             return BackgroundAuditSessionSummary(
@@ -256,14 +286,15 @@ public enum BackgroundAuditAlertEvaluator {
                 shareRatio: 0,
                 level: .none,
                 isMuted: isMuted,
-                latestReason: nil
+                latestReason: nil,
+                quotaImpact: nil
             )
         }
 
-        let totalAuditTokens = events.reduce(0) { $0 + max(0, $1.estimatedTokens) }
-        let safeMainTokens = max(0, mainSessionTokens)
-        let denominator = safeMainTokens + totalAuditTokens
-        let shareRatio = denominator > 0 ? min(max(Double(totalAuditTokens) / Double(denominator), 0), 1) : 0
+        let totals = computeTotalsAndShare(events: events, mainSessionTokens: mainSessionTokens)
+        let totalAuditTokens = totals.totalAuditTokens
+        let safeMainTokens = totals.safeMainTokens
+        let shareRatio = totals.shareRatio
         let latestReason = resolveLatestReadableReason(from: events)
 
         let level: BackgroundAuditAlertLevel
@@ -295,7 +326,8 @@ public enum BackgroundAuditAlertEvaluator {
             shareRatio: shareRatio,
             level: level,
             isMuted: isMuted,
-            latestReason: latestReason
+            latestReason: latestReason,
+            quotaImpact: quotaImpact
         )
     }
 

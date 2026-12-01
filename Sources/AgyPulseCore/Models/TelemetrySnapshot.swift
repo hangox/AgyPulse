@@ -19,6 +19,8 @@ public struct QuotaBucket: Codable, Equatable, Sendable, Identifiable {
     public var group: String
     public var window: String
     public var remainingPct: Double
+    /// 保留两位小数精度的高精度剩余配额百分比（用于差值实测计算）
+    public var exactRemainingPct: Double
     public var resetTime: String?
 
     public init(
@@ -26,13 +28,26 @@ public struct QuotaBucket: Codable, Equatable, Sendable, Identifiable {
         group: String,
         window: String,
         remainingPct: Double,
+        exactRemainingPct: Double? = nil,
         resetTime: String? = nil
     ) {
         self.id = id
         self.group = group
         self.window = window
         self.remainingPct = remainingPct
+        self.exactRemainingPct = exactRemainingPct ?? remainingPct
         self.resetTime = resetTime
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.group = try container.decode(String.self, forKey: .group)
+        self.window = try container.decode(String.self, forKey: .window)
+        let pct = try container.decode(Double.self, forKey: .remainingPct)
+        self.remainingPct = pct
+        self.exactRemainingPct = try container.decodeIfPresent(Double.self, forKey: .exactRemainingPct) ?? pct
+        self.resetTime = try container.decodeIfPresent(String.self, forKey: .resetTime)
     }
 }
 

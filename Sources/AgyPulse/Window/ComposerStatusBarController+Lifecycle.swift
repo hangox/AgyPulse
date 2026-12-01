@@ -59,11 +59,13 @@ extension ComposerStatusBarController {
         popupRecheckTask = nil
         floatingControlClearDebounceTask?.cancel()
         floatingControlClearDebounceTask = nil
+        cancelHoverAvoidanceRecheck()
         pollTimer?.invalidate()
         pollTimer = nil
     }
 
     func resetTrackingStateOnTearDown() {
+        resetHoverAvoidanceState()
         currentPollCadence = nil
         reprobeQueued = false
         pendingForceRebind = false

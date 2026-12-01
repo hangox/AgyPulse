@@ -158,12 +158,14 @@ enum LanguageServerDiscoveryParser {
             for bucket in group.buckets ?? [] {
                 let fraction = bucket.remainingFraction ?? 0
                 let pct = ProtobufWireDecoder.roundTo1(fraction * 100.0)
+                let exactPct = ProtobufWireDecoder.roundTo2(fraction * 100.0)
                 result.append(
                     QuotaBucket(
                         id: bucket.bucketId ?? "",
                         group: groupName,
                         window: bucket.window ?? "",
                         remainingPct: pct,
+                        exactRemainingPct: exactPct,
                         resetTime: bucket.resetTime
                     )
                 )

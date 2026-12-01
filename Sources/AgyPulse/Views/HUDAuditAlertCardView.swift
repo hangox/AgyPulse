@@ -120,6 +120,9 @@ private extension HUDAuditAlertCardView {
             expandedHeaderRow
             compareProgressBar
             legendRow
+            if let quotaImpact = summary.quotaImpact {
+                quotaImpactRow(quotaImpact)
+            }
             recentDetailsList
             adviceFooterRow
         }
@@ -238,6 +241,28 @@ private extension HUDAuditAlertCardView {
         }
     }
 
+    func quotaImpactRow(_ impact: BackgroundAuditQuotaImpact) -> some View {
+        let text = BackgroundAuditQuotaCopyFormatter.hudPrimaryLine(for: impact)
+        let highlightColor: Color = (impact.hasNegligibleMeasuredDrop || impact.state == .historicalUnobserved)
+            ? secondaryTextColor
+            : primaryTextColor
+
+        return Text(verbatim: text)
+            .font(.system(size: 10, weight: .medium, design: .monospaced))
+            .monospacedDigit()
+            .foregroundStyle(highlightColor)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isDarkBackdrop ? subtleButtonBg.opacity(0.65) : subtleButtonBg)
+            )
+            .help(BackgroundAuditQuotaCopyFormatter.hudTooltip(for: impact))
+    }
+
     var recentDetailsList: some View {
         let items = summary.recentEvents(limit: 3)
 
@@ -273,26 +298,38 @@ private extension HUDAuditAlertCardView {
 
     var adviceFooterRow: some View {
         let text: String
+        let negligibleDrop = summary.quotaImpact?.hasNegligibleMeasuredDrop == true
         switch summary.level {
         case .critical:
-            text = L10n.tr(
-                "安检开销已达高危水平，建议拆分短会话或切换工具继续操作",
-                en: "Audit overhead is critical. Consider splitting into a short session or switching tools."
-            )
+            text = negligibleDrop
+                ? L10n.tr(
+                    "复审频次与耗时偏高，但期间实测配额未见明显扣减",
+                    en: "Frequent/slow audits, though measured quota drop remained negligible."
+                )
+                : L10n.tr(
+                    "安检开销已达高危水平，建议拆分短会话或切换工具继续操作",
+                    en: "Audit overhead is critical. Consider splitting into a short session or switching tools."
+                )
         case .warning:
-            text = L10n.tr(
-                "安检上下文消耗已同时超出占比与总量红线，可核对上方对应步骤",
-                en: "Audit usage exceeded both share and token thresholds. Review matched steps above."
-            )
+            text = negligibleDrop
+                ? L10n.tr(
+                    "复审次数较多，但期间实测配额未见明显扣减",
+                    en: "Multiple audits occurred, though measured quota drop was negligible."
+                )
+                : L10n.tr(
+                    "安检上下文消耗已同时超出占比与总量红线，可核对上方对应步骤",
+                    en: "Audit usage exceeded both share and token thresholds. Review matched steps above."
+                )
         case .none, .silent:
             text = L10n.tr(
                 "已记录本会话触发的后台复审（尚未同时达到占比与总量预警红线）",
                 en: "Background audits recorded for this session (below combined alert thresholds)."
             )
         }
+        let footerColor = (summary.level == .critical && !negligibleDrop) ? statusColor : mutedTextColor
         return Text(text)
             .font(.system(size: 10.5, weight: .regular))
-            .foregroundStyle(summary.level == .critical ? statusColor : mutedTextColor)
+            .foregroundStyle(footerColor)
             .fixedSize(horizontal: false, vertical: true)
     }
 

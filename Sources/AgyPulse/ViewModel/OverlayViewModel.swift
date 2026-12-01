@@ -86,6 +86,8 @@ public final class OverlayViewModel {
     @ObservationIgnored var pollingTask: Task<Void, Never>?
     @ObservationIgnored var activeRefreshTask: Task<Void, Never>?
     @ObservationIgnored var pendingForceRefresh = false
+    @ObservationIgnored var pendingForceQuotaRefresh = false
+    @ObservationIgnored var lastAppliedQuotaRevision: UInt64 = 0
     @ObservationIgnored var lastLoadMoreFailureUptime: TimeInterval?
     @ObservationIgnored var lastObservedSessionKey: String?
     @ObservationIgnored private var toastDismissTask: Task<Void, Never>?
@@ -111,6 +113,8 @@ public final class OverlayViewModel {
     @ObservationIgnored var lastStatusBarDisplayRefreshUptime: TimeInterval = 0
     @ObservationIgnored var lastTimelineSyncStats: ConversationStatsSnapshot?
     @ObservationIgnored var auditLogMonitor = BackgroundAuditLogMonitor(startupCutoffDate: nil)
+    @ObservationIgnored var auditQuotaTracker = BackgroundAuditQuotaImpactTracker()
+    @ObservationIgnored var auditQuotaRevision: UInt64 = 0
     @ObservationIgnored var cachedGlobalAuditEvents: [BackgroundAuditEvent] = []
     @ObservationIgnored var cachedAuditLogRevision: UInt64 = 0
     @ObservationIgnored var lastAuditEvalKey: String?

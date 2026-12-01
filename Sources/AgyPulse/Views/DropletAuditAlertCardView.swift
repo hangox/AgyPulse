@@ -18,6 +18,19 @@ struct DropletAuditAlertCardView: View {
         VStack(alignment: .leading, spacing: 8) {
             headerRow(isCritical: isCritical)
             metricRow(isCritical: isCritical)
+            if let quotaImpact = summary.quotaImpact {
+                Text(verbatim: BackgroundAuditQuotaCopyFormatter.dropletLine(
+                    for: quotaImpact,
+                    totalDurationSec: summary.totalDurationSec
+                ))
+                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                .monospacedDigit()
+                .foregroundStyle(
+                    quotaImpact.hasNegligibleMeasuredDrop ? secondaryTextColor : primaryTextColor
+                )
+                .lineLimit(1)
+                .truncationMode(.tail)
+            }
             if let reason = summary.latestReason, !reason.isEmpty {
                 Text(L10n.tr("最近触发：\(reason)", en: "Latest trigger: \(reason)"))
                     .font(.system(size: 11, weight: .regular))

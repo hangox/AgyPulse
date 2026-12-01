@@ -111,6 +111,15 @@ public extension OverlayViewModel {
 }
 
 extension OverlayViewModel {
+    /// 记录最新本地配额采样，有读数变更时刷新当前安检配额实测影响
+    func recordAuditQuotaObservation(_ quotas: [QuotaBucket]) {
+        guard auditQuotaTracker.record(quotas: quotas) else { return }
+        auditQuotaRevision &+= 1
+        if !snapshot.conversationId.isEmpty {
+            recomputeAuditSummary()
+        }
+    }
+
     /// 增量读取 `language_server.log` 全量历史/新增事件并执行毫秒级会话步骤对齐
     func pollBackgroundAuditLogIfNeeded() {
         let snapshotLog = auditLogMonitor.pollAndSnapshot()
@@ -123,53 +132,57 @@ extension OverlayViewModel {
     func recomputeAuditSummary() {
         let convId = snapshot.conversationId
         guard !convId.isEmpty else {
-            if auditSummary != .empty {
-                auditSummary = .empty
-            }
-            isAuditCardExpandedInHUD = false
-            lastAuditExpandedSessionKey = nil
-            lastAuditEvalKey = nil
+            resetAuditSummaryState()
             return
         }
 
         let anchors = telemetryService.sqliteReader.stepTimingAnchors(for: convId)
-        let mainTokens = BackgroundAuditAlertEvaluator.computeMainSessionTokens(summary: snapshot.stats.summary)
-        let config = dropletPreferences.backgroundAuditAlertConfig
         let isMuted = mutedAuditSessionIds.contains(convId)
-        let evalKey = buildAuditEvalKey(
-            convId: convId,
-            anchors: anchors,
-            mainTokens: mainTokens,
-            config: config,
-            isMuted: isMuted
-        )
-        if evalKey == lastAuditEvalKey {
-            return
-        }
+        let evalKey = buildAuditEvalKey(convId: convId, anchors: anchors, isMuted: isMuted)
+        guard evalKey != lastAuditEvalKey else { return }
         lastAuditEvalKey = evalKey
 
         let prevLevel = auditSummary.level
-        let matchedEvents = BackgroundAuditSessionMatcher.match(
-            events: cachedGlobalAuditEvents,
-            anchors: anchors
+        let mainTokens = BackgroundAuditAlertEvaluator.computeMainSessionTokens(summary: snapshot.stats.summary)
+        let matchedEvents = BackgroundAuditSessionMatcher.match(events: cachedGlobalAuditEvents, anchors: anchors)
+        let totals = BackgroundAuditAlertEvaluator.computeTotalsAndShare(events: matchedEvents, mainSessionTokens: mainTokens)
+        let quotaImpact = auditQuotaTracker.evaluate(
+            events: matchedEvents,
+            shareRatio: totals.shareRatio,
+            totalAuditTokens: totals.totalAuditTokens,
+            latestContextTokens: snapshot.stats.summary.latestContextTokens
         )
         let nextSummary = BackgroundAuditAlertEvaluator.evaluate(
             conversationId: convId,
             events: matchedEvents,
             mainSessionTokens: mainTokens,
-            config: config,
-            isMuted: isMuted
+            config: dropletPreferences.backgroundAuditAlertConfig,
+            isMuted: isMuted,
+            quotaImpact: quotaImpact
         )
-
         if auditSummary != nextSummary {
             auditSummary = nextSummary
         }
+        syncHUDCardExpansionState(convId: convId, prevLevel: prevLevel, nextLevel: nextSummary.level)
+    }
 
+    private func resetAuditSummaryState() {
+        if auditSummary != .empty { auditSummary = .empty }
+        isAuditCardExpandedInHUD = false
+        lastAuditExpandedSessionKey = nil
+        lastAuditEvalKey = nil
+    }
+
+    private func syncHUDCardExpansionState(
+        convId: String,
+        prevLevel: BackgroundAuditAlertLevel,
+        nextLevel: BackgroundAuditAlertLevel
+    ) {
         let switchedSession = lastAuditExpandedSessionKey != convId
         lastAuditExpandedSessionKey = convId
         if switchedSession {
-            isAuditCardExpandedInHUD = (nextSummary.level == .warning || nextSummary.level == .critical)
-        } else if prevLevel < .warning && (nextSummary.level == .warning || nextSummary.level == .critical) {
+            isAuditCardExpandedInHUD = (nextLevel == .warning || nextLevel == .critical)
+        } else if prevLevel < .warning && (nextLevel == .warning || nextLevel == .critical) {
             isAuditCardExpandedInHUD = true
         }
     }
@@ -177,15 +190,15 @@ extension OverlayViewModel {
     private func buildAuditEvalKey(
         convId: String,
         anchors: [SessionStepTimingAnchor],
-        mainTokens: Int,
-        config: BackgroundAuditAlertConfig,
         isMuted: Bool
     ) -> String {
-        let lastAnchor = anchors.last
-        let anchorTail = lastAnchor.map { "\($0.idx):\($0.execStartSec):\($0.completedAtSec)" } ?? "none"
-        return "\(convId)|rev=\(cachedAuditLogRevision)|ac=\(anchors.count)|at=\(anchorTail)"
-            + "|mt=\(mainTokens)|en=\(config.isEnabled)|sh=\(config.shareThresholdPercent)"
-            + "|tk=\(config.tokenThresholdK)|mu=\(isMuted)"
+        let mainTokens = BackgroundAuditAlertEvaluator.computeMainSessionTokens(summary: snapshot.stats.summary)
+        let latestContextTokens = snapshot.stats.summary.latestContextTokens
+        let config = dropletPreferences.backgroundAuditAlertConfig
+        let anchorTail = anchors.last.map { "\($0.idx):\($0.execStartSec):\($0.completedAtSec)" } ?? "none"
+        return "\(convId)|rev=\(cachedAuditLogRevision)|qrev=\(auditQuotaRevision)"
+            + "|ac=\(anchors.count)|at=\(anchorTail)|mt=\(mainTokens)|ctx=\(latestContextTokens)"
+            + "|en=\(config.isEnabled)|sh=\(config.shareThresholdPercent)|tk=\(config.tokenThresholdK)|mu=\(isMuted)"
     }
 
     /// 将后台安检告警等级叠加到水滴外环颜色上，仅向上升级、不降级原有上下文告警
@@ -239,6 +252,17 @@ extension OverlayViewModel {
                 matchedActionSummary: idx >= 7 ? latestAction : (isEdit ? "UnitTests.swift" : "bun scripts/release.ts")
             )
         }
+        let criticalQuota = BackgroundAuditQuotaImpact(
+            state: .measured,
+            quotaGroupName: "Gemini",
+            observedDrop5hPct: 9.0,
+            observedDropWeeklyPct: 1.9,
+            estimatedAudit5hPct: 5.2,
+            estimatedAuditWeeklyPct: 1.1,
+            measuredEventCount: 8,
+            totalEventCount: 8,
+            equivalentContextTurns: 4.9
+        )
         return BackgroundAuditSessionSummary(
             conversationId: previewSessionId,
             events: events,
@@ -247,7 +271,8 @@ extension OverlayViewModel {
             shareRatio: 0.58,
             level: .critical,
             isMuted: false,
-            latestReason: "[\(shellBadge)] \(latestAction)"
+            latestReason: "[\(shellBadge)] \(latestAction)",
+            quotaImpact: criticalQuota
         )
     }
 
@@ -286,7 +311,13 @@ extension OverlayViewModel {
             shareRatio: 0.354,
             level: .warning,
             isMuted: false,
-            latestReason: "[\(shellBadge)] \(latestAction)"
+            latestReason: "[\(shellBadge)] \(latestAction)",
+            quotaImpact: BackgroundAuditQuotaImpact(
+                state: .measured, quotaGroupName: "Gemini",
+                observedDrop5hPct: 5.1, observedDropWeeklyPct: 0.9,
+                estimatedAudit5hPct: 1.8, estimatedAuditWeeklyPct: 0.3,
+                measuredEventCount: 4, totalEventCount: 4, equivalentContextTurns: 2.4
+            )
         )
     }
 

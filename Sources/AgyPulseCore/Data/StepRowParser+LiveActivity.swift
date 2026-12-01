@@ -59,8 +59,7 @@ extension StepRowParser {
             }
         }
         return buildPostStepActivity(
-            lastRow: lastRow,
-            previousRow: recentRows.dropFirst().first,
+            recentRows: recentRows,
             nowSec: nowSec,
             latestContextTokens: latestContextTokens
         )
@@ -149,27 +148,24 @@ private extension StepRowParser {
     }
 
     static func buildPostStepActivity(
-        lastRow: RawRecentStatusRow,
-        previousRow: RawRecentStatusRow?,
+        recentRows: [RawRecentStatusRow],
         nowSec: Double,
         latestContextTokens: Int
     ) -> LiveActivity {
+        guard let lastRow = recentRows.first else {
+            return .idleWaiting
+        }
+        let previousRow = recentRows.dropFirst().first
         let lastMeta = lastRow.metadata.map(ProtobufWireDecoder.decode) ?? ProtobufMessage()
 
-        // 通道 1A：手动 /compact 指令零延迟直接进入压缩态
-        if lastRow.stepType == 14 && lastRow.isManualCompactCommand {
-            let startSec = ProtobufWireDecoder.parseTimestamp(from: lastMeta.getData(1))
-            let age = startSec > 0 ? nowSec - startSec : 999
-            if age < compactWindowLimitSec {
-                return LiveActivity(
-                    state: .compacting,
-                    stepIdx: lastRow.idx,
-                    title: L10n.tr("正在压缩上下文摘要 (/compact)", en: "Compacting context summary (/compact)"),
-                    detail: "",
-                    elapsedSec: ProtobufWireDecoder.roundTo1(max(0, age))
-                )
-            }
-            return idleActivity(stepIdx: lastRow.idx)
+        // 通道 1A：手动 /compact 指令零延迟直接进入压缩态（允许前方夹有已完成的 step_type = 101 隐藏注入）
+        if let manualActivity = buildPendingManualCompactActivity(
+            recentRows: recentRows,
+            lastRow: lastRow,
+            lastMeta: lastMeta,
+            nowSec: nowSec
+        ) {
+            return manualActivity
         }
 
         // 通道 1B：step_type = 23 完成落盘后区分「手动指令直接回闲」与「自动压缩后模型继续推理」
@@ -208,6 +204,74 @@ private extension StepRowParser {
         }
 
         return idleActivity(stepIdx: lastRow.idx)
+    }
+
+    /// 通道 1A：若最新步为手动 `/compact` 或其后仅夹有已完成的 `step_type = 101`，返回压缩中状态或超时空闲态
+    static func buildPendingManualCompactActivity(
+        recentRows: [RawRecentStatusRow],
+        lastRow: RawRecentStatusRow,
+        lastMeta: ProtobufMessage,
+        nowSec: Double
+    ) -> LiveActivity? {
+        guard let manualCompactRow = resolvePendingManualCompactRow(in: recentRows) else {
+            return nil
+        }
+        let startSec = compactReferenceSec(
+            lastRow: lastRow,
+            lastMeta: lastMeta,
+            manualRow: manualCompactRow
+        )
+        let age = startSec > 0 ? nowSec - startSec : 999
+        guard age < compactWindowLimitSec else {
+            return idleActivity(stepIdx: lastRow.idx)
+        }
+        return LiveActivity(
+            state: .compacting,
+            stepIdx: manualCompactRow.idx,
+            title: L10n.tr("正在压缩上下文摘要 (/compact)", en: "Compacting context summary (/compact)"),
+            detail: "",
+            elapsedSec: ProtobufWireDecoder.roundTo1(max(0, age))
+        )
+    }
+
+    /// 扫描最新步骤队列：若最新为手动 `/compact` 或其后仅紧跟已完成的 `step_type = 101`（如 plan_mode_review），返回对应 `/compact` 步骤
+    static func resolvePendingManualCompactRow(in recentRows: [RawRecentStatusRow]) -> RawRecentStatusRow? {
+        for row in recentRows {
+            if row.stepType == 14 && row.isManualCompactCommand {
+                return row
+            }
+            if row.stepType == 101 && row.status == 3 {
+                continue
+            }
+            return nil
+        }
+        return nil
+    }
+
+    /// 提取手动 `/compact` 压缩计时基准（优先取最新步骤完成时间 f8 -> f7 -> f1，避免将提前排队等待计入压缩耗时）
+    static func compactReferenceSec(
+        lastRow: RawRecentStatusRow,
+        lastMeta: ProtobufMessage,
+        manualRow: RawRecentStatusRow
+    ) -> Double {
+        let lastRef = extractCompletionOrCreationSec(from: lastMeta)
+        if lastRef > 0 {
+            return lastRef
+        }
+        guard manualRow.idx != lastRow.idx,
+              let manualMetadata = manualRow.metadata,
+              !manualMetadata.isEmpty else {
+            return 0
+        }
+        return extractCompletionOrCreationSec(from: ProtobufWireDecoder.decode(manualMetadata))
+    }
+
+    static func extractCompletionOrCreationSec(from meta: ProtobufMessage) -> Double {
+        let finished = ProtobufWireDecoder.parseTimestamp(from: meta.getData(8))
+        if finished > 0 { return finished }
+        let completed = ProtobufWireDecoder.parseTimestamp(from: meta.getData(7))
+        if completed > 0 { return completed }
+        return ProtobufWireDecoder.parseTimestamp(from: meta.getData(1))
     }
 
     static func buildPostCompactActivity(

@@ -86,6 +86,7 @@ public final class ComposerStatusBarController {
     var pendingForceFloatingControlCheck = false
     var lastLayoutEventReprobeUptime: TimeInterval = 0
     var lastScrollBoostUptime: TimeInterval = 0
+    var hoverAvoidanceState = ComposerHoverAvoidanceState()
 
     var axObserver: AXObserver?
     var observedPID: pid_t = 0
@@ -338,11 +339,12 @@ extension ComposerStatusBarController {
         pendingForcePopupCheck = false
         let forceFloating = pendingForceFloatingControlCheck
         pendingForceFloatingControlCheck = false
+        let pointerContext = currentPointerProbeContext()
         guard let snapshot = geometryProbe.probe(
             pid: trackedHostPID, hostWindowID: hostWindowID, hostFrameQuartz: hostFrameQuartz,
-            forceRebind: forceProbe, forcePopupCheck: forcePopup,
-            forceFloatingControlCheck: forceFloating,
-            isHostActive: lastTrackedState.isAntigravityActive, expectedBarHeight: preferredBarHeight
+            forceRebind: forceProbe, forcePopupCheck: forcePopup, forceFloatingControlCheck: forceFloating,
+            isHostActive: lastTrackedState.isAntigravityActive, expectedBarHeight: preferredBarHeight,
+            pointerQuartz: pointerContext.pointerQuartz, isPointerOnStatusBar: pointerContext.isPointerOnStatusBar
         ) else { return .unavailable }
         if snapshot.isObscuredByPopup {
             floatingControlClearDebounceTask?.cancel()

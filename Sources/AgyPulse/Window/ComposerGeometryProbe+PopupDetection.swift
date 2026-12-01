@@ -8,7 +8,7 @@ extension ComposerGeometryProbe {
     private static let popupSemanticKeywords: [String] = [
         "dialog", "popover", "popup", "menu", "dropdown",
         "listbox", "radix", "floating", "portal", "overlay", "picker",
-        "base-ui", "typeahead", "combobox", "submenu",
+        "base-ui", "typeahead", "combobox", "submenu", "tooltip",
     ]
     private static let popupRoles: Set<String> = [
         "AXList", "AXMenu", "AXPopover", "AXDialog", "AXSheet", "AXMenuBarItem",
@@ -40,7 +40,7 @@ extension ComposerGeometryProbe {
                 hostWindowID: hostWindowID,
                 hostFrameQuartz: hostFrameQuartz,
                 composerQuartz: effectiveQuartz,
-                expectedBarHeight: options.expectedBarHeight
+                options: options
             )
             lastPopupProbeUptimeNs = nowNs
         }
@@ -52,12 +52,19 @@ extension ComposerGeometryProbe {
         hostWindowID: Int,
         hostFrameQuartz: CGRect,
         composerQuartz: CGRect,
-        expectedBarHeight: CGFloat
+        options: ProbeOptions
     ) -> Bool {
         let expectedZone = ComposerPopupOverlapGeometry.expectedBarZoneQuartz(
-            composerQuartz: composerQuartz, barHeight: expectedBarHeight
+            composerQuartz: composerQuartz, barHeight: options.expectedBarHeight
         )
-        let query = OverlapQuery(expectedZone: expectedZone, composerQuartz: composerQuartz, hostQuartz: hostFrameQuartz)
+        let query = OverlapQuery(
+            pid: pid,
+            expectedZone: expectedZone,
+            composerQuartz: composerQuartz,
+            hostQuartz: hostFrameQuartz,
+            pointerQuartz: options.pointerQuartz,
+            isPointerOnStatusBar: options.isPointerOnStatusBar
+        )
         if detectFrontChildPopupWindow(pid: pid, hostWindowID: hostWindowID, query: query) {
             return true
         }
@@ -103,12 +110,21 @@ extension ComposerGeometryProbe {
     }
 
     struct OverlapQuery {
+        let pid: pid_t
         let expectedZone: CGRect
         let composerQuartz: CGRect
         let hostQuartz: CGRect
+        let pointerQuartz: CGPoint?
+        let isPointerOnStatusBar: Bool
 
         func overlapsPopupRect(_ rect: CGRect) -> Bool {
             ComposerPopupOverlapGeometry.isPopupOverlayRect(
+                rect, overlapping: expectedZone, composerQuartz: composerQuartz, hostQuartz: hostQuartz
+            )
+        }
+
+        func overlapsHoverTooltipRect(_ rect: CGRect) -> Bool {
+            ComposerPopupOverlapGeometry.isHoverTooltipOverlayRect(
                 rect, overlapping: expectedZone, composerQuartz: composerQuartz, hostQuartz: hostQuartz
             )
         }
@@ -254,26 +270,34 @@ private extension ComposerGeometryProbe {
         if ComposerPopupOverlapGeometry.shouldIgnorePortalNode(role: role, subrole: subrole, domId: domId, classList: classes) {
             return .ignore
         }
-        let isSemantic = hasExplicitPopupSemantics(element, role: role, subrole: subrole, domId: domId, classes: classes)
-        guard isSemantic || allowUnmarkedOverlay,
-              let frame = WindowGeometryProbe.readAXFrameQuartz(element) else {
+        guard let frame = WindowGeometryProbe.readAXFrameQuartz(element) else {
             return .continueScan
         }
-        guard query.overlapsPopupRect(frame) else {
+        let overlapsStandard = query.overlapsPopupRect(frame)
+        let overlapsHover = query.overlapsHoverTooltipRect(frame)
+        guard overlapsStandard || overlapsHover else {
             return .continueScan
         }
         if ComposerPopupOverlapGeometry.isFloatingBottomScrollButtonRect(
-            frame,
-            expectedBarZone: query.expectedZone,
-            composerQuartz: query.composerQuartz
+            frame, expectedBarZone: query.expectedZone, composerQuartz: query.composerQuartz
         ) {
             return .ignore
         }
-        let hasInteractive = Self.popupRoles.contains(role) || hasInteractiveOrPopupDescendant(element)
-        return ComposerPopupOverlapGeometry.shouldTreatPortalNodeAsPopup(
-            role: role,
-            hasInteractiveDescendant: hasInteractive
-        ) ? .matched : .ignore
+        let isSemantic = hasExplicitPopupSemantics(element, role: role, subrole: subrole, domId: domId, classes: classes)
+        if (isSemantic || allowUnmarkedOverlay) && overlapsStandard {
+            let hasInteractive = Self.popupRoles.contains(role) || hasInteractiveOrPopupDescendant(element)
+            if ComposerPopupOverlapGeometry.shouldTreatPortalNodeAsPopup(role: role, hasInteractiveDescendant: hasInteractive) {
+                return .matched
+            }
+        }
+        let roleDesc = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXRoleDescriptionAttribute) ?? ""
+        let metadata = PortalNodeMetadata(
+            role: role, subrole: subrole, roleDescription: roleDesc, domId: domId, classes: classes, frame: frame
+        )
+        if evaluateReadOnlyHoverPortalNode(element, metadata: metadata, allowUnmarkedOverlay: allowUnmarkedOverlay, query: query) {
+            return .matched
+        }
+        return WindowGeometryProbe.readAXChildrenAttribute(element).isEmpty ? .ignore : .continueScan
     }
 
     func hasInteractiveOrPopupDescendant(_ root: AXUIElement) -> Bool {

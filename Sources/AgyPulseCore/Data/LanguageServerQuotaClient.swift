@@ -60,21 +60,24 @@ public actor LanguageServerQuotaClient {
 
     private static let quotaRPCPath =
         "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary"
-    private static let userStatusRPCPath =
+    static let userStatusRPCPath =
         "/exa.language_server_pb.LanguageServerService/GetUserStatus"
 
     private let commandRunner: any CommandRunning
     private let urlSession: URLSession
-    private let modelCatalog: ModelCatalog
-    private let daemonDirectory: URL?
-    private let isProcessAlive: @Sendable (Int) -> Bool
+    let modelCatalog: ModelCatalog
+    let daemonDirectory: URL?
+    let isProcessAlive: @Sendable (Int) -> Bool
     private let environmentProvider: @Sendable () -> [String: String]
-    private let nowProvider: @Sendable () -> Date
+    let nowProvider: @Sendable () -> Date
 
-    private var cachedEndpoint: LanguageServerEndpoint?
-    private var cachedQuotas: [QuotaBucket] = []
-    private var lastQuotaSyncTime: TimeInterval = 0
-    private var lastModelSyncTime: TimeInterval = 0
+    var cachedEndpoint: LanguageServerEndpoint?
+    var cachedQuotas: [QuotaBucket] = []
+    var quotaRevision: UInt64 = 0
+    var lastQuotaSyncTime: TimeInterval = 0
+    var lastModelSyncTime: TimeInterval = 0
+    var regressionGuard = QuotaResetRegressionGuard()
+    var lastObservedAccountKey: String?
 
     /// 默认基于 POSIX kill(pid, 0) 检测本机进程是否仍在存活
     public static func isLocalProcessAlive(_ pid: Int) -> Bool {
@@ -118,39 +121,45 @@ public actor LanguageServerQuotaClient {
     }
 
     /// 零等待返回当前已缓存的配额列表（供本地快速刷新主路径直接读取）
-    public func cachedQuotaSnapshot() -> [QuotaBucket] {
-        cachedQuotas
+    public func cachedQuotaSnapshot() -> [QuotaBucket] { cachedQuotas }
+
+    /// 零等待返回当前已缓存的配额列表与单调递增版本号（用于防止并发覆写回退）
+    public func cachedQuotaSnapshotWithRevision() -> (quotas: [QuotaBucket], revision: UInt64) {
+        (cachedQuotas, quotaRevision)
     }
 
-    /// 判断当前配额缓存是否已过期或为空
+    /// 判断当前配额缓存是否已过期或为空（含重置边界 3s 短冷却）
     public func isQuotaCacheStale() -> Bool {
-        if cachedQuotas.isEmpty || lastQuotaSyncTime <= 0 {
-            return true
-        }
-        return (nowProvider().timeIntervalSince1970 - lastQuotaSyncTime) >= Self.quotaCacheTTL
+        if cachedQuotas.isEmpty || lastQuotaSyncTime <= 0 { return true }
+        let now = nowProvider()
+        return (now.timeIntervalSince1970 - lastQuotaSyncTime) >= effectiveQuotaTTL(now: now)
     }
 
     /// 判断动态模型目录缓存是否已过期
     public func isModelCatalogStale() -> Bool {
-        if lastModelSyncTime <= 0 {
-            return true
-        }
+        if lastModelSyncTime <= 0 { return true }
         return (nowProvider().timeIntervalSince1970 - lastModelSyncTime) >= Self.modelCatalogTTL
     }
 
-    /// 拉取配额摘要列表（默认 15s TTL 缓存；若缓存端点失联则自动清除并重发现重试）
+    /// 拉取配额摘要列表（默认 15s TTL / 重置边界 3s；支持 daemon 端点变更自动重连与过期 5h 桶回补）
     public func fetchQuotaSummary(forceRefresh: Bool = false) async -> [QuotaBucket] {
-        let nowTs = nowProvider().timeIntervalSince1970
-        if !forceRefresh,
-           nowTs - lastQuotaSyncTime < Self.quotaCacheTTL,
-           !cachedQuotas.isEmpty {
+        let now = nowProvider()
+        let nowTs = now.timeIntervalSince1970
+        if !forceRefresh, nowTs - lastQuotaSyncTime < effectiveQuotaTTL(now: now), !cachedQuotas.isEmpty {
             return cachedQuotas
         }
 
+        let previousEndpoint = cachedEndpoint
+        invalidateCachedEndpointIfDaemonChanged()
         if let buckets = await performQuotaFetchWithRetry() {
-            cachedQuotas = buckets
-            lastQuotaSyncTime = nowProvider().timeIntervalSince1970
-            return buckets
+            let switchedEndpoint = previousEndpoint != nil
+                && cachedEndpoint != nil
+                && previousEndpoint != cachedEndpoint
+            return await finalizeAndStoreQuotaBuckets(
+                buckets,
+                now: nowProvider(),
+                bypassRegressionCheck: switchedEndpoint
+            )
         }
         return cachedQuotas
     }
@@ -164,9 +173,7 @@ public actor LanguageServerQuotaClient {
         }
 
         if let data = await performRPCCallWithRediscovery(path: Self.userStatusRPCPath) {
-            let mergedCount = modelCatalog.mergeUserStatusJSON(data)
-            lastModelSyncTime = nowProvider().timeIntervalSince1970
-            return mergedCount
+            return applyUserStatusIdentityAndCatalog(from: data).mergedCount
         }
         return 0
     }
@@ -207,8 +214,9 @@ public actor LanguageServerQuotaClient {
 
 // MARK: - 内部端点发现、试探与 HTTP Connect RPC 请求扩展
 
-private extension LanguageServerQuotaClient {
-    func performRPCCallWithRediscovery(path: String) async -> Data? {
+extension LanguageServerQuotaClient {
+    func performRPCCallWithRediscovery(path: String, skipInitialQuotaStore: Bool = false) async -> Data? {
+        invalidateCachedEndpointIfDaemonChanged()
         if let existing = cachedEndpoint {
             if let data = await postRPC(endpoint: existing, path: path, timeout: Self.rpcTimeoutSec) {
                 return data
@@ -218,9 +226,14 @@ private extension LanguageServerQuotaClient {
 
         guard let discovered = await discoverEndpoint() else { return nil }
         cachedEndpoint = discovered.endpoint
-        if let buckets = discovered.initialQuotaBuckets {
-            cachedQuotas = buckets
+        if !skipInitialQuotaStore, let buckets = discovered.initialQuotaBuckets {
+            cachedQuotas = regressionGuard.reconcile(
+                previous: cachedQuotas,
+                incoming: buckets,
+                now: nowProvider()
+            )
             lastQuotaSyncTime = nowProvider().timeIntervalSince1970
+            quotaRevision &+= 1
         }
         if let data = await postRPC(endpoint: discovered.endpoint, path: path, timeout: Self.rpcTimeoutSec) {
             return data
@@ -323,11 +336,7 @@ private extension LanguageServerQuotaClient {
         )
     }
 
-    private func postRPC(
-        endpoint: LanguageServerEndpoint,
-        path: String,
-        timeout: TimeInterval
-    ) async -> Data? {
+    private func postRPC(endpoint: LanguageServerEndpoint, path: String, timeout: TimeInterval) async -> Data? {
         guard let url = URL(string: "\(endpoint.baseURL)\(path)") else { return nil }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
@@ -344,22 +353,13 @@ private extension LanguageServerQuotaClient {
     }
 
     private static func normalizeBaseURL(_ rawAddress: String) -> String {
-        let trimmed = rawAddress.replacingOccurrences(
-            of: "/+$",
-            with: "",
-            options: .regularExpression
-        )
-        if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
-            return trimmed
-        }
+        let trimmed = rawAddress.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+        if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") { return trimmed }
         return "http://\(trimmed)"
     }
 
     private static func isValidJSONObject(_ data: Data) -> Bool {
-        guard !data.isEmpty,
-              let obj = try? JSONSerialization.jsonObject(with: data) else {
-            return false
-        }
+        guard !data.isEmpty, let obj = try? JSONSerialization.jsonObject(with: data) else { return false }
         return obj is [String: Any]
     }
 }
@@ -367,14 +367,8 @@ private extension LanguageServerQuotaClient {
 // MARK: - 公开静态解析门面
 
 public extension LanguageServerQuotaClient {
-    static func parseDaemonDiscoveryJSON(
-        _ data: Data,
-        fileModifiedTimeSec: Double = 0
-    ) -> LanguageServerDaemonDiscovery? {
-        LanguageServerDiscoveryParser.parseDaemonDiscoveryJSON(
-            data,
-            fileModifiedTimeSec: fileModifiedTimeSec
-        )
+    static func parseDaemonDiscoveryJSON(_ data: Data, fileModifiedTimeSec: Double = 0) -> LanguageServerDaemonDiscovery? {
+        LanguageServerDiscoveryParser.parseDaemonDiscoveryJSON(data, fileModifiedTimeSec: fileModifiedTimeSec)
     }
 
     static func sortDaemonDiscoveries(
@@ -384,9 +378,7 @@ public extension LanguageServerQuotaClient {
         LanguageServerDiscoveryParser.sortDaemonDiscoveries(items, isProcessAlive: isProcessAlive)
     }
 
-    static func parseLanguageServerCandidates(
-        fromPsOutput output: String
-    ) -> [LanguageServerProcessCandidate] {
+    static func parseLanguageServerCandidates(fromPsOutput output: String) -> [LanguageServerProcessCandidate] {
         LanguageServerDiscoveryParser.parseCandidates(fromPsOutput: output)
     }
 

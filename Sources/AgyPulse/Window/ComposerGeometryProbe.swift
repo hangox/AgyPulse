@@ -40,6 +40,7 @@ final class ComposerGeometryProbe {
     var lastWrapperRectQuartz: CGRect?
     var lastExpandedEffectiveQuartz: CGRect?
     var lastExpansionProbeUptimeNs: UInt64 = 0
+    var staleHoverGhostSignatures: Set<ComposerHoverGhostSignature> = []
 
     struct ProbeOptions {
         let forceRebind: Bool
@@ -47,6 +48,8 @@ final class ComposerGeometryProbe {
         let forceFloatingControlCheck: Bool
         let isHostActive: Bool
         let expectedBarHeight: CGFloat
+        let pointerQuartz: CGPoint?
+        let isPointerOnStatusBar: Bool
     }
 
     /// 探测指定宿主窗口内当前活跃聊天输入框在全局 Cocoa 坐标系下的真实矩形（默认 350ms 节流弹窗扫描，热路径零 Portal 遍历）
@@ -58,7 +61,9 @@ final class ComposerGeometryProbe {
         forcePopupCheck: Bool = false,
         forceFloatingControlCheck: Bool = false,
         isHostActive: Bool = true,
-        expectedBarHeight: CGFloat = ComposerStatusBarLayoutCalculator.barHeight
+        expectedBarHeight: CGFloat = ComposerStatusBarLayoutCalculator.barHeight,
+        pointerQuartz: CGPoint? = nil,
+        isPointerOnStatusBar: Bool = false
     ) -> ComposerAnchorSnapshot? {
         guard pid > 0, hostWindowID > 0 else {
             resetCache()
@@ -74,7 +79,9 @@ final class ComposerGeometryProbe {
             forcePopupCheck: forcePopupCheck,
             forceFloatingControlCheck: forceFloatingControlCheck,
             isHostActive: isHostActive,
-            expectedBarHeight: expectedBarHeight
+            expectedBarHeight: expectedBarHeight,
+            pointerQuartz: pointerQuartz,
+            isPointerOnStatusBar: isPointerOnStatusBar
         )
         if !forceRebind,
            cachedComposerElement != nil,
@@ -148,6 +155,7 @@ private extension ComposerGeometryProbe {
         lastWrapperRectQuartz = nil
         lastExpandedEffectiveQuartz = nil
         lastExpansionProbeUptimeNs = 0
+        staleHoverGhostSignatures.removeAll()
     }
 
     func rebindWithFallbackIfNeeded(

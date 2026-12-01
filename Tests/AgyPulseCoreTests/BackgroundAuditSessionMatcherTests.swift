@@ -49,6 +49,47 @@ final class BackgroundAuditSessionMatcherTests: XCTestCase {
         XCTAssertEqual(matched[1].matchedActionSummary, "bun ops/release.ts --deploy-mini")
     }
 
+    func testSessionMatcherPrefersClosestMillisecondStepOverOffByOneStepHint() {
+        let baseSec = 1_796_030_400.0
+        let anchors = [
+            SessionStepTimingAnchor(
+                idx: 112, stepType: 15,
+                createdAtSec: baseSec, execStartSec: baseSec + 0.044, completedAtSec: baseSec + 6.0
+            ),
+            SessionStepTimingAnchor(
+                idx: 113, stepType: 132,
+                createdAtSec: baseSec, execStartSec: baseSec + 0.057, completedAtSec: baseSec + 0.09,
+                actionBadge: "清单", actionSummary: "拆分提交"
+            ),
+            SessionStepTimingAnchor(
+                idx: 114, stepType: 132,
+                createdAtSec: baseSec, execStartSec: baseSec + 0.1285, completedAtSec: baseSec + 0.14,
+                actionBadge: "状态", actionSummary: "Checking out main"
+            ),
+            SessionStepTimingAnchor(
+                idx: 115, stepType: 132,
+                createdAtSec: baseSec, execStartSec: baseSec + 0.1879, completedAtSec: baseSec + 8.0,
+                actionBadge: "终端", actionSummary: "git checkout main && git merge"
+            ),
+        ]
+
+        // 模拟 sir_flash_lite 在 precheckAt = baseSec + 0.200 触发且日志误报 In Step 114：
+        // #114 Δ=71.5ms，#115 Δ=12.1ms，必须优先命中 Δ 最小且真实阻塞的 #115
+        let event = makeAuditEvent(
+            precheckAt: baseSec + 0.200,
+            completedAt: baseSec + 6.8,
+            step: 114,
+            reason: "attempts to directly merge a feature branch into main",
+            dur: 5.5
+        )
+
+        let matched = BackgroundAuditSessionMatcher.match(events: [event], anchors: anchors)
+        XCTAssertEqual(matched.count, 1)
+        XCTAssertEqual(matched[0].matchedStepIdx, 115)
+        XCTAssertEqual(matched[0].matchedActionBadge, "终端")
+        XCTAssertEqual(matched[0].matchedActionSummary, "git checkout main && git merge")
+    }
+
     func testSQLiteReaderExtractsStepTimingAnchorsAndToolAction() throws {
         let tempRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("agypulse-timing-db-\(UUID().uuidString)", isDirectory: true)

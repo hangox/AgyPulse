@@ -7,7 +7,14 @@ public enum BackgroundAuditSessionMatcher {
     private static let ruleBLeadWindowSec: TimeInterval = -0.05
     private static let ruleBTrailWindowSec: TimeInterval = 0.35
     private static let strictTightMatchThresholdSec: TimeInterval = 0.08
+    private static let ruleATimeTieWindowSec: TimeInterval = 0.005
     private static let stepHintTolerance = 15
+
+    fileprivate struct RuleACandidate {
+        let anchor: SessionStepTimingAnchor
+        let timeDist: Double
+        let stepDist: Int
+    }
 
     /// 从全局安检日志事件中精准匹配属于当前会话步骤的时间锚点并附加步骤摘要
     public static func match(
@@ -82,9 +89,7 @@ private extension BackgroundAuditSessionMatcher {
         in anchors: [SessionStepTimingAnchor]
     ) -> SessionStepTimingAnchor? {
         let completedSec = event.completedAt?.timeIntervalSince1970
-        var bestAnchor: SessionStepTimingAnchor?
-        var bestStepDist = Int.max
-        var bestTimeDist = Double.greatestFiniteMagnitude
+        var best: RuleACandidate?
 
         for anchor in anchors where anchor.execStartSec > 0 {
             let delta = eventStartSec - anchor.execStartSec
@@ -104,13 +109,31 @@ private extension BackgroundAuditSessionMatcher {
             }
 
             let stepDist = event.stepNumber.map { abs(anchor.idx - $0) } ?? 0
-            if stepDist < bestStepDist || (stepDist == bestStepDist && timeDist < bestTimeDist) {
-                bestStepDist = stepDist
-                bestTimeDist = timeDist
-                bestAnchor = anchor
+            let candidate = RuleACandidate(anchor: anchor, timeDist: timeDist, stepDist: stepDist)
+            if let currentBest = best {
+                if isBetterRuleACandidate(candidate, over: currentBest) {
+                    best = candidate
+                }
+            } else {
+                best = candidate
             }
         }
-        return bestAnchor
+        return best?.anchor
+    }
+
+    static func isBetterRuleACandidate(_ lhs: RuleACandidate, over rhs: RuleACandidate) -> Bool {
+        if abs(lhs.timeDist - rhs.timeDist) > ruleATimeTieWindowSec {
+            return lhs.timeDist < rhs.timeDist
+        }
+        let lhsIsTool = lhs.anchor.stepType == 132
+        let rhsIsTool = rhs.anchor.stepType == 132
+        if lhsIsTool != rhsIsTool {
+            return lhsIsTool
+        }
+        if lhs.stepDist != rhs.stepDist {
+            return lhs.stepDist < rhs.stepDist
+        }
+        return lhs.timeDist < rhs.timeDist
     }
 
     static func matchRuleB(

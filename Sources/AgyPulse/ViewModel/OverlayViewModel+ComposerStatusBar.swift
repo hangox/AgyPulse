@@ -170,7 +170,7 @@ extension OverlayViewModel {
         }
         controller.onRefreshTelemetry = { [weak self] in
             guard let self else { return }
-            Task { await self.refreshTelemetry(force: true) }
+            Task { await self.refreshTelemetry(force: true, forceRefreshQuota: true) }
         }
     }
 

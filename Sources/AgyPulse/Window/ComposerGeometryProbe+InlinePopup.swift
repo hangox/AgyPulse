@@ -7,11 +7,13 @@ import Foundation
 extension ComposerGeometryProbe {
     private static let inlinePopupScanMaxNodes = 24
     private static let inlinePopupScanMaxDepth = 2
+    private static let hoverInlinePopupScanMaxNodes = 36
+    private static let hoverInlinePopupScanMaxDepth = 4
     private static let inlinePopupSkipRoles: Set<String> = [
         "AXTextArea", "AXStaticText", "AXImage", "AXScrollBar",
     ]
 
-    /// 扫描输入框与外层包装节点的浅层子树，捕捉直接挂在 `surface-composer` 内的 `bottom-full` 斜杠/`@` 菜单
+    /// 扫描输入框与外层包装节点的浅层子树，捕捉直接挂在 `surface-composer` 内的 `bottom-full` 斜杠/`@` 菜单及悬停 Tooltip
     func detectComposerInlinePopups(query: OverlapQuery) -> Bool {
         var roots: [AXUIElement] = []
         if let composer = cachedComposerElement {
@@ -23,17 +25,21 @@ extension ComposerGeometryProbe {
         }
         guard !roots.isEmpty else { return false }
 
+        let allowHoverDepth = query.pointerQuartz != nil && !query.isPointerOnStatusBar
+        let maxNodes = allowHoverDepth ? Self.hoverInlinePopupScanMaxNodes : Self.inlinePopupScanMaxNodes
+        let maxDepth = allowHoverDepth ? Self.hoverInlinePopupScanMaxDepth : Self.inlinePopupScanMaxDepth
+
         var queue: [(element: AXUIElement, depth: Int)] = roots.map { ($0, 0) }
         var cursor = 0
-        while cursor < queue.count && cursor < Self.inlinePopupScanMaxNodes {
+        while cursor < queue.count && cursor < maxNodes {
             let current = queue[cursor]
             cursor += 1
             if current.depth > 0, evaluateInlinePopupNode(current.element, query: query) {
                 return true
             }
-            guard current.depth < Self.inlinePopupScanMaxDepth else { continue }
+            guard current.depth < maxDepth else { continue }
             for child in WindowGeometryProbe.readAXChildrenAttribute(current.element) {
-                if queue.count >= Self.inlinePopupScanMaxNodes { break }
+                if queue.count >= maxNodes { break }
                 let role = WindowGeometryProbe.readAXStringAttribute(child, attribute: kAXRoleAttribute) ?? ""
                 if Self.inlinePopupSkipRoles.contains(role) { continue }
                 queue.append((child, current.depth + 1))
@@ -42,16 +48,12 @@ extension ComposerGeometryProbe {
         return false
     }
 
-    /// 通道 6：在状态条预期区域做轻量定点 AX 命中兜底，识别直接覆盖状态条区域的浮层列表容器
+    /// 通道 6：在状态条预期区域做轻量定点 AX 命中兜底，识别直接覆盖状态条区域的浮层列表与悬停气泡
     func detectPointHitInlinePopup(pid: pid_t, query: OverlapQuery) -> Bool {
         guard pid > 0 else { return false }
         let appElement = AXUIElementCreateApplication(pid)
-        let sampleXs = [
-            Float(query.expectedZone.minX + 48),
-            Float(query.expectedZone.midX),
-            Float(query.expectedZone.maxX - 48),
-        ]
-        let sampleY = Float(max(query.hostQuartz.minY + 16, query.composerQuartz.minY - 18))
+        let sampleXs = buildPointHitSampleXs(for: query.expectedZone)
+        let sampleY = Float(max(query.hostQuartz.minY + 12, query.expectedZone.midY))
 
         for sampleX in sampleXs {
             var hitElement: AXUIElement?
@@ -84,6 +86,29 @@ extension ComposerGeometryProbe {
 }
 
 private extension ComposerGeometryProbe {
+    func buildPointHitSampleXs(for expectedZone: CGRect) -> [Float] {
+        let minAllowed = expectedZone.minX + 4
+        let maxAllowed = expectedZone.maxX - 4
+        guard maxAllowed >= minAllowed else {
+            return [Float(expectedZone.midX)]
+        }
+        let rawXs = [
+            expectedZone.minX + 16,
+            expectedZone.minX + 48,
+            expectedZone.midX,
+            expectedZone.maxX - 48,
+            expectedZone.maxX - 16,
+        ]
+        var result: [Float] = []
+        for rawX in rawXs {
+            let clamped = Float(min(maxAllowed, max(minAllowed, rawX)))
+            if !result.contains(where: { abs($0 - clamped) < 1.0 }) {
+                result.append(clamped)
+            }
+        }
+        return result
+    }
+
     func evaluateInlinePopupNode(_ element: AXUIElement, query: OverlapQuery) -> Bool {
         let role = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXRoleAttribute) ?? ""
         if Self.inlinePopupSkipRoles.contains(role) {
@@ -101,19 +126,44 @@ private extension ComposerGeometryProbe {
             return false
         }
 
-        let semantic = hasExplicitPopupSemantics(element, role: role, subrole: subrole, classes: classList)
+        let roleDesc = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXRoleDescriptionAttribute) ?? ""
+        let domId = WindowGeometryProbe.readAXStringAttribute(element, attribute: "AXDOMIdentifier") ?? ""
+        let semantic = hasExplicitPopupSemantics(
+            element, role: role, subrole: subrole, domId: domId, classes: classList
+        )
+        let shouldCheckReadableText = shouldEvaluateInlineHoverText(frame: frame, query: query)
+        let hasReadableText = shouldCheckReadableText ? hasReadableTextDescendant(element) : false
         let geometry = ComposerInlinePopupGeometry(
             subrole: subrole,
+            roleDescription: roleDesc,
+            domId: domId,
             frameQuartz: frame,
             expectedBarZone: query.expectedZone,
             composerQuartz: query.composerQuartz,
-            hostQuartz: query.hostQuartz
+            hostQuartz: query.hostQuartz,
+            pointerQuartz: query.pointerQuartz,
+            isPointerOnStatusBar: query.isPointerOnStatusBar,
+            hasReadableText: hasReadableText
         )
         return ComposerPopupOverlapGeometry.isComposerInlinePopupCandidate(
             role: role,
             classList: classList,
             hasExplicitSemantic: semantic,
             geometry: geometry
+        )
+    }
+
+    func shouldEvaluateInlineHoverText(frame: CGRect, query: OverlapQuery) -> Bool {
+        guard !query.isPointerOnStatusBar,
+              let pointerQuartz = query.pointerQuartz,
+              frame.minY < query.composerQuartz.minY - 2,
+              query.overlapsHoverTooltipRect(frame) else {
+            return false
+        }
+        return ComposerPopupOverlapGeometry.isPointerNearHoverOverlay(
+            pointerQuartz: pointerQuartz,
+            overlayFrameQuartz: frame,
+            composerQuartz: query.composerQuartz
         )
     }
 

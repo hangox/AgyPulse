@@ -62,9 +62,16 @@ extension OverlayViewModel {
         telemetryService.setBackgroundQuotaRefreshedHandler { [weak self] refreshedQuotas in
             guard !refreshedQuotas.isEmpty else { return }
             Task { @MainActor [weak self] in
-                guard let self, self.snapshot.quotas != refreshedQuotas else { return }
-                self.snapshot.quotas = refreshedQuotas
+                guard let self else { return }
+                let (latestQuotas, rev) = await self.telemetryService.quotaClient.cachedQuotaSnapshotWithRevision()
+                let effective = latestQuotas.isEmpty ? refreshedQuotas : latestQuotas
+                guard rev >= self.lastAppliedQuotaRevision else { return }
+                self.lastAppliedQuotaRevision = rev
+                guard self.snapshot.quotas != effective else { return }
+                self.snapshot.quotas = effective
+                self.lastStatusBarDisplayRefreshUptime = ProcessInfo.processInfo.systemUptime
                 self.refreshComposerStatusBarDisplayModel()
+                self.recordAuditQuotaObservation(effective)
             }
         }
     }
@@ -116,7 +123,8 @@ extension OverlayViewModel {
             let titleChanged = prevTitle != nextTracked.windowTitle
             let routeChanged = prevRoute != nextTracked.hostRouteSignal
             if !wasShowing || switchedToFront || titleChanged || routeChanged {
-                Task { await self.refreshTelemetry(force: true) }
+                let forceQuota = !wasShowing || switchedToFront
+                Task { await self.refreshTelemetry(force: true, forceRefreshQuota: forceQuota) }
             }
             refreshHostThemeIfNeeded()
             scheduleBackdropLuminanceSample(force: !wasShowing || prevWindowID != nextTracked.hostWindowID)
@@ -147,10 +155,13 @@ extension OverlayViewModel {
         pollingTask = nil
     }
 
-    func refreshTelemetry(force: Bool) async {
+    func refreshTelemetry(force: Bool, forceRefreshQuota: Bool = false) async {
         if !force && !shouldShowPanel { return }
         if force {
             pendingForceRefresh = true
+        }
+        if forceRefreshQuota {
+            pendingForceQuotaRefresh = true
         }
         if let existingTask = activeRefreshTask {
             await existingTask.value
@@ -176,18 +187,28 @@ extension OverlayViewModel {
         let reqLimit = stepLimit
         let winTitle = trackedWindow.windowTitle
         let forceRecent = pendingForceRecentListRefresh
+        let forceQuota = pendingForceQuotaRefresh
         pendingForceRecentListRefresh = false
+        pendingForceQuotaRefresh = false
 
-        let fetched = await telemetryService.fetchSnapshot(
+        var fetched = await telemetryService.fetchSnapshot(
             conversationId: reqConv,
             windowTitle: winTitle,
             routeSignal: trackedWindow.hostRouteSignal,
             stepLimit: reqLimit,
             waitForRemoteQuota: false,
-            forceRefreshRecentList: forceRecent
+            forceRefreshRecentList: forceRecent,
+            forceRefreshQuota: forceQuota
         )
         // 若请求期间用户切换了目标会话，丢弃过期的旧会话响应
         guard reqConv == selectedConversationId else { return }
+        let (latestQuotas, latestRev) = await telemetryService.quotaClient.cachedQuotaSnapshotWithRevision()
+        if latestRev >= lastAppliedQuotaRevision, !latestQuotas.isEmpty {
+            fetched.quotas = latestQuotas
+            lastAppliedQuotaRevision = latestRev
+        } else if latestRev < lastAppliedQuotaRevision {
+            fetched.quotas = snapshot.quotas
+        }
         applyFetchedTelemetrySnapshot(fetched, requestedLimit: reqLimit)
     }
 
@@ -227,6 +248,7 @@ extension OverlayViewModel {
         }
         lastObservedSessionKey = nextSessionKey
         observeActivityForRecapPregeneration(snapshot: fetched)
+        recordAuditQuotaObservation(fetched.quotas)
         pollBackgroundAuditLogIfNeeded()
 
         // 将微条显隐动画与当前帧水滴快照/切换令牌解耦至下一主队列周期，避免同帧隐式事务串扰

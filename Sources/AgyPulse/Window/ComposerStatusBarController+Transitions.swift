@@ -50,6 +50,7 @@ extension ComposerStatusBarController {
         isFadingOutForTransition = false
         floatingControlClearDebounceTask?.cancel()
         floatingControlClearDebounceTask = nil
+        resetHoverAvoidanceState()
         activeFloatingControlFrameCocoa = nil
         pendingForcePopupCheck = true
         pendingForceFloatingControlCheck = true

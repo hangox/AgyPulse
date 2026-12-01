@@ -48,17 +48,20 @@ public final class TelemetryService: Sendable {
         syncStateLock.withLock { $0.onQuotaRefreshed = handler }
     }
 
-    /// 异步拉取完整遥测快照（默认热路径零阻塞本地直出，过期配额改由后台异步同步）
+    /// 异步拉取完整遥测快照（默认热路径零阻塞本地直出，过期配额改由后台异步同步；支持强制刷新配额）
     public func fetchSnapshot(
         conversationId: String? = nil,
         windowTitle: String? = nil,
         routeSignal: HostRouteSignal? = nil,
         stepLimit: Int = ConversationSQLiteReader.defaultStepLimit,
         waitForRemoteQuota: Bool = false,
-        forceRefreshRecentList: Bool = false
+        forceRefreshRecentList: Bool = false,
+        forceRefreshQuota: Bool = false
     ) async -> TelemetrySnapshot {
         if waitForRemoteQuota {
             _ = await quotaClient.syncModelCatalog()
+        } else if !forceRefreshQuota {
+            await triggerBackgroundQuotaRefreshIfNeeded()
         }
 
         let recentConversations = sqliteReader.getRecentConversations(
@@ -71,7 +74,8 @@ public final class TelemetryService: Sendable {
             return await makeBlankNewSessionSnapshot(
                 recentConversations: recentConversations,
                 appliedLimit: normalizedLimit,
-                waitForRemoteQuota: waitForRemoteQuota
+                waitForRemoteQuota: waitForRemoteQuota,
+                forceRefreshQuota: forceRefreshQuota
             )
         }
 
@@ -79,45 +83,73 @@ public final class TelemetryService: Sendable {
             windowTitle: windowTitle,
             routeSignal: routeSignal
         )
-        let preselectedModelId = resolvedSession?.preselectedModelId
-            ?? sessionResolver.readPreselectedModelId()
         let target = resolveTargetSession(
             requestedConversationId: conversationId,
             resolvedSession: resolvedSession,
             recentConversations: recentConversations
         )
-        let stats = loadStatsSnapshot(
-            targetId: target.id,
+        let request = ActiveSessionSnapshotRequest(
+            target: target,
             resolvedSession: resolvedSession,
-            limit: normalizedLimit
+            recentConversations: recentConversations,
+            limit: normalizedLimit,
+            waitForRemoteQuota: waitForRemoteQuota,
+            forceRefreshQuota: forceRefreshQuota
         )
-        let quotas = await resolveQuotas(waitForRemoteQuota: waitForRemoteQuota)
+        return await buildActiveSessionSnapshot(request)
+    }
+}
 
+private extension TelemetryService {
+    struct ActiveSessionSnapshotRequest {
+        let target: (id: String, matchedByWindow: Bool)
+        let resolvedSession: ResolvedActiveSession?
+        let recentConversations: [ConversationListItem]
+        let limit: Int
+        let waitForRemoteQuota: Bool
+        let forceRefreshQuota: Bool
+    }
+
+    func buildActiveSessionSnapshot(_ request: ActiveSessionSnapshotRequest) async -> TelemetrySnapshot {
+        let preselectedModelId = request.resolvedSession?.preselectedModelId
+            ?? sessionResolver.readPreselectedModelId()
+        let stats = loadStatsSnapshot(
+            targetId: request.target.id,
+            resolvedSession: request.resolvedSession,
+            limit: request.limit
+        )
+        let quotas = await resolveQuotas(
+            waitForRemoteQuota: request.waitForRemoteQuota,
+            forceRefreshQuota: request.forceRefreshQuota
+        )
         return TelemetrySnapshot(
-            conversationId: target.id,
+            conversationId: request.target.id,
             conversationTitle: resolveDisplayTitle(
-                targetId: target.id,
-                resolvedSession: resolvedSession,
-                recentConversations: recentConversations
+                targetId: request.target.id,
+                resolvedSession: request.resolvedSession,
+                recentConversations: request.recentConversations
             ),
-            matchedByWindowTitle: target.matchedByWindow,
+            matchedByWindowTitle: request.target.matchedByWindow,
             preselectedModelId: preselectedModelId,
             preselectedModelLabel: preselectedModelId.map { modelCatalog.label(for: $0) },
-            recentConversations: recentConversations,
+            recentConversations: request.recentConversations,
             stats: stats,
             quotas: quotas,
             timestampMs: Int64((nowProvider().timeIntervalSince1970 * 1000.0).rounded())
         )
     }
-
-    private func makeBlankNewSessionSnapshot(
+    func makeBlankNewSessionSnapshot(
         recentConversations: [ConversationListItem],
         appliedLimit: Int,
-        waitForRemoteQuota: Bool
+        waitForRemoteQuota: Bool,
+        forceRefreshQuota: Bool
     ) async -> TelemetrySnapshot {
         let preselectedModelId = sessionResolver.readPreselectedModelId()
         let preselectedModelLabel = preselectedModelId.map { modelCatalog.label(for: $0) }
-        let quotas = await resolveQuotas(waitForRemoteQuota: waitForRemoteQuota)
+        let quotas = await resolveQuotas(
+            waitForRemoteQuota: waitForRemoteQuota,
+            forceRefreshQuota: forceRefreshQuota
+        )
         var emptyStats = ConversationStatsSnapshot.empty(
             conversationId: "",
             appliedLimit: appliedLimit,
@@ -142,7 +174,7 @@ public final class TelemetryService: Sendable {
         )
     }
 
-    private func resolveTargetSession(
+    func resolveTargetSession(
         requestedConversationId: String?,
         resolvedSession: ResolvedActiveSession?,
         recentConversations: [ConversationListItem]
@@ -157,7 +189,7 @@ public final class TelemetryService: Sendable {
         return (trimmed, false)
     }
 
-    private func resolveAnnotationPlanExecute(
+    func resolveAnnotationPlanExecute(
         targetId: String,
         resolvedSession: ResolvedActiveSession?
     ) -> Bool {
@@ -168,7 +200,7 @@ public final class TelemetryService: Sendable {
         return sessionResolver.isPlanExecute(for: targetId)
     }
 
-    private func loadStatsSnapshot(
+    func loadStatsSnapshot(
         targetId: String,
         resolvedSession: ResolvedActiveSession?,
         limit: Int
@@ -191,16 +223,21 @@ public final class TelemetryService: Sendable {
         )
     }
 
-    private func resolveQuotas(waitForRemoteQuota: Bool) async -> [QuotaBucket] {
+    func resolveQuotas(waitForRemoteQuota: Bool, forceRefreshQuota: Bool) async -> [QuotaBucket] {
+        if forceRefreshQuota {
+            let quotas = await quotaClient.fetchQuotaSummary(forceRefresh: true)
+            if await quotaClient.isModelCatalogStale() {
+                _ = await quotaClient.syncModelCatalog()
+            }
+            return quotas
+        }
         if waitForRemoteQuota {
             return await quotaClient.fetchQuotaSummary()
         }
-        let cached = await quotaClient.cachedQuotaSnapshot()
-        await triggerBackgroundQuotaRefreshIfNeeded()
-        return cached
+        return await quotaClient.cachedQuotaSnapshot()
     }
 
-    private func triggerBackgroundQuotaRefreshIfNeeded() async {
+    func triggerBackgroundQuotaRefreshIfNeeded() async {
         let modelStale = await quotaClient.isModelCatalogStale()
         let quotaStale = await quotaClient.isQuotaCacheStale()
         guard modelStale || quotaStale else { return }
@@ -218,23 +255,24 @@ public final class TelemetryService: Sendable {
             defer {
                 lock.withLock { $0.isQuotaSyncRunning = false }
             }
-            if modelStale {
-                _ = await client.syncModelCatalog()
+            var shouldFetchQuota = quotaStale
+            if !shouldFetchQuota {
+                shouldFetchQuota = await client.isQuotaCacheStale()
             }
-            let refreshed: [QuotaBucket]
-            if await client.isQuotaCacheStale() {
-                refreshed = await client.fetchQuotaSummary()
-            } else {
-                refreshed = await client.cachedQuotaSnapshot()
-            }
+            let refreshed = shouldFetchQuota
+                ? await client.fetchQuotaSummary()
+                : await client.cachedQuotaSnapshot()
             if !refreshed.isEmpty {
                 let callback = lock.withLock { $0.onQuotaRefreshed }
                 callback?(refreshed)
             }
+            if modelStale {
+                _ = await client.syncModelCatalog()
+            }
         }
     }
 
-    private func resolveDisplayTitle(
+    func resolveDisplayTitle(
         targetId: String,
         resolvedSession: ResolvedActiveSession?,
         recentConversations: [ConversationListItem]
