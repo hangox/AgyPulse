@@ -38,6 +38,8 @@ struct CustomPetEditorDraft: Identifiable, Equatable {
     var sleepDelaySec: Double
     var speedMultiplier: Double
     var enableBubbles: Bool
+    var gaitProfile: ComposerStatusBarPetGaitProfile
+    var supportsTalismanFreeze: Bool
 
     var speechIdle: String
     var speechThinking: String
@@ -77,6 +79,7 @@ struct CustomPetEditorDraft: Identifiable, Equatable {
             treatKind: .emoji, treatLabel: L10n.tr("能量电池", en: "Battery"), treatEmoji: "🔋",
             useCustomCelebration: false, celebrationStyle: .tieredCeremony,
             sleepDelaySec: 18, speedMultiplier: 1.0, enableBubbles: true,
+            gaitProfile: .quadruped, supportsTalismanFreeze: false,
             speechIdle: L10n.tr("夜猫待机中…", en: "Standing by…"),
             speechThinking: L10n.tr("量子推演方案中…", en: "Computing…"),
             speechStreaming: L10n.tr("灵感高速输出中！", en: "Streaming fast!"),
@@ -100,10 +103,45 @@ struct CustomPetEditorDraft: Identifiable, Equatable {
             treatKind: copy.treatKind, treatLabel: copy.treatLabel, treatEmoji: copy.treatEmoji,
             useCustomCelebration: copy.useCustomCelebration, celebrationStyle: copy.celebrationStyle,
             sleepDelaySec: copy.sleepDelaySec, speedMultiplier: copy.speedMultiplier, enableBubbles: copy.enableBubbles,
+            gaitProfile: copy.gaitProfile, supportsTalismanFreeze: copy.supportsTalismanFreeze,
             speechIdle: copy.speechIdle, speechThinking: copy.speechThinking, speechStreaming: copy.speechStreaming,
             speechTreat: copy.speechTreat, speechCompletedLight: copy.speechCompletedLight,
             speechCompletedHeavy: copy.speechCompletedHeavy
         )
+    }
+
+    static func cloning(builtInCompanion companion: ComposerStatusBarPetCompanion, existingIds: Set<String>) -> Self {
+        var draft = newBlank(existingIds: existingIds)
+        draft.petId = nextAvailableId(base: "\(companion.rawValue)_custom", existingIds: existingIds)
+        draft.name = "\(companion.shortTitle) Plus"
+        draft.shortName = companion.shortTitle
+        draft.subtitle = companion.subtitle
+        if companion == .westernZombie {
+            draft.species = .custom
+            draft.furHex = "#8EC5A2"; draft.bellyHex = "#E2E8F0"; draft.markingHex = "#475569"
+            draft.collarHex = "#F59E0B"; draft.eyeHex = "#1E293B"
+            draft.treatKind = .emoji; draft.treatLabel = companion.defaultTreatLabel; draft.treatEmoji = "🧠"
+            draft.gaitProfile = .zombieShuffle; draft.supportsTalismanFreeze = false
+            draft.speechIdle = L10n.tr("缺 Token… 再摸摸创可贴要掉了…", en: "Low tokens... bandage slipping...")
+            draft.speechTreat = L10n.tr("啊呜！小脑子满血 🧠", en: "Nom! Brain boost 🧠")
+            draft.speechCompletedLight = L10n.tr("歪头比耶 ✌️ 搞定！", en: "Peace ✌️ Done!")
+            draft.speechCompletedHeavy = L10n.tr("扶正脑袋！大功告成 🎉", en: "Head straight! Shipped 🎉")
+        } else if companion == .chineseZombie {
+            draft.species = .custom
+            draft.furHex = "#DDE6ED"; draft.bellyHex = "#FEF08A"; draft.markingHex = "#1E2B48"
+            draft.collarHex = "#EF4444"; draft.eyeHex = "#1E293B"
+            draft.treatKind = .emoji; draft.treatLabel = companion.defaultTreatLabel; draft.treatEmoji = "🍡"
+            draft.gaitProfile = .jiangshiHop; draft.supportsTalismanFreeze = true
+            draft.speechIdle = L10n.tr("啪！镇尸定身 1.5 秒…", en: "Pat! Sealed for 1.5s...")
+            draft.speechTreat = L10n.tr("糯米真香，灵力恢复 🍡", en: "Sweet rice ball 🍡")
+            draft.speechCompletedLight = L10n.tr("承让承让 🙏 小事搞定！", en: "Humbly yours 🙏 Done!")
+            draft.speechCompletedHeavy = L10n.tr("啪！符纸归位，圆满收工！", en: "Talisman back! Grand finish!")
+        } else {
+            draft.species = companion.isDog ? .dog : .cat
+            draft.treatKind = companion.isDog ? .bone : .fish
+            draft.gaitProfile = .quadruped
+        }
+        return draft
     }
 
     static func editing(_ pet: CustomPetDefinition) -> Self {
@@ -127,6 +165,8 @@ struct CustomPetEditorDraft: Identifiable, Equatable {
             sleepDelaySec: pet.behavior.sleepDelaySec,
             speedMultiplier: pet.behavior.speedMultiplier,
             enableBubbles: pet.behavior.enableBubbles,
+            gaitProfile: pet.behavior.gaitProfile,
+            supportsTalismanFreeze: pet.behavior.supportsTalismanFreeze,
             speechIdle: s.idle.joined(separator: "\n"),
             speechThinking: s.thinking.joined(separator: "\n"),
             speechStreaming: s.streaming.joined(separator: "\n"),
@@ -197,7 +237,8 @@ struct CustomPetEditorDraft: Identifiable, Equatable {
             ),
             behavior: CustomPetBehaviorSpec(
                 celebrationStyle: useCustomCelebration ? celebrationStyle : nil,
-                sleepDelaySec: sleepDelaySec, speedMultiplier: speedMultiplier, enableBubbles: enableBubbles
+                sleepDelaySec: sleepDelaySec, speedMultiplier: speedMultiplier, enableBubbles: enableBubbles,
+                gaitProfile: gaitProfile, supportsTalismanFreeze: supportsTalismanFreeze
             ),
             speech: CustomPetSpeechSpec(
                 idle: splitLines(speechIdle), thinking: splitLines(speechThinking),

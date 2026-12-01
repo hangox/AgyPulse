@@ -53,6 +53,13 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
     public var trackedConversationId: String?
     public var celebrationSprintOriginX: Double = 0
     public var activeCustomPet: CustomPetDefinition?
+    public var activeCompanion: ComposerStatusBarPetCompanion = .husky
+    public var gaitProfile: ComposerStatusBarPetGaitProfile = .quadruped
+    public var talismanFreezeTimer: Double = 0
+    public var talismanFlutterAngle: Double = 0
+    public var talismanDetachedOffsetY: Double = 0
+    public var lostBandageTimer: Double = 0
+    var previousHopCycle: Int = 0
     public var footprints: [ComposerStatusBarPetFootprint] = []
     public var landingDust: [ComposerStatusBarPetDust] = []
     public var ripples: [ComposerStatusBarPetRipple] = []
@@ -97,6 +104,9 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
             && happyTimer <= 0
             && hoverLookTimer <= 0
             && celebrationTimer <= 0
+            && talismanFreezeTimer <= 0
+            && lostBandageTimer <= 0
+            && talismanDetachedOffsetY <= 0
             && activeTreat == nil
             && speechBubble == nil
             && !isInteractingPose
@@ -152,13 +162,16 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
         let maxX = max(minX + 20.0, width - pad)
         x = min(maxX, max(minX, x))
 
+        activeCompanion = input.companion
         activeCustomPet = input.customPet
+        gaitProfile = input.customPet?.behavior.gaitProfile ?? input.companion.defaultGaitProfile
         squashX += (1.0 - squashX) * min(1.0, dt * 14.0)
         squashY += (1.0 - squashY) * min(1.0, dt * 14.0)
 
         trackSessionAndCelebrationTrigger(input: input)
         stepBlinkAndTimers(dt: dt)
         stepInteractionTimers(dt: dt)
+        stepBipedalSecondaryPhysics(dt: dt)
         stepParticles(dt: dt)
         stepCelebrationParticles(dt: dt)
 

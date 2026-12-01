@@ -166,6 +166,15 @@ extension SettingsCustomPetEditorSheet {
                 }
             }
 
+            Picker(L10n.tr("物理步态模式", en: "Gait Profile"), selection: $draft.gaitProfile) {
+                ForEach(ComposerStatusBarPetGaitProfile.allCases) { gait in
+                    Text(gait.displayTitle).tag(gait)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Toggle(L10n.tr("点击额头贴符定身 1.5s", en: "Tap Talisman Freeze (1.5s)"), isOn: $draft.supportsTalismanFreeze)
+
             HStack {
                 Text(L10n.tr("打盹延迟：\(Int(draft.sleepDelaySec)) 秒", en: "Sleep Delay: \(Int(draft.sleepDelaySec))s"))
                 Slider(value: $draft.sleepDelaySec, in: 5...60, step: 1)

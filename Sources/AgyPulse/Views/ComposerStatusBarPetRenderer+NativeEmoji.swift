@@ -39,6 +39,33 @@ extension ComposerStatusBarPetRenderer {
             withAttributes: attrs
         )
         NSGraphicsContext.restoreGraphicsState()
+        if companion == .chineseZombie && glyphOverride == nil {
+            drawNativeEmojiJiangshiAccent(in: ctx, state: state)
+        }
+        ctx.restoreGState()
+    }
+
+    private static func drawNativeEmojiJiangshiAccent(in ctx: CGContext, state: ComposerStatusBarPetState) {
+        ctx.saveGState()
+        // 外层为 native emoji 做过水平镜像 (-1, 1)，先转回正向坐标系以画在额前
+        ctx.scaleBy(x: -1.0, y: 1.0)
+        ctx.translateBy(x: 2.0, y: -21.5 - state.talismanDetachedOffsetY)
+        let capPath = CGPath(
+            roundedRect: CGRect(x: -5.5, y: -1.5, width: 11.0, height: 2.4),
+            cornerWidth: 1.1, cornerHeight: 1.1, transform: nil
+        )
+        ctx.setFillColor(PetEmoji3DPalette.cgColor(0x1E2B48))
+        ctx.addPath(capPath)
+        ctx.fillPath()
+        ctx.setFillColor(PetEmoji3DPalette.cgColor(0xEF4444))
+        ctx.fillEllipse(in: CGRect(x: -1.6, y: -3.8, width: 3.2, height: 3.2))
+
+        ctx.translateBy(x: 4.0, y: 0.4)
+        ctx.rotate(by: state.talismanFlutterAngle)
+        ctx.setFillColor(PetEmoji3DPalette.cgColor(0xFEF08A))
+        ctx.fill(CGRect(x: -1.8, y: 0, width: 3.6, height: 6.4))
+        ctx.setFillColor(PetEmoji3DPalette.cgColor(0xDC2626))
+        ctx.fill(CGRect(x: -0.6, y: 1.5, width: 1.2, height: 3.0))
         ctx.restoreGState()
     }
 
@@ -61,7 +88,7 @@ extension ComposerStatusBarPetRenderer {
             return NativeEmojiMotionTransform(scaleY: 0.85 + abs(sin(p)) * 0.15)
         case .dragged, .falling, .backflip, .eating, .celebrate:
             return resolveInteractiveNativeEmojiMotion(pose: pose, phase: p)
-        case .sit, .jump:
+        case .sit, .jump, .frozen:
             return NativeEmojiMotionTransform()
         }
     }

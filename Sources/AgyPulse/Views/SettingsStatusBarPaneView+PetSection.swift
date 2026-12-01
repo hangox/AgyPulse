@@ -47,7 +47,7 @@ extension SettingsStatusBarPaneView {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.tr("屋顶萌宠伴侣（内置 + 自定义）", en: "Rooftop Pet Companion"))
+                    Text(L10n.tr("屋顶萌宠伴侣（4 猫 + 4 狗 + 2 僵尸 + 自定义）", en: "Rooftop Pet Companion (10 Built-in + Custom)"))
                     SettingsStatusBarPetPickerGrid(
                         selectedCompanion: petCompanion,
                         selectedCustomPetId: activeCustom?.id,
@@ -188,12 +188,7 @@ extension SettingsStatusBarPaneView {
             petEditorDraft = .cloning(customPet: activeCustom, existingIds: existing)
             return
         }
-        var draft = CustomPetEditorDraft.newBlank(existingIds: existing)
-        let isDog = [.corgi, .shiba, .husky, .goldenRetriever].contains(petCompanion)
-        draft.species = isDog ? .dog : .cat
-        draft.name = "\(petCompanion.shortTitle) Plus"
-        draft.shortName = petCompanion.shortTitle
-        petEditorDraft = draft
+        petEditorDraft = .cloning(builtInCompanion: petCompanion, existingIds: existing)
     }
 
     private func handleCopyPetAIPrompt() {

@@ -101,7 +101,7 @@ extension ComposerStatusBarPetState {
                 bodyY: baseY, pitch: (jumpProgress - 0.5) * -0.55, headX: defHeadX,
                 headY: baseY - 4.8, legs: legs, earTilt: -0.18
             )
-        case .dragged, .falling, .backflip, .eating, .celebrate:
+        case .dragged, .falling, .backflip, .eating, .celebrate, .frozen:
             return resolveInteractivePoseTransform(
                 PoseTransformInput(pose: pose, p: p, metrics: metrics, baseY: baseY, dragSwing: dragSwing)
             )
@@ -272,6 +272,10 @@ extension ComposerStatusBarPetState {
         maxX: Double,
         input: ComposerStatusBarPetStepInput
     ) {
+        if gaitProfile != .quadruped {
+            stepBipedalLocomotion(dt: dt, minX: minX, maxX: maxX, input: input)
+            return
+        }
         idleTimer = 0
         stretchTimer = 0
 

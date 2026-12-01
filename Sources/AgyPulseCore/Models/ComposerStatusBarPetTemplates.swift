@@ -59,8 +59,10 @@ public enum ComposerStatusBarPetTemplates {
     2. `emoji`：直接填入任意 Unicode Emoji（如 `🦊`、`🐼`、`🦖`、`👾`、`🧛`）。
     3. `pixelMatrix`：自定义像素点阵，在 `palette` 定义字符到 `#RRGGBB` 色板（`.` 为透明），`frames` 填入 `8×8 ～ 32×24` 字符画数组。
 
-    ## 完成庆祝与专属台词
+    ## 完成庆祝、物理步态与专属台词
     - `behavior.celebrationStyle`：`tieredCeremony`（默认分档仪式感）| `gentleBow`（极简鞠躬）| `joyfulSprint`（元气撒欢）| `off`
+    - `behavior.gaitProfile`：`quadruped`（四足小跑，默认）| `zombieShuffle`（丧尸蹒跚）| `jiangshiHop`（僵尸蹦跳）
+    - `behavior.supportsTalismanFreeze`：`true` / `false`（是否开启单击贴符定身 1.5s 与再点揭符互动）
     - `speech` 支持场景：`idle`, `thinking`, `streaming`, `streamingFast`, `tool`,
       `compacting`, `criticalContext`, `wakeUp`, `comboCheer`, `treat`, `completedLight`, `completedHeavy`
 

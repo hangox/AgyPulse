@@ -199,7 +199,28 @@ struct PetEmoji3DPalette {
             )
         case .corgi, .shiba, .husky, .goldenRetriever:
             return dogRawSpec(for: companion)
+        case .westernZombie, .chineseZombie:
+            return zombieRawSpec(for: companion)
         }
+    }
+
+    private static func zombieRawSpec(for companion: ComposerStatusBarPetCompanion) -> RawSpec {
+        if companion == .westernZombie {
+            return RawSpec(
+                companion: .westernZombie, isCat: false, tail: .longCat, ear: .pointed,
+                light: 0xB8E6C8, mid: 0x8EC5A2, dark: 0x5D9271, backDark: 0x457357,
+                bellyTop: 0xE2E8F0, bellyShade: 0xCBD5E1, marking: 0x475569, markingDark: 0x334155,
+                earTop: 0xFCA5A5, earBot: 0xF87171, irisCore: 0x1E293B, irisGlow: 0xFEF08A,
+                nose: 0xFDA4AF, collar: 0xF59E0B, outlineL: 0x2F4F3E, outlineD: 0x80BA96, cheek: 0xFCA5A5
+            )
+        }
+        return RawSpec(
+            companion: .chineseZombie, isCat: false, tail: .longCat, ear: .pointed,
+            light: 0xF1F5F9, mid: 0xDDE6ED, dark: 0x94A3B8, backDark: 0x64748B,
+            bellyTop: 0xFEF08A, bellyShade: 0xFACC15, marking: 0x1E2B48, markingDark: 0x111827,
+            earTop: 0xFCA5A5, earBot: 0xEF4444, irisCore: 0x1E293B, irisGlow: 0xF87171,
+            nose: 0xDC2626, collar: 0xEF4444, outlineL: 0x1E293B, outlineD: 0x94A3B8, cheek: 0xFDA4AF
+        )
     }
 
     private static func dogRawSpec(for companion: ComposerStatusBarPetCompanion) -> RawSpec {

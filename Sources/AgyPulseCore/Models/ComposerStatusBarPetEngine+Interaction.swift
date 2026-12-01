@@ -21,9 +21,17 @@ extension ComposerStatusBarPetState {
         context: ComposerStatusBarPetTapContext
     ) -> ComposerStatusBarPetInteractionEvent {
         cancelCelebrationIfNeeded()
+        activeCompanion = context.companion
         activeCustomPet = context.customPet ?? activeCustomPet
         idleTimer = 0
         stretchTimer = 0
+
+        if let talismanEvent = handleTalismanTapIfSupported(context: context) {
+            return talismanEvent
+        }
+        if context.companion == .westernZombie {
+            lostBandageTimer = 1.6
+        }
 
         if pose == .sleep {
             pose = .falling
@@ -57,7 +65,8 @@ extension ComposerStatusBarPetState {
         }
 
         triggerHappyReaction()
-        showSpeechBubble(resolveContextualBubbleText(context: context))
+        let bubble = resolveZombieTapBubbleText(context: context) ?? resolveContextualBubbleText(context: context)
+        showSpeechBubble(bubble)
         return .petHead
     }
 
@@ -131,18 +140,25 @@ extension ComposerStatusBarPetState {
         }
 
         let kind: ComposerStatusBarPetTreatKind = customPet?.effectiveTreatKind ?? (companion.isDog ? .bone : .fish)
+        let treatEmoji = customPet?.effectiveTreatEmoji ?? companion.defaultTreatEmoji
+        let treatLabel = customPet?.treat.label ?? companion.defaultTreatLabel
         activeTreat = ComposerStatusBarPetTreat(
             kind: kind, x: targetX, y: 24.0, vy: 0, landed: false, eatProgress: 0,
-            customEmoji: customPet?.effectiveTreatEmoji, customLabel: customPet?.treat.label
+            customEmoji: treatEmoji, customLabel: treatLabel
         )
         eatTimer = 0
         idleTimer = 0
         stretchTimer = 0
         isJumpingGap = false
         direction = targetX >= x ? 1 : -1
-        let defaultMsg = kind == .fish
-            ? L10n.tr("小鱼干来啦！", en: "Yummy fish!")
-            : L10n.tr("香香大骨头！", en: "Tasty bone!")
+        let defaultMsg: String
+        if companion == .westernZombie && customPet == nil {
+            defaultMsg = L10n.tr("啊呜！小脑子满血 🧠", en: "Nom! Brain boost 🧠")
+        } else if companion == .chineseZombie && customPet == nil {
+            defaultMsg = L10n.tr("糯米真香，灵力恢复 🍡", en: "Sweet rice ball 🍡")
+        } else {
+            defaultMsg = kind == .fish ? L10n.tr("小鱼干来啦！", en: "Yummy fish!") : L10n.tr("香香大骨头！", en: "Tasty bone!")
+        }
         showSpeechBubble(customPet?.pickSpeech(for: .treat) ?? defaultMsg, duration: 1.5)
         return .feedTreat
     }
@@ -212,7 +228,15 @@ extension ComposerStatusBarPetState {
         eatTimer = 0
         isJumpingGap = false
         idleTimer = Self.idleToSleepThresholdSec + Self.stretchDurationSec + 1.0
-        showSpeechBubble(L10n.tr("晚安，眯一会儿～", en: "Nap time~"), duration: 1.5)
+        let msg: String
+        if activeCompanion == .westernZombie && activeCustomPet == nil {
+            msg = L10n.tr("啪叽！躺平装死中…", en: "Plop! Playing dead...")
+        } else if activeCompanion == .chineseZombie && activeCustomPet == nil {
+            msg = L10n.tr("立正闭眼，原地定身…", en: "Standing still...")
+        } else {
+            msg = L10n.tr("晚安，眯一会儿～", en: "Nap time~")
+        }
+        showSpeechBubble(msg, duration: 1.5)
     }
 
     /// 触发原地蹦高翻跟头 + 多颗爱心
@@ -297,6 +321,10 @@ extension ComposerStatusBarPetState {
         maxX: Double,
         input: ComposerStatusBarPetStepInput
     ) -> Bool {
+        if pose == .frozen {
+            stepFrozenPose(dt: dt, activity: input.activityState)
+            return true
+        }
         if pose == .dragged {
             speedCurrent = 0
             gaitPhase += dt * 7.2

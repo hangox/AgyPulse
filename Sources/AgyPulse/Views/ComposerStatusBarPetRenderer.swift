@@ -202,6 +202,12 @@ enum ComposerStatusBarPetRenderer {
                 break
             }
         }
+        let isCustomBipedal = request.customPet?.appearance.mode == .parametric
+            && request.customPet?.behavior.gaitProfile != .quadruped
+        if (request.customPet == nil && request.companion.isBipedalZombie) || isCustomBipedal {
+            applyBipedalZombieRenderStyle(in: ctx, request: request, palette: palette)
+            return
+        }
         switch request.renderStyle {
         case .emoji3d:
             let shadowColor = request.isDark
@@ -220,6 +226,33 @@ enum ComposerStatusBarPetRenderer {
             drawCartoonPet(in: ctx, request: request, metrics: metrics, palette: palette)
         case .pixel:
             drawPixelPet(in: ctx, state: state, palette: palette, isDark: request.isDark)
+        }
+    }
+
+    private static func applyBipedalZombieRenderStyle(
+        in ctx: CGContext,
+        request: RenderRequest,
+        palette: PetEmoji3DPalette
+    ) {
+        switch request.renderStyle {
+        case .emoji3d:
+            let shadowColor = request.isDark
+                ? CGColor(red: 0, green: 0, blue: 0, alpha: 0.48)
+                : CGColor(red: 0.18, green: 0.10, blue: 0.04, alpha: 0.18)
+            ctx.setShadow(offset: CGSize(width: 0, height: 0.8), blur: 2.6, color: shadowColor)
+            drawBipedalZombie(in: ctx, request: request, palette: palette, isCartoon: false)
+        case .nativeEmoji:
+            drawNativeEmojiPet(in: ctx, state: request.state, companion: request.companion)
+        case .cartoon:
+            drawBipedalZombie(in: ctx, request: request, palette: palette, isCartoon: true)
+        case .pixel:
+            let zombieKind: ComposerStatusBarPetCompanion = (
+                request.companion == .westernZombie || request.customPet?.behavior.gaitProfile == .zombieShuffle
+            ) ? .westernZombie : .chineseZombie
+            drawZombiePixelPet(
+                in: ctx, state: request.state, companion: zombieKind,
+                palette: palette, isDark: request.isDark
+            )
         }
     }
 }

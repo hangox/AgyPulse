@@ -145,6 +145,14 @@ extension PetRoofCALayerView {
         case .napNow:
             petState.triggerNapNow()
             updateTimerAndRenderIfNeeded()
+        case .ringBellWake:
+            guard let config, config.isPetEnabled else { return }
+            let event = petState.triggerRingBellWake(
+                companion: config.petCompanion,
+                customPet: config.customPet
+            )
+            emitInteraction(event)
+            updateTimerAndRenderIfNeeded()
         case .previewCelebration(let tier):
             guard let config, config.isPetEnabled else { return }
             let rawStyle = config.customPet?.behavior.celebrationStyle ?? config.celebrationStyle

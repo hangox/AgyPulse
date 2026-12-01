@@ -202,17 +202,20 @@ public struct CustomPetBehaviorSpec: Codable, Equatable, Sendable {
     public var sleepDelaySec: Double
     public var speedMultiplier: Double
     public var enableBubbles: Bool
+    public var gaitProfile: ComposerStatusBarPetGaitProfile
+    public var supportsTalismanFreeze: Bool
 
     public init(
         celebrationStyle: ComposerStatusBarPetCelebrationStyle? = nil,
-        sleepDelaySec: Double = 18.0,
-        speedMultiplier: Double = 1.0,
-        enableBubbles: Bool = true
+        sleepDelaySec: Double = 18.0, speedMultiplier: Double = 1.0, enableBubbles: Bool = true,
+        gaitProfile: ComposerStatusBarPetGaitProfile = .quadruped, supportsTalismanFreeze: Bool = false
     ) {
         self.celebrationStyle = celebrationStyle
         self.sleepDelaySec = min(120.0, max(5.0, sleepDelaySec))
         self.speedMultiplier = min(1.8, max(0.5, speedMultiplier))
         self.enableBubbles = enableBubbles
+        self.gaitProfile = gaitProfile
+        self.supportsTalismanFreeze = supportsTalismanFreeze
     }
 
     public init(from decoder: Decoder) throws {
@@ -223,6 +226,8 @@ public struct CustomPetBehaviorSpec: Codable, Equatable, Sendable {
         self.sleepDelaySec = min(120.0, max(5.0, sleep))
         self.speedMultiplier = min(1.8, max(0.5, speed))
         self.enableBubbles = try c.decodeIfPresent(Bool.self, forKey: .enableBubbles) ?? true
+        self.gaitProfile = try c.decodeIfPresent(ComposerStatusBarPetGaitProfile.self, forKey: .gaitProfile) ?? .quadruped
+        self.supportsTalismanFreeze = try c.decodeIfPresent(Bool.self, forKey: .supportsTalismanFreeze) ?? false
     }
 }
 

@@ -278,7 +278,8 @@ final class PetRoofCALayerView: NSView {
             sessionSwitchToken: config.sessionSwitchToken,
             conversationId: config.conversationId,
             celebrationStyle: config.celebrationStyle,
-            customPet: config.customPet
+            customPet: config.customPet,
+            companion: config.petCompanion
         )
         petState.step(input)
 

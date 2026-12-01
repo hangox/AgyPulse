@@ -153,7 +153,7 @@ extension ComposerStatusBarPetRenderer {
         drawPixelGrid(in: ctx, grid: grid, colors: colorMap)
     }
 
-    private static func drawPixelGrid(in ctx: CGContext, grid: [String], colors: [Character: CGColor]) {
+    static func drawPixelGrid(in ctx: CGContext, grid: [String], colors: [Character: CGColor]) {
         let rows = max(1, grid.count)
         let cols = max(1, grid.first?.count ?? 24)
         let pxSize = min(30.0 / Double(cols), 20.0 / Double(rows))

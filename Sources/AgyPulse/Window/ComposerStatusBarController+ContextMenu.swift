@@ -102,15 +102,27 @@ extension ComposerStatusBarController {
         if let activeCustom {
             treatTitle = L10n.tr("喂\(activeCustom.treat.label)", en: "Give \(activeCustom.treat.label)")
         } else {
-            treatTitle = currentPet.isDog
-                ? L10n.tr("喂小骨头", en: "Give Bone Treat")
-                : L10n.tr("喂小鱼干", en: "Give Fish Treat")
+            treatTitle = L10n.tr("喂\(currentPet.defaultTreatLabel)", en: "Give \(currentPet.defaultTreatLabel)")
         }
         menu.addItem(makeMenuItem(title: treatTitle, symbol: "gift.fill", action: #selector(handleMenuFeedTreat)))
-        menu.addItem(makeMenuItem(
-            title: L10n.tr("哄它打盹", en: "Tuck Into Nap"),
-            symbol: "moon.zzz.fill", action: #selector(handleMenuNapNow)
-        ))
+
+        let napTitle: String
+        if activeCustom == nil && currentPet == .westernZombie {
+            napTitle = L10n.tr("躺平装死", en: "Play Dead")
+        } else if activeCustom == nil && currentPet == .chineseZombie {
+            napTitle = L10n.tr("立正定身", en: "Stand Frozen")
+        } else {
+            napTitle = L10n.tr("哄它打盹", en: "Tuck Into Nap")
+        }
+        menu.addItem(makeMenuItem(title: napTitle, symbol: "moon.zzz.fill", action: #selector(handleMenuNapNow)))
+
+        let supportsTalisman = activeCustom?.behavior.supportsTalismanFreeze ?? (currentPet == .chineseZombie)
+        if supportsTalisman {
+            menu.addItem(makeMenuItem(
+                title: L10n.tr("摇铃叫醒 🔔", en: "Ring Bell Wake 🔔"),
+                symbol: "bell.fill", action: #selector(handleMenuRingBellWake)
+            ))
+        }
         menu.addItem(.separator())
         menu.addItem(makeCompanionSwitchSubmenu(currentPet: currentPet))
         menu.addItem(makeStyleSwitchSubmenu())
@@ -223,6 +235,7 @@ extension ComposerStatusBarController {
     @objc func handleMenuPetHead() { petInteractionBridge.dispatch(.petHead) }
     @objc func handleMenuFeedTreat() { petInteractionBridge.dispatch(.feedTreat) }
     @objc func handleMenuNapNow() { petInteractionBridge.dispatch(.napNow) }
+    @objc func handleMenuRingBellWake() { petInteractionBridge.dispatch(.ringBellWake) }
     @objc func handleMenuHidePet() { onTogglePetEnabled?(false) }
 
     @objc func handleMenuTogglePetEnabled() {

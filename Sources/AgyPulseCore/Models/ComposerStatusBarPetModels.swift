@@ -15,11 +15,12 @@ public enum ComposerStatusBarPetPose: String, Equatable, Sendable {
     case backflip
     case eating
     case celebrate
+    case frozen
 
     /// 是否属于鼠标交互专属强接管姿态（60fps 驱动，优先于自动活动状态机）
     public var isInteractivePose: Bool {
         switch self {
-        case .dragged, .falling, .backflip, .eating, .celebrate:
+        case .dragged, .falling, .backflip, .eating, .celebrate, .frozen:
             return true
         case .sit, .stretch, .sleep, .walk, .run, .paw, .compact, .jump:
             return false
@@ -140,6 +141,7 @@ public enum ComposerStatusBarPetCommand: Equatable, Sendable {
     case petHead
     case feedTreat
     case napNow
+    case ringBellWake
     case previewCelebration(ComposerStatusBarPetCelebrationTier)
 }
 
@@ -266,6 +268,8 @@ public struct ComposerStatusBarPetBodyMetrics: Equatable, Sendable {
             return Self(bodyLen: 21.5, bodyH: 10.8, legLen: 6.4, earSize: 5.8)
         case .husky, .goldenRetriever:
             return Self(bodyLen: 22.5, bodyH: 10.8, legLen: 6.6, earSize: 5.6)
+        case .westernZombie, .chineseZombie:
+            return Self(bodyLen: 15.0, bodyH: 12.6, legLen: 5.6, earSize: 5.0)
         }
     }
 }
@@ -296,6 +300,7 @@ public struct ComposerStatusBarPetStepInput: Equatable, Sendable {
     public let conversationId: String
     public let celebrationStyle: ComposerStatusBarPetCelebrationStyle
     public let customPet: CustomPetDefinition?
+    public let companion: ComposerStatusBarPetCompanion
 
     public init(
         dt: Double,
@@ -317,6 +322,7 @@ public struct ComposerStatusBarPetStepInput: Equatable, Sendable {
         self.conversationId = ""
         self.celebrationStyle = .tieredCeremony
         self.customPet = nil
+        self.companion = .husky
     }
 
     public init(
@@ -330,7 +336,8 @@ public struct ComposerStatusBarPetStepInput: Equatable, Sendable {
         sessionSwitchToken: Int = 0,
         conversationId: String = "",
         celebrationStyle: ComposerStatusBarPetCelebrationStyle = .tieredCeremony,
-        customPet: CustomPetDefinition? = nil
+        customPet: CustomPetDefinition? = nil,
+        companion: ComposerStatusBarPetCompanion = .husky
     ) {
         self.dt = dt
         self.barWidth = barWidth
@@ -343,5 +350,6 @@ public struct ComposerStatusBarPetStepInput: Equatable, Sendable {
         self.conversationId = conversationId
         self.celebrationStyle = celebrationStyle
         self.customPet = customPet
+        self.companion = companion
     }
 }

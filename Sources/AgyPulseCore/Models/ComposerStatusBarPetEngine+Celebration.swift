@@ -189,12 +189,16 @@ extension ComposerStatusBarPetState {
             vy -= 480.0 * dt
             if celebrationTier == .heavy {
                 flipAngle -= (.pi * 2.0) * (dt / 0.56)
+                if gaitProfile == .jiangshiHop || activeCompanion == .chineseZombie {
+                    talismanDetachedOffsetY = max(0, y * 0.65)
+                }
             }
             gaitPhase += dt * 11.0
             if y <= 0 {
                 y = 0
                 vy = 0
                 flipAngle = 0
+                talismanDetachedOffsetY = 0
                 squashX = 1.22
                 squashY = 0.78
                 spawnLandingDust(at: x)
@@ -321,6 +325,9 @@ extension ComposerStatusBarPetState {
                 return L10n.tr("大功告成，快夸我～", en: "Purrfect finish~")
             }
             return L10n.tr("大功告成！✨", en: "Mission complete! ✨")
+        }
+        if let zombieLine = resolveZombieCelebrationText(companion: activeCompanion, tier: tier) {
+            return zombieLine
         }
         if tier == .light {
             return L10n.tr("搞定啦 ✨", en: "Done ✨")
