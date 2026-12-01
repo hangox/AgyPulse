@@ -16,11 +16,12 @@ public enum ComposerStatusBarPetPose: String, Equatable, Sendable {
     case eating
     case celebrate
     case frozen
+    case shooting
 
     /// 是否属于鼠标交互专属强接管姿态（60fps 驱动，优先于自动活动状态机）
     public var isInteractivePose: Bool {
         switch self {
-        case .dragged, .falling, .backflip, .eating, .celebrate, .frozen:
+        case .dragged, .falling, .backflip, .eating, .celebrate, .frozen, .shooting:
             return true
         case .sit, .stretch, .sleep, .walk, .run, .paw, .compact, .jump:
             return false
@@ -145,6 +146,7 @@ public enum ComposerStatusBarPetCommand: Equatable, Sendable {
     case napNow
     case ringBellWake
     case spinBasketball
+    case shootBasketball
     case previewCelebration(ComposerStatusBarPetCelebrationTier)
 }
 

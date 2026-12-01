@@ -211,10 +211,10 @@ extension PetEmoji3DPalette {
     private static func basketballChickRawSpec() -> RawSpec {
         RawSpec(
             companion: .basketballChick, isCat: false, tail: .longCat, ear: .pointed,
-            light: 0xFFFBEB, mid: 0xFEF3C7, dark: 0xFDE68A, backDark: 0xF59E0B,
-            bellyTop: 0xCBD5E1, bellyShade: 0x94A3B8, marking: 0x1E293B, markingDark: 0x0F172A,
+            light: 0xFACC15, mid: 0xEAB308, dark: 0xCA8A04, backDark: 0xA16207,
+            bellyTop: 0x94A3B8, bellyShade: 0x64748B, marking: 0x1E293B, markingDark: 0x0F172A,
             earTop: 0xFDA4AF, earBot: 0xFB7185, irisCore: 0x1E293B, irisGlow: 0xF97316,
-            nose: 0xF59E0B, collar: 0xEA580C, outlineL: 0x1E293B, outlineD: 0x94A3B8, cheek: 0xFB7185
+            nose: 0xEA580C, collar: 0xEA580C, outlineL: 0x1E293B, outlineD: 0x94A3B8, cheek: 0xFB7185
         )
     }
 

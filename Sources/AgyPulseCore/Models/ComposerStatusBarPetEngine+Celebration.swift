@@ -21,6 +21,7 @@ extension ComposerStatusBarPetState {
                 activeWorkDuration = 0
                 hadHeavyWorkInRun = false
                 wasActiveInSession = false
+                cancelBasketballShotIfNeeded()
                 cancelCelebrationIfNeeded()
                 return
             }
@@ -78,11 +79,15 @@ extension ComposerStatusBarPetState {
         flipAngle = 0
         vy = 0
         celebrationSprintOriginX = x
-        pose = .celebrate
-        happyTimer = max(happyTimer, 1.4)
-
         let speechKey: CustomPetSpeechKey = tier == .heavy ? .completedHeavy : .completedLight
         let bubbleText = resolveCelebrationBubbleText(tier: tier, key: speechKey, customPet: customPet)
+        if isDribbleProfileActive {
+            startDribbleCelebrationShot(tier: tier, reduceMotion: reduceMotion, bubbleText: bubbleText)
+            return
+        }
+
+        pose = .celebrate
+        happyTimer = max(happyTimer, 1.4)
         if let bubbleText {
             showSpeechBubble(bubbleText, duration: 2.0)
         }
@@ -93,6 +98,37 @@ extension ComposerStatusBarPetState {
             return
         }
 
+        applyNonDribbleCelebrationStyle(style: style, tier: tier)
+    }
+
+    private mutating func startDribbleCelebrationShot(
+        tier: ComposerStatusBarPetCelebrationTier,
+        reduceMotion: Bool,
+        bubbleText: String?
+    ) {
+        if reduceMotion {
+            pose = .celebrate
+            happyTimer = max(happyTimer, 1.4)
+            celebrationDuration = 1.4
+            celebrationTimer = 1.4
+            if let bubbleText { showSpeechBubble(bubbleText, duration: 2.0) }
+            triggerHappyReaction()
+            return
+        }
+        startBasketballShot(ShotStartConfig(
+            isLongRange: tier == .heavy,
+            spawnConfetti: tier == .heavy,
+            isCompletionCelebration: true,
+            swishBubble: bubbleText,
+            barWidth: lastBarWidthForShot,
+            splitGap: lastSplitGapForShot
+        ))
+    }
+
+    private mutating func applyNonDribbleCelebrationStyle(
+        style: ComposerStatusBarPetCelebrationStyle,
+        tier: ComposerStatusBarPetCelebrationTier
+    ) {
         switch style {
         case .tieredCeremony:
             celebrationDuration = tier == .heavy ? 2.1 : 1.3
@@ -105,7 +141,6 @@ extension ComposerStatusBarPetState {
                 vy = 94.0
                 spawnCelebrationBurst(count: 2, confetti: false)
             }
-            spawnBasketballCelebrationExtrasIfNeeded()
         case .gentleBow:
             celebrationDuration = 1.15
             celebrationTimer = 1.15
@@ -119,18 +154,11 @@ extension ComposerStatusBarPetState {
         }
     }
 
-    private mutating func spawnBasketballCelebrationExtrasIfNeeded() {
-        guard isDribbleProfileActive else { return }
-        floaters.append(
-            ComposerStatusBarPetFloater(kind: .note, x: x - 6, y: 26, vx: -4, vy: 16, life: 1.0, maxLife: 1.0)
-        )
-        floaters.append(
-            ComposerStatusBarPetFloater(kind: .sparkle, x: x + 8, y: 28, vx: 4, vy: 16, life: 1.0, maxLife: 1.0)
-        )
-    }
-
-    /// 鼠标高优交互或新任务启动时立即中断未完成的庆祝并平稳归零姿态
+    /// 鼠标高优交互或新任务启动时立即中断未完成的庆祝并平稳归零姿态（仅中断完成庆祝发起的投篮）
     mutating func cancelCelebrationIfNeeded() {
+        if activeShot?.isCompletionCelebration == true {
+            cancelBasketballShotIfNeeded()
+        }
         guard pose == .celebrate || celebrationTimer > 0 else { return }
         celebrationTimer = 0
         celebrationDuration = 0
@@ -291,7 +319,7 @@ extension ComposerStatusBarPetState {
         return bounds
     }
 
-    private mutating func spawnCelebrationBurst(count: Int, confetti: Bool) {
+    mutating func spawnCelebrationBurst(count: Int, confetti: Bool) {
         let palette: [UInt32] = [0xFBBF24, 0x34D399, 0x38BDF8, 0xF472B6, 0xA78BFA]
         for idx in 0..<max(1, count) {
             let spread = Double(idx) - Double(max(0, count - 1)) * 0.5

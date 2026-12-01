@@ -66,6 +66,11 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
     public var basketballScale: Double = 1.0
     public var fingerSpinTimer: Double = 0
     public var partHairSwingAngle: Double = 0
+    public var activeShot: ComposerStatusBarBasketballShot?
+    public var hotHandStreamingTimer: Double = 0
+    public var hotHandCooldown: Double = 0
+    var lastBarWidthForShot: Double = 640
+    var lastSplitGapForShot: ComposerStatusBarSplitGap?
     var previousDribbleCycle: Int = 0
     var noteSpawnTimer: Double = 0
     public var footprints: [ComposerStatusBarPetFootprint] = []
@@ -116,7 +121,9 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
             && lostBandageTimer <= 0
             && talismanDetachedOffsetY <= 0
             && fingerSpinTimer <= 0
+            && activeShot == nil
             && pose != .frozen
+            && pose != .shooting
             && activeTreat == nil
             && speechBubble == nil
             && !isInteractingPose
@@ -175,9 +182,12 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
         activeCompanion = input.companion
         activeCustomPet = input.customPet
         gaitProfile = input.customPet?.behavior.gaitProfile ?? input.companion.defaultGaitProfile
+        lastBarWidthForShot = width
+        lastSplitGapForShot = input.splitGap
         squashX += (1.0 - squashX) * min(1.0, dt * 14.0)
         squashY += (1.0 - squashY) * min(1.0, dt * 14.0)
 
+        trackHotHandStreamingShot(input: input)
         trackSessionAndCelebrationTrigger(input: input)
         stepBlinkAndTimers(dt: dt)
         stepInteractionTimers(dt: dt)

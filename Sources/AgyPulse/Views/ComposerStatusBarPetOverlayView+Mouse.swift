@@ -145,24 +145,28 @@ extension PetRoofCALayerView {
         case .napNow:
             petState.triggerNapNow()
             updateTimerAndRenderIfNeeded()
+        case .ringBellWake, .spinBasketball, .shootBasketball, .previewCelebration:
+            guard let config, config.isPetEnabled else { return }
+            executeConfiguredCommand(command, config: config)
+        }
+    }
+
+    private func executeConfiguredCommand(_ command: ComposerStatusBarPetCommand, config: PetOverlayConfig) {
+        switch command {
         case .ringBellWake:
-            guard let config, config.isPetEnabled else { return }
-            let event = petState.triggerRingBellWake(
-                companion: config.petCompanion,
-                customPet: config.customPet
-            )
-            emitInteraction(event)
-            updateTimerAndRenderIfNeeded()
+            emitInteraction(petState.triggerRingBellWake(companion: config.petCompanion, customPet: config.customPet))
         case .spinBasketball:
-            guard let config, config.isPetEnabled else { return }
-            let event = petState.triggerSpinBasketball(
+            emitInteraction(petState.triggerSpinBasketball(companion: config.petCompanion, customPet: config.customPet))
+        case .shootBasketball:
+            let event = petState.triggerThreePointShot(
                 companion: config.petCompanion,
-                customPet: config.customPet
+                customPet: config.customPet,
+                reduceMotion: config.reduceMotion,
+                barWidth: Double(bounds.width),
+                splitGap: config.splitGap
             )
             emitInteraction(event)
-            updateTimerAndRenderIfNeeded()
         case .previewCelebration(let tier):
-            guard let config, config.isPetEnabled else { return }
             let rawStyle = config.customPet?.behavior.celebrationStyle ?? config.celebrationStyle
             let previewStyle: ComposerStatusBarPetCelebrationStyle = rawStyle == .off ? .tieredCeremony : rawStyle
             petState.startCelebration(
@@ -171,8 +175,10 @@ extension PetRoofCALayerView {
                 reduceMotion: config.reduceMotion,
                 customPet: config.customPet
             )
-            updateTimerAndRenderIfNeeded()
+        case .petHead, .feedTreat, .napNow:
+            break
         }
+        updateTimerAndRenderIfNeeded()
     }
 
     func reportHitSurface() {

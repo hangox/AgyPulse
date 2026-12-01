@@ -54,6 +54,7 @@ extension ComposerStatusBarPetRenderer {
         switch state.pose {
         case .sleep: key = .sleep
         case .paw, .celebrate: key = .paw
+        case .shooting: key = state.activeShot?.isFollowThroughPose == true ? .paw : .walk
         case .sit: key = .sit
         default: key = .walk
         }
@@ -65,15 +66,17 @@ extension ComposerStatusBarPetRenderer {
         let colors: [Character: CGColor] = [
             "O": isDark ? palette.outlineDark : palette.outlineLight,
             "H": palette.bellyTop,
-            "F": palette.light,
-            "M": PetEmoji3DPalette.cgColor(0xFBBF24),
+            "F": palette.mid,
+            "M": palette.nose,
             "R": PetEmoji3DPalette.cgColor(0xFB7185),
             "B": palette.marking,
             "W": PetEmoji3DPalette.cgColor(0xFFFFFF),
             "E": palette.irisCore,
         ]
         drawPixelGrid(in: ctx, grid: grid, colors: colors)
-        drawPixelBasketball(in: ctx, state: state, isDark: isDark)
+        if (state.activeShot?.elapsed ?? 0) < 0.42 {
+            drawPixelBasketball(in: ctx, state: state, isDark: isDark)
+        }
     }
 
     private static func drawPixelBasketball(in ctx: CGContext, state: ComposerStatusBarPetState, isDark: Bool) {

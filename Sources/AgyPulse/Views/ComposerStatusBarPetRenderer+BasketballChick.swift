@@ -80,10 +80,17 @@ extension ComposerStatusBarPetRenderer {
     private static func drawBasketballChick(_ c: ChickDrawCtx) {
         let isCompact = c.state.pose == .compact
         let isSleep = c.state.pose == .sleep
-        let crouchY: CGFloat = isCompact ? 1.8 : (isSleep ? 2.8 : 0)
+        let shot = c.state.activeShot
+        let isPrepCrouch = (shot?.elapsed ?? 99) < 0.28
+        let crouchY: CGFloat = isCompact ? 1.8 : (isSleep ? 2.8 : (isPrepCrouch ? 1.6 : 0))
 
         c.ctx.saveGState()
         c.ctx.translateBy(x: 0, y: crouchY)
+        if let shot, abs(shot.shotPitch) > 0.001 {
+            c.ctx.translateBy(x: 0, y: -8.0)
+            c.ctx.rotate(by: shot.shotPitch)
+            c.ctx.translateBy(x: 0, y: 8.0)
+        }
         drawChickLegs(c, isSleep: isSleep)
         drawChickTorsoWithOveralls(c)
         drawChickHeadAndHair(c, isSleep: isSleep)
@@ -202,25 +209,34 @@ extension ComposerStatusBarPetRenderer {
             ctx.fillEllipse(in: CGRect(x: 3.8, y: -1.5, width: 0.8, height: 0.8))
         }
 
-        // 嫩黄尖尖小嘴
+        // 暖橘尖尖小嘴（与深黄身体拉开层次）
         let beak = CGMutablePath()
         beak.move(to: CGPoint(x: 5.4, y: -0.8))
         beak.addLine(to: CGPoint(x: 8.6, y: 0.2))
         beak.addLine(to: CGPoint(x: 5.4, y: 1.4))
         beak.closeSubpath()
-        ctx.setFillColor(PetEmoji3DPalette.cgColor(0xFBBF24))
+        ctx.setFillColor(c.palette.nose)
         ctx.addPath(beak)
         ctx.fillPath()
+        if c.isCartoon {
+            ctx.setStrokeColor(c.outline)
+            ctx.setLineWidth(0.7)
+            ctx.addPath(beak)
+            ctx.strokePath()
+        }
     }
 
     private static func drawChickWings(_ c: ChickDrawCtx) {
         let ctx = c.ctx
+        let isFollowThrough = c.state.activeShot?.isFollowThroughPose == true
         let isSpinning = c.state.fingerSpinTimer > 0 || c.state.pose == .paw
             || (c.state.pose == .celebrate && c.state.celebrationTier == .light)
         let isHugging = c.state.pose == .dragged || c.state.pose == .falling
             || c.state.pose == .compact || c.state.pose == .sleep || c.state.isJumpingGap
         let angle: Double
-        if isSpinning {
+        if isFollowThrough {
+            angle = -1.25
+        } else if isSpinning {
             angle = -1.15
         } else if isHugging {
             angle = -0.18
@@ -240,17 +256,35 @@ extension ComposerStatusBarPetRenderer {
     }
 
     private static func drawFloatingBasketball(_ c: ChickDrawCtx) {
+        if let shot = c.state.activeShot, shot.elapsed >= 0.42 {
+            return
+        }
         let ctx = c.ctx
         let r: CGFloat = 3.8
         let bx = CGFloat(c.state.basketballXOffset)
         let by = -CGFloat(c.state.basketballY) - r
-        let sy = CGFloat(c.state.basketballScale)
-        let sx = sy < 1.0 ? (2.0 - sy) : 1.0
-
         ctx.saveGState()
         ctx.translateBy(x: bx, y: by)
-        ctx.scaleBy(x: sx, y: sy)
-        ctx.rotate(by: c.state.basketballSpinAngle)
+        drawVectorBasketball(
+            in: ctx,
+            spinAngle: c.state.basketballSpinAngle,
+            scaleY: CGFloat(c.state.basketballScale),
+            outline: c.outline
+        )
+        ctx.restoreGState()
+    }
+
+    static func drawVectorBasketball(
+        in ctx: CGContext,
+        spinAngle: Double,
+        scaleY: CGFloat,
+        outline: CGColor
+    ) {
+        let r: CGFloat = 3.8
+        let sx = scaleY < 1.0 ? (2.0 - scaleY) : 1.0
+        ctx.saveGState()
+        ctx.scaleBy(x: sx, y: scaleY)
+        ctx.rotate(by: spinAngle)
 
         let ballRect = CGRect(x: -r, y: -r, width: r * 2, height: r * 2)
         let ballPath = CGPath(ellipseIn: ballRect, transform: nil)
@@ -273,7 +307,7 @@ extension ComposerStatusBarPetRenderer {
         ctx.strokePath()
         ctx.restoreGState()
 
-        ctx.setStrokeColor(c.outline)
+        ctx.setStrokeColor(outline)
         ctx.setLineWidth(0.65)
         ctx.addPath(ballPath)
         ctx.strokePath()
@@ -292,6 +326,12 @@ extension ComposerStatusBarPetRenderer {
         } else {
             fillLinearGradient(in: ctx, path: path, start: CGPoint(x: 0, y: -6), end: CGPoint(x: 0, y: 6),
                                stops: [(0, top), (1, bottom)])
+            if !c.request.isDark {
+                ctx.setStrokeColor(c.outline.copy(alpha: 0.32) ?? c.outline)
+                ctx.setLineWidth(0.65)
+                ctx.addPath(path)
+                ctx.strokePath()
+            }
         }
     }
 }

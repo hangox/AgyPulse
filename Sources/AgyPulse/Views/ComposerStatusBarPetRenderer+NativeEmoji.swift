@@ -41,7 +41,7 @@ extension ComposerStatusBarPetRenderer {
         NSGraphicsContext.restoreGraphicsState()
         if companion == .chineseZombie && glyphOverride == nil {
             drawNativeEmojiJiangshiAccent(in: ctx, state: state)
-        } else if companion == .basketballChick && glyphOverride == nil {
+        } else if companion == .basketballChick && glyphOverride == nil, (state.activeShot?.elapsed ?? 0) < 0.42 {
             drawNativeEmojiBasketball(in: ctx, state: state)
         }
         ctx.restoreGState()
@@ -104,7 +104,7 @@ extension ComposerStatusBarPetRenderer {
             return NativeEmojiMotionTransform(tilt: 0.22, scaleY: 0.84)
         case .compact:
             return NativeEmojiMotionTransform(scaleY: 0.85 + abs(sin(p)) * 0.15)
-        case .dragged, .falling, .backflip, .eating, .celebrate:
+        case .dragged, .falling, .backflip, .eating, .celebrate, .shooting:
             return resolveInteractiveNativeEmojiMotion(pose: pose, phase: p)
         case .sit, .jump, .frozen:
             return NativeEmojiMotionTransform()
@@ -126,6 +126,8 @@ extension ComposerStatusBarPetRenderer {
             return NativeEmojiMotionTransform(tilt: 0.20 + sin(p) * 0.08, offsetY: 1.0)
         case .celebrate:
             return NativeEmojiMotionTransform(tilt: -0.14 + sin(p * 0.5) * 0.16, offsetY: -1.5, scaleY: 1.04)
+        case .shooting:
+            return NativeEmojiMotionTransform(tilt: -0.14, offsetY: -1.5, scaleY: 1.04)
         default:
             return NativeEmojiMotionTransform()
         }

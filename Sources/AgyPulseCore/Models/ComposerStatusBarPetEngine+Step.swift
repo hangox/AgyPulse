@@ -101,7 +101,7 @@ extension ComposerStatusBarPetState {
                 bodyY: baseY, pitch: (jumpProgress - 0.5) * -0.55, headX: defHeadX,
                 headY: baseY - 4.8, legs: legs, earTilt: -0.18
             )
-        case .dragged, .falling, .backflip, .eating, .celebrate, .frozen:
+        case .dragged, .falling, .backflip, .eating, .celebrate, .frozen, .shooting:
             return resolveInteractivePoseTransform(
                 PoseTransformInput(pose: pose, p: p, metrics: metrics, baseY: baseY, dragSwing: dragSwing)
             )
@@ -139,6 +139,11 @@ extension ComposerStatusBarPetState {
             return PoseTransform(
                 bodyY: y, pitch: -0.18 + sin(p * 0.5) * 0.14, headX: input.metrics.bodyLen * 0.28,
                 headY: y - 6.6, legs: legs, earTilt: -0.14
+            )
+        case .shooting:
+            let legs = LegAngles(frontA: 0.15, frontB: -0.15, backA: 0.22, backB: -0.22)
+            return PoseTransform(
+                bodyY: baseY, pitch: -0.12, headX: defHeadX, headY: baseY - 5.2, legs: legs, earTilt: -0.12
             )
         default:
             let legs = LegAngles(frontA: 0, frontB: 0, backA: 0, backB: 0)

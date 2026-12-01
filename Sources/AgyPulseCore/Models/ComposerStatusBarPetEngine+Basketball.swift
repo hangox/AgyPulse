@@ -164,7 +164,7 @@ extension ComposerStatusBarPetState {
         stepLocomotionExtras(dt: m.dt, isRun: m.isRun, distToWall: distToWall, isCritical: m.input.isCriticalContext)
     }
 
-    /// 摸头互动处理（篮球鸡专用）：单击触发 1.5s 翅尖转球，3 连击触发「运球→抖肩→空中抛球」连招
+    /// 摸头互动处理（篮球鸡专用）：单击触发 1.5s 翅尖转球，3 连击触发「运球晃人 → 干拔跳投进筐」连招
     mutating func handleBasketballTapIfSupported(
         context: ComposerStatusBarPetTapContext
     ) -> ComposerStatusBarPetInteractionEvent? {
@@ -179,16 +179,15 @@ extension ComposerStatusBarPetState {
             tapComboCount = 0
             tapComboResetTimer = 0
             fingerSpinTimer = 0
-            triggerBackflip()
-            floaters.append(
-                ComposerStatusBarPetFloater(kind: .note, x: x - 6, y: 26, vx: -4, vy: 18, life: 1.0, maxLife: 1.0)
-            )
-            floaters.append(
-                ComposerStatusBarPetFloater(kind: .sparkle, x: x + 6, y: 28, vx: 4, vy: 18, life: 1.0, maxLife: 1.0)
-            )
             let line = context.customPet?.pickSpeech(for: .comboCheer)
-                ?? L10n.tr("运球抖肩抛球一条龙！♪", en: "Dribble, shoulder shake & sky toss! ♪")
-            showSpeechBubble(line)
+                ?? L10n.tr("运球晃人→干拔跳投进筐！♪", en: "Crossover pull-up swish! ♪")
+            startBasketballShot(ShotStartConfig(
+                isLongRange: false,
+                spawnConfetti: false,
+                swishBubble: line,
+                barWidth: lastBarWidthForShot,
+                splitGap: lastSplitGapForShot
+            ))
             return .comboCheer
         }
 
@@ -202,6 +201,7 @@ extension ComposerStatusBarPetState {
         customPet: CustomPetDefinition? = nil,
         context: ComposerStatusBarPetTapContext? = nil
     ) -> ComposerStatusBarPetInteractionEvent {
+        cancelBasketballShotIfNeeded()
         cancelCelebrationIfNeeded()
         activeCompanion = companion
         activeCustomPet = customPet ?? activeCustomPet

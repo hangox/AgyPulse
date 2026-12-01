@@ -156,7 +156,7 @@ struct CustomPetEditorDraft: Identifiable, Equatable {
 
     private static func applyBasketballChickPreset(_ draft: inout Self, treatLabel: String) {
         draft.species = .custom
-        draft.furHex = "#FFFBEB"; draft.bellyHex = "#CBD5E1"; draft.markingHex = "#1E293B"
+        draft.furHex = "#EAB308"; draft.bellyHex = "#94A3B8"; draft.markingHex = "#1E293B"
         draft.collarHex = "#EA580C"; draft.eyeHex = "#1E293B"
         draft.treatKind = .emoji; draft.treatLabel = treatLabel; draft.treatEmoji = "🌽"
         draft.gaitProfile = .dribbleBounce; draft.supportsTalismanFreeze = false

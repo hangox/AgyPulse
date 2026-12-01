@@ -87,6 +87,7 @@ enum ComposerStatusBarPetRenderer {
             ctx.scaleBy(x: ps, y: ps)
         }
         drawGroundEffects(in: ctx, request: request)
+        drawBasketballHoopWorld(in: ctx, request: request)
         drawActiveTreat(in: ctx, request: request)
 
         ctx.saveGState()
@@ -102,6 +103,7 @@ enum ComposerStatusBarPetRenderer {
         applyBodyRenderStyle(in: ctx, request: request, metrics: metrics, palette: palette)
         ctx.restoreGState()
 
+        drawBasketballShotBallWorld(in: ctx, request: request)
         drawCelebrationParticles(in: ctx, request: request)
         drawFloaters(in: ctx, floaters: state.floaters, roofY: request.roofY, isDark: request.isDark)
         drawSpeechBubble(in: ctx, request: request)

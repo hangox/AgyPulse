@@ -104,24 +104,33 @@ final class ComposerStatusBarBasketballChickTests: XCTestCase {
         spinState.step(makeInput(dt: 0.02, activity: .idle, tps: 0))
         XCTAssertGreaterThan(spinState.basketballY, 15.0)
 
-        // 2. 单击触发指尖转球，3 连击触发运球→抖肩→空中抛球炫技连招
+        // 2. 单击触发指尖转球，3 连击触发「运球晃人→干拔跳投进筐」彩蛋
         var tapState = ComposerStatusBarPetState(initialX: 220)
         let ctx = ComposerStatusBarPetTapContext(companion: .basketballChick, activityState: .streaming, streamTps: 80)
         XCTAssertEqual(tapState.triggerTapInteraction(context: ctx), .petHead)
         XCTAssertGreaterThan(tapState.fingerSpinTimer, 1.0)
         XCTAssertEqual(tapState.triggerTapInteraction(context: ctx), .petHead)
         XCTAssertEqual(tapState.triggerTapInteraction(context: ctx), .comboCheer)
-        XCTAssertEqual(tapState.pose, .backflip)
+        XCTAssertEqual(tapState.pose, .shooting)
+        XCTAssertNotNil(tapState.activeShot)
+        for _ in 0..<50 {
+            tapState.step(makeInput(dt: 0.02, activity: .streaming, tps: 80))
+        }
         XCTAssertTrue(tapState.floaters.contains { $0.kind == .note })
 
-        // 3. 完成庆祝高抛绝杀与零 CJK 英文台词
+        // 3. 完成庆祝升级为完整投篮绝杀与零 CJK 英文台词
         var celebState = ComposerStatusBarPetState(initialX: 220)
         for _ in 0..<150 {
             celebState.step(makeInput(dt: 0.02, activity: .tool, tps: 0))
         }
         L10n.withLanguage(.english) {
             celebState.step(makeInput(dt: 0.02, activity: .idle, tps: 0))
-            XCTAssertEqual(celebState.pose, .celebrate)
+            XCTAssertEqual(celebState.pose, .shooting)
+            XCTAssertNotNil(celebState.activeShot)
+            assertNoCJK(celebState.activeShot?.swishBubbleText ?? "")
+            for _ in 0..<50 {
+                celebState.step(makeInput(dt: 0.02, activity: .idle, tps: 0))
+            }
             assertNoCJK(celebState.speechBubble?.text ?? "")
         }
 

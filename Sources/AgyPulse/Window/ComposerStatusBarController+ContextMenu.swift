@@ -134,6 +134,10 @@ extension ComposerStatusBarController {
                 title: L10n.tr("指尖转球 🏀", en: "Spin Basketball 🏀"),
                 symbol: "basketball.fill", action: #selector(handleMenuSpinBasketball)
             ))
+            menu.addItem(makeMenuItem(
+                title: L10n.tr("投个三分 🏀", en: "Shoot a Three 🏀"),
+                symbol: "flame.fill", action: #selector(handleMenuShootBasketball)
+            ))
         }
     }
 
@@ -252,6 +256,7 @@ extension ComposerStatusBarController {
     @objc func handleMenuNapNow() { petInteractionBridge.dispatch(.napNow) }
     @objc func handleMenuRingBellWake() { petInteractionBridge.dispatch(.ringBellWake) }
     @objc func handleMenuSpinBasketball() { petInteractionBridge.dispatch(.spinBasketball) }
+    @objc func handleMenuShootBasketball() { petInteractionBridge.dispatch(.shootBasketball) }
     @objc func handleMenuHidePet() { onTogglePetEnabled?(false) }
 
     @objc func handleMenuTogglePetEnabled() {

@@ -20,6 +20,7 @@ extension ComposerStatusBarPetState {
     public mutating func triggerTapInteraction(
         context: ComposerStatusBarPetTapContext
     ) -> ComposerStatusBarPetInteractionEvent {
+        cancelBasketballShotIfNeeded()
         cancelCelebrationIfNeeded()
         activeCompanion = context.companion
         activeCustomPet = context.customPet ?? activeCustomPet
@@ -128,6 +129,7 @@ extension ComposerStatusBarPetState {
         splitGap: ComposerStatusBarSplitGap?,
         customPet: CustomPetDefinition? = nil
     ) -> ComposerStatusBarPetInteractionEvent {
+        cancelBasketballShotIfNeeded()
         cancelCelebrationIfNeeded()
         activeCustomPet = customPet ?? activeCustomPet
         let minX = 30.0
@@ -179,6 +181,7 @@ extension ComposerStatusBarPetState {
         barWidth: Double,
         maxLiftHeight: Double = 30.0
     ) {
+        cancelBasketballShotIfNeeded()
         cancelCelebrationIfNeeded()
         let prevX = x
         let minX = 24.0
@@ -227,6 +230,7 @@ extension ComposerStatusBarPetState {
 
     /// 菜单指令：立刻伸懒腰进入团睡打盹
     public mutating func triggerNapNow() {
+        cancelBasketballShotIfNeeded()
         cancelCelebrationIfNeeded()
         pose = .sleep
         y = 0
@@ -334,6 +338,9 @@ extension ComposerStatusBarPetState {
     ) -> Bool {
         if pose == .frozen {
             stepFrozenPose(dt: dt, activity: input.activityState)
+            return true
+        }
+        if pose == .shooting, stepBasketballShot(dt: dt, activity: input.activityState) {
             return true
         }
         if pose == .dragged {
