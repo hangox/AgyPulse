@@ -140,4 +140,50 @@ final class OverlayStateMachineTests: XCTestCase {
         XCTAssertFalse(machine.isPinned)
         XCTAssertEqual(machine.phase, .miniDot)
     }
+
+    func testExpandFromStatusBarWithCollapseOnHoverExit() {
+        var machine = OverlayStateMachine()
+        machine.expandDetails(collapseOnHoverExit: true)
+        XCTAssertEqual(machine.phase, .expandedTransient)
+        XCTAssertTrue(machine.collapseAfterHoverExit)
+        XCTAssertFalse(machine.hasEnteredExpandedSinceReveal)
+
+        // 尚未移入面板前收到移出事件不应误收起
+        machine.onHoverChanged(false)
+        XCTAssertEqual(machine.phase, .expandedTransient)
+
+        // 鼠标移入后再移出应自动收起回水滴态
+        machine.onHoverChanged(true)
+        XCTAssertTrue(machine.hasEnteredExpandedSinceReveal)
+        machine.onHoverChanged(false)
+        XCTAssertEqual(machine.phase, .miniDot)
+        XCTAssertFalse(machine.collapseAfterHoverExit)
+        XCTAssertFalse(machine.hasEnteredExpandedSinceReveal)
+
+        // 若期间开启常驻盯屏，移出鼠标不应收起
+        machine.expandDetails(collapseOnHoverExit: true)
+        machine.setPinned(true)
+        XCTAssertEqual(machine.phase, .expandedPinned)
+        XCTAssertFalse(machine.collapseAfterHoverExit)
+        machine.onHoverChanged(true)
+        machine.onHoverChanged(false)
+        XCTAssertEqual(machine.phase, .expandedPinned)
+
+        // 临时展开后点击外部或按 Esc 仍正常收起
+        machine.setPinned(false)
+        machine.collapse()
+        machine.expandDetails(collapseOnHoverExit: true)
+        machine.onOutsideClick()
+        XCTAssertEqual(machine.phase, .miniDot)
+
+        machine.expandDetails(collapseOnHoverExit: true)
+        machine.onEscapePressed()
+        XCTAssertEqual(machine.phase, .miniDot)
+
+        // 默认 expandDetails() 不随移入移出自动收起
+        machine.expandDetails()
+        machine.onHoverChanged(true)
+        machine.onHoverChanged(false)
+        XCTAssertEqual(machine.phase, .expandedTransient)
+    }
 }

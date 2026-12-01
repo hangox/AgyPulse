@@ -47,8 +47,13 @@ enum AgyPulseLog {
         )
     }
 
-    static func resolveHideReason(isManuallyHidden: Bool, tracked: TrackedWindowState) -> String {
+    static func resolveHideReason(
+        isManuallyHidden: Bool,
+        isDropletEnabled: Bool = true,
+        tracked: TrackedWindowState
+    ) -> String {
         if isManuallyHidden { return "manualHide" }
+        if !isDropletEnabled { return "dropletDisabled" }
         if !tracked.shouldShowOverlay { return "overlayHidden" }
         return "noHostFrame"
     }

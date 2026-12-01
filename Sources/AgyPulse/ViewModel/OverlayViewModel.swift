@@ -70,11 +70,15 @@ public final class OverlayViewModel {
     public internal(set) var dismissedAuditPopupLevelBySession: [String: BackgroundAuditAlertLevel] = [:]
     /// 语言切换时递增的刷新令牌，驱动 SwiftUI 视图树无重启即时重绘
     public internal(set) var languageRevision: Int = 0
+    /// 屋顶萌宠每日温柔陪伴计数（仅正向记录摸头与投喂次数，跨天自动归零）
+    public internal(set) var petDailyStats: ComposerStatusBarPetDailyStats
 
     @ObservationIgnored public let telemetryService: TelemetryService
     @ObservationIgnored public let windowTracker: AntigravityWindowTracker
     @ObservationIgnored public let anchorStore: DockAnchorStore
     @ObservationIgnored public let preferencesStore: DropletPreferencesStore
+    @ObservationIgnored public let petStatsStore = ComposerStatusBarPetStatsStore()
+    @ObservationIgnored let petInteractionBridge = ComposerStatusBarPetInteractionBridge()
     @ObservationIgnored public let recapPreferencesStore: SessionRecapPreferencesStore
     @ObservationIgnored public let recapCacheStore: SessionRecapCacheStore
     @ObservationIgnored public let recapSecretStore: SessionRecapSecretStore
@@ -150,6 +154,7 @@ public final class OverlayViewModel {
         self.anchorPosition = initialAnchor
         self.stateMachine = initialState
         self.dropletPreferences = initialPreferences
+        self.petDailyStats = petStatsStore.load()
         self.recapPreferences = initialRecapPrefs
         self.recapOpenAIAPIKey = recapSecretStore.loadOpenAIAPIKey()
         self.recapCachedCount = recapCacheStore.entryCount()
@@ -185,9 +190,9 @@ public final class OverlayViewModel {
         BackdropLuminanceSampler.hasScreenCapturePermission
     }
 
-    /// 浮窗当前是否处于可见活跃状态（决定是否运行 1.5s 遥测轮询）
+    /// 浮窗当前是否处于可见活跃状态（等同于 shouldRunTelemetry）
     public var shouldShowPanel: Bool {
-        !isManuallyHidden && trackedWindow.shouldShowOverlay
+        shouldRunTelemetry
     }
 
     /// 当前停靠角落决定的展开方向
@@ -248,9 +253,9 @@ public final class OverlayViewModel {
         Task { await refreshTelemetry(force: true) }
     }
 
-    /// 点击预览卡「展开详情」按钮
-    public func expandDetails() {
-        applyStateMutation { $0.expandDetails() }
+    /// 点击预览卡「展开详情」按钮，或从状态条按需临时呼出详情大面板
+    public func expandDetails(collapseOnHoverExit: Bool = false) {
+        applyStateMutation { $0.expandDetails(collapseOnHoverExit: collapseOnHoverExit) }
     }
 
     /// 点击右上角收起按钮 `⌄` 或底部折叠手柄
@@ -271,13 +276,7 @@ public final class OverlayViewModel {
         notifyMenuBarIconIfNeeded()
         panelController?.setManuallyHidden(hidden, tracked: trackedWindow)
         syncComposerStatusBarState()
-        if shouldShowPanel {
-            startStateFileWatcher()
-            startPollingLoop()
-        } else {
-            stopPollingLoop()
-            stopStateFileWatcher()
-        }
+        syncTelemetryRunningState()
     }
 
     /// 同步菜单栏控制中心弹窗可见状态，防止开关交互与外部点击收起产生时序冲突
@@ -369,6 +368,7 @@ extension OverlayViewModel {
             scheduleTaskHintLayoutRefresh(immediate: false)
         }
         guard stateMachine != nextState else { return }
+        let expansionChanged = stateMachine.isExpanded != nextState.isExpanded
         if nextState.isDragging {
             stateMachine = nextState
         } else {
@@ -376,6 +376,10 @@ extension OverlayViewModel {
             withAnimation(anim) {
                 stateMachine = nextState
             }
+        }
+        if expansionChanged {
+            syncTelemetryRunningState(forceRefreshIfStarted: nextState.isExpanded)
+            notifyMenuBarIconIfNeeded()
         }
         syncTaskHintDisplay()
     }

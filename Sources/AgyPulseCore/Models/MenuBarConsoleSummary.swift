@@ -29,17 +29,20 @@ public struct MenuBarConsoleSummary: Equatable, Sendable {
         self.canCopySummary = canCopySummary
     }
 
-    /// 根据当前遥测快照、手动隐藏开关与宿主窗口追踪状态生成控台展示摘要
+    /// 根据当前遥测快照、手动隐藏开关、组件显隐开关与宿主窗口追踪状态生成控台展示摘要
     public static func evaluate(
         snapshot: TelemetrySnapshot,
         isManuallyHidden: Bool,
-        hasHostWindow: Bool
+        hasHostWindow: Bool,
+        isDropletEnabled: Bool = true,
+        isStatusBarEnabled: Bool = true
     ) -> MenuBarConsoleSummary {
         let modelName = resolvedModelName(from: snapshot)
         let (tone, subtitle) = resolvedHeaderStatus(
             snapshot: snapshot,
             isManuallyHidden: isManuallyHidden,
             hasHostWindow: hasHostWindow,
+            anyWidgetEnabled: isDropletEnabled || isStatusBarEnabled,
             modelName: modelName
         )
 
@@ -95,10 +98,14 @@ public struct MenuBarConsoleSummary: Equatable, Sendable {
         snapshot: TelemetrySnapshot,
         isManuallyHidden: Bool,
         hasHostWindow: Bool,
+        anyWidgetEnabled: Bool,
         modelName: String
     ) -> (MenuBarStatusTone, String) {
         if isManuallyHidden {
             return (.inactive, L10n.tr("伴随浮窗已隐藏", en: "Floating widget hidden"))
+        }
+        if !anyWidgetEnabled {
+            return (.inactive, L10n.tr("水滴与状态条均已关闭", en: "Droplet & status bar off"))
         }
         guard hasHostWindow else {
             return (.inactive, L10n.tr("等待 Antigravity 活跃窗口", en: "Waiting for Antigravity window"))

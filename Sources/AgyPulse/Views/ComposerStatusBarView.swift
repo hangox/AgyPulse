@@ -8,19 +8,29 @@ struct ComposerStatusBarView: View {
     var body: some View {
         let displayModel = viewModel.composerStatusBarState.displayModel
         let isDark = viewModel.resolvedComposerStatusBarDarkBackdrop
+        let petCompanion = viewModel.dropletPreferences.statusBarPetCompanion
+        let bleed = ComposerStatusBarLayoutCalculator.panelShadowBleed
+        let extraTop = petCompanion.isEnabled ? ComposerStatusBarLayoutCalculator.petRoofExtraBleed : 0
 
         ComposerStatusBarContentView(
             displayModel: displayModel,
             isDarkBackdrop: isDark,
             motionStyle: viewModel.dropletPreferences.statusBarMotionStyle,
+            petCompanion: petCompanion,
+            petRenderStyle: viewModel.dropletPreferences.statusBarPetRenderStyle,
+            streamTps: viewModel.snapshot.stats.summary.latestStreamTps,
             showsExternalShadow: viewModel.showsComposerStatusBarExternalShadow,
             splitGap: viewModel.composerStatusBarSplitGap,
             totalBarWidth: viewModel.composerStatusBarAvailableWidth,
+            petInteractionBridge: viewModel.petInteractionBridge,
             onTogglePanel: {
                 viewModel.toggleDetailsFromStatusBar()
             }
         )
-        .padding(ComposerStatusBarLayoutCalculator.panelShadowBleed)
+        .padding(.top, bleed + extraTop)
+        .padding(.leading, bleed)
+        .padding(.trailing, bleed)
+        .padding(.bottom, bleed)
         .environment(\.colorScheme, isDark ? .dark : .light)
         .environment(\.liquidGlassIntensity, viewModel.dropletPreferences.glassIntensity)
     }
@@ -31,9 +41,14 @@ struct ComposerStatusBarContentView: View {
     let displayModel: ComposerStatusBarDisplayModel
     let isDarkBackdrop: Bool
     var motionStyle: ComposerStatusBarMotionStyle = .plainLine
+    var petCompanion: ComposerStatusBarPetCompanion = .off
+    var petRenderStyle: ComposerStatusBarPetRenderStyle = .emoji3d
+    var streamTps: Double = 60.0
     var showsExternalShadow: Bool = true
     var splitGap: ComposerStatusBarSplitGap?
     var totalBarWidth: CGFloat?
+    var petInteractionBridge: ComposerStatusBarPetInteractionBridge?
+    var onPetInteractionEvent: ((ComposerStatusBarPetInteractionEvent) -> Void)?
     var onTogglePanel: (() -> Void)?
 
     @Environment(\.liquidGlassIntensity) private var intensity
@@ -42,6 +57,8 @@ struct ComposerStatusBarContentView: View {
     @State private var measuredWidth: CGFloat = 0
     @State private var retainedSplitGap: ComposerStatusBarSplitGap?
     @State private var clearRetainedGapTask: Task<Void, Never>?
+    @State private var petBeamSync = ComposerStatusBarPetBeamSync()
+    @State private var petReactionToken = 0
 
     var body: some View {
         let resolvedWidth = resolveTotalBarWidth()
@@ -61,7 +78,10 @@ struct ComposerStatusBarContentView: View {
                 ? .spring(duration: AgyMotion.statusBarSplitSpringDuration, bounce: AgyMotion.statusBarSplitSpringBounce)
                 : .spring(duration: AgyMotion.statusBarMergeSpringDuration, bounce: AgyMotion.statusBarMergeSpringBounce))
 
-        LiquidBridgeAnimatedBarView(
+        let roofHeight: CGFloat = 46
+        let isCriticalContext = displayModel.segments.contains { $0.id == "context" && $0.tone == .critical }
+
+        return LiquidBridgeAnimatedBarView(
             progress: targetProgress,
             displayModel: displayModel,
             splitPlan: activePlan,
@@ -69,6 +89,7 @@ struct ComposerStatusBarContentView: View {
             isDarkBackdrop: isDarkBackdrop,
             intensity: intensity,
             motionStyle: motionStyle,
+            petBeamSync: petBeamSync,
             showsExternalShadow: showsExternalShadow,
             isHovered: isHovered,
             onHoverChange: { hovering in
@@ -76,10 +97,35 @@ struct ComposerStatusBarContentView: View {
                     isHovered = hovering
                 }
             },
-            onTogglePanel: onTogglePanel
+            onTogglePanel: {
+                if petCompanion.isEnabled {
+                    petReactionToken &+= 1
+                }
+                onTogglePanel?()
+            }
         )
         .frame(maxWidth: .infinity)
         .frame(height: displayModel.computedBarHeight)
+        .overlay(alignment: .topLeading) {
+            if petCompanion.isEnabled {
+                ComposerStatusBarPetOverlayView(
+                    petCompanion: petCompanion,
+                    petRenderStyle: petRenderStyle,
+                    activityState: displayModel.activityState,
+                    streamTps: streamTps,
+                    isDarkBackdrop: isDarkBackdrop,
+                    isCriticalContext: isCriticalContext,
+                    splitGap: splitGap,
+                    roofHeight: roofHeight,
+                    reactionToken: petReactionToken,
+                    petBeamSync: petBeamSync,
+                    interactionBridge: petInteractionBridge,
+                    onInteractionEvent: onPetInteractionEvent
+                )
+                .frame(height: roofHeight + displayModel.computedBarHeight)
+                .offset(y: -roofHeight)
+            }
+        }
         .background {
             GeometryReader { geo in
                 Color.clear
@@ -147,7 +193,7 @@ struct ComposerStatusBarContentView: View {
 }
 
 /// 驱动水熔断 Animatable 进度（0.0 完整单条 ⇄ 1.0 紧致双翼）的单玻璃宿主视图
-private struct LiquidBridgeAnimatedBarView: View, @MainActor Animatable {
+struct LiquidBridgeAnimatedBarView: View, @MainActor Animatable {
     var progress: CGFloat
     let displayModel: ComposerStatusBarDisplayModel
     let splitPlan: ComposerStatusBarSplitPlan?
@@ -155,6 +201,7 @@ private struct LiquidBridgeAnimatedBarView: View, @MainActor Animatable {
     let isDarkBackdrop: Bool
     let intensity: LiquidGlassIntensity
     let motionStyle: ComposerStatusBarMotionStyle
+    let petBeamSync: ComposerStatusBarPetBeamSync
     let showsExternalShadow: Bool
     let isHovered: Bool
     let onHoverChange: (Bool) -> Void
@@ -187,7 +234,8 @@ private struct LiquidBridgeAnimatedBarView: View, @MainActor Animatable {
                 activityState: displayModel.activityState,
                 motionStyle: motionStyle,
                 isDarkBackdrop: isDarkBackdrop,
-                cornerRadius: style.cornerRadius
+                cornerRadius: style.cornerRadius,
+                petBeamSync: petBeamSync
             )
 
             pinchHighlightLayer(in: shape)
@@ -211,172 +259,5 @@ private struct LiquidBridgeAnimatedBarView: View, @MainActor Animatable {
         .contentShape(shape)
         .onTapGesture { onTogglePanel?() }
         .onHover(perform: onHoverChange)
-    }
-}
-
-private extension LiquidBridgeAnimatedBarView {
-    @ViewBuilder
-    func pinchHighlightLayer(in shape: LiquidBridgeSplitBarShape) -> some View {
-        GeometryReader { geo in
-            let rect = CGRect(origin: .zero, size: geo.size)
-            if let line = LiquidBridgeSplitBarShape.pinchHighlight(
-                in: rect,
-                progress: shape.progress,
-                gapCenterX: shape.gapCenterX,
-                gapHalfWidth: shape.gapHalfWidth,
-                fillet: shape.fillet,
-                tPinch: shape.tPinch
-            ) {
-                let highlightColor = isDarkBackdrop
-                    ? SemanticTokens.darkCoolEdgeBase.color.opacity(0.85 * line.opacity)
-                    : Color.white.opacity(0.95 * line.opacity)
-                Path { p in
-                    p.move(to: CGPoint(x: line.x1, y: line.y))
-                    p.addLine(to: CGPoint(x: line.x2, y: line.y))
-                }
-                .stroke(highlightColor, style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    @ViewBuilder
-    func textOverlayLayer(effectiveProgress: CGFloat) -> some View {
-        if let plan = splitPlan {
-            migratingContentView(plan: plan, effectiveProgress: effectiveProgress)
-                .allowsHitTesting(false)
-        } else {
-            singleContentView
-                .allowsHitTesting(false)
-        }
-    }
-
-    var singleContentView: some View {
-        let style = displayModel.style
-        return VStack(alignment: .leading, spacing: style.rowSpacing) {
-            ForEach(Array(displayModel.rows.enumerated()), id: \.element.id) { rowIndex, row in
-                contentBridge.rowView(
-                    row,
-                    showDot: rowIndex == 0 && style.showActivityDot,
-                    style: style
-                )
-            }
-        }
-        .padding(.horizontal, style.horizontalPadding)
-        .padding(.vertical, displayModel.rows.count > 1 ? style.verticalPadding : 0)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    func migratingContentView(plan: ComposerStatusBarSplitPlan, effectiveProgress: CGFloat) -> some View {
-        let style = displayModel.style
-        let migrations = ComposerStatusBarSplitPlanner.planRowMigrations(
-            displayModel: displayModel,
-            splitPlan: plan
-        )
-
-        return VStack(alignment: .leading, spacing: style.rowSpacing) {
-            ForEach(Array(migrations.enumerated()), id: \.element.id) { rowIndex, migration in
-                migratingRowView(
-                    migration: migration,
-                    showDot: rowIndex == 0 && style.showActivityDot,
-                    plan: plan,
-                    effectiveProgress: effectiveProgress
-                )
-            }
-        }
-        .padding(.vertical, displayModel.rows.count > 1 ? style.verticalPadding : 0)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    func migratingRowView(
-        migration: ComposerStatusBarRowMigrationPlan,
-        showDot: Bool,
-        plan: ComposerStatusBarSplitPlan,
-        effectiveProgress: CGFloat
-    ) -> some View {
-        let style = displayModel.style
-        let layoutSpec = ComposerStatusBarMigrationLayoutSpec(
-            style: style,
-            showDot: showDot,
-            barWidth: resolvedWidth,
-            gapMaxX: plan.gap.gapMaxXInBar
-        )
-        let opacities = ComposerStatusBarSplitPlanner.resolveMigrationOpacities(
-            orderedItems: migration.orderedItems,
-            style: style,
-            spec: layoutSpec,
-            progress: effectiveProgress
-        )
-
-        return LiquidBridgeRowLayout(
-            orderedItems: migration.orderedItems,
-            progress: effectiveProgress,
-            gapMaxX: plan.gap.gapMaxXInBar,
-            horizontalPadding: style.horizontalPadding,
-            itemSpacing: style.itemSpacing,
-            showDividers: style.showDividers
-        ) {
-            if showDot {
-                contentBridge.activityPulseDot
-            } else {
-                Color.clear.frame(width: 0, height: style.rowHeight)
-            }
-
-            ForEach(Array(migration.orderedItems.enumerated()), id: \.element.id) { idx, item in
-                contentBridge.segmentView(item.segment, style: style)
-                    .opacity(opacities.itemOpacities[idx])
-            }
-
-            if migration.orderedItems.count > 1 {
-                ForEach(1..<migration.orderedItems.count, id: \.self) { idx in
-                    if style.showDividers {
-                        contentBridge.segmentDivider
-                            .opacity(opacities.dividerOpacities[idx - 1])
-                    } else {
-                        Color.clear.frame(width: 0, height: 11)
-                    }
-                }
-            }
-        }
-        .frame(height: style.rowHeight)
-    }
-
-    var contentBridge: ComposerStatusBarContentView {
-        ComposerStatusBarContentView(
-            displayModel: displayModel,
-            isDarkBackdrop: isDarkBackdrop,
-            motionStyle: motionStyle,
-            showsExternalShadow: showsExternalShadow,
-            splitGap: nil,
-            totalBarWidth: resolvedWidth,
-            onTogglePanel: onTogglePanel
-        )
-    }
-
-    func resolvedFillColor(style: ComposerStatusBarStyleSpec) -> Color {
-        _ = style
-        return CompactGlassCardStyle.fillColor(intensity: intensity, isDarkBackdrop: isDarkBackdrop)
-    }
-
-    func resolvedTintOverlay(style: ComposerStatusBarStyleSpec) -> Color? {
-        guard let tint = style.backgroundTintHex.flatMap({
-            Color(agypulseHex: $0.resolvedHex(isDark: isDarkBackdrop))
-        }) else {
-            return nil
-        }
-        return tint.opacity(isDarkBackdrop ? 0.16 : 0.12)
-    }
-
-    func resolvedBorderGradient(style: ComposerStatusBarStyleSpec) -> LinearGradient {
-        if let tint = style.borderTintHex.flatMap({
-            Color(agypulseHex: $0.resolvedHex(isDark: isDarkBackdrop))
-        }) {
-            let color = tint.opacity(isHovered ? 0.65 : 0.42)
-            return LinearGradient(colors: [color, color], startPoint: .top, endPoint: .bottom)
-        }
-        return CompactGlassCardStyle.statusBarBorderGradient(
-            isDarkBackdrop: isDarkBackdrop,
-            isHovered: isHovered
-        )
     }
 }

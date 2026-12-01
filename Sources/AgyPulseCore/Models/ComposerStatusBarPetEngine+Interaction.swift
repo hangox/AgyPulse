@@ -1,0 +1,302 @@
+import CoreGraphics
+import Foundation
+
+/// 屋顶 3D 萌宠鼠标交互状态机扩展（摸头/叫醒/3连击/悬停撸毛/喂零食/拎后颈拖拽/状态短气泡/命中热区）
+extension ComposerStatusBarPetState {
+    /// 计算宠物在 flipped 屋顶视图中的交互热区矩形（宽 40pt × 高 30pt）
+    public func petHitRectInBar(roofHeight: Double) -> CGRect {
+        let hitWidth = 40.0
+        let hitHeight = 30.0
+        return CGRect(
+            x: x - hitWidth * 0.5,
+            y: roofHeight - y - hitHeight + 2.0,
+            width: hitWidth,
+            height: hitHeight
+        )
+    }
+
+    /// 触发一次单击摸头 / 唤醒 / 3 连击蹦高翻转
+    @discardableResult
+    public mutating func triggerTapInteraction(
+        context: ComposerStatusBarPetTapContext
+    ) -> ComposerStatusBarPetInteractionEvent {
+        idleTimer = 0
+        stretchTimer = 0
+
+        if pose == .sleep {
+            pose = .falling
+            y = max(y, 5.0)
+            vy = -65.0
+            squashX = 0.88
+            squashY = 1.16
+            happyTimer = 1.25
+            tapComboCount = 1
+            tapComboResetTimer = 0.75
+            floaters.append(
+                ComposerStatusBarPetFloater(kind: .bang, x: x, y: 26, vx: 0, vy: 15, life: 0.75, maxLife: 0.75)
+            )
+            showSpeechBubble(L10n.tr("再眯 5 分钟嘛…", en: "Five more mins..."))
+            return .petHead
+        }
+
+        if tapComboResetTimer > 0 {
+            tapComboCount += 1
+        } else {
+            tapComboCount = 1
+        }
+        tapComboResetTimer = 0.75
+
+        if tapComboCount >= 3 {
+            tapComboCount = 0
+            tapComboResetTimer = 0
+            triggerBackflip()
+            showSpeechBubble(
+                context.companion.isDog
+                    ? L10n.tr("汪！超开心飞起来啦！", en: "Woof! So happy!")
+                    : L10n.tr("呼噜～开心转圈圈！", en: "Purr~ happy flip!")
+            )
+            return .comboCheer
+        }
+
+        triggerHappyReaction()
+        showSpeechBubble(resolveContextualBubbleText(context: context))
+        return .petHead
+    }
+
+    /// 悬停张望与左右来回撸毛检测（每次完成有效抚摸冷却后返回 true 记入今日计数）
+    @discardableResult
+    public mutating func updateHoverStroke(
+        localX: Double,
+        isInsidePet: Bool,
+        dx: Double,
+        dt: Double
+    ) -> Bool {
+        if pose != .sleep && pose != .dragged {
+            let deltaX = localX - x
+            if abs(deltaX) > 3.5 {
+                direction = deltaX >= 0 ? 1 : -1
+                hoverLookTimer = 0.45
+            } else if isInsidePet {
+                hoverLookTimer = 0.35
+            }
+        }
+
+        guard isInsidePet, pose != .dragged else {
+            strokeDistance = max(0, strokeDistance - dt * 18.0)
+            return false
+        }
+
+        strokeDistance += abs(dx)
+        guard strokeDistance >= 26.0, strokeReactionCooldown <= 0 else {
+            return false
+        }
+        strokeDistance = 0
+        strokeReactionCooldown = 0.72
+        idleTimer = 0
+        stretchTimer = 0
+        happyTimer = max(happyTimer, 1.35)
+        squashX = 1.09
+        squashY = 0.91
+        floaters.append(
+            ComposerStatusBarPetFloater(
+                kind: .heart, x: x + direction * 5, y: y + 23,
+                vx: direction * 2.5, vy: 16, life: 0.95, maxLife: 0.95
+            )
+        )
+        return true
+    }
+
+    /// 投放专属小零食（猫小鱼干 / 狗小骨头），自动避开裂口并引导宠物小跑过去啃食
+    @discardableResult
+    public mutating func triggerFeedTreat(
+        companion: ComposerStatusBarPetCompanion,
+        barWidth: Double,
+        splitGap: ComposerStatusBarSplitGap?
+    ) -> ComposerStatusBarPetInteractionEvent {
+        let minX = 30.0
+        let maxX = max(minX + 20.0, barWidth - 30.0)
+        var targetX = min(maxX, max(minX, x + direction * 28.0))
+        if abs(targetX - x) < 12.0 {
+            targetX = x + 28.0 <= maxX ? x + 28.0 : max(minX, x - 28.0)
+        }
+        if let gap = splitGap {
+            let left = Double(gap.gapMinXInBar)
+            let right = Double(gap.gapMaxXInBar)
+            if targetX >= left - 8.0 && targetX <= right + 8.0 {
+                let candidateLeft = max(minX, left - 18.0)
+                let candidateRight = min(maxX, right + 18.0)
+                targetX = abs(x - candidateLeft) <= abs(x - candidateRight) ? candidateLeft : candidateRight
+            }
+        }
+
+        let kind: ComposerStatusBarPetTreatKind = companion.isDog ? .bone : .fish
+        activeTreat = ComposerStatusBarPetTreat(kind: kind, x: targetX, y: 24.0, vy: 0, landed: false, eatProgress: 0)
+        eatTimer = 0
+        idleTimer = 0
+        stretchTimer = 0
+        isJumpingGap = false
+        direction = targetX >= x ? 1 : -1
+        let msg = kind == .fish
+            ? L10n.tr("小鱼干来啦！", en: "Yummy fish!")
+            : L10n.tr("香香大骨头！", en: "Tasty bone!")
+        showSpeechBubble(msg, duration: 1.5)
+        return .feedTreat
+    }
+
+    /// 开始或更新拎后颈拖拽位置
+    public mutating func beginOrUpdateDrag(
+        x nextX: Double,
+        yOffset nextY: Double,
+        barWidth: Double,
+        maxLiftHeight: Double = 30.0
+    ) {
+        let prevX = x
+        let minX = 24.0
+        let maxX = max(minX + 20.0, barWidth - 24.0)
+        x = min(maxX, max(minX, nextX))
+        y = min(maxLiftHeight, max(2.0, nextY))
+        vy = 0
+        flipAngle = 0
+        pose = .dragged
+        isJumpingGap = false
+        activeTreat = nil
+        eatTimer = 0
+        idleTimer = 0
+        stretchTimer = 0
+        let delta = x - prevX
+        dragSwing = max(-1.2, min(1.2, dragSwing * 0.72 + delta * 0.08))
+        squashX = 0.94
+        squashY = 1.08
+        if hoverLookTimer <= 0 && abs(delta) > 0.4 {
+            direction = delta > 0 ? 1 : -1
+        }
+    }
+
+    /// 松开鼠标结束拖拽，进入自由落体（若在裂口正上方则自动滑向最近一侧玻璃翼）
+    public mutating func endDrag(barWidth: Double, splitGap: ComposerStatusBarSplitGap?) {
+        guard pose == .dragged else { return }
+        let minX = 24.0
+        let maxX = max(minX + 20.0, barWidth - 24.0)
+        let clampedX = min(maxX, max(minX, x))
+        safeFallTargetX = nil
+        if let gap = splitGap {
+            let left = Double(gap.gapMinXInBar)
+            let right = Double(gap.gapMaxXInBar)
+            if clampedX >= left - 6.0 && clampedX <= right + 6.0 {
+                let leftSafe = max(minX, left - 16.0)
+                let rightSafe = min(maxX, right + 16.0)
+                let chooseLeft = abs(clampedX - leftSafe) <= abs(clampedX - rightSafe)
+                safeFallTargetX = chooseLeft ? leftSafe : rightSafe
+                direction = chooseLeft ? -1 : 1
+            }
+        }
+        pose = .falling
+        vy = 0
+        dragSwing = 0
+    }
+
+    /// 菜单指令：立刻伸懒腰进入团睡打盹
+    public mutating func triggerNapNow() {
+        pose = .sleep
+        y = 0
+        vy = 0
+        flipAngle = 0
+        dragSwing = 0
+        activeTreat = nil
+        eatTimer = 0
+        isJumpingGap = false
+        idleTimer = Self.idleToSleepThresholdSec + Self.stretchDurationSec + 1.0
+        showSpeechBubble(L10n.tr("晚安，眯一会儿～", en: "Nap time~"), duration: 1.5)
+    }
+
+    /// 触发原地蹦高翻跟头 + 多颗爱心
+    public mutating func triggerBackflip() {
+        pose = .backflip
+        y = max(y, 1.0)
+        vy = 140.0
+        flipAngle = 0
+        happyTimer = 1.65
+        isJumpingGap = false
+        for offset in [-8.0, 0.0, 8.0] {
+            floaters.append(
+                ComposerStatusBarPetFloater(
+                    kind: .heart, x: x + offset, y: y + 24,
+                    vx: offset * 0.8, vy: 19.0 + abs(offset) * 0.4, life: 1.15, maxLife: 1.15
+                )
+            )
+        }
+    }
+
+    mutating func showSpeechBubble(_ text: String, duration: Double = 1.95) {
+        speechBubble = ComposerStatusBarPetSpeechBubble(text: text, life: duration, maxLife: duration)
+    }
+
+    private func resolveContextualBubbleText(context: ComposerStatusBarPetTapContext) -> String {
+        if context.isCriticalContext {
+            return L10n.tr("上下文快满啦，记得开新会话喔", en: "Context almost full, consider a new chat")
+        }
+        switch context.activityState {
+        case .streaming:
+            if context.streamTps >= 80 {
+                return L10n.tr("好快好快，跑不过来啦！", en: "Whoa, sprinting fast!")
+            }
+            return L10n.tr("输出好顺滑，冲呀！", en: "Smooth streaming!")
+        case .thinking:
+            return L10n.tr("在认真想方案呢…", en: "Thinking carefully...")
+        case .tool:
+            return L10n.tr("帮手正在干活啦！", en: "Running tools!")
+        case .compacting:
+            return L10n.tr("踩实踩实～省内存！", en: "Compacting context~")
+        case .idle:
+            return context.companion.isDog
+                ? L10n.tr("摇尾巴陪你写代码！", en: "Wagging beside your code!")
+                : L10n.tr("蹭蹭～陪你写代码呀", en: "Purr~ coding with you")
+        }
+    }
+
+    mutating func stepInteractionTimers(dt: Double) {
+        if tapComboResetTimer > 0 {
+            tapComboResetTimer = max(0, tapComboResetTimer - dt)
+            if tapComboResetTimer <= 0 { tapComboCount = 0 }
+        }
+        if hoverLookTimer > 0 { hoverLookTimer = max(0, hoverLookTimer - dt) }
+        if strokeReactionCooldown > 0 { strokeReactionCooldown = max(0, strokeReactionCooldown - dt) }
+        if pose != .dragged { dragSwing *= max(0, 1.0 - dt * 10.0) }
+        if var bubble = speechBubble {
+            bubble.life -= dt
+            speechBubble = bubble.life > 0 ? bubble : nil
+        }
+    }
+
+    /// 处理交互专属强接管态（返回 true 表示已消费本帧物理更新）
+    mutating func stepPriorityInteraction(
+        dt: Double,
+        minX: Double,
+        maxX: Double,
+        input: ComposerStatusBarPetStepInput
+    ) -> Bool {
+        if pose == .dragged {
+            speedCurrent = 0
+            gaitPhase += dt * 7.2
+            return true
+        }
+        if pose == .falling {
+            stepFalling(dt: dt, activity: input.activityState)
+            return true
+        }
+        if pose == .backflip {
+            stepBackflip(dt: dt, activity: input.activityState)
+            return true
+        }
+        if activeTreat != nil || pose == .eating {
+            stepTreatAndEating(dt: dt, minX: minX, maxX: maxX, activity: input.activityState)
+            return true
+        }
+        if hoverLookTimer > 0 && input.activityState == .idle && pose == .sit {
+            speedCurrent = 0
+            gaitPhase += dt * 3.8
+            return true
+        }
+        return false
+    }
+}

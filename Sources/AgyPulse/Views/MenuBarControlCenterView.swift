@@ -16,7 +16,9 @@ struct MenuBarControlCenterView: View {
         let consoleSummary = MenuBarConsoleSummary.evaluate(
             snapshot: viewModel.snapshot,
             isManuallyHidden: viewModel.isManuallyHidden,
-            hasHostWindow: viewModel.trackedWindow.hostFrameCocoa != nil
+            hasHostWindow: viewModel.trackedWindow.hostFrameCocoa != nil,
+            isDropletEnabled: viewModel.dropletPreferences.showDroplet,
+            isStatusBarEnabled: viewModel.dropletPreferences.showComposerStatusBar
         )
 
         VStack(alignment: .leading, spacing: 8) {
@@ -144,6 +146,19 @@ private extension MenuBarControlCenterView {
                 viewModel.togglePinned()
             }
 
+            let showDroplet = viewModel.dropletPreferences.showDroplet
+            ControlCenterToggleRow(
+                title: L10n.tr("水滴悬浮球", en: "Floating Droplet"),
+                stateText: showDroplet ? L10n.tr("已开启", en: "On") : L10n.tr("关闭", en: "Off"),
+                symbolName: showDroplet ? "drop.circle.fill" : "drop.circle",
+                isActive: showDroplet
+            ) {
+                if !showDroplet {
+                    viewModel.setManuallyHidden(false)
+                }
+                viewModel.toggleShowDroplet()
+            }
+
             let showStatusBar = viewModel.dropletPreferences.showComposerStatusBar
             let statusBarStateText = (showStatusBar && !permissionManager.isAccessibilityTrusted)
                 ? L10n.tr("需授权", en: "Grant")
@@ -154,6 +169,9 @@ private extension MenuBarControlCenterView {
                 symbolName: "rectangle.bottomthird.inset.filled",
                 isActive: showStatusBar
             ) {
+                if !showStatusBar {
+                    viewModel.setManuallyHidden(false)
+                }
                 viewModel.toggleShowComposerStatusBar()
             }
         }

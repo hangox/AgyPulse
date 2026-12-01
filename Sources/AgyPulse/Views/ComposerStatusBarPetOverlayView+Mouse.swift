@@ -1,0 +1,219 @@
+import AgyPulseCore
+import AppKit
+import Foundation
+
+/// 屋顶萌宠命中测试、悬停撸毛、单双击摸头喂食、拎后颈拖拽与快捷键指令扩展
+extension PetRoofCALayerView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let config, config.petCompanion.isEnabled else { return nil }
+        let local = superview != nil ? convert(point, from: superview) : point
+        if isDraggingPet {
+            return self
+        }
+        let hitRect = petState.petHitRectInBar(roofHeight: Double(config.roofHeight))
+        return hitRect.contains(local) ? self : nil
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let old = trackingArea {
+            removeTrackingArea(old)
+        }
+        let options: NSTrackingArea.Options = [
+            .mouseEnteredAndExited,
+            .mouseMoved,
+            .cursorUpdate,
+            .activeAlways,
+            .inVisibleRect,
+        ]
+        let area = NSTrackingArea(rect: .zero, options: options, owner: self, userInfo: nil)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        updateCursorForCurrentState()
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard let config, config.petCompanion.isEnabled else { return }
+        let local = convert(event.locationInWindow, from: nil)
+        let hitRect = petState.petHitRectInBar(roofHeight: Double(config.roofHeight))
+        let inside = hitRect.contains(local)
+        isPointerInsidePet = inside
+        updateCursorForCurrentState()
+
+        let now = ProcessInfo.processInfo.systemUptime
+        let dt = min(0.1, max(0.005, now - lastHoverCheckUptime))
+        lastHoverCheckUptime = now
+
+        let nearPet = abs(Double(local.x) - petState.x) <= 56.0 && Double(local.y) <= Double(config.roofHeight) + 6.0
+        if nearPet || inside {
+            let didStroke = petState.updateHoverStroke(
+                localX: Double(local.x),
+                isInsidePet: inside,
+                dx: Double(event.deltaX),
+                dt: dt
+            )
+            if didStroke {
+                emitInteraction(.strokePet)
+            }
+            updateTimerAndRenderIfNeeded()
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isPointerInsidePet = false
+        if !isDraggingPet {
+            NSCursor.arrow.set()
+        }
+        super.mouseExited(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let config, config.petCompanion.isEnabled else {
+            super.mouseDown(with: event)
+            return
+        }
+        let local = convert(event.locationInWindow, from: nil)
+        if event.clickCount >= 2 {
+            pendingSingleClickWorkItem?.cancel()
+            pendingSingleClickWorkItem = nil
+            mouseDownLocalPoint = nil
+            performFeedTreat()
+            return
+        }
+        mouseDownLocalPoint = local
+        dragStartStateX = petState.x
+        dragStartStateY = petState.y
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let config, config.petCompanion.isEnabled, let startPt = mouseDownLocalPoint else { return }
+        let local = convert(event.locationInWindow, from: nil)
+        let movedDist = hypot(local.x - startPt.x, local.y - startPt.y)
+        if !isDraggingPet && movedDist >= 4.0 {
+            isDraggingPet = true
+            pendingSingleClickWorkItem?.cancel()
+            pendingSingleClickWorkItem = nil
+        }
+        guard isDraggingPet else { return }
+
+        updateCursorForCurrentState()
+        let dx = Double(local.x - startPt.x)
+        let dy = Double(startPt.y - local.y)
+        petState.beginOrUpdateDrag(
+            x: dragStartStateX + dx,
+            yOffset: dragStartStateY + dy,
+            barWidth: Double(bounds.width),
+            maxLiftHeight: 22.0
+        )
+        _ = config
+        updateTimerAndRenderIfNeeded()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let config, config.petCompanion.isEnabled else {
+            mouseDownLocalPoint = nil
+            return
+        }
+        let wasDragging = isDraggingPet
+        let local = convert(event.locationInWindow, from: nil)
+        mouseDownLocalPoint = nil
+
+        if wasDragging {
+            isDraggingPet = false
+            petState.endDrag(barWidth: Double(bounds.width), splitGap: config.splitGap)
+            isPointerInsidePet = petState.petHitRectInBar(roofHeight: Double(config.roofHeight)).contains(local)
+            updateCursorForCurrentState()
+            emitInteraction(.dropLanding)
+            updateTimerAndRenderIfNeeded()
+            return
+        }
+
+        if event.clickCount == 1 {
+            scheduleSingleTap()
+        }
+    }
+
+    func executeCommand(_ command: ComposerStatusBarPetCommand) {
+        switch command {
+        case .petHead:
+            performSingleTap()
+        case .feedTreat:
+            performFeedTreat()
+        case .napNow:
+            petState.triggerNapNow()
+            updateTimerAndRenderIfNeeded()
+        }
+    }
+
+    func reportHitSurface() {
+        guard let config, config.petCompanion.isEnabled else {
+            interactionBridge?.resetHitSurface()
+            return
+        }
+        let rect = petState.petHitRectInBar(roofHeight: Double(config.roofHeight))
+        interactionBridge?.updateHitSurface(
+            rectInBar: rect,
+            roofHeight: config.roofHeight,
+            isDragging: isDraggingPet
+        )
+    }
+
+    private func scheduleSingleTap() {
+        pendingSingleClickWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor in
+                self?.performSingleTap()
+            }
+        }
+        pendingSingleClickWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20, execute: work)
+    }
+
+    private func performSingleTap() {
+        pendingSingleClickWorkItem = nil
+        guard let config, config.petCompanion.isEnabled else { return }
+        let context = ComposerStatusBarPetTapContext(
+            companion: config.petCompanion,
+            activityState: config.activityState,
+            streamTps: config.streamTps,
+            isCriticalContext: config.isCriticalContext
+        )
+        let event = petState.triggerTapInteraction(context: context)
+        emitInteraction(event)
+        updateTimerAndRenderIfNeeded()
+    }
+
+    private func performFeedTreat() {
+        pendingSingleClickWorkItem?.cancel()
+        pendingSingleClickWorkItem = nil
+        guard let config, config.petCompanion.isEnabled else { return }
+        let event = petState.triggerFeedTreat(
+            companion: config.petCompanion,
+            barWidth: Double(bounds.width),
+            splitGap: config.splitGap
+        )
+        emitInteraction(event)
+        updateTimerAndRenderIfNeeded()
+    }
+
+    private func emitInteraction(_ event: ComposerStatusBarPetInteractionEvent) {
+        if let interactionBridge {
+            interactionBridge.emitInteraction(event)
+        } else {
+            onInteractionEvent?(event)
+        }
+    }
+
+    private func updateCursorForCurrentState() {
+        if isDraggingPet {
+            NSCursor.closedHand.set()
+        } else if isPointerInsidePet {
+            NSCursor.openHand.set()
+        } else {
+            NSCursor.arrow.set()
+        }
+    }
+}

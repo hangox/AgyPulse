@@ -29,6 +29,7 @@ public final class FloatingPanelController: ObservableObject {
     public var shouldIgnoreOutsideClickAt: ((CGPoint) -> Bool)?
     public var currentShowComposerStatusBarProvider: (() -> Bool)?
     public var onToggleComposerStatusBar: (() -> Void)?
+    public var onToggleDroplet: (() -> Void)?
     public var onHostZOrderCheckRequested: (() -> Void)?
     public var onHostInteractionDetected: (() -> Void)?
     /// 鼠标移动或左键按下时同步触发后台宿主裸露区预抬升检测（screenPointCocoa, pressedMouseButtons, isMouseDownEvent）
@@ -48,6 +49,7 @@ public final class FloatingPanelController: ObservableObject {
     var commitNextTrackedWindowUpdateImmediately = false
     var isHostWindowTransitioning = false
     var isFadingOutForHostTransition = false
+    var isFadingOutForCollapsedDroplet = false
     var hostTransitionGeneration: UInt64 = 0
     var preTransitionEnvelopeOrigin: CGPoint?
     var preTransitionAnchorCenter: CGPoint?
@@ -56,6 +58,8 @@ public final class FloatingPanelController: ObservableObject {
     var isControlCenterPopoverVisible = false
     var lastControlCenterDismissNs: UInt64?
     var isManuallyHidden = false
+    var isDropletEnabled = true
+    var lastTrackedState: TrackedWindowState = .initial
     var dragStartAnchorOrigin: CGPoint?
     var lastDragScreenDelta: CGPoint = .zero
     var isPointerPressedOnAnchor = false
@@ -114,28 +118,6 @@ public final class FloatingPanelController: ObservableObject {
         installEventMonitors()
     }
 
-    /// 根据窗口追踪器最新状态同步显隐、层级/Z-Order 贴附、延迟跟随/物理弹簧定位及内核穿透态
-    public func applyTrackedWindowState(_ tracked: TrackedWindowState) {
-        latestHostFrame = tracked.hostFrameCocoa
-        guard !isManuallyHidden, tracked.shouldShowOverlay, let hostFrame = tracked.hostFrameCocoa else {
-            resetTrackingStateAndHidePanel(reason: AgyPulseLog.resolveHideReason(isManuallyHidden: isManuallyHidden, tracked: tracked))
-            return
-        }
-        syncPanelPresentationMode(
-            hostWindowID: tracked.hostWindowID,
-            elevationMode: tracked.companionElevationMode
-        )
-        let forceCommit = commitNextTrackedWindowUpdateImmediately
-        commitNextTrackedWindowUpdateImmediately = false
-        applyWindowFollowUpdate(hostFrame: hostFrame, forceCommitDeferred: forceCommit)
-    }
-
-    /// 供菜单栏快速手动隐藏或恢复浮窗显示
-    public func setManuallyHidden(_ hidden: Bool, tracked: TrackedWindowState) {
-        isManuallyHidden = hidden
-        applyTrackedWindowState(tracked)
-    }
-
     /// 供 SwiftUI PreferenceKey 上报已转换为 AppKit 左下角坐标系的精确可见交互区矩形
     public func setCustomInteractiveRects(_ rects: [CGRect], anchorRect: CGRect? = nil) {
         customInteractiveRects = rects.isEmpty ? nil : rects
@@ -153,6 +135,18 @@ public final class FloatingPanelController: ObservableObject {
         if stateMachine.phase != prevPhase {
             customInteractiveRects = nil
             pointerOcclusionCache.reset()
+        }
+        if !shouldPresentPanelForCurrentState {
+            hidePanelAfterStateCollapse()
+            notifyStateChanged()
+            return
+        }
+        if !panel.isVisible, lastTrackedState.shouldShowOverlay, lastTrackedState.hostFrameCocoa != nil {
+            isFadingOutForCollapsedDroplet = false
+            hostTransitionGeneration &+= 1
+            applyTrackedWindowState(lastTrackedState)
+            notifyStateChanged()
+            return
         }
         if let layoutHost = hasDeferredHostFrame ? (displayedHostFrame ?? latestHostFrame) : latestHostFrame {
             recalculateAndPositionPanel(in: layoutHost, animated: false)
@@ -247,6 +241,11 @@ public final class FloatingPanelController: ObservableObject {
         lastDragScreenDelta = .zero
         isPointerPressedOnAnchor = false
         stateMachine.onPointerUpOnAnchor(clickCount: resolvedClickCount)
+        if !shouldPresentPanelForCurrentState {
+            hidePanelAfterStateCollapse()
+            notifyStateChanged()
+            return
+        }
         if let hostFrame = latestHostFrame {
             displayedHostFrame = hostFrame
             hasDeferredHostFrame = false

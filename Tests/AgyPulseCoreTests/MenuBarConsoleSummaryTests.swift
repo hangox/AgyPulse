@@ -95,6 +95,38 @@ final class MenuBarConsoleSummaryTests: XCTestCase {
         XCTAssertEqual(summary.statusSubtitle, "运行中 · Orchestrator · 2.5 Pro (XHigh)")
     }
 
+    func testDropletAndStatusBarCombinationStates() {
+        let liveStats = makeLiveStats()
+        let liveSnapshot = TelemetrySnapshot(
+            conversationId: "live",
+            conversationTitle: "纯状态条测试",
+            recentConversations: [],
+            stats: liveStats,
+            quotas: [],
+            timestampMs: 3_000
+        )
+
+        let statusBarOnly = MenuBarConsoleSummary.evaluate(
+            snapshot: liveSnapshot,
+            isManuallyHidden: false,
+            hasHostWindow: true,
+            isDropletEnabled: false,
+            isStatusBarEnabled: true
+        )
+        XCTAssertEqual(statusBarOnly.statusTone, .active)
+        XCTAssertTrue(statusBarOnly.statusSubtitle.contains("运行中 · "))
+
+        let bothDisabled = MenuBarConsoleSummary.evaluate(
+            snapshot: liveSnapshot,
+            isManuallyHidden: false,
+            hasHostWindow: true,
+            isDropletEnabled: false,
+            isStatusBarEnabled: false
+        )
+        XCTAssertEqual(bothDisabled.statusTone, .inactive)
+        XCTAssertEqual(bothDisabled.statusSubtitle, "水滴与状态条均已关闭")
+    }
+
     private func makeLiveStats() -> ConversationStatsSnapshot {
         let liveActivity = LiveActivity(state: .streaming, stepIdx: 3, title: "生成中")
         let summaryMetrics = ConversationSummaryMetrics(

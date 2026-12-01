@@ -47,6 +47,14 @@ private extension FloatingPanelController {
         let showComposerBar = currentShowComposerStatusBarProvider?() ?? true
         menu.addItem(
             makeMenuItem(
+                title: L10n.tr("水滴悬浮球", en: "Floating Droplet"),
+                symbolName: isDropletEnabled ? "drop.circle.fill" : "drop.circle",
+                action: #selector(onMenuToggleDroplet),
+                state: isDropletEnabled ? .on : .off
+            )
+        )
+        menu.addItem(
+            makeMenuItem(
                 title: L10n.tr("输入框顶部状态条", en: "Composer Status Bar"),
                 symbolName: "rectangle.bottomthird.inset.filled",
                 action: #selector(onMenuToggleComposerStatusBar),
@@ -56,7 +64,7 @@ private extension FloatingPanelController {
         menu.addItem(buildContrastSubmenuRootItem())
         menu.addItem(
             makeMenuItem(
-                title: L10n.tr("隐藏伴随浮窗", en: "Hide Floating Overlay"),
+                title: L10n.tr("隐藏全部伴随浮窗", en: "Hide All Floating Widgets"),
                 symbolName: "eye.slash",
                 action: #selector(onMenuHideOverlay)
             )
@@ -154,6 +162,10 @@ private extension FloatingPanelController {
 
     @objc func onMenuTogglePin() {
         mutateState { $0.togglePinned() }
+    }
+
+    @objc func onMenuToggleDroplet() {
+        onToggleDroplet?()
     }
 
     @objc func onMenuToggleComposerStatusBar() {

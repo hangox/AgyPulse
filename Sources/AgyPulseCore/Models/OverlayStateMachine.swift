@@ -24,6 +24,10 @@ public struct OverlayStateMachine: Codable, Equatable, Sendable {
     public private(set) var didExceedDragThreshold: Bool
     /// 快捷操作反馈轻提示文案（如 "Toast · Copied"）
     public private(set) var toastMessage: String?
+    /// 点击状态条临时展开后，是否在鼠标移入并再次移出时自动收起
+    public private(set) var collapseAfterHoverExit: Bool
+    /// 本次临时展开后，鼠标是否已移入过面板或水滴交互区（防止尚未移入时误触发移出收起）
+    public private(set) var hasEnteredExpandedSinceReveal: Bool
 
     public init(
         phase: OverlayPhase = .miniDot,
@@ -35,6 +39,20 @@ public struct OverlayStateMachine: Codable, Equatable, Sendable {
         self.isDragging = false
         self.didExceedDragThreshold = false
         self.toastMessage = nil
+        self.collapseAfterHoverExit = false
+        self.hasEnteredExpandedSinceReveal = false
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.phase = try c.decodeIfPresent(OverlayPhase.self, forKey: .phase) ?? .miniDot
+        self.isHoverExpanded = try c.decodeIfPresent(Bool.self, forKey: .isHoverExpanded) ?? false
+        self.isPinned = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
+        self.isDragging = try c.decodeIfPresent(Bool.self, forKey: .isDragging) ?? false
+        self.didExceedDragThreshold = try c.decodeIfPresent(Bool.self, forKey: .didExceedDragThreshold) ?? false
+        self.toastMessage = try c.decodeIfPresent(String.self, forKey: .toastMessage)
+        self.collapseAfterHoverExit = try c.decodeIfPresent(Bool.self, forKey: .collapseAfterHoverExit) ?? false
+        self.hasEnteredExpandedSinceReveal = try c.decodeIfPresent(Bool.self, forKey: .hasEnteredExpandedSinceReveal) ?? false
     }
 
     /// 当前是否处于任一展开详情大面板形态
@@ -53,10 +71,16 @@ public struct OverlayStateMachine: Codable, Equatable, Sendable {
     public mutating func onHoverChanged(_ isHovering: Bool) {
         if isHovering {
             guard !isDragging, !didExceedDragThreshold else { return }
+            if phase == .expandedTransient && collapseAfterHoverExit {
+                hasEnteredExpandedSinceReveal = true
+                return
+            }
             guard phase == .miniDot else { return }
             isHoverExpanded = !isPinned
+            collapseAfterHoverExit = false
+            hasEnteredExpandedSinceReveal = false
             phase = isPinned ? .expandedPinned : .expandedTransient
-        } else if phase == .expandedTransient && isHoverExpanded {
+        } else if phase == .expandedTransient && (isHoverExpanded || (collapseAfterHoverExit && hasEnteredExpandedSinceReveal)) {
             restoreToMiniDot()
         }
     }
@@ -116,10 +140,12 @@ public struct OverlayStateMachine: Codable, Equatable, Sendable {
 
     // MARK: - 主动展开、常驻锁定、外部点击与快捷键事件
 
-    /// 主动展开详情大面板（如菜单栏触发）
-    public mutating func expandDetails() {
+    /// 主动展开详情大面板（如菜单栏或状态条触发）
+    public mutating func expandDetails(collapseOnHoverExit: Bool = false) {
         guard !isDragging else { return }
         isHoverExpanded = false
+        collapseAfterHoverExit = collapseOnHoverExit && !isPinned
+        hasEnteredExpandedSinceReveal = false
         phase = isPinned ? .expandedPinned : .expandedTransient
     }
 
@@ -127,6 +153,8 @@ public struct OverlayStateMachine: Codable, Equatable, Sendable {
     public mutating func setPinned(_ pinned: Bool) {
         isPinned = pinned
         isHoverExpanded = false
+        collapseAfterHoverExit = false
+        hasEnteredExpandedSinceReveal = false
         if pinned {
             phase = .expandedPinned
         } else if isExpanded {
@@ -180,6 +208,8 @@ public struct OverlayStateMachine: Codable, Equatable, Sendable {
 
     private mutating func restoreToMiniDot() {
         isHoverExpanded = false
+        collapseAfterHoverExit = false
+        hasEnteredExpandedSinceReveal = false
         phase = .miniDot
     }
 }

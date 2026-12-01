@@ -69,7 +69,7 @@ extension FloatingPanelController {
 
     /// 激活快路径抢在跨进程 AX 遍历前同步前置提层，避免切回瞬间被宿主置顶压底
     public func applyPreemptiveElevation(hostWindowID: Int, mode: CompanionWindowElevationMode) {
-        guard !isManuallyHidden,
+        guard shouldPresentPanelForCurrentState,
               !isHostWindowTransitioning,
               panel.isVisible,
               trackedHostWindowID == hostWindowID else {
@@ -85,7 +85,7 @@ extension FloatingPanelController {
 
     /// 当追踪器检测到宿主窗口跑到伴随面板上方（或中间夹杂其他窗口）时立即贴回宿主正上方
     public func reassertOrderAboveHost(windowID: Int) {
-        guard !isManuallyHidden,
+        guard shouldPresentPanelForCurrentState,
               !isHostWindowTransitioning,
               elevationMode == .attachedNormal,
               panel.isVisible,

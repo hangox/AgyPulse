@@ -151,6 +151,9 @@ private extension SettingsDropletPreviewView {
                 HStack {
                     stageBadge(label: label, isDarkCanvas: isDarkCanvas)
                     Spacer()
+                    if !preferences.showDroplet {
+                        stageBadge(label: L10n.tr("已关闭", en: "Off"), isDarkCanvas: isDarkCanvas)
+                    }
                 }
                 Spacer()
             }
@@ -169,6 +172,8 @@ private extension SettingsDropletPreviewView {
                     sessionSwitchToken: previewSwitchToken
                 )
             }
+            .opacity(preferences.showDroplet ? 1.0 : 0.32)
+            .saturation(preferences.showDroplet ? 1.0 : 0.45)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .padding(.trailing, 12)
             .padding(.bottom, 10)

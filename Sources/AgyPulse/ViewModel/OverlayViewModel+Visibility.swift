@@ -1,0 +1,124 @@
+import AgyPulseCore
+import AppKit
+import SwiftUI
+
+/// OverlayViewModel 的水滴/状态条独立显隐开关、遥测启停统一调度与面板回调绑定扩展
+public extension OverlayViewModel {
+    /// 水滴悬浮球或详情大面板当前是否应上屏显示
+    var shouldShowFloatingPanel: Bool {
+        !isManuallyHidden && trackedWindow.shouldShowOverlay && (dropletPreferences.showDroplet || stateMachine.isExpanded)
+    }
+
+    /// 是否应运行遥测轮询、文件监听与配额刷新（水滴或状态条任一启用，或临时展开面板时激活）
+    var shouldRunTelemetry: Bool {
+        !isManuallyHidden && trackedWindow.shouldShowOverlay
+            && (dropletPreferences.showDroplet || dropletPreferences.showComposerStatusBar || stateMachine.isExpanded)
+    }
+
+    /// 切换是否常驻显示右侧 3D 水滴悬浮球（关闭后仅保留状态条，展开详情面板时临时出现）
+    func setShowDroplet(_ enabled: Bool) {
+        guard dropletPreferences.showDroplet != enabled else { return }
+        dropletPreferences.showDroplet = enabled
+        preferencesStore.save(dropletPreferences)
+        if !enabled, stateMachine.isExpanded, !isTempPinnedForSettingsPreview {
+            collapsePanel()
+        }
+        panelController?.setDropletEnabled(enabled, tracked: trackedWindow)
+        syncTaskHintDisplay()
+        syncTelemetryRunningState(forceRefreshIfStarted: enabled)
+        notifyMenuBarIconIfNeeded()
+    }
+
+    /// 快捷反转右侧 3D 水滴悬浮球常驻开关
+    func toggleShowDroplet() {
+        setShowDroplet(!dropletPreferences.showDroplet)
+    }
+
+    /// 切换是否在 Antigravity 输入框正上方显示动态统计状态条
+    func setShowComposerStatusBar(_ enabled: Bool) {
+        guard dropletPreferences.showComposerStatusBar != enabled else { return }
+        dropletPreferences.showComposerStatusBar = enabled
+        preferencesStore.save(dropletPreferences)
+        syncComposerStatusBarState()
+        syncTelemetryRunningState(forceRefreshIfStarted: enabled)
+        notifyMenuBarIconIfNeeded()
+    }
+
+    /// 快捷反转输入框顶部状态条显示开关
+    func toggleShowComposerStatusBar() {
+        setShowComposerStatusBar(!dropletPreferences.showComposerStatusBar)
+    }
+}
+
+extension OverlayViewModel {
+    /// 按需统一启停文件监听与轮询循环，避免各开关处重复实现
+    func syncTelemetryRunningState(forceRefreshIfStarted: Bool = false) {
+        if shouldRunTelemetry {
+            let wasPolling = pollingTask != nil
+            startStateFileWatcher()
+            if !wasPolling {
+                startPollingLoop()
+            }
+            if forceRefreshIfStarted && wasPolling {
+                Task { await self.refreshTelemetry(force: true) }
+            }
+        } else {
+            stopPollingLoop()
+            stopStateFileWatcher()
+        }
+    }
+
+    func bindDropletPanelCallbacks(to controller: FloatingPanelController) {
+        controller.onHideOverlay = { [weak self] in
+            self?.setManuallyHidden(true)
+        }
+        controller.currentContrastModeProvider = { [weak self] in
+            self?.dropletPreferences.contrastMode ?? .auto
+        }
+        controller.onSelectContrastMode = { [weak self] mode in
+            self?.setContrastMode(mode)
+        }
+        controller.onPointerActiveChanged = { [weak self] active in
+            self?.updatePointerActiveOnOverlay(active)
+        }
+        controller.isPointOccludedProvider = { [weak self] point in
+            self?.windowTracker.isScreenPointOccludedBeforeHost(point) ?? false
+        }
+        controller.shouldIgnoreOutsideClickAt = { [weak self] point in
+            self?.composerStatusBarController?.containsInteractiveScreenPoint(point) ?? false
+        }
+        controller.currentShowComposerStatusBarProvider = { [weak self] in
+            self?.dropletPreferences.showComposerStatusBar ?? true
+        }
+        controller.onToggleComposerStatusBar = { [weak self] in
+            self?.toggleShowComposerStatusBar()
+        }
+        controller.onToggleDroplet = { [weak self] in
+            self?.toggleShowDroplet()
+        }
+    }
+
+    func bindWindowTrackerElevationCallbacks(to controller: FloatingPanelController) {
+        controller.onHostZOrderCheckRequested = { [weak self] in
+            self?.windowTracker.refreshWindowStateFromActiveChannel()
+        }
+        controller.onHostInteractionDetected = { [weak self] in
+            self?.windowTracker.scheduleRouteRefreshAfterInteraction()
+        }
+        controller.onPointerHoverElevationCheck = { [weak self] point, buttons, isMouseDown in
+            self?.windowTracker.updatePointerHoverPreElevation(
+                at: point,
+                pressedMouseButtons: buttons,
+                isMouseDownEvent: isMouseDown
+            )
+        }
+        windowTracker.onPreemptiveElevationRequested = { [weak self] hostID, mode in
+            self?.panelController?.applyPreemptiveElevation(hostWindowID: hostID, mode: mode)
+            self?.composerStatusBarController?.applyPreemptiveElevation(hostWindowID: hostID, mode: mode)
+        }
+        windowTracker.onHostZOrderNeedsReorder = { [weak self] hostID in
+            self?.panelController?.reassertOrderAboveHost(windowID: hostID)
+            self?.composerStatusBarController?.reassertOrderAboveHost(windowID: hostID)
+        }
+    }
+}

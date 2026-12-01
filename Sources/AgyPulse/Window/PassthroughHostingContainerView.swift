@@ -217,6 +217,7 @@ public final class PassthroughHostingContainerView: NSView {
     }
 
     public var onContextMenuRequested: (() -> NSMenu)?
+    public var onContextMenuAtPointRequested: ((CGPoint) -> NSMenu)?
 
     private let hostingView: NSHostingView<AnyView>
     private var hoverCursorTrackingArea: NSTrackingArea?
@@ -330,14 +331,15 @@ public final class PassthroughHostingContainerView: NSView {
         let hitAnchorOrCard = anchorHitRect.contains(localPoint)
             || interactiveRects.contains { $0.contains(localPoint) }
         guard hitAnchorOrCard else { return nil }
-        return onContextMenuRequested?()
+        return onContextMenuAtPointRequested?(localPoint) ?? onContextMenuRequested?()
     }
 
     override public func rightMouseDown(with event: NSEvent) {
         let localPoint = convert(event.locationInWindow, from: nil)
         let hitAnchorOrCard = anchorHitRect.contains(localPoint)
             || interactiveRects.contains { $0.contains(localPoint) }
-        if hitAnchorOrCard, let menu = onContextMenuRequested?() {
+        if hitAnchorOrCard,
+           let menu = onContextMenuAtPointRequested?(localPoint) ?? onContextMenuRequested?() {
             NSMenu.popUpContextMenu(menu, with: event, for: self)
             return
         }

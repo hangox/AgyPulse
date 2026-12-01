@@ -18,6 +18,8 @@ struct SettingsDropletPaneView: View {
                 )
             }
 
+            dropletDisplaySection
+
             Section {
                 SettingsRingGlowPickerGrid(
                     selectedStyle: viewModel.dropletPreferences.ringGlowStyle,
@@ -63,6 +65,24 @@ struct SettingsDropletPaneView: View {
 }
 
 private extension SettingsDropletPaneView {
+    var dropletDisplaySection: some View {
+        Section(L10n.tr("显示控制", en: "Display Controls")) {
+            Toggle(isOn: showDropletBinding) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.tr("显示水滴悬浮球", en: "Show Floating Droplet"))
+                    Text(
+                        L10n.tr(
+                            "关闭后平时仅保留输入框状态条；单击状态条时悬浮球会随详情面板临时出现，离开后自动消失",
+                            en: "Keeps only the composer status bar; clicking it temporarily reveals the droplet & panel"
+                        )
+                    )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
     var switchAnimationSection: some View {
         Section {
             Picker(L10n.tr("切换会话动效", en: "Session Switch Animation"), selection: switchAnimationStyleBinding) {
@@ -136,6 +156,13 @@ private extension SettingsDropletPaneView {
                 }
             }
         }
+    }
+
+    var showDropletBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.dropletPreferences.showDroplet },
+            set: { viewModel.setShowDroplet($0) }
+        )
     }
 
     var ringWidthBinding: Binding<Double> {

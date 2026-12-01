@@ -11,8 +11,12 @@ struct SettingsStatusBarPreviewView: View {
     let selectedWidth: ComposerStatusBarPreviewWidthPreset
     let glassIntensity: LiquidGlassIntensity
     let motionStyle: ComposerStatusBarMotionStyle
+    var petCompanion: ComposerStatusBarPetCompanion = .off
+    var petRenderStyle: ComposerStatusBarPetRenderStyle = .emoji3d
+    var streamTps: Double = 64.0
     @Binding var previewDarkHost: Bool
     var showsExternalShadow: Bool = true
+    var onPetInteractionEvent: ((ComposerStatusBarPetInteractionEvent) -> Void)?
 
     @State private var stageWidth: CGFloat = 460
     @State private var simulateScrollToBottomBall = false
@@ -50,7 +54,7 @@ struct SettingsStatusBarPreviewView: View {
                         .padding(.bottom, 7)
                 }
             }
-            .frame(minHeight: 144)
+            .frame(minHeight: petCompanion.isEnabled ? 176 : 144)
             .clipShape(shape)
             .overlay(shape.strokeBorder(border, lineWidth: 0.75))
             .background {
@@ -88,7 +92,8 @@ private extension SettingsStatusBarPreviewView {
         let model = previewResult.displayModel
         let effectiveBarWidth = min(composerWidth, model.style.maxWidth)
         let barHeight = model.computedBarHeight
-        let rawTotalHeight = barHeight + Self.composerGap + Self.composerMockHeight
+        let petRoofTopSpace: CGFloat = petCompanion.isEnabled ? 42 : 0
+        let rawTotalHeight = petRoofTopSpace + barHeight + Self.composerGap + Self.composerMockHeight
         let mockGap = simulateScrollToBottomBall ? resolvedPreviewSplitGap(barWidth: effectiveBarWidth) : nil
 
         return VStack(spacing: Self.composerGap) {
@@ -97,11 +102,16 @@ private extension SettingsStatusBarPreviewView {
                     displayModel: model,
                     isDarkBackdrop: isDark,
                     motionStyle: motionStyle,
+                    petCompanion: petCompanion,
+                    petRenderStyle: petRenderStyle,
+                    streamTps: streamTps > 0 ? streamTps : 64.0,
                     showsExternalShadow: showsExternalShadow,
                     splitGap: mockGap,
                     totalBarWidth: effectiveBarWidth,
+                    onPetInteractionEvent: onPetInteractionEvent,
                     onTogglePanel: nil
                 )
+                .padding(.top, petRoofTopSpace)
                 .frame(width: effectiveBarWidth)
                 .environment(\.colorScheme, isDark ? .dark : .light)
                 .environment(\.liquidGlassIntensity, glassIntensity)
@@ -111,16 +121,17 @@ private extension SettingsStatusBarPreviewView {
                     mockScrollToBottomBall(isDark: isDark)
                         .offset(y: -3.5)
                         .transition(.scale(scale: 0.72).combined(with: .opacity))
+                        .allowsHitTesting(false)
                 }
             }
             .animation(.spring(duration: 0.36, bounce: 0.30), value: simulateScrollToBottomBall)
 
             mockComposerOutline(width: composerWidth, height: Self.composerMockHeight, isDark: isDark)
+                .allowsHitTesting(false)
         }
         .frame(width: composerWidth, height: rawTotalHeight)
         .scaleEffect(scale, anchor: .center)
         .frame(width: composerWidth * scale, height: rawTotalHeight * scale)
-        .allowsHitTesting(false)
     }
 
     func resolvedPreviewSplitGap(barWidth: CGFloat) -> ComposerStatusBarSplitGap? {
@@ -342,25 +353,18 @@ private extension SettingsStatusBarPreviewView {
 
             HStack(spacing: 10) {
                 HStack(spacing: 6) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 10, weight: .medium))
-                    Text("Gemini 2.5 Pro ⌄")
-                        .font(.system(size: 10, weight: .medium))
+                    Image(systemName: "plus").font(.system(size: 10, weight: .medium))
+                    Text("Gemini 2.5 Pro ⌄").font(.system(size: 10, weight: .medium))
                 }
                 .foregroundStyle(controlColor)
-
                 Spacer()
-
                 HStack(spacing: 8) {
-                    Text("Turbo ⌄")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(controlColor)
+                    Text("Turbo ⌄").font(.system(size: 10, weight: .medium)).foregroundStyle(controlColor)
                     Circle()
                         .fill(isDark ? Color.white.opacity(0.86) : Color.black.opacity(0.84))
                         .frame(width: 16, height: 16)
                         .overlay {
-                            Image(systemName: "waveform")
-                                .font(.system(size: 8.5, weight: .bold))
+                            Image(systemName: "waveform").font(.system(size: 8.5, weight: .bold))
                                 .foregroundStyle(isDark ? Color.black : Color.white)
                         }
                 }
@@ -376,18 +380,11 @@ private extension SettingsStatusBarPreviewView {
     func errorBanner(message: String) -> some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         return HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 12))
-                .foregroundStyle(.orange)
-                .padding(.top, 1)
-
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(.orange).padding(.top, 1)
             VStack(alignment: .leading, spacing: 2) {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.primary)
+                Text(message).font(.caption).foregroundStyle(.primary)
                 Text(L10n.tr("当前已回退内置默认样式", en: "Fell back to built-in default style"))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.caption2).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }

@@ -47,4 +47,11 @@ extension FloatingPanelController {
         let distance = hypot(targetOrigin.x - panel.frame.minX, targetOrigin.y - panel.frame.minY)
         return distance > CGFloat(AgyMotion.windowFollowMaxDirectDistancePt)
     }
+
+    /// 判断目标宿主矩形是否引起包络窗口产生超过 0.5pt 的位移
+    func hasSignificantEnvelopeDisplacement(for hostFrame: CGRect) -> Bool {
+        let candidate = solveDockLayout(for: hostFrame).layout.panelEnvelopeFrame.origin
+        let ref = currentLayout?.panelEnvelopeFrame.origin ?? panel.frame.origin
+        return hypot(candidate.x - ref.x, candidate.y - ref.y) > 0.5
+    }
 }

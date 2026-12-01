@@ -3,6 +3,24 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
+/// 宠物位置变化时同步牵引底缘流光的轻量主线程桥梁（避免触发 SwiftUI 视图重建）
+@MainActor
+final class ComposerStatusBarPetBeamSync {
+    var isExternalDriven = false {
+        didSet {
+            if oldValue != isExternalDriven {
+                onDrivenModeChanged?(isExternalDriven)
+            }
+        }
+    }
+    var onDrivenModeChanged: ((Bool) -> Void)?
+    var onUpdate: ((CGFloat, Float) -> Void)?
+
+    func update(centerX: CGFloat, alpha: Float) {
+        onUpdate?(centerX, alpha)
+    }
+}
+
 /// 输入框顶部状态条底缘柔光扩散、体内斜向折光与顶缘全内反射动画叠加层（GPU 原生 CoreAnimation 驱动，零主线程帧循环）
 struct ComposerStatusBarGlowOverlayView: View {
     let activityState: LiveActivityState
@@ -11,6 +29,7 @@ struct ComposerStatusBarGlowOverlayView: View {
     let cornerRadius: CGFloat
     var virtualTotalWidth: CGFloat?
     var virtualOffsetX: CGFloat = 0
+    var petBeamSync: ComposerStatusBarPetBeamSync?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -24,7 +43,7 @@ struct ComposerStatusBarGlowOverlayView: View {
             virtualTotalWidth: virtualTotalWidth,
             virtualOffsetX: virtualOffsetX
         )
-        ComposerStatusBarOpticalHostView(config: config)
+        ComposerStatusBarOpticalHostView(config: config, petBeamSync: petBeamSync)
             .allowsHitTesting(false)
     }
 }
@@ -48,14 +67,17 @@ private struct OpticalRenderSignature: Equatable {
 
 private struct ComposerStatusBarOpticalHostView: NSViewRepresentable {
     let config: OpticalOverlayConfig
+    let petBeamSync: ComposerStatusBarPetBeamSync?
 
     func makeNSView(context: Context) -> OpticalBeamCALayerView {
         let view = OpticalBeamCALayerView(frame: .zero)
+        view.attachPetBeamSync(petBeamSync)
         view.applyConfig(config)
         return view
     }
 
     func updateNSView(_ nsView: OpticalBeamCALayerView, context: Context) {
+        nsView.attachPetBeamSync(petBeamSync)
         nsView.applyConfig(config)
     }
 }
@@ -67,6 +89,9 @@ private final class OpticalBeamCALayerView: NSView {
     private let beamLayer = CALayer()
     private var currentConfig: OpticalOverlayConfig?
     private var lastSignature: OpticalRenderSignature?
+    private weak var petBeamSync: ComposerStatusBarPetBeamSync?
+    private var lastExternalCenterX: CGFloat?
+    private var lastExternalAlpha: Float = 1.0
 
     override var isFlipped: Bool { true }
 
@@ -105,9 +130,33 @@ private final class OpticalBeamCALayerView: NSView {
         }
     }
 
+    func attachPetBeamSync(_ sync: ComposerStatusBarPetBeamSync?) {
+        guard petBeamSync !== sync else { return }
+        petBeamSync = sync
+        sync?.onDrivenModeChanged = { [weak self] _ in
+            guard let self, let currentConfig else { return }
+            lastSignature = nil
+            refreshIfNeeded(currentConfig)
+        }
+        sync?.onUpdate = { [weak self] centerX, alpha in
+            self?.applyExternalBeamPosition(centerX: centerX, alpha: alpha)
+        }
+    }
+
     func applyConfig(_ config: OpticalOverlayConfig) {
         currentConfig = config
         refreshIfNeeded(config)
+    }
+
+    private func applyExternalBeamPosition(centerX: CGFloat, alpha: Float) {
+        lastExternalCenterX = centerX
+        lastExternalAlpha = alpha
+        guard petBeamSync?.isExternalDriven == true, !beamLayer.isHidden else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        beamLayer.position.x = centerX - (currentConfig?.virtualOffsetX ?? 0)
+        beamLayer.opacity = alpha
+        CATransaction.commit()
     }
 
     private func refreshIfNeeded(_ config: OpticalOverlayConfig) {
@@ -171,6 +220,11 @@ private final class OpticalBeamCALayerView: NSView {
             )
         )
         beamLayer.position = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+        if petBeamSync?.isExternalDriven == true {
+            beamLayer.position.x = (lastExternalCenterX ?? size.width * 0.5) - config.virtualOffsetX
+            beamLayer.opacity = lastExternalAlpha
+            return
+        }
         let motionSpec = BeamMotionAnimationSpec(
             kind: kind, period: period, totalWidth: beamTotalWidth, beamW: beamW, offsetX: Double(config.virtualOffsetX)
         )

@@ -1,0 +1,111 @@
+import AgyPulseCore
+import AppKit
+import Foundation
+
+/// ComposerStatusBarController 布局解析与运动门禁判定扩展
+extension ComposerStatusBarController {
+    func applyResolvedComposerLayout(
+        _ outcome: ResolvedComposerOutcome,
+        hostWindowID: Int,
+        forceFadeReveal: Bool
+    ) {
+        switch outcome {
+        case let .resolved(layout, composerFrame):
+            if let prev = lastComposerFrameCocoa, hasSignificantChange(prev, composerFrame) {
+                boostHotTracking(duration: Self.composerChangeBoostSec)
+            }
+            lastComposerFrameCocoa = composerFrame
+            reportComposerFrameIfChanged(composerFrame)
+            let wasPopupHidden = isHiddenByPopup
+            isHiddenByPopup = false
+            syncPanelPresentationMode(
+                hostWindowID: hostWindowID,
+                elevationMode: lastTrackedState.companionElevationMode(isTargetOccluded: false)
+            )
+            let isPopupRestore = wasPopupHidden && !forceFadeReveal && !pendingRevealWithFade
+            pendingRevealWithFade = false
+            applyImmediatePlacement(to: layout, isPopupRestore: isPopupRestore)
+        case .obscuredByPopup:
+            pendingRevealWithFade = false
+            fadeOutForPopupAvoidance()
+        case .occludedByExternalWindow:
+            hideForExternalWindowOcclusion()
+        case .unavailable:
+            isHiddenByPopup = false
+            pendingRevealWithFade = false
+            reportComposerFrameIfChanged(nil)
+            hidePanelKeepingState()
+        }
+    }
+
+    func resolveComposerLayout(
+        hostWindowID: Int, liveHostFrame: CGRect, forceRebind: Bool
+    ) -> ResolvedComposerOutcome {
+        let hostFrameQuartz = ScreenCoordinateConverter.cocoaToQuartz(
+            rect: liveHostFrame, primaryScreenHeight: WindowGeometryProbe.primaryScreenHeight()
+        )
+        let forceProbe = forceRebind || pendingForceRebind
+        pendingForceRebind = false
+        let forcePopup = pendingForcePopupCheck
+        pendingForcePopupCheck = false
+        let forceFloating = pendingForceFloatingControlCheck
+        pendingForceFloatingControlCheck = false
+        let pointerContext = currentPointerProbeContext()
+        guard let snapshot = geometryProbe.probe(
+            pid: trackedHostPID, hostWindowID: hostWindowID, hostFrameQuartz: hostFrameQuartz,
+            forceRebind: forceProbe, forcePopupCheck: forcePopup, forceFloatingControlCheck: forceFloating,
+            isHostActive: lastTrackedState.isAntigravityActive, expectedBarHeight: preferredBarHeight,
+            pointerQuartz: pointerContext.pointerQuartz, isPointerOnStatusBar: pointerContext.isPointerOnStatusBar
+        ) else { return .unavailable }
+        if snapshot.isObscuredByPopup {
+            floatingControlClearDebounceTask?.cancel()
+            floatingControlClearDebounceTask = nil
+            activeFloatingControlFrameCocoa = nil
+            return .obscuredByPopup
+        }
+
+        let effectiveFloatingControl = reconcileFloatingControlFrame(snapshot.floatingCenterControlFrameCocoa)
+        let visibleScreen = screenContaining(hostFrame: liveHostFrame)?.visibleFrame
+        guard let layout = ComposerStatusBarLayoutCalculator.solveLayout(
+            composerFrameCocoa: snapshot.composerFrameCocoa, hostFrameCocoa: liveHostFrame,
+            visibleScreenFrame: visibleScreen, barHeight: preferredBarHeight, maxBarWidth: preferredMaxBarWidth,
+            extraTopBleed: preferredExtraTopBleed,
+            floatingControlFrameCocoa: effectiveFloatingControl,
+            splitWingWidthsProvider: splitWingWidthsProvider
+        ) else { return .unavailable }
+        return isLayoutOccludedByExternalWindow(layout) ? .occludedByExternalWindow
+            : .resolved(layout: layout, composerFrame: snapshot.composerFrameCocoa)
+    }
+
+    func evaluateMotionGate(
+        hostWindowID: Int,
+        fallbackHostFrame: CGRect,
+        hostFrameOverride: CGRect?,
+        forceFadeReveal: Bool
+    ) -> CGRect? {
+        let liveHostFrame = hostFrameOverride ?? readLiveHostFrameCocoa(windowID: hostWindowID) ?? fallbackHostFrame
+        let hostFrameChanged: Bool
+        if let stable = stableHostFrameCocoa {
+            hostFrameChanged = hasSignificantChange(stable, liveHostFrame)
+        } else {
+            stableHostFrameCocoa = liveHostFrame
+            hostFrameChanged = false
+        }
+
+        let action = ComposerStatusBarMotionPolicy.decide(
+            isHostFrameChanged: hostFrameChanged, isInHostTransition: isHostWindowTransitioning, isHostSettledReveal: forceFadeReveal
+        )
+        switch action {
+        case .hideDuringHostTransition:
+            if hostFrameChanged {
+                stableHostFrameCocoa = liveHostFrame
+                beginHostWindowTransition(isMousePressed: Self.isLeftMouseButtonCurrentlyPressed)
+                requestHostTrackerSyncAsync()
+            }
+            return nil
+        case .revealAfterHostSettled, .trackRealtimeImmediately:
+            stableHostFrameCocoa = liveHostFrame
+            return liveHostFrame
+        }
+    }
+}

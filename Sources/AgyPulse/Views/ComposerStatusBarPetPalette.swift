@@ -1,0 +1,176 @@
+import AgyPulseCore
+import CoreGraphics
+import Foundation
+
+/// 全 8 种屋顶萌宠的统一配色方案（同时支撑 3D Emoji、描边卡通与 24×16 微像素）
+struct PetEmoji3DPalette {
+    enum TailStyle {
+        case longCat
+        case fluffyCat
+        case stubbyCorgi
+        case curlyShiba
+        case huskyTail
+        case goldenTail
+    }
+
+    enum EarStyle {
+        case pointed
+        case floppy
+    }
+
+    let companion: ComposerStatusBarPetCompanion
+    let isCat: Bool
+    let tailStyle: TailStyle
+    let earStyle: EarStyle
+    let light: CGColor
+    let mid: CGColor
+    let dark: CGColor
+    let backDark: CGColor
+    let bellyTop: CGColor
+    let bellyShade: CGColor
+    let marking: CGColor
+    let markingDark: CGColor
+    let earInnerTop: CGColor
+    let earInnerBottom: CGColor
+    let irisCore: CGColor
+    let irisGlow: CGColor
+    let nose: CGColor
+    let collar: CGColor
+    let outlineLight: CGColor
+    let outlineDark: CGColor
+    let pixelPalette: [Character: CGColor]
+
+    private struct RawSpec {
+        let companion: ComposerStatusBarPetCompanion
+        let isCat: Bool
+        let tail: TailStyle
+        let ear: EarStyle
+        let light: UInt32
+        let mid: UInt32
+        let dark: UInt32
+        let backDark: UInt32
+        let bellyTop: UInt32
+        let bellyShade: UInt32
+        let marking: UInt32
+        let markingDark: UInt32
+        let earTop: UInt32
+        let earBot: UInt32
+        let irisCore: UInt32
+        let irisGlow: UInt32
+        let nose: UInt32
+        let collar: UInt32
+        let outlineL: UInt32
+        let outlineD: UInt32
+        let cheek: UInt32
+    }
+
+    static func resolve(for companion: ComposerStatusBarPetCompanion) -> PetEmoji3DPalette {
+        buildPalette(rawSpec(for: companion))
+    }
+
+    private static func buildPalette(_ r: RawSpec) -> PetEmoji3DPalette {
+        let pixelMap: [Character: CGColor] = [
+            "O": cgColor(r.outlineL),
+            "F": cgColor(r.mid),
+            "S": cgColor(r.marking),
+            "W": cgColor(r.bellyTop),
+            "P": cgColor(r.cheek),
+            "E": cgColor(r.irisCore),
+            "B": cgColor(r.collar),
+        ]
+        return PetEmoji3DPalette(
+            companion: r.companion, isCat: r.isCat, tailStyle: r.tail, earStyle: r.ear,
+            light: cgColor(r.light), mid: cgColor(r.mid), dark: cgColor(r.dark), backDark: cgColor(r.backDark),
+            bellyTop: cgColor(r.bellyTop), bellyShade: cgColor(r.bellyShade),
+            marking: cgColor(r.marking), markingDark: cgColor(r.markingDark),
+            earInnerTop: cgColor(r.earTop), earInnerBottom: cgColor(r.earBot),
+            irisCore: cgColor(r.irisCore), irisGlow: cgColor(r.irisGlow),
+            nose: cgColor(r.nose), collar: cgColor(r.collar),
+            outlineLight: cgColor(r.outlineL), outlineDark: cgColor(r.outlineD),
+            pixelPalette: pixelMap
+        )
+    }
+
+    private static func rawSpec(for companion: ComposerStatusBarPetCompanion) -> RawSpec {
+        switch companion {
+        case .off, .orangeCat:
+            return RawSpec(
+                companion: .orangeCat, isCat: true, tail: .longCat, ear: .pointed,
+                light: 0xFFD79E, mid: 0xF49B42, dark: 0xBC5F18, backDark: 0xA95314,
+                bellyTop: 0xFFFBF3, bellyShade: 0xEFE2CE, marking: 0xC66218, markingDark: 0x9E4B10,
+                earTop: 0xFCD3CE, earBot: 0xE79995, irisCore: 0x2D1B0E, irisGlow: 0xD9822B,
+                nose: 0xEC7687, collar: 0x0B7AF0, outlineL: 0x5A381D, outlineD: 0x734D2E, cheek: 0xF68F9A
+            )
+        case .ragdollCat:
+            return RawSpec(
+                companion: .ragdollCat, isCat: true, tail: .fluffyCat, ear: .pointed,
+                light: 0xFFFFFF, mid: 0xF2ECE3, dark: 0xCFC3B3, backDark: 0xB8AA98,
+                bellyTop: 0xFFFFFF, bellyShade: 0xE6DDD0, marking: 0x7A6555, markingDark: 0x493A30,
+                earTop: 0xE8D3C9, earBot: 0xB8988E, irisCore: 0x1C56A8, irisGlow: 0x7CC4FA,
+                nose: 0xEE8796, collar: 0x4DA3FF, outlineL: 0x5D4B3E, outlineD: 0x826E60, cheek: 0xF5A1AE
+            )
+        case .blackCat:
+            return RawSpec(
+                companion: .blackCat, isCat: true, tail: .longCat, ear: .pointed,
+                light: 0x3D4456, mid: 0x212630, dark: 0x11141B, backDark: 0x0B0D12,
+                bellyTop: 0x2A303E, bellyShade: 0x171B24, marking: 0x4E576E, markingDark: 0x1A1E26,
+                earTop: 0x4B4453, earBot: 0x322C38, irisCore: 0xD97706, irisGlow: 0xFCD34D,
+                nose: 0xF48FA0, collar: 0x4DA3FF, outlineL: 0x0F1218, outlineD: 0x525D73, cheek: 0xF48FA0
+            )
+        case .calicoCat:
+            return RawSpec(
+                companion: .calicoCat, isCat: true, tail: .longCat, ear: .pointed,
+                light: 0xFFFFFF, mid: 0xFAF6EF, dark: 0xDDD4C8, backDark: 0xC6BBB0,
+                bellyTop: 0xFFFFFF, bellyShade: 0xEAE2D6, marking: 0xEE9842, markingDark: 0x5B3B24,
+                earTop: 0xFCD7D0, earBot: 0xE29A95, irisCore: 0x2F1E10, irisGlow: 0xCA7B2C,
+                nose: 0xF07B8C, collar: 0x10B981, outlineL: 0x553924, outlineD: 0x785840, cheek: 0xF68F9A
+            )
+        case .corgi, .shiba, .husky, .goldenRetriever:
+            return dogRawSpec(for: companion)
+        }
+    }
+
+    private static func dogRawSpec(for companion: ComposerStatusBarPetCompanion) -> RawSpec {
+        switch companion {
+        case .corgi:
+            return RawSpec(
+                companion: .corgi, isCat: false, tail: .stubbyCorgi, ear: .pointed,
+                light: 0xFFD08C, mid: 0xED923E, dark: 0xB85E19, backDark: 0x9F4D11,
+                bellyTop: 0xFFFDF9, bellyShade: 0xEAE0D2, marking: 0xFFFDF9, markingDark: 0xE6D9C6,
+                earTop: 0xFCD3CE, earBot: 0xE2958E, irisCore: 0x24160B, irisGlow: 0x8A5329,
+                nose: 0x382214, collar: 0x10B981, outlineL: 0x5D391C, outlineD: 0x7D5331, cheek: 0xF68F9A
+            )
+        case .shiba:
+            return RawSpec(
+                companion: .shiba, isCat: false, tail: .curlyShiba, ear: .pointed,
+                light: 0xFBC278, mid: 0xDF8231, dark: 0xA65214, backDark: 0x8F430E,
+                bellyTop: 0xFFF8EC, bellyShade: 0xE8D8C3, marking: 0xFFF8EC, markingDark: 0xDFCEB6,
+                earTop: 0xF9D6BF, earBot: 0xD99E82, irisCore: 0x23150B, irisGlow: 0x885128,
+                nose: 0x331E12, collar: 0xD99B26, outlineL: 0x58351A, outlineD: 0x785030, cheek: 0xF68F9A
+            )
+        case .husky:
+            return RawSpec(
+                companion: .husky, isCat: false, tail: .huskyTail, ear: .pointed,
+                light: 0x758094, mid: 0x4A5366, dark: 0x282E3B, backDark: 0x1D222D,
+                bellyTop: 0xFFFFFF, bellyShade: 0xE4EAF2, marking: 0x2A303D, markingDark: 0x1B2029,
+                earTop: 0xE5D4CE, earBot: 0xA38C88, irisCore: 0x0284C7, irisGlow: 0x7DD3FC,
+                nose: 0x272D38, collar: 0x4DA3FF, outlineL: 0x252B37, outlineD: 0x626F87, cheek: 0xF598AA
+            )
+        default:
+            return RawSpec(
+                companion: .goldenRetriever, isCat: false, tail: .goldenTail, ear: .floppy,
+                light: 0xFFE3AD, mid: 0xEEB65D, dark: 0xC68734, backDark: 0xAA6F24,
+                bellyTop: 0xFFF8E6, bellyShade: 0xEFE0C2, marking: 0xD99842, markingDark: 0xB37628,
+                earTop: 0xE2A552, earBot: 0xBD7E2D, irisCore: 0x2E1A0C, irisGlow: 0x9E6028,
+                nose: 0x382114, collar: 0x0B7AF0, outlineL: 0x5E3E1C, outlineD: 0x845B30, cheek: 0xF6909D
+            )
+        }
+    }
+
+    static func cgColor(_ hex: UInt32, alpha: CGFloat = 1.0) -> CGColor {
+        let r = CGFloat((hex >> 16) & 0xFF) / 255.0
+        let g = CGFloat((hex >> 8) & 0xFF) / 255.0
+        let b = CGFloat(hex & 0xFF) / 255.0
+        return CGColor(red: r, green: g, blue: b, alpha: alpha)
+    }
+}

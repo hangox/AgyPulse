@@ -10,10 +10,11 @@ public extension OverlayViewModel {
         auditPreviewSummary ?? auditSummary
     }
 
-    /// 是否应当在水滴上方弹出高耗警示卡（展开大面板时不弹，同级已处理或已静音时不弹）
+    /// 是否应当在水滴上方弹出高耗警示卡（关闭水滴常驻时仅预览态允许；展开大面板、同级已处理或已静音时不弹）
     var shouldShowDropletAuditPopup: Bool {
         let active = effectiveAuditSummary
-        guard !stateMachine.isExpanded,
+        guard dropletPreferences.showDroplet || auditPreviewSummary != nil,
+              !stateMachine.isExpanded,
               active.shouldShowDropletPopup,
               !active.conversationId.isEmpty else {
             return false

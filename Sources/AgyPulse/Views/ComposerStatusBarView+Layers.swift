@@ -1,0 +1,170 @@
+import AgyPulseCore
+import SwiftUI
+
+/// LiquidBridgeAnimatedBarView 子层（折痕高光、单行/迁移文字排版、背景与边框色计算）
+extension LiquidBridgeAnimatedBarView {
+    @ViewBuilder
+    func pinchHighlightLayer(in shape: LiquidBridgeSplitBarShape) -> some View {
+        GeometryReader { geo in
+            let rect = CGRect(origin: .zero, size: geo.size)
+            if let line = LiquidBridgeSplitBarShape.pinchHighlight(
+                in: rect,
+                progress: shape.progress,
+                gapCenterX: shape.gapCenterX,
+                gapHalfWidth: shape.gapHalfWidth,
+                fillet: shape.fillet,
+                tPinch: shape.tPinch
+            ) {
+                let highlightColor = isDarkBackdrop
+                    ? SemanticTokens.darkCoolEdgeBase.color.opacity(0.85 * line.opacity)
+                    : Color.white.opacity(0.95 * line.opacity)
+                Path { p in
+                    p.move(to: CGPoint(x: line.x1, y: line.y))
+                    p.addLine(to: CGPoint(x: line.x2, y: line.y))
+                }
+                .stroke(highlightColor, style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    func textOverlayLayer(effectiveProgress: CGFloat) -> some View {
+        if let plan = splitPlan {
+            migratingContentView(plan: plan, effectiveProgress: effectiveProgress)
+                .allowsHitTesting(false)
+        } else {
+            singleContentView
+                .allowsHitTesting(false)
+        }
+    }
+
+    var singleContentView: some View {
+        let style = displayModel.style
+        return VStack(alignment: .leading, spacing: style.rowSpacing) {
+            ForEach(Array(displayModel.rows.enumerated()), id: \.element.id) { rowIndex, row in
+                contentBridge.rowView(
+                    row,
+                    showDot: rowIndex == 0 && style.showActivityDot,
+                    style: style
+                )
+            }
+        }
+        .padding(.horizontal, style.horizontalPadding)
+        .padding(.vertical, displayModel.rows.count > 1 ? style.verticalPadding : 0)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    func migratingContentView(plan: ComposerStatusBarSplitPlan, effectiveProgress: CGFloat) -> some View {
+        let style = displayModel.style
+        let migrations = ComposerStatusBarSplitPlanner.planRowMigrations(
+            displayModel: displayModel,
+            splitPlan: plan
+        )
+
+        return VStack(alignment: .leading, spacing: style.rowSpacing) {
+            ForEach(Array(migrations.enumerated()), id: \.element.id) { rowIndex, migration in
+                migratingRowView(
+                    migration: migration,
+                    showDot: rowIndex == 0 && style.showActivityDot,
+                    plan: plan,
+                    effectiveProgress: effectiveProgress
+                )
+            }
+        }
+        .padding(.vertical, displayModel.rows.count > 1 ? style.verticalPadding : 0)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    func migratingRowView(
+        migration: ComposerStatusBarRowMigrationPlan,
+        showDot: Bool,
+        plan: ComposerStatusBarSplitPlan,
+        effectiveProgress: CGFloat
+    ) -> some View {
+        let style = displayModel.style
+        let layoutSpec = ComposerStatusBarMigrationLayoutSpec(
+            style: style,
+            showDot: showDot,
+            barWidth: resolvedWidth,
+            gapMaxX: plan.gap.gapMaxXInBar
+        )
+        let opacities = ComposerStatusBarSplitPlanner.resolveMigrationOpacities(
+            orderedItems: migration.orderedItems,
+            style: style,
+            spec: layoutSpec,
+            progress: effectiveProgress
+        )
+
+        return LiquidBridgeRowLayout(
+            orderedItems: migration.orderedItems,
+            progress: effectiveProgress,
+            gapMaxX: plan.gap.gapMaxXInBar,
+            horizontalPadding: style.horizontalPadding,
+            itemSpacing: style.itemSpacing,
+            showDividers: style.showDividers
+        ) {
+            if showDot {
+                contentBridge.activityPulseDot
+            } else {
+                Color.clear.frame(width: 0, height: style.rowHeight)
+            }
+
+            ForEach(Array(migration.orderedItems.enumerated()), id: \.element.id) { idx, item in
+                contentBridge.segmentView(item.segment, style: style)
+                    .opacity(opacities.itemOpacities[idx])
+            }
+
+            if migration.orderedItems.count > 1 {
+                ForEach(1..<migration.orderedItems.count, id: \.self) { idx in
+                    if style.showDividers {
+                        contentBridge.segmentDivider
+                            .opacity(opacities.dividerOpacities[idx - 1])
+                    } else {
+                        Color.clear.frame(width: 0, height: 11)
+                    }
+                }
+            }
+        }
+        .frame(height: style.rowHeight)
+    }
+
+    var contentBridge: ComposerStatusBarContentView {
+        ComposerStatusBarContentView(
+            displayModel: displayModel,
+            isDarkBackdrop: isDarkBackdrop,
+            motionStyle: motionStyle,
+            showsExternalShadow: showsExternalShadow,
+            splitGap: nil,
+            totalBarWidth: resolvedWidth,
+            onTogglePanel: onTogglePanel
+        )
+    }
+
+    func resolvedFillColor(style: ComposerStatusBarStyleSpec) -> Color {
+        _ = style
+        return CompactGlassCardStyle.fillColor(intensity: intensity, isDarkBackdrop: isDarkBackdrop)
+    }
+
+    func resolvedTintOverlay(style: ComposerStatusBarStyleSpec) -> Color? {
+        guard let tint = style.backgroundTintHex.flatMap({
+            Color(agypulseHex: $0.resolvedHex(isDark: isDarkBackdrop))
+        }) else {
+            return nil
+        }
+        return tint.opacity(isDarkBackdrop ? 0.16 : 0.12)
+    }
+
+    func resolvedBorderGradient(style: ComposerStatusBarStyleSpec) -> LinearGradient {
+        if let tint = style.borderTintHex.flatMap({
+            Color(agypulseHex: $0.resolvedHex(isDark: isDarkBackdrop))
+        }) {
+            let color = tint.opacity(isHovered ? 0.65 : 0.42)
+            return LinearGradient(colors: [color, color], startPoint: .top, endPoint: .bottom)
+        }
+        return CompactGlassCardStyle.statusBarBorderGradient(
+            isDarkBackdrop: isDarkBackdrop,
+            isHovered: isHovered
+        )
+    }
+}

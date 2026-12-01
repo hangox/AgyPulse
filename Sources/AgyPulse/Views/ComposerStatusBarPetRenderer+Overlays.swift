@@ -1,0 +1,129 @@
+import AgyPulseCore
+import AppKit
+import CoreGraphics
+
+/// 屋顶萌宠专属小零食道具（小鱼干 / 小骨头）与状态联动短气泡渲染扩展
+extension ComposerStatusBarPetRenderer {
+    static func drawActiveTreat(in ctx: CGContext, request: RenderRequest) {
+        guard let treat = request.state.activeTreat else { return }
+        let shrink = max(0.18, 1.0 - treat.eatProgress * 0.82)
+        let tx = CGFloat(treat.x)
+        let ty = request.roofY - CGFloat(treat.y) - 3.5
+
+        ctx.saveGState()
+        ctx.translateBy(x: tx, y: ty)
+        ctx.scaleBy(x: shrink, y: shrink)
+        let shadowColor = request.isDark
+            ? CGColor(red: 0, green: 0, blue: 0, alpha: 0.45)
+            : CGColor(red: 0.15, green: 0.10, blue: 0.05, alpha: 0.18)
+        ctx.setShadow(offset: CGSize(width: 0, height: 0.8), blur: 1.8, color: shadowColor)
+
+        switch treat.kind {
+        case .fish:
+            drawFishTreat(in: ctx)
+        case .bone:
+            drawBoneTreat(in: ctx)
+        }
+        ctx.restoreGState()
+    }
+
+    static func drawSpeechBubble(in ctx: CGContext, request: RenderRequest) {
+        guard let bubble = request.state.speechBubble, !bubble.text.isEmpty else { return }
+        let fadeAlpha = CGFloat(min(1.0, max(0.0, bubble.life / 0.35)))
+        let floatUp = CGFloat(max(0.0, 1.0 - bubble.life / max(0.01, bubble.maxLife))) * 3.0
+
+        let textColor = request.isDark
+            ? NSColor(srgbRed: 0.96, green: 0.97, blue: 0.99, alpha: 1.0)
+            : NSColor(srgbRed: 0.11, green: 0.13, blue: 0.17, alpha: 1.0)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 10.0, weight: .medium),
+            .foregroundColor: textColor,
+        ]
+        let attrStr = NSAttributedString(string: bubble.text, attributes: attrs)
+        let textSize = attrStr.size()
+        let bubbleW = ceil(textSize.width) + 14.0
+        let bubbleH: CGFloat = 19.0
+        let minX: CGFloat = 8.0
+        let maxX = max(minX, request.size.width - bubbleW - 8.0)
+        let bx = min(maxX, max(minX, CGFloat(request.state.x) - bubbleW * 0.5))
+        let by = max(2.0, request.roofY - CGFloat(request.state.y) - 43.0 - floatUp)
+        let rect = CGRect(x: bx, y: by, width: bubbleW, height: bubbleH)
+        let path = CGPath(roundedRect: rect, cornerWidth: 9.5, cornerHeight: 9.5, transform: nil)
+
+        ctx.saveGState()
+        ctx.setAlpha(fadeAlpha)
+        let fill = request.isDark
+            ? CGColor(red: 0.13, green: 0.16, blue: 0.22, alpha: 0.94)
+            : CGColor(red: 0.99, green: 0.99, blue: 1.0, alpha: 0.96)
+        let stroke = request.isDark
+            ? CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.18)
+            : CGColor(red: 0.08, green: 0.10, blue: 0.16, alpha: 0.12)
+        let shadow = request.isDark
+            ? CGColor(red: 0, green: 0, blue: 0, alpha: 0.42)
+            : CGColor(red: 0.08, green: 0.10, blue: 0.16, alpha: 0.14)
+
+        ctx.setShadow(offset: CGSize(width: 0, height: 1.2), blur: 3.5, color: shadow)
+        ctx.setFillColor(fill)
+        ctx.addPath(path)
+        ctx.fillPath()
+        ctx.setShadow(offset: .zero, blur: 0, color: nil)
+        ctx.setStrokeColor(stroke)
+        ctx.setLineWidth(0.75)
+        ctx.addPath(path)
+        ctx.strokePath()
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        let textPoint = NSPoint(x: rect.minX + 7.0, y: rect.minY + (bubbleH - textSize.height) * 0.5 - 0.5)
+        attrStr.draw(at: textPoint)
+        NSGraphicsContext.restoreGraphicsState()
+        ctx.restoreGState()
+    }
+
+    private static func drawFishTreat(in ctx: CGContext) {
+        let tail = CGMutablePath()
+        tail.move(to: CGPoint(x: 4.5, y: 0))
+        tail.addLine(to: CGPoint(x: 8.8, y: -3.2))
+        tail.addLine(to: CGPoint(x: 8.8, y: 3.2))
+        tail.closeSubpath()
+        ctx.setFillColor(PetEmoji3DPalette.cgColor(0x60A5FA))
+        ctx.addPath(tail)
+        ctx.fillPath()
+
+        let bodyRect = CGRect(x: -6.5, y: -3.4, width: 12.2, height: 6.8)
+        fillLinearGradient(
+            in: ctx,
+            path: CGPath(ellipseIn: bodyRect, transform: nil),
+            start: CGPoint(x: 0, y: -3.4),
+            end: CGPoint(x: 0, y: 3.4),
+            stops: [
+                (0, PetEmoji3DPalette.cgColor(0xE0F2FE)),
+                (0.55, PetEmoji3DPalette.cgColor(0x60A5FA)),
+                (1, PetEmoji3DPalette.cgColor(0x2563EB)),
+            ]
+        )
+        ctx.setFillColor(PetEmoji3DPalette.cgColor(0x0F172A))
+        ctx.fillEllipse(in: CGRect(x: -4.2, y: -1.1, width: 1.5, height: 1.5))
+    }
+
+    private static func drawBoneTreat(in ctx: CGContext) {
+        ctx.setFillColor(PetEmoji3DPalette.cgColor(0xF8FAFC))
+        let knurls: [CGPoint] = [
+            CGPoint(x: -5.5, y: -2.0), CGPoint(x: -5.5, y: 2.0),
+            CGPoint(x: 5.5, y: -2.0), CGPoint(x: 5.5, y: 2.0),
+        ]
+        for pt in knurls {
+            ctx.fillEllipse(in: CGRect(x: pt.x - 2.2, y: pt.y - 2.2, width: 4.4, height: 4.4))
+        }
+        let shaft = CGPath(
+            roundedRect: CGRect(x: -5.2, y: -1.7, width: 10.4, height: 3.4),
+            cornerWidth: 1.2, cornerHeight: 1.2, transform: nil
+        )
+        ctx.addPath(shaft)
+        ctx.fillPath()
+        ctx.setStrokeColor(PetEmoji3DPalette.cgColor(0xCBD5E1))
+        ctx.setLineWidth(0.75)
+        ctx.addPath(shaft)
+        ctx.strokePath()
+    }
+}

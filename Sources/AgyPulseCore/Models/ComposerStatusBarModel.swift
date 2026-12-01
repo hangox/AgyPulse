@@ -64,6 +64,8 @@ public enum ComposerStatusBarLayoutCalculator {
     public static let horizontalInset: CGFloat = 6
     public static let barHeight: CGFloat = 26
     public static let panelShadowBleed: CGFloat = 14
+    /// 启用屋顶 3D 萌宠时，NSPanel 顶部额外扩展的透明跑道出血高度（叠加 14pt 后共 48pt，可完整容纳跨栏腾空不削头）
+    public static let petRoofExtraBleed: CGFloat = 34
     public static let minComposerWidth: CGFloat = 220
     public static let minComposerHeight: CGFloat = 40
     public static let maxBarWidth: CGFloat = 780
@@ -77,6 +79,7 @@ public enum ComposerStatusBarLayoutCalculator {
         visibleScreenFrame: CGRect? = nil,
         barHeight: CGFloat = ComposerStatusBarLayoutCalculator.barHeight,
         maxBarWidth: CGFloat = ComposerStatusBarLayoutCalculator.maxBarWidth,
+        extraTopBleed: CGFloat = 0,
         floatingControlFrameCocoa: CGRect? = nil,
         splitWingWidthsProvider: ((CGFloat, ComposerStatusBarSplitGap) -> (left: CGFloat, right: CGFloat))? = nil
     ) -> ComposerStatusBarLayout? {
@@ -130,6 +133,7 @@ public enum ComposerStatusBarLayoutCalculator {
             barFrame: barFrame,
             splitGap: resolvedSplitGap,
             verticalOffset: verticalOffset,
+            extraTopBleed: extraTopBleed,
             splitWingWidthsProvider: splitWingWidthsProvider
         )
     }
@@ -161,9 +165,16 @@ public enum ComposerStatusBarLayoutCalculator {
         barFrame: CGRect,
         splitGap: ComposerStatusBarSplitGap?,
         verticalOffset: CGFloat,
+        extraTopBleed: CGFloat,
         splitWingWidthsProvider: ((CGFloat, ComposerStatusBarSplitGap) -> (CGFloat, CGFloat))?
     ) -> ComposerStatusBarLayout {
-        let envelopeFrame = barFrame.insetBy(dx: -panelShadowBleed, dy: -panelShadowBleed)
+        let clampedTop = max(0, extraTopBleed)
+        let envelopeFrame = CGRect(
+            x: barFrame.minX - panelShadowBleed,
+            y: barFrame.minY - panelShadowBleed,
+            width: barFrame.width + panelShadowBleed * 2,
+            height: barFrame.height + panelShadowBleed * 2 + clampedTop
+        )
         let rectInPanel = CGRect(
             x: panelShadowBleed,
             y: panelShadowBleed,

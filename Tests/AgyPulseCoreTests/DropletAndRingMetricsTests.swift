@@ -19,12 +19,13 @@ final class DropletAndRingMetricsTests: XCTestCase {
         XCTAssertEqual(initial.glassIntensity, .clear)
         XCTAssertEqual(initial.ringGlowStyle, .soft)
         XCTAssertEqual(initial.showTaskHintPill, true)
+        XCTAssertEqual(initial.showDroplet, true)
         XCTAssertEqual(initial.inactivePanelOpacity, 1.0, accuracy: 0.0001)
 
         let custom = DropletDisplayPreferences(
             contrastMode: .darkBackdrop, contextCapMode: .modelWindow, showSpeedUnit: false,
             outerHairlineWidth: 0.75, glassIntensity: .frosted, ringGlowStyle: .vivid,
-            showTaskHintPill: false, inactivePanelOpacity: 0.45
+            showTaskHintPill: false, showDroplet: false, inactivePanelOpacity: 0.45
         )
         store.save(custom)
         XCTAssertEqual(store.load(), custom)
@@ -42,6 +43,7 @@ final class DropletAndRingMetricsTests: XCTestCase {
         XCTAssertEqual(migrated.glassIntensity, .clear)
         XCTAssertEqual(migrated.ringGlowStyle, .soft)
         XCTAssertEqual(migrated.showTaskHintPill, true)
+        XCTAssertEqual(migrated.showDroplet, true)
         XCTAssertEqual(migrated.inactivePanelOpacity, 1.0, accuracy: 0.0001)
 
         XCTAssertEqual(DropletDisplayPreferences.clampRingWidth(0.1), 0.5, accuracy: 0.0001)

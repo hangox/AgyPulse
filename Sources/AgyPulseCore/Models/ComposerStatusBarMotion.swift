@@ -18,6 +18,12 @@ public enum ComposerStatusBarMotionStyle: String, Codable, CaseIterable, Identif
 
     public var id: String { rawValue }
 
+    /// 是否启用流光动画
+    public var isEnabled: Bool { self != .off }
+
+    /// 供图文卡片选择器展示的所有启用流光档位（不含关闭项，由独立开关控制）
+    public static let enabledCases: [Self] = allCases.filter(\.isEnabled)
+
     /// 设置页选项显示名称
     public var displayTitle: String {
         switch self {

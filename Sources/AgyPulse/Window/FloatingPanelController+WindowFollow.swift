@@ -92,6 +92,7 @@ extension FloatingPanelController {
 
     func resetTrackingStateAndHidePanel(reason: String = "unknown") {
         AgyPulseLog.logPanelHidden(reason: reason, wasVisible: panel.isVisible, hostWindowID: trackedHostWindowID)
+        isFadingOutForCollapsedDroplet = false
         followAnimator.stop()
         clearHostTransitionState(advanceGeneration: true)
         windowFollowDebounceTask?.cancel()
@@ -109,7 +110,8 @@ extension FloatingPanelController {
         lastDragScreenDelta = .zero
         isPointerPressedOnAnchor = false
         isPointerInsideInteractiveZone = false
-        pointerOcclusionCache.reset(); isResizingHud = false
+        pointerOcclusionCache.reset()
+        isResizingHud = false
         syncPointerActiveState()
     }
 
@@ -119,6 +121,7 @@ extension FloatingPanelController {
         }
         isHostWindowTransitioning = false
         isFadingOutForHostTransition = false
+        isFadingOutForCollapsedDroplet = false
         preTransitionEnvelopeOrigin = nil
         preTransitionAnchorCenter = nil
         preTransitionScreenFrame = nil
@@ -389,11 +392,5 @@ private extension FloatingPanelController {
                 }
             }
         }
-    }
-
-    func hasSignificantEnvelopeDisplacement(for hostFrame: CGRect) -> Bool {
-        let candidate = solveDockLayout(for: hostFrame).layout.panelEnvelopeFrame.origin
-        let ref = currentLayout?.panelEnvelopeFrame.origin ?? panel.frame.origin
-        return hypot(candidate.x - ref.x, candidate.y - ref.y) > 0.5
     }
 }

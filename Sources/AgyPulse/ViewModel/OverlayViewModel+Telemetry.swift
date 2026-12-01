@@ -36,7 +36,10 @@ extension OverlayViewModel {
 
     /// 系统菜单栏当前应展示的 SF Symbol 图标名
     public var menuBarIconName: String {
-        if isManuallyHidden {
+        let allWidgetsOff = !dropletPreferences.showDroplet
+            && !dropletPreferences.showComposerStatusBar
+            && !stateMachine.isExpanded
+        if isManuallyHidden || allWidgetsOff {
             return "bolt.slash.circle"
         }
         switch snapshot.stats.liveActivity.state {
@@ -97,12 +100,12 @@ extension OverlayViewModel {
         if kinds.contains(.summary) || kinds.contains(.annotation) || snapshot.conversationId.isEmpty {
             pendingForceRecentListRefresh = true
         }
-        guard shouldShowPanel else { return }
+        guard shouldRunTelemetry else { return }
         Task { await self.refreshTelemetry(force: true) }
     }
 
     func handleTrackedWindowUpdate(_ nextTracked: TrackedWindowState) {
-        let wasShowing = shouldShowPanel
+        let wasRunningTelemetry = shouldRunTelemetry
         let wasActive = trackedWindow.isAntigravityActive
         let prevTitle = trackedWindow.windowTitle
         let prevRoute = trackedWindow.hostRouteSignal
@@ -113,24 +116,18 @@ extension OverlayViewModel {
         handleHostWindowGeometryChangeForTaskHint(prevWindowID: prevWindowID, prevHostFrame: prevHostFrame)
         panelController?.applyTrackedWindowState(nextTracked)
         syncComposerStatusBarState()
+        syncTelemetryRunningState()
 
-        if shouldShowPanel {
-            startStateFileWatcher()
-            if !wasShowing || pollingTask == nil {
-                startPollingLoop()
-            }
+        if shouldRunTelemetry {
             let switchedToFront = !wasActive && nextTracked.isAntigravityActive
             let titleChanged = prevTitle != nextTracked.windowTitle
             let routeChanged = prevRoute != nextTracked.hostRouteSignal
-            if !wasShowing || switchedToFront || titleChanged || routeChanged {
-                let forceQuota = !wasShowing || switchedToFront
+            if !wasRunningTelemetry || switchedToFront || titleChanged || routeChanged {
+                let forceQuota = !wasRunningTelemetry || switchedToFront
                 Task { await self.refreshTelemetry(force: true, forceRefreshQuota: forceQuota) }
             }
             refreshHostThemeIfNeeded()
-            scheduleBackdropLuminanceSample(force: !wasShowing || prevWindowID != nextTracked.hostWindowID)
-        } else {
-            stopPollingLoop()
-            stopStateFileWatcher()
+            scheduleBackdropLuminanceSample(force: !wasRunningTelemetry || prevWindowID != nextTracked.hostWindowID)
         }
     }
 
@@ -138,7 +135,7 @@ extension OverlayViewModel {
         guard pollingTask == nil else { return }
         pollingTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            while !Task.isCancelled && self.shouldShowPanel {
+            while !Task.isCancelled && self.shouldRunTelemetry {
                 await self.refreshTelemetry(force: false)
                 let isWorking = self.snapshot.stats.liveActivity.state != .idle
                     || self.taskHintFeed.hasPendingOrActiveFeed
@@ -156,7 +153,7 @@ extension OverlayViewModel {
     }
 
     func refreshTelemetry(force: Bool, forceRefreshQuota: Bool = false) async {
-        if !force && !shouldShowPanel { return }
+        if !force && !shouldRunTelemetry { return }
         if force {
             pendingForceRefresh = true
         }
@@ -264,7 +261,7 @@ extension OverlayViewModel {
         let resolution = taskHintFeed.resolve(
             activity: snapshot.stats.liveActivity,
             nowSec: ProcessInfo.processInfo.systemUptime,
-            isEnabled: dropletPreferences.showTaskHintPill,
+            isEnabled: dropletPreferences.showDroplet && dropletPreferences.showTaskHintPill,
             isExpanded: stateMachine.isExpanded,
             isDragging: stateMachine.isDragging
         )

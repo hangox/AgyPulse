@@ -1,57 +1,181 @@
 import AgyPulseCore
 import AppKit
 
-/// ComposerStatusBarController 右键快捷菜单扩展（含详情面板、配置打开与 AI 定制提示词复制）
+/// ComposerStatusBarController 右键快捷菜单扩展（含状态条配置菜单与屋顶萌宠专属交互右键菜单）
 extension ComposerStatusBarController {
-    func buildContextMenu() -> NSMenu {
-        struct MenuItemSpec {
-            let title: String
-            let symbol: String
-            let action: Selector
-        }
-        let specs: [MenuItemSpec?] = [
-            MenuItemSpec(
+    private enum ContextMenuEntry {
+        case action(title: String, symbol: String, action: Selector)
+        case separator
+        case petSubmenu
+        case dropletToggle
+    }
+
+    private static var contextMenuEntries: [ContextMenuEntry] {
+        [
+            .action(
                 title: L10n.tr("展开 / 收起详情大面板", en: "Toggle Details Panel"),
-                symbol: "rectangle.expand.vertical",
-                action: #selector(handleMenuToggleDetails)
+                symbol: "rectangle.expand.vertical", action: #selector(handleMenuToggleDetails)
             ),
-            MenuItemSpec(
+            .action(
                 title: L10n.tr("立即刷新统计", en: "Refresh Telemetry Now"),
-                symbol: "arrow.clockwise",
-                action: #selector(handleMenuRefreshTelemetry)
+                symbol: "arrow.clockwise", action: #selector(handleMenuRefreshTelemetry)
             ),
-            nil,
-            MenuItemSpec(
+            .separator,
+            .action(
                 title: L10n.tr("自定义状态条配置…", en: "Customize Status Bar…"),
-                symbol: "slider.horizontal.3",
-                action: #selector(handleMenuOpenCustomConfig)
+                symbol: "slider.horizontal.3", action: #selector(handleMenuOpenCustomConfig)
             ),
-            MenuItemSpec(
+            .action(
                 title: L10n.tr("复制 AI 定制提示词", en: "Copy AI Customization Prompt"),
-                symbol: "sparkles",
-                action: #selector(handleMenuCopyAIPrompt)
+                symbol: "sparkles", action: #selector(handleMenuCopyAIPrompt)
             ),
-            nil,
-            MenuItemSpec(
+            .petSubmenu,
+            .separator,
+            .dropletToggle,
+            .action(
                 title: L10n.tr("隐藏输入框状态条", en: "Hide Composer Status Bar"),
-                symbol: "eye.slash",
-                action: #selector(handleMenuHideStatusBar)
+                symbol: "eye.slash", action: #selector(handleMenuHideStatusBar)
             ),
-            MenuItemSpec(
+            .action(
                 title: L10n.tr("外观与更多设置…", en: "Appearance & Settings…"),
-                symbol: "gearshape",
-                action: #selector(handleMenuOpenSettings)
+                symbol: "gearshape", action: #selector(handleMenuOpenSettings)
             ),
         ]
+    }
+
+    func buildContextMenu(atPanelPoint point: CGPoint) -> NSMenu {
+        if let petRect = currentPetHitRectInPanel, petRect.insetBy(dx: -2, dy: -2).contains(point) {
+            return buildPetInteractionContextMenu()
+        }
+        return buildContextMenu()
+    }
+
+    func buildContextMenu() -> NSMenu {
         let menu = NSMenu(title: L10n.tr("输入框状态条", en: "Composer Status Bar"))
-        for spec in specs {
-            if let spec {
-                menu.addItem(makeMenuItem(title: spec.title, symbol: spec.symbol, action: spec.action))
-            } else {
+        for entry in Self.contextMenuEntries {
+            switch entry {
+            case .action(let title, let symbol, let action):
+                menu.addItem(makeMenuItem(title: title, symbol: symbol, action: action))
+            case .separator:
                 menu.addItem(.separator())
+            case .petSubmenu:
+                menu.addItem(buildPetSubmenuItem())
+            case .dropletToggle:
+                menu.addItem(buildDropletToggleMenuItem())
             }
         }
         return menu
+    }
+
+    private func buildDropletToggleMenuItem() -> NSMenuItem {
+        let isDropletShown = currentShowDropletProvider?() ?? true
+        let item = makeMenuItem(
+            title: L10n.tr("显示水滴悬浮球", en: "Show Floating Droplet"),
+            symbol: isDropletShown ? "drop.circle.fill" : "drop.circle",
+            action: #selector(handleMenuToggleDroplet)
+        )
+        item.state = isDropletShown ? .on : .off
+        return item
+    }
+
+    private func buildPetInteractionContextMenu() -> NSMenu {
+        let currentPet = currentPetCompanionProvider?() ?? .defaultStyle
+        let stats = currentPetDailyStatsProvider?() ?? .empty(for: ComposerStatusBarPetDailyStats.currentDateKey())
+        let menu = NSMenu(title: currentPet.displayTitle)
+
+        let headerTitle = L10n.tr(
+            "\(currentPet.shortTitle) · 今日摸头 \(stats.totalInteractions) 次",
+            en: "\(currentPet.shortTitle) · \(stats.totalInteractions) pats today"
+        )
+        let headerItem = NSMenuItem(title: headerTitle, action: nil, keyEquivalent: "")
+        headerItem.image = NSImage(systemSymbolName: "heart.fill", accessibilityDescription: headerTitle)
+        menu.addItem(headerItem)
+        menu.addItem(.separator())
+
+        menu.addItem(makeMenuItem(
+            title: L10n.tr("摸摸头", en: "Pat Head"),
+            symbol: "hand.raised.fill", action: #selector(handleMenuPetHead)
+        ))
+        let treatTitle = currentPet.isDog
+            ? L10n.tr("喂小骨头", en: "Give Bone Treat")
+            : L10n.tr("喂小鱼干", en: "Give Fish Treat")
+        menu.addItem(makeMenuItem(title: treatTitle, symbol: "gift.fill", action: #selector(handleMenuFeedTreat)))
+        menu.addItem(makeMenuItem(
+            title: L10n.tr("哄它打盹", en: "Tuck Into Nap"),
+            symbol: "moon.zzz.fill", action: #selector(handleMenuNapNow)
+        ))
+        menu.addItem(.separator())
+        menu.addItem(makeCompanionSwitchSubmenu(currentPet: currentPet))
+        menu.addItem(makeStyleSwitchSubmenu())
+        menu.addItem(makeMenuItem(
+            title: L10n.tr("暂时隐藏屋顶萌宠", en: "Hide Rooftop Pet"),
+            symbol: "eye.slash", action: #selector(handleMenuHidePet)
+        ))
+        return menu
+    }
+
+    private func buildPetSubmenuItem() -> NSMenuItem {
+        let title = L10n.tr("屋顶萌宠伴侣", en: "Rooftop Pet Companion")
+        let rootItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        rootItem.image = NSImage(systemSymbolName: "pawprint", accessibilityDescription: title)
+        let submenu = NSMenu(title: title)
+        let currentPet = currentPetCompanionProvider?() ?? .defaultStyle
+
+        let toggleItem = NSMenuItem(
+            title: L10n.tr("显示屋顶萌宠", en: "Show Rooftop Pet"),
+            action: #selector(handleMenuTogglePetEnabled),
+            keyEquivalent: ""
+        )
+        toggleItem.target = self
+        toggleItem.state = currentPet.isEnabled ? .on : .off
+        submenu.addItem(toggleItem)
+        submenu.addItem(.separator())
+        appendCompanionItems(to: submenu, currentPet: currentPet)
+        submenu.addItem(.separator())
+        appendStyleItems(to: submenu)
+        rootItem.submenu = submenu
+        return rootItem
+    }
+
+    private func makeCompanionSwitchSubmenu(currentPet: ComposerStatusBarPetCompanion) -> NSMenuItem {
+        let title = L10n.tr("切换萌宠品种", en: "Switch Pet Companion")
+        let root = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        root.image = NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: title)
+        let sub = NSMenu(title: title)
+        appendCompanionItems(to: sub, currentPet: currentPet)
+        root.submenu = sub
+        return root
+    }
+
+    private func makeStyleSwitchSubmenu() -> NSMenuItem {
+        let title = L10n.tr("切换渲染画风", en: "Switch Render Style")
+        let root = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        root.image = NSImage(systemSymbolName: "paintbrush.pointed", accessibilityDescription: title)
+        let sub = NSMenu(title: title)
+        appendStyleItems(to: sub)
+        root.submenu = sub
+        return root
+    }
+
+    private func appendCompanionItems(to menu: NSMenu, currentPet: ComposerStatusBarPetCompanion) {
+        for companion in ComposerStatusBarPetCompanion.enabledCases {
+            let item = NSMenuItem(title: companion.displayTitle, action: #selector(handleMenuSelectPet(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = companion.rawValue
+            item.state = (companion == currentPet) ? .on : .off
+            menu.addItem(item)
+        }
+    }
+
+    private func appendStyleItems(to menu: NSMenu) {
+        let currentStyle = currentPetRenderStyleProvider?() ?? .defaultStyle
+        for style in ComposerStatusBarPetRenderStyle.allCases {
+            let item = NSMenuItem(title: style.displayTitle, action: #selector(handleMenuSelectPetRenderStyle(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = style.rawValue
+            item.state = (style == currentStyle) ? .on : .off
+            menu.addItem(item)
+        }
     }
 
     private func makeMenuItem(title: String, symbol: String, action: Selector) -> NSMenuItem {
@@ -66,5 +190,31 @@ extension ComposerStatusBarController {
     @objc func handleMenuOpenCustomConfig() { onOpenCustomConfig?() }
     @objc func handleMenuCopyAIPrompt() { onCopyAIPrompt?() }
     @objc func handleMenuHideStatusBar() { onHideStatusBar?() }
+    @objc func handleMenuToggleDroplet() { onToggleDroplet?() }
     @objc func handleMenuOpenSettings() { onOpenSettings?() }
+    @objc func handleMenuPetHead() { petInteractionBridge.dispatch(.petHead) }
+    @objc func handleMenuFeedTreat() { petInteractionBridge.dispatch(.feedTreat) }
+    @objc func handleMenuNapNow() { petInteractionBridge.dispatch(.napNow) }
+    @objc func handleMenuHidePet() { onTogglePetEnabled?(false) }
+
+    @objc func handleMenuTogglePetEnabled() {
+        let isEnabled = (currentPetCompanionProvider?() ?? .defaultStyle).isEnabled
+        onTogglePetEnabled?(!isEnabled)
+    }
+
+    @objc func handleMenuSelectPet(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let companion = ComposerStatusBarPetCompanion(rawValue: raw) else {
+            return
+        }
+        onSelectPetCompanion?(companion)
+    }
+
+    @objc func handleMenuSelectPetRenderStyle(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let style = ComposerStatusBarPetRenderStyle(rawValue: raw) else {
+            return
+        }
+        onSelectPetRenderStyle?(style)
+    }
 }

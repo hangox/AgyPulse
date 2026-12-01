@@ -137,7 +137,7 @@ extension ComposerStatusBarController {
     func syncLayoutHitSurface(_ layout: ComposerStatusBarLayout) {
         currentLayout = layout
         containerView.anchorHitRect = layout.barRectInPanel
-        containerView.interactiveRects = layout.interactiveRectsInPanel
+        containerView.interactiveRects = combinedInteractiveRects(for: layout)
         if abs(layout.availableWidth - lastReportedAvailableWidth) > 1.0 {
             lastReportedAvailableWidth = layout.availableWidth
             onAvailableWidthChanged?(layout.availableWidth)
@@ -227,13 +227,19 @@ extension ComposerStatusBarController {
             }
             return
         }
+        if petInteractionBridge.isDraggingPet {
+            if panel.ignoresMouseEvents {
+                panel.ignoresMouseEvents = false
+            }
+            return
+        }
         let pointInPanel = CGPoint(
             x: screenPoint.x - panel.frame.minX,
             y: screenPoint.y - panel.frame.minY
         )
-        let hitsBar = layout.interactiveRectsInPanel.contains { $0.contains(pointInPanel) }
-        let occluded = hitsBar && (isPointOccludedProvider?(screenPoint) ?? false)
-        let shouldCapture = hitsBar && !occluded
+        let hitsSurface = combinedInteractiveRects(for: layout).contains { $0.contains(pointInPanel) }
+        let occluded = hitsSurface && (isPointOccludedProvider?(screenPoint) ?? false)
+        let shouldCapture = hitsSurface && !occluded
         if panel.ignoresMouseEvents != !shouldCapture {
             panel.ignoresMouseEvents = !shouldCapture
         }

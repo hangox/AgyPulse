@@ -79,7 +79,7 @@ extension FloatingPanelController {
     }
 
     func applyEffectivePanelOpacity(animated: Bool, forceWhenHidden: Bool = false) {
-        guard !isHostWindowTransitioning else { return }
+        guard !isHostWindowTransitioning, !isFadingOutForCollapsedDroplet else { return }
         guard panel.isVisible || forceWhenHidden else { return }
         let targetAlpha = resolvedEffectivePanelAlpha()
         guard abs(panel.alphaValue - targetAlpha) > 0.002 else { return }
@@ -103,7 +103,7 @@ extension FloatingPanelController {
     }
 
     func syncMousePassthrough(at screenPoint: CGPoint) {
-        guard panel.isVisible, !isFollowAnimating else {
+        guard panel.isVisible, !isFollowAnimating, !isFadingOutForCollapsedDroplet else {
             resetPassthroughToIgnored()
             return
         }
@@ -323,30 +323,6 @@ private extension FloatingPanelController {
                 }
             }
             return event
-        }
-    }
-
-    func handleHoverSignal(_ isHovering: Bool) {
-        guard !isMenuTrackingActive, !followAnimator.isAnimating else {
-            return
-        }
-        hoverDelayTask?.cancel()
-        hoverExitTask?.cancel()
-
-        if isHovering {
-            let delayNs = UInt64(AgyMotion.hoverTriggerDelayMs) * 1_000_000
-            hoverDelayTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: delayNs)
-                guard !Task.isCancelled, let self else { return }
-                self.mutateState { $0.onHoverChanged(true) }
-            }
-        } else {
-            let exitNs = UInt64(AgyMotion.hoverExitGraceMs) * 1_000_000
-            hoverExitTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: exitNs)
-                guard !Task.isCancelled, let self else { return }
-                self.mutateState { $0.onHoverChanged(false) }
-            }
         }
     }
 

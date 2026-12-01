@@ -93,32 +93,12 @@ public extension OverlayViewModel {
         setShowTaskHintPill(!dropletPreferences.showTaskHintPill)
     }
 
-    /// 切换是否在 Antigravity 输入框正上方显示动态统计状态条
-    func setShowComposerStatusBar(_ enabled: Bool) {
-        guard dropletPreferences.showComposerStatusBar != enabled else { return }
-        dropletPreferences.showComposerStatusBar = enabled
-        preferencesStore.save(dropletPreferences)
-        syncComposerStatusBarState()
-    }
-
-    /// 快捷反转输入框顶部状态条显示开关
-    func toggleShowComposerStatusBar() {
-        setShowComposerStatusBar(!dropletPreferences.showComposerStatusBar)
-    }
-
     /// 切换是否将配额剩余百分比精确显示到 1 位小数（关闭后显示整数）
     func setShowQuotaDecimals(_ enabled: Bool) {
         guard dropletPreferences.showQuotaDecimals != enabled else { return }
         dropletPreferences.showQuotaDecimals = enabled
         preferencesStore.save(dropletPreferences)
         refreshComposerStatusBarDisplayModel()
-    }
-
-    /// 切换输入框顶部状态条的运行态光学动画样式并持久化
-    func setStatusBarMotionStyle(_ style: ComposerStatusBarMotionStyle) {
-        guard dropletPreferences.statusBarMotionStyle != style else { return }
-        dropletPreferences.statusBarMotionStyle = style
-        preferencesStore.save(dropletPreferences)
     }
 
     /// 将当前追踪状态与开关统一同步给输入框状态条控制器
@@ -146,7 +126,11 @@ public extension OverlayViewModel {
         dropletPreferences = preferencesStore.resetToDefault()
         applyActiveLanguageRefresh()
         recomputeResolvedBackdrop()
+        panelController?.setDropletEnabled(dropletPreferences.showDroplet, tracked: trackedWindow)
         syncComposerStatusBarState()
+        syncTaskHintDisplay()
+        syncTelemetryRunningState(forceRefreshIfStarted: true)
+        notifyMenuBarIconIfNeeded()
         panelController?.setInactivePanelOpacity(dropletPreferences.inactivePanelOpacity, animated: false)
         panelController?.setHudScale(dropletPreferences.hudScale)
         panelController?.setHudHeight(dropletPreferences.hudHeight)
@@ -236,51 +220,9 @@ public extension OverlayViewModel {
 
 extension OverlayViewModel {
     func bindDropletMenuCallbacks(to controller: FloatingPanelController) {
-        controller.onHideOverlay = { [weak self] in
-            self?.setManuallyHidden(true)
-        }
-        controller.currentContrastModeProvider = { [weak self] in
-            self?.dropletPreferences.contrastMode ?? .auto
-        }
-        controller.onSelectContrastMode = { [weak self] mode in
-            self?.setContrastMode(mode)
-        }
-        controller.onPointerActiveChanged = { [weak self] active in
-            self?.updatePointerActiveOnOverlay(active)
-        }
-        controller.isPointOccludedProvider = { [weak self] point in
-            self?.windowTracker.isScreenPointOccludedBeforeHost(point) ?? false
-        }
-        controller.shouldIgnoreOutsideClickAt = { [weak self] point in
-            self?.composerStatusBarController?.containsInteractiveScreenPoint(point) ?? false
-        }
-        controller.currentShowComposerStatusBarProvider = { [weak self] in
-            self?.dropletPreferences.showComposerStatusBar ?? true
-        }
-        controller.onToggleComposerStatusBar = { [weak self] in
-            self?.toggleShowComposerStatusBar()
-        }
-        controller.onHostZOrderCheckRequested = { [weak self] in
-            self?.windowTracker.refreshWindowStateFromActiveChannel()
-        }
-        controller.onHostInteractionDetected = { [weak self] in
-            self?.windowTracker.scheduleRouteRefreshAfterInteraction()
-        }
-        controller.onPointerHoverElevationCheck = { [weak self] point, buttons, isMouseDown in
-            self?.windowTracker.updatePointerHoverPreElevation(
-                at: point,
-                pressedMouseButtons: buttons,
-                isMouseDownEvent: isMouseDown
-            )
-        }
-        windowTracker.onPreemptiveElevationRequested = { [weak self] hostID, mode in
-            self?.panelController?.applyPreemptiveElevation(hostWindowID: hostID, mode: mode)
-            self?.composerStatusBarController?.applyPreemptiveElevation(hostWindowID: hostID, mode: mode)
-        }
-        windowTracker.onHostZOrderNeedsReorder = { [weak self] hostID in
-            self?.panelController?.reassertOrderAboveHost(windowID: hostID)
-            self?.composerStatusBarController?.reassertOrderAboveHost(windowID: hostID)
-        }
+        bindDropletPanelCallbacks(to: controller)
+        bindWindowTrackerElevationCallbacks(to: controller)
+        controller.setDropletEnabled(dropletPreferences.showDroplet, tracked: trackedWindow)
         controller.setInactivePanelOpacity(dropletPreferences.inactivePanelOpacity, animated: false)
         controller.setHudScale(dropletPreferences.hudScale)
         controller.setHudHeight(dropletPreferences.hudHeight)
@@ -350,14 +292,16 @@ extension OverlayViewModel {
     }
 
     func scheduleBackdropLuminanceSample(force: Bool) {
-        guard shouldShowPanel,
+        guard shouldRunTelemetry,
               dropletPreferences.contrastMode == .auto,
               BackdropLuminanceSampler.hasScreenCapturePermission,
               let hostWindowID = trackedWindow.hostWindowID, hostWindowID > 0 else {
             return
         }
 
-        let canSampleDroplet = !stateMachine.isDragging && !(panelController?.isFollowAnimating ?? false)
+        let canSampleDroplet = shouldShowFloatingPanel
+            && !stateMachine.isDragging
+            && !(panelController?.isFollowAnimating ?? false)
         let dropletFrame = canSampleDroplet ? panelController?.currentLayout?.anchorFrame : nil
         let composerBarFrame = dropletPreferences.showComposerStatusBar
             ? composerStatusBarController?.currentBarScreenFrameCocoa

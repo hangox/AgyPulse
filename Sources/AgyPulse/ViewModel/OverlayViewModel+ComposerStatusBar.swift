@@ -68,7 +68,7 @@ extension OverlayViewModel {
                 preferences: dropletPreferences,
                 availableWidth: composerStatusBarAvailableWidth,
                 isDark: resolvedComposerStatusBarDarkBackdrop,
-                isActiveOnScreen: shouldShowPanel && dropletPreferences.showComposerStatusBar
+                isActiveOnScreen: shouldRunTelemetry && dropletPreferences.showComposerStatusBar
             )
             let summary = coordinator.activeModeSummary
             modeTitle = summary.title
@@ -98,9 +98,13 @@ extension OverlayViewModel {
             composerStatusBarState = nextState
             composerStatusBarController?.refreshSplitInteractiveRectsIfNeeded()
         }
+        let extraTop = dropletPreferences.statusBarPetCompanion.isEnabled
+            ? ComposerStatusBarLayoutCalculator.petRoofExtraBleed
+            : 0
         composerStatusBarController?.updatePreferredMetrics(
             barHeight: model.computedBarHeight,
-            maxBarWidth: model.style.maxWidth
+            maxBarWidth: model.style.maxWidth,
+            extraTopBleed: extraTop
         )
     }
 
@@ -139,7 +143,10 @@ extension OverlayViewModel {
     }
 
     func makeComposerStatusBarController() -> ComposerStatusBarController {
-        let controller = ComposerStatusBarController { [weak self] in
+        petInteractionBridge.onInteractionEvent = { [weak self] event in
+            self?.recordPetInteraction(event)
+        }
+        let controller = ComposerStatusBarController(petInteractionBridge: petInteractionBridge) { [weak self] in
             if let self {
                 ComposerStatusBarView(viewModel: self)
             } else {
@@ -159,6 +166,12 @@ extension OverlayViewModel {
         controller.onHideStatusBar = { [weak self] in
             self?.setShowComposerStatusBar(false)
         }
+        controller.currentShowDropletProvider = { [weak self] in
+            self?.dropletPreferences.showDroplet ?? true
+        }
+        controller.onToggleDroplet = { [weak self] in
+            self?.toggleShowDroplet()
+        }
         controller.onOpenSettings = {
             AppCoordinator.shared.openSettings(section: .statusBar)
         }
@@ -171,6 +184,24 @@ extension OverlayViewModel {
         controller.onRefreshTelemetry = { [weak self] in
             guard let self else { return }
             Task { await self.refreshTelemetry(force: true, forceRefreshQuota: true) }
+        }
+        controller.currentPetCompanionProvider = { [weak self] in
+            self?.dropletPreferences.statusBarPetCompanion ?? .defaultStyle
+        }
+        controller.currentPetDailyStatsProvider = { [weak self] in
+            self?.petDailyStats ?? .empty(for: ComposerStatusBarPetDailyStats.currentDateKey())
+        }
+        controller.onTogglePetEnabled = { [weak self] enabled in
+            self?.setStatusBarPetEnabled(enabled)
+        }
+        controller.onSelectPetCompanion = { [weak self] companion in
+            self?.setStatusBarPetCompanion(companion)
+        }
+        controller.currentPetRenderStyleProvider = { [weak self] in
+            self?.dropletPreferences.statusBarPetRenderStyle ?? .defaultStyle
+        }
+        controller.onSelectPetRenderStyle = { [weak self] style in
+            self?.setStatusBarPetRenderStyle(style)
         }
     }
 
@@ -214,13 +245,13 @@ extension OverlayViewModel {
         }
     }
 
-    /// 单击输入框顶部状态条快捷切换详情大面板展开/收起
+    /// 单击输入框顶部状态条快捷切换详情大面板展开/收起（水滴关闭时展开，移入后移出自动收起）
     public func toggleDetailsFromStatusBar() {
         setManuallyHidden(false)
         if stateMachine.isExpanded {
             collapsePanel()
         } else {
-            expandDetails()
+            expandDetails(collapseOnHoverExit: !dropletPreferences.showDroplet)
         }
     }
 

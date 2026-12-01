@@ -90,6 +90,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public var glassIntensity: LiquidGlassIntensity
     public var ringGlowStyle: RingGlowStyle
     public var showTaskHintPill: Bool
+    /// 是否常驻显示右侧 3D 水滴悬浮球（关闭后仅保留输入框状态条，展开大面板时临时出现）
+    public var showDroplet: Bool
     /// 是否在 Antigravity 输入框正上方显示动态统计状态条
     public var showComposerStatusBar: Bool
     /// 是否将配额剩余百分比精确显示到 1 位小数（关闭后显示整数）
@@ -98,6 +100,14 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public var appLanguage: AppLanguage
     /// 输入框顶部状态条运行态动画样式（默认原版 1.5pt 纯底线）
     public var statusBarMotionStyle: ComposerStatusBarMotionStyle
+    /// 最近一次启用过且记忆下来的状态条流光样式（关闭动画后再开启时一键恢复）
+    public var lastEnabledStatusBarMotionStyle: ComposerStatusBarMotionStyle
+    /// 输入框顶部状态条屋顶 3D 精致 Emoji 萌宠伴侣（与流光样式正交配置）
+    public var statusBarPetCompanion: ComposerStatusBarPetCompanion
+    /// 最近一次启用过且记忆下来的屋顶萌宠品种（关闭开关后再开启时一键恢复）
+    public var lastEnabledStatusBarPetCompanion: ComposerStatusBarPetCompanion
+    /// 输入框顶部状态条屋顶萌宠渲染画风（默认 3D Emoji）
+    public var statusBarPetRenderStyle: ComposerStatusBarPetRenderStyle
     /// 切换会话时水滴播放的微动效样式
     public var sessionSwitchAnimationStyle: SessionSwitchAnimationStyle
     /// 鼠标离开固定或展开大面板时的不透明度（0.20 ... 1.0）
@@ -121,10 +131,15 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         glassIntensity: .clear,
         ringGlowStyle: .soft,
         showTaskHintPill: true,
+        showDroplet: true,
         showComposerStatusBar: true,
         showQuotaDecimals: true,
         appLanguage: .system,
         statusBarMotionStyle: .defaultStyle,
+        lastEnabledStatusBarMotionStyle: .defaultStyle,
+        statusBarPetCompanion: .defaultStyle,
+        lastEnabledStatusBarPetCompanion: .defaultStyle,
+        statusBarPetRenderStyle: .defaultStyle,
         sessionSwitchAnimationStyle: .refractSweep,
         inactivePanelOpacity: defaultInactivePanelOpacity,
         hudScale: defaultHudScale,
@@ -142,10 +157,15 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         glassIntensity: LiquidGlassIntensity = .clear,
         ringGlowStyle: RingGlowStyle = .soft,
         showTaskHintPill: Bool = true,
+        showDroplet: Bool = true,
         showComposerStatusBar: Bool = true,
         showQuotaDecimals: Bool = true,
         appLanguage: AppLanguage = .system,
         statusBarMotionStyle: ComposerStatusBarMotionStyle = .defaultStyle,
+        lastEnabledStatusBarMotionStyle: ComposerStatusBarMotionStyle? = nil,
+        statusBarPetCompanion: ComposerStatusBarPetCompanion = .defaultStyle,
+        lastEnabledStatusBarPetCompanion: ComposerStatusBarPetCompanion? = nil,
+        statusBarPetRenderStyle: ComposerStatusBarPetRenderStyle = .defaultStyle,
         sessionSwitchAnimationStyle: SessionSwitchAnimationStyle = .refractSweep,
         inactivePanelOpacity: Double = DropletDisplayPreferences.defaultInactivePanelOpacity,
         hudScale: Double = DropletDisplayPreferences.defaultHudScale,
@@ -161,10 +181,21 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.glassIntensity = glassIntensity
         self.ringGlowStyle = ringGlowStyle
         self.showTaskHintPill = showTaskHintPill
+        self.showDroplet = showDroplet
         self.showComposerStatusBar = showComposerStatusBar
         self.showQuotaDecimals = showQuotaDecimals
         self.appLanguage = appLanguage
         self.statusBarMotionStyle = statusBarMotionStyle
+        self.lastEnabledStatusBarMotionStyle = Self.resolveLastEnabledMotion(
+            candidate: lastEnabledStatusBarMotionStyle,
+            current: statusBarMotionStyle
+        )
+        self.statusBarPetCompanion = statusBarPetCompanion
+        self.lastEnabledStatusBarPetCompanion = Self.resolveLastEnabledPet(
+            candidate: lastEnabledStatusBarPetCompanion,
+            current: statusBarPetCompanion
+        )
+        self.statusBarPetRenderStyle = statusBarPetRenderStyle
         self.sessionSwitchAnimationStyle = sessionSwitchAnimationStyle
         self.inactivePanelOpacity = Self.clampInactivePanelOpacity(inactivePanelOpacity)
         self.hudScale = Self.clampHudScale(hudScale)
@@ -176,53 +207,68 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
 
     /// 向后兼容解码：历史配置缺少新字段时安全回退默认值，避免丢失既有设置
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let contrast = try container.decodeIfPresent(DropletContrastMode.self, forKey: .contrastMode)
-        let cap = try container.decodeIfPresent(ContextRingCapMode.self, forKey: .contextCapMode)
-        let showUnit = try container.decodeIfPresent(Bool.self, forKey: .showSpeedUnit)
-        let ringWidth = try container.decodeIfPresent(Double.self, forKey: .outerHairlineWidth)
-        let intensity = try container.decodeIfPresent(LiquidGlassIntensity.self, forKey: .glassIntensity)
-        let glowStyle = try container.decodeIfPresent(RingGlowStyle.self, forKey: .ringGlowStyle)
-        let showHint = try container.decodeIfPresent(Bool.self, forKey: .showTaskHintPill)
-        let showComposerBar = try container.decodeIfPresent(Bool.self, forKey: .showComposerStatusBar)
-        let showDecimals = try container.decodeIfPresent(Bool.self, forKey: .showQuotaDecimals)
-        let savedLanguage = try container.decodeIfPresent(AppLanguage.self, forKey: .appLanguage)
-        let statusMotion = try container.decodeIfPresent(
-            ComposerStatusBarMotionStyle.self,
-            forKey: .statusBarMotionStyle
-        )
-        let switchAnim = try container.decodeIfPresent(
-            SessionSwitchAnimationStyle.self,
-            forKey: .sessionSwitchAnimationStyle
-        )
-        let leaveOpacity = try container.decodeIfPresent(Double.self, forKey: .inactivePanelOpacity)
-        let savedHudScale = try container.decodeIfPresent(Double.self, forKey: .hudScale)
-        let savedHudHeight = try container.decodeIfPresent(Double.self, forKey: .hudHeight)
-        let auditEnabled = try container.decodeIfPresent(Bool.self, forKey: .backgroundAuditAlertEnabled)
-        let auditShare = try container.decodeIfPresent(Int.self, forKey: .backgroundAuditShareThresholdPercent)
-        let auditTokensK = try container.decodeIfPresent(Int.self, forKey: .backgroundAuditTokenThresholdK)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let ringWidth = try c.decodeIfPresent(Double.self, forKey: .outerHairlineWidth)
+        let leaveOpacity = try c.decodeIfPresent(Double.self, forKey: .inactivePanelOpacity)
+        let savedHudScale = try c.decodeIfPresent(Double.self, forKey: .hudScale)
+        let savedHudHeight = try c.decodeIfPresent(Double.self, forKey: .hudHeight)
+        let auditShare = try c.decodeIfPresent(Int.self, forKey: .backgroundAuditShareThresholdPercent)
+        let auditTokensK = try c.decodeIfPresent(Int.self, forKey: .backgroundAuditTokenThresholdK)
 
-        self.contrastMode = contrast ?? .auto
-        self.contextCapMode = cap ?? .practical500k
-        self.showSpeedUnit = showUnit ?? true
+        self.contrastMode = try c.decodeIfPresent(DropletContrastMode.self, forKey: .contrastMode) ?? .auto
+        self.contextCapMode = try c.decodeIfPresent(ContextRingCapMode.self, forKey: .contextCapMode) ?? .practical500k
+        self.showSpeedUnit = try c.decodeIfPresent(Bool.self, forKey: .showSpeedUnit) ?? true
         self.outerHairlineWidth = Self.clampRingWidth(ringWidth ?? Self.defaultRingWidth)
-        self.glassIntensity = intensity ?? .clear
-        self.ringGlowStyle = glowStyle ?? .soft
-        self.showTaskHintPill = showHint ?? true
-        self.showComposerStatusBar = showComposerBar ?? true
-        self.showQuotaDecimals = showDecimals ?? true
-        self.appLanguage = savedLanguage ?? .system
-        self.statusBarMotionStyle = statusMotion ?? .defaultStyle
-        self.sessionSwitchAnimationStyle = switchAnim ?? .refractSweep
+        self.glassIntensity = try c.decodeIfPresent(LiquidGlassIntensity.self, forKey: .glassIntensity) ?? .clear
+        self.ringGlowStyle = try c.decodeIfPresent(RingGlowStyle.self, forKey: .ringGlowStyle) ?? .soft
+        self.showTaskHintPill = try c.decodeIfPresent(Bool.self, forKey: .showTaskHintPill) ?? true
+        self.showDroplet = try c.decodeIfPresent(Bool.self, forKey: .showDroplet) ?? true
+        self.showComposerStatusBar = try c.decodeIfPresent(Bool.self, forKey: .showComposerStatusBar) ?? true
+        self.showQuotaDecimals = try c.decodeIfPresent(Bool.self, forKey: .showQuotaDecimals) ?? true
+        self.appLanguage = try c.decodeIfPresent(AppLanguage.self, forKey: .appLanguage) ?? .system
+        let motionStyle = try c.decodeIfPresent(
+            ComposerStatusBarMotionStyle.self, forKey: .statusBarMotionStyle
+        ) ?? .defaultStyle
+        let petCompanion = try c.decodeIfPresent(
+            ComposerStatusBarPetCompanion.self, forKey: .statusBarPetCompanion
+        ) ?? .defaultStyle
+        self.statusBarMotionStyle = motionStyle
+        self.lastEnabledStatusBarMotionStyle = Self.resolveLastEnabledMotion(
+            candidate: try c.decodeIfPresent(ComposerStatusBarMotionStyle.self, forKey: .lastEnabledStatusBarMotionStyle),
+            current: motionStyle
+        )
+        self.statusBarPetCompanion = petCompanion
+        self.lastEnabledStatusBarPetCompanion = Self.resolveLastEnabledPet(
+            candidate: try c.decodeIfPresent(ComposerStatusBarPetCompanion.self, forKey: .lastEnabledStatusBarPetCompanion),
+            current: petCompanion
+        )
+        self.statusBarPetRenderStyle = try c.decodeIfPresent(
+            ComposerStatusBarPetRenderStyle.self, forKey: .statusBarPetRenderStyle
+        ) ?? .defaultStyle
+        self.sessionSwitchAnimationStyle = try c.decodeIfPresent(
+            SessionSwitchAnimationStyle.self, forKey: .sessionSwitchAnimationStyle
+        ) ?? .refractSweep
         self.inactivePanelOpacity = Self.clampInactivePanelOpacity(leaveOpacity ?? Self.defaultInactivePanelOpacity)
         self.hudScale = Self.clampHudScale(savedHudScale ?? Self.defaultHudScale)
         self.hudHeight = Self.clampHudHeight(savedHudHeight ?? Self.defaultHudHeight)
-        self.backgroundAuditAlertEnabled = auditEnabled ?? true
-        self.backgroundAuditShareThresholdPercent = Self.clampAuditShareThreshold(
-            auditShare ?? Self.defaultAuditShareThresholdPercent
-        )
-        self.backgroundAuditTokenThresholdK = Self.clampAuditTokenThresholdK(
-            auditTokensK ?? Self.defaultAuditTokenThresholdK
-        )
+        self.backgroundAuditAlertEnabled = try c.decodeIfPresent(Bool.self, forKey: .backgroundAuditAlertEnabled) ?? true
+        self.backgroundAuditShareThresholdPercent = Self.clampAuditShareThreshold(auditShare ?? Self.defaultAuditShareThresholdPercent)
+        self.backgroundAuditTokenThresholdK = Self.clampAuditTokenThresholdK(auditTokensK ?? Self.defaultAuditTokenThresholdK)
+    }
+
+    private static func resolveLastEnabledMotion(
+        candidate: ComposerStatusBarMotionStyle?,
+        current: ComposerStatusBarMotionStyle
+    ) -> ComposerStatusBarMotionStyle {
+        if let candidate, candidate.isEnabled { return candidate }
+        return current.isEnabled ? current : .defaultStyle
+    }
+
+    private static func resolveLastEnabledPet(
+        candidate: ComposerStatusBarPetCompanion?,
+        current: ComposerStatusBarPetCompanion
+    ) -> ComposerStatusBarPetCompanion {
+        if let candidate, candidate.isEnabled { return candidate }
+        return current.isEnabled ? current : .defaultStyle
     }
 }

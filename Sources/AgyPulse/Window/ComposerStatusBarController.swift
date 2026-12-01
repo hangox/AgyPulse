@@ -31,10 +31,18 @@ public final class ComposerStatusBarController {
     public let panel: FloatingCompanionPanel
     public var onToggleDetailsPanel: (() -> Void)?
     public var onHideStatusBar: (() -> Void)?
+    public var currentShowDropletProvider: (() -> Bool)?
+    public var onToggleDroplet: (() -> Void)?
     public var onOpenSettings: (() -> Void)?
     public var onRefreshTelemetry: (() -> Void)?
     public var onOpenCustomConfig: (() -> Void)?
     public var onCopyAIPrompt: (() -> Void)?
+    public var currentPetCompanionProvider: (() -> ComposerStatusBarPetCompanion)?
+    public var currentPetDailyStatsProvider: (() -> ComposerStatusBarPetDailyStats)?
+    public var onTogglePetEnabled: ((Bool) -> Void)?
+    public var onSelectPetCompanion: ((ComposerStatusBarPetCompanion) -> Void)?
+    public var currentPetRenderStyleProvider: (() -> ComposerStatusBarPetRenderStyle)?
+    public var onSelectPetRenderStyle: ((ComposerStatusBarPetRenderStyle) -> Void)?
     public var onAvailableWidthChanged: ((CGFloat) -> Void)?
     public var onComposerFrameChanged: ((CGRect?) -> Void)?
     public var onSplitGapChanged: ((ComposerStatusBarSplitGap?) -> Void)?
@@ -47,6 +55,7 @@ public final class ComposerStatusBarController {
     let containerView: PassthroughHostingContainerView
     let geometryProbe = ComposerGeometryProbe()
     let revealAnimator: PanelSpringFollowAnimator
+    let petInteractionBridge: ComposerStatusBarPetInteractionBridge
 
     var lastTrackedState: TrackedWindowState = .initial
     var trackedHostPID: pid_t = 0
@@ -65,6 +74,7 @@ public final class ComposerStatusBarController {
     var activeFloatingControlFrameCocoa: CGRect?
     var preferredBarHeight: CGFloat = ComposerStatusBarLayoutCalculator.barHeight
     var preferredMaxBarWidth: CGFloat = ComposerStatusBarLayoutCalculator.maxBarWidth
+    var preferredExtraTopBleed: CGFloat = 0
 
     var isHostWindowTransitioning = false
     var isHiddenByPopup = false
@@ -99,7 +109,10 @@ public final class ComposerStatusBarController {
     var globalKeyMonitor: Any?
     var globalScrollWheelMonitor: Any?
 
-    public init<Content: View>(@ViewBuilder rootContent: () -> Content) {
+    init<Content: View>(
+        petInteractionBridge: ComposerStatusBarPetInteractionBridge = ComposerStatusBarPetInteractionBridge(),
+        @ViewBuilder rootContent: () -> Content
+    ) {
         let initialSize = CGSize(
             width: 700 + ComposerStatusBarLayoutCalculator.panelShadowBleed * 2,
             height: ComposerStatusBarLayoutCalculator.barHeight + ComposerStatusBarLayoutCalculator.panelShadowBleed * 2
@@ -110,14 +123,21 @@ public final class ComposerStatusBarController {
         companionPanel.contentView = container
         self.containerView = container
         self.panel = companionPanel
+        self.petInteractionBridge = petInteractionBridge
         self.revealAnimator = PanelSpringFollowAnimator(
             panel: companionPanel,
             response: AgyMotion.statusBarRevealSpringResponse,
             dampingRatio: AgyMotion.statusBarRevealSpringDampingRatio
         )
 
+        petInteractionBridge.onPetHitSurfaceChanged = { [weak self] in
+            self?.handlePetHitSurfaceChanged()
+        }
         container.onContextMenuRequested = { [weak self] in
             self?.buildContextMenu() ?? NSMenu()
+        }
+        container.onContextMenuAtPointRequested = { [weak self] localPoint in
+            self?.buildContextMenu(atPanelPoint: localPoint) ?? NSMenu()
         }
         companionPanel.onBeforeExternalGeometryCorrection = { [weak self] in
             let windows = WindowGeometryProbe.readOnScreenWindowsFrontToBack()
@@ -147,16 +167,23 @@ public final class ComposerStatusBarController {
         panel.order(.above, relativeTo: windowID)
     }
 
-    /// 同步最新期望高度（单行/多行）与最大宽度上限并在显著变更时立即重算落位
-    public func updatePreferredMetrics(barHeight: CGFloat, maxBarWidth: CGFloat) {
+    /// 同步最新期望高度（单行/多行）、最大宽度上限与屋顶宠物额外顶部出血并在显著变更时立即重算落位
+    public func updatePreferredMetrics(
+        barHeight: CGFloat,
+        maxBarWidth: CGFloat,
+        extraTopBleed: CGFloat = 0
+    ) {
         let clampedHeight = min(96, max(20, barHeight))
         let clampedWidth = min(1100, max(260, maxBarWidth))
+        let clampedTop = max(0, extraTopBleed)
         guard abs(preferredBarHeight - clampedHeight) > 0.5
-                || abs(preferredMaxBarWidth - clampedWidth) > 0.5 else {
+                || abs(preferredMaxBarWidth - clampedWidth) > 0.5
+                || abs(preferredExtraTopBleed - clampedTop) > 0.5 else {
             return
         }
         preferredBarHeight = clampedHeight
         preferredMaxBarWidth = clampedWidth
+        preferredExtraTopBleed = clampedTop
         if !isHostWindowTransitioning {
             scheduleCoalescedReprobe(forceRebind: false)
         }
@@ -228,7 +255,7 @@ public final class ComposerStatusBarController {
             return false
         }
         let pointInPanel = CGPoint(x: screenPoint.x - panel.frame.minX, y: screenPoint.y - panel.frame.minY)
-        return layout.interactiveRectsInPanel.contains { $0.contains(pointInPanel) }
+        return combinedInteractiveRects(for: layout).contains { $0.contains(pointInPanel) }
     }
 
     /// 供 ViewModel 在指标文本变化后刷新当前裂开态双翼的精准交互命中矩形
@@ -236,9 +263,35 @@ public final class ComposerStatusBarController {
         guard currentLayout?.splitGap != nil, !isHostWindowTransitioning else { return }
         scheduleCoalescedReprobe(forceRebind: false)
     }
+
+    var currentPetHitRectInPanel: CGRect? {
+        guard let layout = currentLayout else { return nil }
+        let rect = petInteractionBridge.petHitRectInBar
+        guard rect.width > 1, rect.height > 1 else { return nil }
+        return CGRect(
+            x: layout.barRectInPanel.minX + rect.minX,
+            y: layout.barRectInPanel.maxY + (petInteractionBridge.roofHeight - rect.maxY),
+            width: rect.width,
+            height: rect.height
+        )
+    }
+
+    func combinedInteractiveRects(for layout: ComposerStatusBarLayout) -> [CGRect] {
+        guard let petRect = currentPetHitRectInPanel else {
+            return layout.interactiveRectsInPanel
+        }
+        return layout.interactiveRectsInPanel + [petRect]
+    }
+
+    func handlePetHitSurfaceChanged() {
+        if let layout = currentLayout {
+            containerView.interactiveRects = combinedInteractiveRects(for: layout)
+        }
+        syncMousePassthrough(at: NSEvent.mouseLocation)
+    }
 }
 
-private enum ResolvedComposerOutcome {
+enum ResolvedComposerOutcome {
     case resolved(layout: ComposerStatusBarLayout, composerFrame: CGRect)
     case obscuredByPopup
     case occludedByExternalWindow
@@ -291,109 +344,5 @@ extension ComposerStatusBarController {
             hostWindowID: hostWindowID,
             forceFadeReveal: forceFadeReveal
         )
-    }
-
-    private func applyResolvedComposerLayout(
-        _ outcome: ResolvedComposerOutcome,
-        hostWindowID: Int,
-        forceFadeReveal: Bool
-    ) {
-        switch outcome {
-        case let .resolved(layout, composerFrame):
-            if let prev = lastComposerFrameCocoa, hasSignificantChange(prev, composerFrame) {
-                boostHotTracking(duration: Self.composerChangeBoostSec)
-            }
-            lastComposerFrameCocoa = composerFrame
-            reportComposerFrameIfChanged(composerFrame)
-            let wasPopupHidden = isHiddenByPopup
-            isHiddenByPopup = false
-            syncPanelPresentationMode(
-                hostWindowID: hostWindowID,
-                elevationMode: lastTrackedState.companionElevationMode(isTargetOccluded: false)
-            )
-            let isPopupRestore = wasPopupHidden && !forceFadeReveal && !pendingRevealWithFade
-            pendingRevealWithFade = false
-            applyImmediatePlacement(to: layout, isPopupRestore: isPopupRestore)
-        case .obscuredByPopup:
-            pendingRevealWithFade = false
-            fadeOutForPopupAvoidance()
-        case .occludedByExternalWindow:
-            hideForExternalWindowOcclusion()
-        case .unavailable:
-            isHiddenByPopup = false
-            pendingRevealWithFade = false
-            reportComposerFrameIfChanged(nil)
-            hidePanelKeepingState()
-        }
-    }
-
-    private func resolveComposerLayout(
-        hostWindowID: Int, liveHostFrame: CGRect, forceRebind: Bool
-    ) -> ResolvedComposerOutcome {
-        let hostFrameQuartz = ScreenCoordinateConverter.cocoaToQuartz(
-            rect: liveHostFrame, primaryScreenHeight: WindowGeometryProbe.primaryScreenHeight()
-        )
-        let forceProbe = forceRebind || pendingForceRebind
-        pendingForceRebind = false
-        let forcePopup = pendingForcePopupCheck
-        pendingForcePopupCheck = false
-        let forceFloating = pendingForceFloatingControlCheck
-        pendingForceFloatingControlCheck = false
-        let pointerContext = currentPointerProbeContext()
-        guard let snapshot = geometryProbe.probe(
-            pid: trackedHostPID, hostWindowID: hostWindowID, hostFrameQuartz: hostFrameQuartz,
-            forceRebind: forceProbe, forcePopupCheck: forcePopup, forceFloatingControlCheck: forceFloating,
-            isHostActive: lastTrackedState.isAntigravityActive, expectedBarHeight: preferredBarHeight,
-            pointerQuartz: pointerContext.pointerQuartz, isPointerOnStatusBar: pointerContext.isPointerOnStatusBar
-        ) else { return .unavailable }
-        if snapshot.isObscuredByPopup {
-            floatingControlClearDebounceTask?.cancel()
-            floatingControlClearDebounceTask = nil
-            activeFloatingControlFrameCocoa = nil
-            return .obscuredByPopup
-        }
-
-        let effectiveFloatingControl = reconcileFloatingControlFrame(snapshot.floatingCenterControlFrameCocoa)
-        let visibleScreen = screenContaining(hostFrame: liveHostFrame)?.visibleFrame
-        guard let layout = ComposerStatusBarLayoutCalculator.solveLayout(
-            composerFrameCocoa: snapshot.composerFrameCocoa, hostFrameCocoa: liveHostFrame,
-            visibleScreenFrame: visibleScreen, barHeight: preferredBarHeight, maxBarWidth: preferredMaxBarWidth,
-            floatingControlFrameCocoa: effectiveFloatingControl,
-            splitWingWidthsProvider: splitWingWidthsProvider
-        ) else { return .unavailable }
-        return isLayoutOccludedByExternalWindow(layout) ? .occludedByExternalWindow
-            : .resolved(layout: layout, composerFrame: snapshot.composerFrameCocoa)
-    }
-
-    private func evaluateMotionGate(
-        hostWindowID: Int,
-        fallbackHostFrame: CGRect,
-        hostFrameOverride: CGRect?,
-        forceFadeReveal: Bool
-    ) -> CGRect? {
-        let liveHostFrame = hostFrameOverride ?? readLiveHostFrameCocoa(windowID: hostWindowID) ?? fallbackHostFrame
-        let hostFrameChanged: Bool
-        if let stable = stableHostFrameCocoa {
-            hostFrameChanged = hasSignificantChange(stable, liveHostFrame)
-        } else {
-            stableHostFrameCocoa = liveHostFrame
-            hostFrameChanged = false
-        }
-
-        let action = ComposerStatusBarMotionPolicy.decide(
-            isHostFrameChanged: hostFrameChanged, isInHostTransition: isHostWindowTransitioning, isHostSettledReveal: forceFadeReveal
-        )
-        switch action {
-        case .hideDuringHostTransition:
-            if hostFrameChanged {
-                stableHostFrameCocoa = liveHostFrame
-                beginHostWindowTransition(isMousePressed: Self.isLeftMouseButtonCurrentlyPressed)
-                requestHostTrackerSyncAsync()
-            }
-            return nil
-        case .revealAfterHostSettled, .trackRealtimeImmediately:
-            stableHostFrameCocoa = liveHostFrame
-            return liveHostFrame
-        }
     }
 }
