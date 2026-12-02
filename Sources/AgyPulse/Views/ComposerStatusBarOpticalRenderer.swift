@@ -16,7 +16,7 @@ struct OpticalBeamTextureRequest {
 /// 状态条光束离屏纹理渲染器（每个样式与尺寸仅渲染一次 CGImage，交由 CoreAnimation GPU 平移合成）
 @MainActor
 enum OpticalTextureRenderer {
-    private static let rgbSpace = CGColorSpaceCreateDeviceRGB()
+    private static let rgbSpace = NativeBitmapContextFactory.sRGBSpace
 
     private struct DrawContext {
         let centerX: Double
@@ -77,21 +77,9 @@ enum OpticalTextureRenderer {
         scale: CGFloat,
         body: (CGContext) -> Void
     ) -> CGImage? {
-        let pxW = max(1, Int((size.width * scale).rounded()))
-        let pxH = max(1, Int((size.height * scale).rounded()))
-        guard let ctx = CGContext(
-            data: nil,
-            width: pxW,
-            height: pxH,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: rgbSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
+        guard let ctx = NativeBitmapContextFactory.makeFlippedContext(size: size, scale: scale) else {
             return nil
         }
-        ctx.translateBy(x: 0, y: CGFloat(pxH))
-        ctx.scaleBy(x: scale, y: -scale)
         body(ctx)
         return ctx.makeImage()
     }

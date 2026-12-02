@@ -1,6 +1,13 @@
 import CoreGraphics
 import Foundation
 
+/// 屋顶萌宠视图刷新率分档（真静止/打盹 10fps，常规步态 30fps，高动态动作 60fps）
+public enum ComposerStatusBarPetCadence: Equatable, Sendable {
+    case lowPower
+    case standard
+    case high
+}
+
 /// 屋顶 3D 萌宠伴侣纯数学状态机（可脱离 UI 在 AgyPulseCoreTests 中完整验证）
 public struct ComposerStatusBarPetState: Equatable, Sendable {
     /// 待机超过 18 秒后先伸懒腰再进入打盹状态
@@ -131,6 +138,32 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
             && floaters.isEmpty
             && landingDust.isEmpty
             && footprints.isEmpty
+    }
+
+    /// 是否需要 60fps 高刷新率（高速冲刺、投篮、后空翻、拖拽、掉落、庆祝或明显形变/转身中）
+    public var prefersHighRefreshCadence: Bool {
+        pose == .run
+            || pose == .shooting
+            || pose == .backflip
+            || pose == .dragged
+            || pose == .falling
+            || pose == .celebrate
+            || isJumpingGap
+            || activeShot != nil
+            || abs(squashX - 1.0) > 0.03
+            || abs(squashY - 1.0) > 0.03
+            || turnTimer > 0
+    }
+
+    /// 根据当前行为与形变动态选择三档刷新率（10fps / 30fps / 60fps）
+    public var preferredCadence: ComposerStatusBarPetCadence {
+        if prefersLowPowerCadence {
+            return .lowPower
+        }
+        if prefersHighRefreshCadence {
+            return .high
+        }
+        return .standard
     }
 
     /// 触发一次「摸摸头」开心回弹与冒心心动作

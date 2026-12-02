@@ -215,20 +215,14 @@ private final class ActivityDotCALayerView: NSView {
 
     private func makeGlowImage(cgColor: CGColor, isDark: Bool, scale: CGFloat) -> CGImage? {
         let sizePt: CGFloat = 11
-        let px = max(1, Int((sizePt * scale).rounded()))
-        let space = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
-            data: nil,
-            width: px,
-            height: px,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: space,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        let space = NativeBitmapContextFactory.sRGBSpace
+        guard let ctx = NativeBitmapContextFactory.makeContext(
+            size: CGSize(width: sizePt, height: sizePt),
+            scale: scale,
+            colorSpace: space
         ) else {
             return nil
         }
-        ctx.scaleBy(x: scale, y: scale)
         let peakAlpha: CGFloat = isDark ? 0.42 : 0.34
         let c0 = cgColor.copy(alpha: peakAlpha) ?? cgColor
         let c1 = cgColor.copy(alpha: 0.0) ?? cgColor

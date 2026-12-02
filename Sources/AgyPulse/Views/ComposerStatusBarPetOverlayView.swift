@@ -100,13 +100,22 @@ private struct PetRoofHostView: NSViewRepresentable {
 
 @MainActor
 final class PetRoofCALayerView: NSView {
-    private let petLayer = CALayer()
+    let groundShadowLayer = CALayer()
+    let backEffectsLayer = PetWorldEffectsLayer()
+    let bodyLayer = CALayer()
+    let frontEffectsLayer = PetWorldEffectsLayer()
+    let bodyCache = PetBodySpriteCache()
+    let groundShadowCache = PetGroundShadowCache()
+    var lastRenderedBodyKey: PetBodySpriteCacheKey?
+    var windowObservers: [NSObjectProtocol] = []
+    var workspaceObservers: [NSObjectProtocol] = []
+
     var config: PetOverlayConfig?
     var petState = ComposerStatusBarPetState(initialX: 120)
     private var lastReactionToken = 0
     private var timer: Timer?
     private var currentInterval: TimeInterval = 0
-    private var lastTickUptime: TimeInterval = ProcessInfo.processInfo.systemUptime
+    var lastTickUptime: TimeInterval = ProcessInfo.processInfo.systemUptime
     private weak var petBeamSync: ComposerStatusBarPetBeamSync?
     weak var interactionBridge: ComposerStatusBarPetInteractionBridge?
     var onInteractionEvent: ((ComposerStatusBarPetInteractionEvent) -> Void)?
@@ -121,12 +130,16 @@ final class PetRoofCALayerView: NSView {
 
     override var isFlipped: Bool { true }
 
+    private var isEffectivelyVisible: Bool {
+        guard let win = window else { return false }
+        return win.isVisible && win.occlusionState.contains(.visible)
+    }
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.masksToBounds = false
-        petLayer.anchorPoint = CGPoint(x: 0, y: 0)
-        layer?.addSublayer(petLayer)
+        setupCompositeLayers()
     }
 
     @available(*, unavailable)
@@ -136,22 +149,21 @@ final class PetRoofCALayerView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil {
+        removeVisibilityObservers()
+        if let win = window {
+            installVisibilityObservers(for: win)
+            petBeamSync?.isExternalDriven = config?.isPetEnabled ?? false
+            lastTickUptime = ProcessInfo.processInfo.systemUptime
+            updateTimerAndRenderIfNeeded()
+        } else {
             stopTimer()
             petBeamSync?.isExternalDriven = false
             interactionBridge?.resetHitSurface()
-        } else if let config {
-            petBeamSync?.isExternalDriven = config.isPetEnabled
-            updateTimerAndRenderIfNeeded()
         }
     }
 
     override func layout() {
         super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        petLayer.frame = bounds
-        CATransaction.commit()
         if config != nil {
             renderCurrentFrame()
         }
@@ -201,18 +213,16 @@ final class PetRoofCALayerView: NSView {
 
         if !next.isPetEnabled {
             stopTimer()
-            petLayer.isHidden = true
-            petLayer.contents = nil
+            clearAllCompositeLayers()
             interactionBridge?.resetHitSurface()
             return
         }
 
-        petLayer.isHidden = false
         updateTimerAndRenderIfNeeded()
     }
 
     func updateTimerAndRenderIfNeeded() {
-        guard let config, config.isPetEnabled, window != nil else {
+        guard let config, config.isPetEnabled, isEffectivelyVisible else {
             stopTimer()
             return
         }
@@ -222,11 +232,19 @@ final class PetRoofCALayerView: NSView {
             renderCurrentFrame()
             return
         }
-        let targetInterval: TimeInterval = petState.prefersLowPowerCadence ? (1.0 / 12.0) : (1.0 / 60.0)
-        if timer == nil || abs(currentInterval - targetInterval) > 0.002 {
-            scheduleTimer(interval: targetInterval)
+        let target = targetInterval(for: petState.preferredCadence)
+        if timer == nil || abs(currentInterval - target) > 0.002 {
+            scheduleTimer(interval: target)
         }
         renderCurrentFrame()
+    }
+
+    private func targetInterval(for cadence: ComposerStatusBarPetCadence) -> TimeInterval {
+        switch cadence {
+        case .lowPower: return 1.0 / 10.0
+        case .standard: return 1.0 / 30.0
+        case .high: return 1.0 / 60.0
+        }
     }
 
     private func scheduleTimer(interval: TimeInterval) {
@@ -249,7 +267,7 @@ final class PetRoofCALayerView: NSView {
     }
 
     private func handleTick() {
-        guard let config, config.isPetEnabled, window != nil else {
+        guard let config, config.isPetEnabled, isEffectivelyVisible else {
             stopTimer()
             return
         }
@@ -259,7 +277,7 @@ final class PetRoofCALayerView: NSView {
         stepSimulation(dt: dt)
         renderCurrentFrame()
 
-        let desiredInterval: TimeInterval = petState.prefersLowPowerCadence ? (1.0 / 12.0) : (1.0 / 60.0)
+        let desiredInterval = targetInterval(for: petState.preferredCadence)
         if abs(desiredInterval - currentInterval) > 0.002 {
             scheduleTimer(interval: desiredInterval)
         }
@@ -286,38 +304,5 @@ final class PetRoofCALayerView: NSView {
         let beamX = CGFloat(petState.syncedBeamCenterX(for: config.activityState))
         let beamAlpha = Float(petState.syncedBeamAlphaMultiplier(for: config.activityState))
         petBeamSync?.update(centerX: beamX, alpha: beamAlpha)
-    }
-
-    func renderCurrentFrame() {
-        guard let config, config.isPetEnabled,
-              bounds.width > 4, bounds.height > 4 else {
-            interactionBridge?.resetHitSurface()
-            return
-        }
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
-        let semanticColor = config.isCriticalContext
-            ? SemanticTokens.dangerSpec.color(isDark: config.isDarkBackdrop)
-            : ComposerStatusBarOpticalPalette.color(for: config.activityState, isDark: config.isDarkBackdrop)
-        let activityCG = ComposerStatusBarOpticalPalette.resolveCGColor(semanticColor)
-
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        petLayer.contentsScale = scale
-        let request = ComposerStatusBarPetRenderer.RenderRequest(
-            size: bounds.size,
-            roofY: config.roofHeight,
-            scale: scale,
-            state: petState,
-            companion: config.petCompanion,
-            customPet: config.customPet,
-            renderStyle: config.petRenderStyle,
-            activityColor: activityCG,
-            splitGap: config.splitGap,
-            isDark: config.isDarkBackdrop,
-            isCritical: config.isCriticalContext
-        )
-        petLayer.contents = ComposerStatusBarPetRenderer.render(request)
-        CATransaction.commit()
-        reportHitSurface()
     }
 }
