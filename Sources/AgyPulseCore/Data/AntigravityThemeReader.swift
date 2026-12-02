@@ -125,12 +125,14 @@ public final class AntigravityThemeReader: @unchecked Sendable {
     }
 
     private func readFingerprint(for url: URL) -> FileFingerprint {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else {
+        guard let meta = FastFileStat.read(path: url.path) else {
             return FileFingerprint(exists: false, modificationDate: nil, fileSize: nil)
         }
-        let mtime = attrs[.modificationDate] as? Date
-        let size = (attrs[.size] as? NSNumber)?.uint64Value
-        return FileFingerprint(exists: true, modificationDate: mtime, fileSize: size)
+        return FileFingerprint(
+            exists: true,
+            modificationDate: Date(timeIntervalSince1970: meta.mtimeSec),
+            fileSize: meta.fileSize
+        )
     }
 
     private static func parseHexColorLuminance(_ rawHex: String) -> Double? {

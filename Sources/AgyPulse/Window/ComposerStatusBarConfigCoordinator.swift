@@ -342,12 +342,10 @@ private extension ComposerStatusBarConfigCoordinator {
     }
 
     func fileModStamp(for url: URL) -> String {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else {
+        guard let meta = FastFileStat.read(path: url.path) else {
             return "missing"
         }
-        let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-        let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
-        return "\(mtime):\(size)"
+        return "\(meta.mtimeSec):\(meta.fileSize)"
     }
 
     func ensureDirectoryWatcherIfExists() {

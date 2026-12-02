@@ -60,10 +60,9 @@ enum LanguageServerDiscoveryParser {
         }
         var parsedItems: [LanguageServerDaemonDiscovery] = []
         for fileName in fileNames where fileName.hasSuffix(".json") {
-            let fileURL = directory.appendingPathComponent(fileName)
+            let fileURL = directory.appendingPathComponent(fileName, isDirectory: false)
             guard let data = try? Data(contentsOf: fileURL) else { continue }
-            let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path)
-            let mtimeSec = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            let mtimeSec = FastFileStat.modificationSec(path: fileURL.path)
             if let entry = parseDaemonDiscoveryJSON(data, fileModifiedTimeSec: mtimeSec) {
                 parsedItems.append(entry)
             }

@@ -7,29 +7,42 @@ extension ActiveSessionResolver {
         conversationId convId: String,
         cachedSlot: CachedAnnotationSlot?
     ) -> CachedAnnotationSlot? {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path) else {
+        readOrReuseAnnotationSlot(
+            filePath: fileURL.path,
+            conversationId: convId,
+            cachedSlot: cachedSlot
+        )
+    }
+
+    func readOrReuseAnnotationSlot(
+        filePath: String,
+        conversationId convId: String,
+        cachedSlot: CachedAnnotationSlot?
+    ) -> CachedAnnotationSlot? {
+        guard let meta = FastFileStat.read(path: filePath) else {
             return nil
         }
-        let mtimeSec = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-        let fileSize = (attrs[.size] as? NSNumber)?.intValue ?? 0
-        if let hit = cachedSlot, hit.fileSize == fileSize, abs(hit.mtimeSec - mtimeSec) < 0.000_001 {
+        let fileSize = Int(clamping: meta.fileSize)
+        if let hit = cachedSlot, hit.fileSize == fileSize, abs(hit.mtimeSec - meta.mtimeSec) < 0.000_001 {
             return hit
         }
         return autoreleasepool {
+            let fileURL = URL(fileURLWithPath: filePath, isDirectory: false)
             guard let text = try? String(contentsOf: fileURL, encoding: .utf8) else { return nil }
             let parsed = Self.parseAnnotationPbtxt(text, conversationId: convId)
-            return CachedAnnotationSlot(mtimeSec: mtimeSec, fileSize: fileSize, record: parsed)
+            return CachedAnnotationSlot(mtimeSec: meta.mtimeSec, fileSize: fileSize, record: parsed)
         }
     }
 
     func loadSingleAnnotation(for conversationId: String) -> AnnotationRecord? {
         guard ConversationSQLiteReader.isValidConversationId(conversationId) else { return nil }
-        let fileURL = antigravityDir
-            .appendingPathComponent("annotations")
-            .appendingPathComponent("\(conversationId).pbtxt")
+        let filePath = antigravityDir
+            .appendingPathComponent("annotations", isDirectory: true)
+            .appendingPathComponent("\(conversationId).pbtxt", isDirectory: false)
+            .path
         let cachedSlot = annotationCache.withLock { $0[conversationId] }
         guard let slot = readOrReuseAnnotationSlot(
-            fileURL: fileURL,
+            filePath: filePath,
             conversationId: conversationId,
             cachedSlot: cachedSlot
         ) else {
@@ -54,12 +67,10 @@ extension ActiveSessionResolver {
 
         let dbMtimeSec: Double
         if ConversationSQLiteReader.isValidConversationId(convId) {
-            let convDir = antigravityDir.appendingPathComponent("conversations")
-            let dbURL = convDir.appendingPathComponent("\(convId).db")
-            let walURL = convDir.appendingPathComponent("\(convId).db-wal")
+            let convPath = antigravityDir.appendingPathComponent("conversations", isDirectory: true).path
             dbMtimeSec = max(
-                SQLiteDatabaseHelper.fileModificationSec(dbURL),
-                SQLiteDatabaseHelper.fileModificationSec(walURL)
+                FastFileStat.modificationSec(path: "\(convPath)/\(convId).db"),
+                FastFileStat.modificationSec(path: "\(convPath)/\(convId).db-wal")
             )
         } else {
             dbMtimeSec = 0

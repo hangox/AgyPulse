@@ -106,12 +106,10 @@ public final class BackgroundAuditLogMonitor: @unchecked Sendable {
     }
 
     private func currentFileAttributes() -> (fileSize: UInt64, inode: UInt64?)? {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: logFileURL.path),
-              let fileSize = (attrs[.size] as? NSNumber)?.uint64Value else {
+        guard let meta = FastFileStat.read(path: logFileURL.path) else {
             return nil
         }
-        let inode = (attrs[.systemFileNumber] as? NSNumber)?.uint64Value
-        return (fileSize, inode)
+        return (meta.fileSize, meta.inode)
     }
 
     private func syncReadOffset(fileSize: UInt64, inode: UInt64?) -> Bool {

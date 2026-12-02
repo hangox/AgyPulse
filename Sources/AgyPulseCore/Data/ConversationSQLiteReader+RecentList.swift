@@ -85,14 +85,13 @@ private extension ConversationSQLiteReader {
         let summaryTitles = resolveSummaryTitlesWithCache(stamps: summaryStamps)
         var items: [ConversationListItem] = []
         items.reserveCapacity(fileNames.count)
+        let convDirPath = convDir.path
         for fileName in fileNames where fileName.hasSuffix(".db") {
             let convId = String(fileName.dropLast(3))
             guard Self.isValidConversationId(convId) else { continue }
-            let dbURL = convDir.appendingPathComponent(fileName)
-            let walURL = convDir.appendingPathComponent("\(fileName)-wal")
             let mtimeMs = max(
-                SQLiteDatabaseHelper.fileModificationSec(dbURL),
-                SQLiteDatabaseHelper.fileModificationSec(walURL)
+                FastFileStat.modificationSec(path: "\(convDirPath)/\(fileName)"),
+                FastFileStat.modificationSec(path: "\(convDirPath)/\(fileName)-wal")
             ) * 1000.0
             let title = summaryTitles[convId]
                 ?? resolveAnnotationTitleWithCache(conversationId: convId)

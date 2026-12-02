@@ -62,8 +62,19 @@ public struct ResolvedActiveSession: Codable, Equatable, Sendable {
 
 /// Antigravity 活跃会话与预选模型解析器（融合 pbtxt 查看时间、AXTitle 窗口标题与 SQLite mtime）
 public final class ActiveSessionResolver: Sendable {
+    private struct PreselectedModelCache {
+        let mtimeSec: Double
+        let fileSize: UInt64
+        let modelId: Int?
+    }
+
+    private static let preselectedModelRegex = try? NSRegularExpression(
+        pattern: #"last_selected_agent_model\s*:\s*"?(MODEL_PLACEHOLDER_M\d+)"?"#
+    )
+
     public let antigravityDir: URL
     let annotationCache = OSAllocatedUnfairLock(initialState: [String: CachedAnnotationSlot]())
+    private let preselectedModelCache = OSAllocatedUnfairLock<PreselectedModelCache?>(initialState: nil)
 
     public init(
         antigravityDir: URL = FileManager.default.homeDirectoryForCurrentUser
@@ -95,8 +106,7 @@ public final class ActiveSessionResolver: Sendable {
 
     /// 解析 antigravity_state.pbtxt 中的 last_selected_agent_model 为数值 modelId
     public static func parsePreselectedModelId(fromStatePbtxt rawText: String) -> Int? {
-        let pattern = #"last_selected_agent_model\s*:\s*"?(MODEL_PLACEHOLDER_M\d+)"?"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
+        guard let regex = preselectedModelRegex,
               let match = regex.firstMatch(
                   in: rawText,
                   range: NSRange(rawText.startIndex..., in: rawText)
@@ -109,8 +119,8 @@ public final class ActiveSessionResolver: Sendable {
 
     /// 读取并按 last_user_view_time 降序返回所有合法 annotations 记录（按文件 mtime+size 增量缓存）
     public func loadAnnotations() -> [AnnotationRecord] {
-        let annDir = antigravityDir.appendingPathComponent("annotations")
-        guard let fileNames = try? FileManager.default.contentsOfDirectory(atPath: annDir.path) else {
+        let annDirPath = antigravityDir.appendingPathComponent("annotations", isDirectory: true).path
+        guard let fileNames = try? FileManager.default.contentsOfDirectory(atPath: annDirPath) else {
             return []
         }
 
@@ -123,9 +133,9 @@ public final class ActiveSessionResolver: Sendable {
         for fileName in fileNames where fileName.hasSuffix(".pbtxt") {
             let convId = String(fileName.dropLast(6))
             guard ConversationSQLiteReader.isValidConversationId(convId) else { continue }
-            let fileURL = annDir.appendingPathComponent(fileName)
+            let filePath = "\(annDirPath)/\(fileName)"
             guard let slot = readOrReuseAnnotationSlot(
-                fileURL: fileURL,
+                filePath: filePath,
                 conversationId: convId,
                 cachedSlot: snapshot[convId]
             ) else {
@@ -147,13 +157,25 @@ public final class ActiveSessionResolver: Sendable {
         return loadSingleAnnotation(for: conversationId)?.isPlanExecute ?? false
     }
 
-    /// 从 antigravity_state.pbtxt 读取当前用户在发消息前预选的模型 ID
+    /// 从 antigravity_state.pbtxt 读取当前用户在发消息前预选的模型 ID（带 stat 指纹缓存）
     public func readPreselectedModelId() -> Int? {
-        let stateURL = antigravityDir.appendingPathComponent("antigravity_state.pbtxt")
+        let stateURL = antigravityDir.appendingPathComponent("antigravity_state.pbtxt", isDirectory: false)
+        guard let meta = FastFileStat.read(path: stateURL.path) else {
+            preselectedModelCache.withLock { $0 = nil }
+            return nil
+        }
+        if let hit = preselectedModelCache.withLock({ $0 }),
+           hit.fileSize == meta.fileSize,
+           abs(hit.mtimeSec - meta.mtimeSec) < 0.000_001 {
+            return hit.modelId
+        }
         guard let content = try? String(contentsOf: stateURL, encoding: .utf8) else {
             return nil
         }
-        return Self.parsePreselectedModelId(fromStatePbtxt: content)
+        let parsed = Self.parsePreselectedModelId(fromStatePbtxt: content)
+        let next = PreselectedModelCache(mtimeSec: meta.mtimeSec, fileSize: meta.fileSize, modelId: parsed)
+        preselectedModelCache.withLock { $0 = next }
+        return parsed
     }
 
     /// 从 Antigravity AXWebArea.AXURL 提取会话路由信号（/c/<id> 或空白新会话 /）
@@ -281,19 +303,17 @@ private extension ActiveSessionResolver {
             )
         }
 
-        let convDir = antigravityDir.appendingPathComponent("conversations")
-        guard let dbFiles = try? FileManager.default.contentsOfDirectory(atPath: convDir.path) else {
+        let convDirPath = antigravityDir.appendingPathComponent("conversations", isDirectory: true).path
+        guard let dbFiles = try? FileManager.default.contentsOfDirectory(atPath: convDirPath) else {
             return Array(map.values)
         }
 
         for file in dbFiles where file.hasSuffix(".db") {
             let convId = String(file.dropLast(3))
             guard ConversationSQLiteReader.isValidConversationId(convId) else { continue }
-            let dbURL = convDir.appendingPathComponent(file)
-            let walURL = convDir.appendingPathComponent("\(file)-wal")
             let mtimeSec = max(
-                SQLiteDatabaseHelper.fileModificationSec(dbURL),
-                SQLiteDatabaseHelper.fileModificationSec(walURL)
+                FastFileStat.modificationSec(path: "\(convDirPath)/\(file)"),
+                FastFileStat.modificationSec(path: "\(convDirPath)/\(file)-wal")
             )
 
             if var existing = map[convId] {

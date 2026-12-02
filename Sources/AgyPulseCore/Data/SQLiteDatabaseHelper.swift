@@ -36,33 +36,33 @@ enum SQLiteDatabaseHelper {
         return validDb
     }
 
-    /// 读取 conversation_summaries.db 中的全部会话标题字典
+    /// 读取 conversation_summaries.db 中的全部会话标题字典（按 db + wal stat 指纹有界缓存）
     static func readSummaryTitles(in antigravityDir: URL) -> [String: String] {
-        let summaryURL = antigravityDir.appendingPathComponent("conversation_summaries.db")
-        guard FileManager.default.fileExists(atPath: summaryURL.path),
-              let db = try? openReadOnly(at: summaryURL.path) else {
-            return [:]
-        }
-        defer { sqlite3_close(db) }
-
-        let sql = "SELECT conversation_id, title FROM conversation_summaries"
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK,
-              let validStmt = stmt else {
-            return [:]
-        }
-        defer { sqlite3_finalize(validStmt) }
-
-        var titles: [String: String] = [:]
-        while sqlite3_step(validStmt) == SQLITE_ROW {
-            if let rawId = readTextColumn(validStmt, index: 0),
-               let rawTitle = readTextColumn(validStmt, index: 1),
-               !rawId.isEmpty,
-               !rawTitle.isEmpty {
-                titles[rawId] = rawTitle
+        SummaryTitlesCache.readOrLoad(in: antigravityDir) { dbPath in
+            guard let db = try? openReadOnly(at: dbPath) else {
+                return [:]
             }
+            defer { sqlite3_close(db) }
+
+            let sql = "SELECT conversation_id, title FROM conversation_summaries"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK,
+                  let validStmt = stmt else {
+                return [:]
+            }
+            defer { sqlite3_finalize(validStmt) }
+
+            var titles: [String: String] = [:]
+            while sqlite3_step(validStmt) == SQLITE_ROW {
+                if let rawId = readTextColumn(validStmt, index: 0),
+                   let rawTitle = readTextColumn(validStmt, index: 1),
+                   !rawId.isEmpty,
+                   !rawTitle.isEmpty {
+                    titles[rawId] = rawTitle
+                }
+            }
+            return titles
         }
-        return titles
     }
 
     /// 读取 annotations/*.pbtxt 兜底标题字典（当 summary 库缺少条目时使用）
@@ -127,11 +127,7 @@ enum SQLiteDatabaseHelper {
 
     /// 读取文件的修改时间戳（秒）
     static func fileModificationSec(_ url: URL) -> Double {
-        var st = Darwin.stat()
-        guard fstatat(AT_FDCWD, url.path, &st, 0) == 0 else {
-            return 0
-        }
-        return Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1_000_000_000.0
+        FastFileStat.modificationSec(path: url.path)
     }
 
     /// 查询会话 steps 表中 PLANNER_RESPONSE (step_type = 15) 的总条数与最大序号
