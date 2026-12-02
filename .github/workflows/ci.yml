@@ -35,7 +35,9 @@ jobs:
         run: swift build --arch x86_64
 
       - name: Swift Test
-        run: swift test
+        run: |
+          defaults write NSGlobalDomain AppleLanguages -array "zh-Hans" "en"
+          swift test
 
       - name: SwiftLint Strict Check
         run: swiftlint --strict
