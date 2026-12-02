@@ -29,6 +29,8 @@ public final class FloatingPanelController: ObservableObject {
     public var shouldIgnoreOutsideClickAt: ((CGPoint) -> Bool)?
     public var currentShowComposerStatusBarProvider: (() -> Bool)?
     public var onToggleComposerStatusBar: (() -> Void)?
+    public var isAccessibilityTrustedProvider: (() -> Bool)?
+    public var onRequestAccessibilityPermission: (() -> Void)?
     public var onToggleDroplet: (() -> Void)?
     public var onHostZOrderCheckRequested: (() -> Void)?
     public var onHostInteractionDetected: (() -> Void)?

@@ -25,15 +25,8 @@ enum SQLiteDatabaseHelper {
             }
             throw SQLiteReaderError.openFailed(code: rc)
         }
-        sqlite3_busy_timeout(validDb, busyTimeoutMs)
-        sqlite3_exec(
-            validDb,
-            "PRAGMA cache_size = -128; PRAGMA mmap_size = 0; PRAGMA temp_store = MEMORY;",
-            nil,
-            nil,
-            nil
-        )
-        return validDb
+        configureReadOnlyPragmas(validDb, busyTimeoutMs: busyTimeoutMs)
+        return try resolveReadableHandleIfNeeded(validDb, path: path, busyTimeoutMs: busyTimeoutMs)
     }
 
     /// 读取 conversation_summaries.db 中的全部会话标题字典（按 db + wal stat 指纹有界缓存）

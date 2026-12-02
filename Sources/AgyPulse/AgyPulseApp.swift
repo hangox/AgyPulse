@@ -143,6 +143,12 @@ final class AppCoordinator {
         viewModel.panelController?.onOpenSettings = { [weak self] in
             self?.openSettings()
         }
+        viewModel.panelController?.onRequestAccessibilityPermission = { [weak self] in
+            guard let self else { return }
+            self.viewModel.setManuallyHidden(false)
+            self.viewModel.setShowComposerStatusBar(true)
+            self.openAccessibilityGuide()
+        }
         updateManager.markOnboardingCompletedAndScheduleStart()
     }
 

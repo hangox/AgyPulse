@@ -159,28 +159,7 @@ public final class ConversationSQLiteReader: Sendable {
 
 // MARK: - 内部 SQLite 查询与 LRU 缓存合并
 
-private extension ConversationSQLiteReader {
-    func executeSnapshotStreamOrFallback(
-        request: SnapshotStreamRequest,
-        initialEntry: CachedConversationEntry,
-        emptyResult: ConversationStatsSnapshot
-    ) -> ConversationStatsSnapshot {
-        do {
-            return try streamAndBuildSnapshot(request: request, initialEntry: initialEntry)
-        } catch {
-            guard !initialEntry.lastAllSteps.isEmpty else { return emptyResult }
-            return StepRowParser.buildStatsSnapshot(
-                conversationId: request.conversationId,
-                allSteps: initialEntry.lastAllSteps,
-                allUserInputs: initialEntry.lastAllUserInputs,
-                liveActivity: initialEntry.lastLiveActivity,
-                options: request.sliceOptions,
-                orchestrator: initialEntry.lastOrchestrator,
-                compactCount: initialEntry.lastCompactCount,
-                lastCompactDurationSec: initialEntry.lastCompactDurationSec
-            )
-        }
-    }
+extension ConversationSQLiteReader {
     struct SnapshotStreamRequest {
         let conversationId: String
         let dbPath: String
@@ -245,10 +224,15 @@ private extension ConversationSQLiteReader {
 
     func streamAndBuildSnapshot(
         request: SnapshotStreamRequest,
-        initialEntry: CachedConversationEntry
+        initialEntry: CachedConversationEntry,
+        forceImmutable: Bool = false
     ) throws -> ConversationStatsSnapshot {
         var working = initialEntry
-        let batch = try readIncrementalDatabaseBatch(dbPath: request.dbPath, working: &working)
+        let batch = try readIncrementalDatabaseBatch(
+            dbPath: request.dbPath,
+            working: &working,
+            forceImmutable: forceImmutable
+        )
         if batch.streamedRowCount > 8 {
             malloc_zone_pressure_relief(nil, 0)
         }
@@ -296,19 +280,16 @@ private extension ConversationSQLiteReader {
 
     func readIncrementalDatabaseBatch(
         dbPath: String,
-        working: inout CachedConversationEntry
+        working: inout CachedConversationEntry,
+        forceImmutable: Bool = false
     ) throws -> DatabaseIncrementalBatch {
-        let dbHandle = try SQLiteDatabaseHelper.openReadOnly(at: dbPath)
+        let dbHandle = try openDatabaseHandle(dbPath: dbPath, forceImmutable: forceImmutable)
         defer { sqlite3_close(dbHandle) }
 
         let (dbCount, dbMaxIdx) = try SQLiteDatabaseHelper.queryStepBounds(db: dbHandle)
         let latestAnyIdx = (try? SQLiteDatabaseHelper.queryLatestStepIdx(db: dbHandle)) ?? -1
         let shouldReset = dbMaxIdx < working.maxDoneIdx || dbCount < working.doneSteps.count
-        resetIncrementalCachesIfNeeded(
-            shouldReset: shouldReset,
-            latestAnyIdx: latestAnyIdx,
-            working: &working
-        )
+        resetIncrementalCachesIfNeeded(shouldReset: shouldReset, latestAnyIdx: latestAnyIdx, working: &working)
 
         var transientSteps: [StepMetrics] = []
         var canAdvanceMaxDone = true

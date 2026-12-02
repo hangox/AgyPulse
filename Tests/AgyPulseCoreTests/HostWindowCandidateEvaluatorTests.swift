@@ -240,6 +240,33 @@ final class ComposerCandidateEvaluatorTests: XCTestCase {
         XCTAssertEqual(selected, 0)
     }
 
+    func testDisabledModelSelectorDescriptionStillProtectsMainComposerOverFocusedSubagent() {
+        let disabledMain = ComposerCandidateDescriptor(
+            id: 0,
+            tier: .primaryDOMId,
+            frameQuartz: CGRect(x: 90, y: 974, width: 760, height: 82),
+            isFocused: false,
+            signals: ComposerSemanticSignals(
+                hasModelSelector: ComposerSemanticSignals.isModelSelectorDescription("Model: Gemini 2.5 Pro High"),
+                hasPermissionSelector: false,
+                hasMainPlaceholder: false
+            )
+        )
+        let focusedSubagent = ComposerCandidateDescriptor(
+            id: 1,
+            tier: .primaryDOMId,
+            frameQuartz: CGRect(x: 980, y: 974, width: 760, height: 82),
+            isFocused: true,
+            signals: ComposerSemanticSignals(hasSubagentPlaceholder: false)
+        )
+
+        let selected = ComposerCandidateEvaluator.selectBestCandidateIndex(
+            from: [focusedSubagent, disabledMain],
+            hostFrameQuartz: hostBounds
+        )
+        XCTAssertEqual(selected, 0)
+    }
+
     func testEqualScoreSplitPanePrefersLeftMainComposer() {
         let rightFallback = ComposerCandidateDescriptor(
             id: 10,
@@ -270,6 +297,21 @@ final class ComposerCandidateEvaluatorTests: XCTestCase {
             )
         )
         XCTAssertTrue(
+            ComposerSemanticSignals.isModelSelectorDescription(
+                "Model: Claude Sonnet 4.5"
+            )
+        )
+        XCTAssertTrue(
+            ComposerSemanticSignals.isModelSelectorDescription(
+                "  model: Gemini 2.5 Pro  "
+            )
+        )
+        XCTAssertFalse(
+            ComposerSemanticSignals.isModelSelectorDescription(
+                "Custom model label"
+            )
+        )
+        XCTAssertTrue(
             ComposerSemanticSignals.isPermissionSelectorDescription(
                 "Agent permissions preset selector, current: Turbo"
             )
@@ -289,5 +331,15 @@ final class ComposerCandidateEvaluatorTests: XCTestCase {
                 "Ask anything, @ to mention, / for actions"
             )
         )
+    }
+
+    func testIgnoredNonHostWebAreaURLFiltersMcpAppAndBlankCurtain() {
+        XCTAssertTrue(HostWindowCandidateEvaluator.isIgnoredNonHostWebAreaURL("agy-mcp-app://server/view"))
+        XCTAssertTrue(HostWindowCandidateEvaluator.isIgnoredNonHostWebAreaURL("  AGY-MCP-APP://a-123/bridge  "))
+        XCTAssertTrue(HostWindowCandidateEvaluator.isIgnoredNonHostWebAreaURL("data:text/html,<html></html>"))
+        XCTAssertTrue(HostWindowCandidateEvaluator.isIgnoredNonHostWebAreaURL("DATA:text/plain,empty"))
+        XCTAssertTrue(HostWindowCandidateEvaluator.isIgnoredNonHostWebAreaURL("about:blank"))
+        XCTAssertFalse(HostWindowCandidateEvaluator.isIgnoredNonHostWebAreaURL("https://127.0.0.1:64133/c/abc"))
+        XCTAssertFalse(HostWindowCandidateEvaluator.isIgnoredNonHostWebAreaURL(""))
     }
 }

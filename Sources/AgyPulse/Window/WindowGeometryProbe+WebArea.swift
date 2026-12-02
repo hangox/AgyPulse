@@ -45,7 +45,8 @@ extension WindowGeometryProbe {
                     primaryHostAreas.append(current.element)
                 } else if lowerURL.hasPrefix("http://") || lowerURL.hasPrefix("https://") {
                     secondaryHttpAreas.append(current.element)
-                } else if !readAXChildrenAttribute(current.element).isEmpty {
+                } else if !HostWindowCandidateEvaluator.isIgnoredNonHostWebAreaURL(urlText),
+                          !readAXChildrenAttribute(current.element).isEmpty {
                     fallbackAreas.append(current.element)
                 }
                 continue

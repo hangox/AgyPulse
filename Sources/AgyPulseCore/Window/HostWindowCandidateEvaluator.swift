@@ -283,10 +283,12 @@ public struct ComposerSemanticSignals: Sendable, Equatable {
         self.hasSubagentPlaceholder = hasSubagentPlaceholder
     }
 
-    /// 识别模型切换触发器文案（主会话独有）
+    /// 识别模型切换触发器文案（主会话独有，含禁用态 `"Model: ..."` 写法）
     public static func isModelSelectorDescription(_ description: String) -> Bool {
-        description.localizedCaseInsensitiveContains("select model")
-            || description.localizedCaseInsensitiveContains("选择模型")
+        let trimmed = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.localizedCaseInsensitiveContains("select model")
+            || trimmed.localizedCaseInsensitiveContains("选择模型")
+            || trimmed.lowercased().hasPrefix("model:")
     }
 
     /// 识别权限预设触发器文案（主会话独有）

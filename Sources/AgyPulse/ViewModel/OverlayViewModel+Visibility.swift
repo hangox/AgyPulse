@@ -93,6 +93,9 @@ extension OverlayViewModel {
         controller.onToggleComposerStatusBar = { [weak self] in
             self?.toggleShowComposerStatusBar()
         }
+        controller.isAccessibilityTrustedProvider = {
+            AccessibilityPermissionManager.shared.refreshTrustStatus()
+        }
         controller.onToggleDroplet = { [weak self] in
             self?.toggleShowDroplet()
         }

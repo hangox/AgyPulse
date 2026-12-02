@@ -5,8 +5,10 @@ import Foundation
 
 /// 聊天输入框跨 WebArea 候选采集、浅层语义特征识别与全局择优扩展
 extension ComposerGeometryProbe {
-    private static let semanticScanMaxNodes = 40
-    private static let semanticScanMaxDepth = 6
+    private static let semanticScanMaxNodes = 48
+    private static let semanticScanMaxDepth = 8
+    private static let localTextScanMaxNodes = 16
+    private static let localTextScanMaxDepth = 2
 
     struct TierMatch {
         let element: AXUIElement
@@ -141,7 +143,10 @@ extension ComposerGeometryProbe {
         textField: AXUIElement
     ) -> ComposerSemanticSignals {
         var signals = ComposerSemanticSignals()
-        accumulateTextSignals(from: textField, into: &signals)
+        scanLocalTextFieldSignals(from: textField, into: &signals)
+        if signals.hasSubagentPlaceholder {
+            return signals
+        }
 
         var queue: [(element: AXUIElement, depth: Int)] = [(composerElement, 0)]
         var cursor = 0
@@ -159,6 +164,29 @@ extension ComposerGeometryProbe {
             }
         }
         return signals
+    }
+
+    /// 紧邻 textField 直接父节点向下浅扫，防止外层包壳嵌套加深导致 placeholder 文本越出主 BFS 深度上限
+    private func scanLocalTextFieldSignals(from textField: AXUIElement, into signals: inout ComposerSemanticSignals) {
+        accumulateTextSignals(from: textField, into: &signals)
+        guard !signals.hasSubagentPlaceholder,
+              let directParent = WindowGeometryProbe.readAXElementAttribute(textField, attribute: kAXParentAttribute) else {
+            return
+        }
+        var queue: [(element: AXUIElement, depth: Int)] = [(directParent, 0)]
+        var cursor = 0
+        while cursor < queue.count && cursor < Self.localTextScanMaxNodes {
+            let current = queue[cursor]
+            cursor += 1
+            accumulateNodeSignals(current.element, into: &signals)
+            if signals.hasSubagentPlaceholder { return }
+            guard current.depth < Self.localTextScanMaxDepth else { continue }
+            for child in WindowGeometryProbe.readAXChildrenAttribute(current.element) {
+                if CFEqual(child, textField) { continue }
+                if queue.count >= Self.localTextScanMaxNodes { break }
+                queue.append((child, current.depth + 1))
+            }
+        }
     }
 
     private func accumulateNodeSignals(_ element: AXUIElement, into signals: inout ComposerSemanticSignals) {

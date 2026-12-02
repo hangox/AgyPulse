@@ -96,7 +96,35 @@ extension ActiveSessionResolver {
         let titled = candidates.filter { ($0.explicitTitle?.isEmpty == false) }
         guard !titled.isEmpty else { return nil }
 
-        let exactMatches = titled.filter { item in
+        // 优先在存在真实 SQLite 库 (.db) 的候选中匹配，避免误中仅有 annotation / 旧 .pb 的记录
+        let withDatabase = titled.filter(\.hasDatabase)
+        if let matchedWithDb = matchBestTitleCandidate(
+            windowTitle: windowTitle,
+            variants: variants,
+            normalizedWin: normalizedWin,
+            among: withDatabase
+        ) {
+            return matchedWithDb
+        }
+
+        let withoutDatabase = titled.filter { !$0.hasDatabase }
+        return matchBestTitleCandidate(
+            windowTitle: windowTitle,
+            variants: variants,
+            normalizedWin: normalizedWin,
+            among: withoutDatabase
+        )
+    }
+
+    private func matchBestTitleCandidate(
+        windowTitle: String,
+        variants: [String],
+        normalizedWin: String,
+        among candidates: [SessionCandidate]
+    ) -> SessionCandidate? {
+        guard !candidates.isEmpty else { return nil }
+
+        let exactMatches = candidates.filter { item in
             guard let itemTitle = item.explicitTitle else { return false }
             return variants.contains { $0.caseInsensitiveCompare(itemTitle) == .orderedSame }
         }
@@ -104,7 +132,7 @@ extension ActiveSessionResolver {
             return bestExact
         }
 
-        let substringMatches = titled.filter { item in
+        let substringMatches = candidates.filter { item in
             guard let itemTitle = item.explicitTitle, itemTitle.count >= 2 else { return false }
             return normalizedWin.localizedCaseInsensitiveContains(itemTitle)
                 || windowTitle.localizedCaseInsensitiveContains(itemTitle)

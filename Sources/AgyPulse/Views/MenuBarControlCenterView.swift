@@ -159,20 +159,33 @@ private extension MenuBarControlCenterView {
                 viewModel.toggleShowDroplet()
             }
 
-            let showStatusBar = viewModel.dropletPreferences.showComposerStatusBar
-            let statusBarStateText = (showStatusBar && !permissionManager.isAccessibilityTrusted)
-                ? L10n.tr("需授权", en: "Grant")
-                : (showStatusBar ? L10n.tr("已开启", en: "On") : L10n.tr("关闭", en: "Off"))
-            ControlCenterToggleRow(
-                title: L10n.tr("输入框状态条", en: "Composer Status Bar"),
-                stateText: statusBarStateText,
-                symbolName: "rectangle.bottomthird.inset.filled",
-                isActive: showStatusBar
-            ) {
+            composerStatusBarToggleRow
+        }
+    }
+
+    var composerStatusBarToggleRow: some View {
+        let showStatusBar = viewModel.dropletPreferences.showComposerStatusBar
+        let presentation = ComposerStatusBarTogglePresentation.evaluate(
+            preferenceEnabled: showStatusBar,
+            isAccessibilityTrusted: permissionManager.isAccessibilityTrusted
+        )
+        return ControlCenterToggleRow(
+            title: L10n.tr("输入框状态条", en: "Composer Status Bar"),
+            stateText: presentation.controlCenterStateText,
+            symbolName: presentation.contextMenuSymbolName,
+            isActive: presentation.isVisuallyActive
+        ) {
+            switch presentation.tapAction {
+            case .togglePreference:
                 if !showStatusBar {
                     viewModel.setManuallyHidden(false)
                 }
                 viewModel.toggleShowComposerStatusBar()
+            case .requestAccessibilityPermission:
+                viewModel.setManuallyHidden(false)
+                viewModel.setShowComposerStatusBar(true)
+                dismissPopover()
+                AppCoordinator.shared.openAccessibilityGuide()
             }
         }
     }

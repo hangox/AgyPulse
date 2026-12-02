@@ -44,7 +44,6 @@ private extension FloatingPanelController {
                 state: stateMachine.isPinned ? .on : .off
             )
         )
-        let showComposerBar = currentShowComposerStatusBarProvider?() ?? true
         menu.addItem(
             makeMenuItem(
                 title: L10n.tr("水滴悬浮球", en: "Floating Droplet"),
@@ -53,14 +52,7 @@ private extension FloatingPanelController {
                 state: isDropletEnabled ? .on : .off
             )
         )
-        menu.addItem(
-            makeMenuItem(
-                title: L10n.tr("输入框顶部状态条", en: "Composer Status Bar"),
-                symbolName: "rectangle.bottomthird.inset.filled",
-                action: #selector(onMenuToggleComposerStatusBar),
-                state: showComposerBar ? .on : .off
-            )
-        )
+        menu.addItem(makeComposerStatusBarMenuItem())
         menu.addItem(buildContrastSubmenuRootItem())
         menu.addItem(
             makeMenuItem(
@@ -68,6 +60,24 @@ private extension FloatingPanelController {
                 symbolName: "eye.slash",
                 action: #selector(onMenuHideOverlay)
             )
+        )
+    }
+
+    func makeComposerStatusBarMenuItem() -> NSMenuItem {
+        let showComposerBar = currentShowComposerStatusBarProvider?() ?? true
+        let isAccessibilityTrusted = isAccessibilityTrustedProvider?() ?? true
+        let presentation = ComposerStatusBarTogglePresentation.evaluate(
+            preferenceEnabled: showComposerBar,
+            isAccessibilityTrusted: isAccessibilityTrusted
+        )
+        let action: Selector = presentation.tapAction == .requestAccessibilityPermission
+            ? #selector(onMenuRequestAccessibilityPermission)
+            : #selector(onMenuToggleComposerStatusBar)
+        return makeMenuItem(
+            title: presentation.contextMenuTitle,
+            symbolName: presentation.contextMenuSymbolName,
+            action: action,
+            state: presentation.isVisuallyActive ? .on : .off
         )
     }
 
@@ -170,6 +180,10 @@ private extension FloatingPanelController {
 
     @objc func onMenuToggleComposerStatusBar() {
         onToggleComposerStatusBar?()
+    }
+
+    @objc func onMenuRequestAccessibilityPermission() {
+        onRequestAccessibilityPermission?()
     }
 
     @objc func onMenuHideOverlay() {
