@@ -29,9 +29,10 @@ public struct HUDHeroMetricsCardView: View, Equatable {
 
     public var body: some View {
         VStack(spacing: 10) {
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
                 primarySpeedBlock
                 verticalOpticalDivider
+                    .padding(.top, HeroMetricsLayout.dividerTopPadding)
                 primaryCacheBlock
             }
 
@@ -44,10 +45,25 @@ public struct HUDHeroMetricsCardView: View, Equatable {
     }
 }
 
+extension HUDHeroMetricsCardView {
+    enum HeroMetricsLayout {
+        static let cacheColumnWidth: CGFloat = 126
+        static let headerRowHeight: CGFloat = 16
+        static let headerToValueSpacing: CGFloat = 4
+        static let primaryValueHeight: CGFloat = 30
+        static let midBandHeight: CGFloat = 9
+        static let footnoteRowHeight: CGFloat = 13
+        static let dividerHeight: CGFloat = 62
+        static let dividerTopPadding: CGFloat = 5
+    }
+}
+
 private extension HUDHeroMetricsCardView {
     struct CacheDisplaySpec {
         let color: Color
         let footnoteColor: Color
+        let steadyFootnoteText: String?
+        let steadyFootnoteColor: Color
         let badgeText: String?
         let valueText: String
         let ratio: Double
@@ -94,9 +110,12 @@ private extension HUDHeroMetricsCardView {
         } else {
             footnoteColor = SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)
         }
+        let steadyFootnoteColor = resolveSteadyFootnoteColor(evaluated: evaluated)
         return CacheDisplaySpec(
             color: color,
             footnoteColor: footnoteColor,
+            steadyFootnoteText: evaluated.steadyFootnoteText,
+            steadyFootnoteColor: steadyFootnoteColor,
             badgeText: evaluated.badgeText,
             valueText: evaluated.primaryText,
             ratio: evaluated.barRatio,
@@ -107,11 +126,26 @@ private extension HUDHeroMetricsCardView {
         )
     }
 
+    func resolveSteadyFootnoteColor(evaluated: CacheHitDisplayModel) -> Color {
+        switch evaluated.steadyTone {
+        case .warning:
+            return SemanticTokens.warningSpec.color(isDark: isDarkBackdrop)
+        case .critical:
+            return SemanticTokens.dangerSpec.color(isDark: isDarkBackdrop)
+        case .healthy:
+            return evaluated.tone != .healthy
+                ? SemanticTokens.successSpec.color(isDark: isDarkBackdrop)
+                : SemanticTokens.textSecondarySpec.color(isDark: isDarkBackdrop)
+        case .neutral:
+            return SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)
+        }
+    }
+
     var primarySpeedBlock: some View {
         let summary = slice.summary
         let speedText = hasSteps ? String(format: "%.1f", summary.latestStreamTps) : "-"
 
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Text(L10n.tr("流式生成速率", en: "Stream Speed"))
                     .font(.system(size: 10.5, weight: .medium))
@@ -122,9 +156,10 @@ private extension HUDHeroMetricsCardView {
                     latestStepBadge(badgeText: badgeText)
                 }
             }
+            .frame(height: HeroMetricsLayout.headerRowHeight, alignment: .leading)
 
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                let speedFontSize: CGFloat = speedText.count >= 6 ? 22 : 26
+                let speedFontSize: CGFloat = speedText.count >= 6 ? 22 : 25
                 RollingDigitText(
                     text: speedText,
                     font: .system(size: speedFontSize, weight: .bold, design: .rounded),
@@ -137,6 +172,11 @@ private extension HUDHeroMetricsCardView {
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(SemanticTokens.textMuted)
             }
+            .padding(.top, HeroMetricsLayout.headerToValueSpacing)
+            .frame(height: HeroMetricsLayout.primaryValueHeight + HeroMetricsLayout.headerToValueSpacing, alignment: .bottomLeading)
+
+            Color.clear
+                .frame(height: HeroMetricsLayout.midBandHeight)
 
             let speedFmt = L10n.tr("端到端 %.1f · 均 %.1f · 峰 %.1f", en: "E2E %.1f · Avg %.1f · Peak %.1f")
             let speedFootnote = hasSteps
@@ -152,7 +192,8 @@ private extension HUDHeroMetricsCardView {
                 .monospacedDigit()
                 .foregroundStyle(SemanticTokens.textMuted)
                 .lineLimit(1)
-                .minimumScaleFactor(0.80)
+                .minimumScaleFactor(0.78)
+                .frame(height: HeroMetricsLayout.footnoteRowHeight, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -180,7 +221,7 @@ private extension HUDHeroMetricsCardView {
     var primaryCacheBlock: some View {
         let cache = cacheDisplaySpec
 
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
                 Text(L10n.tr("缓存命中率", en: "Cache Hit"))
                     .font(.system(size: 10.5, weight: .medium))
@@ -199,6 +240,7 @@ private extension HUDHeroMetricsCardView {
                         )
                 }
             }
+            .frame(height: HeroMetricsLayout.headerRowHeight, alignment: .leading)
 
             HStack(alignment: .firstTextBaseline, spacing: 1.5) {
                 let cacheFontSize: CGFloat = cache.isTextStatus
@@ -222,20 +264,50 @@ private extension HUDHeroMetricsCardView {
                         .foregroundStyle(cache.color.opacity(0.82))
                 }
             }
-            .frame(minHeight: 30, alignment: .leading)
+            .padding(.top, HeroMetricsLayout.headerToValueSpacing)
+            .frame(height: HeroMetricsLayout.primaryValueHeight + HeroMetricsLayout.headerToValueSpacing, alignment: .bottomLeading)
 
             metricProgressBar(ratio: cache.ratio, color: cache.color)
-                .padding(.top, 1)
+                .frame(height: HeroMetricsLayout.midBandHeight, alignment: .center)
 
+            cacheFootnoteView(cache: cache)
+                .frame(height: HeroMetricsLayout.footnoteRowHeight, alignment: .leading)
+        }
+        .frame(width: HeroMetricsLayout.cacheColumnWidth, alignment: .leading)
+        .help(cache.tooltipText ?? L10n.tr("缓存命中率", en: "Cache Hit"))
+    }
+
+    @ViewBuilder
+    func cacheFootnoteView(cache: CacheDisplaySpec) -> some View {
+        if let steadyText = cache.steadyFootnoteText {
+            Text(makeCombinedCacheFootnote(steadyText: steadyText, cache: cache))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.78)
+        } else {
             Text(cache.footnoteText)
                 .font(.system(size: 9.5, weight: .regular, design: .monospaced))
                 .monospacedDigit()
                 .foregroundStyle(cache.footnoteColor)
                 .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                .minimumScaleFactor(0.78)
         }
-        .frame(width: 112, alignment: .leading)
-        .help(cache.tooltipText ?? L10n.tr("缓存命中率", en: "Cache Hit"))
+    }
+
+    func makeCombinedCacheFootnote(steadyText: String, cache: CacheDisplaySpec) -> AttributedString {
+        var steadyAttr = AttributedString(steadyText)
+        steadyAttr.font = .system(size: 9.5, weight: .medium, design: .monospaced)
+        steadyAttr.foregroundColor = cache.steadyFootnoteColor
+
+        var separatorAttr = AttributedString(" · ")
+        separatorAttr.font = .system(size: 9.5, weight: .regular, design: .monospaced)
+        separatorAttr.foregroundColor = SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)
+
+        var stepAttr = AttributedString(cache.footnoteText)
+        stepAttr.font = .system(size: 9.5, weight: .regular, design: .monospaced)
+        stepAttr.foregroundColor = cache.footnoteColor
+
+        return steadyAttr + separatorAttr + stepAttr
     }
 }
 

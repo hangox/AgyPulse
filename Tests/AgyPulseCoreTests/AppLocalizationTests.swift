@@ -175,6 +175,50 @@ final class AppLocalizationTests: XCTestCase {
             assertNoCJK(timelineItem.subMetadataTooltip ?? "")
         }
     }
+
+    func testEnglishModeOrchestratorCacheBreakdownContainsNoCJK() {
+        L10n.withLanguage(.english) {
+            let orchSteps = [
+                StepMetrics(
+                    idx: 1, modelId: 1535, modelLabel: "Gemini 2.5 Pro",
+                    ttftSec: 1.0, streamSec: 1.0, totalSec: 2.0,
+                    inputTokens: 10_000, cachedTokens: 0, contextTokens: 10_000,
+                    thinkingTokens: 50, candidateTokens: 100, outputTokens: 150,
+                    streamTps: 150, e2eTps: 75, displayTps: 150, isOneShot: false,
+                    actions: [], thinkingPreview: "", orchestratorPhase: .planning
+                ),
+                StepMetrics(
+                    idx: 2, modelId: 1536, modelLabel: "Gemini 2.5 Flash",
+                    ttftSec: 1.0, streamSec: 1.0, totalSec: 2.0,
+                    inputTokens: 20_000, cachedTokens: 0, contextTokens: 20_000,
+                    thinkingTokens: 50, candidateTokens: 100, outputTokens: 150,
+                    streamTps: 150, e2eTps: 75, displayTps: 150, isOneShot: false,
+                    actions: [], thinkingPreview: "", orchestratorPhase: .executing
+                ),
+                StepMetrics(
+                    idx: 3, modelId: 1536, modelLabel: "Gemini 2.5 Flash",
+                    ttftSec: 1.0, streamSec: 1.0, totalSec: 2.0,
+                    inputTokens: 2_000, cachedTokens: 98_000, contextTokens: 100_000,
+                    thinkingTokens: 50, candidateTokens: 100, outputTokens: 150,
+                    streamTps: 150, e2eTps: 75, displayTps: 150, isOneShot: false,
+                    actions: [], thinkingPreview: "", orchestratorPhase: .executing
+                )
+            ]
+            let orchDisplay = CacheHitEvaluator.evaluate(stats: StepRowParser.buildStatsSnapshot(
+                conversationId: "en-orch-cache",
+                allSteps: orchSteps,
+                liveActivity: .idleWaiting,
+                options: SnapshotSliceOptions(clampedLimit: 40, maxStepLimit: 2000, trendBarCount: 24),
+                orchestrator: OrchestratorSessionInfo(
+                    phase: .executing,
+                    primaryModelLabel: "Gemini 2.5 Pro",
+                    currentStepModelLabel: "Gemini 2.5 Flash"
+                )
+            ))
+            assertNoCJK(orchDisplay.steadyFootnoteText ?? "")
+            assertNoCJK(orchDisplay.tooltipText ?? "")
+        }
+    }
 }
 
 private extension AppLocalizationTests {

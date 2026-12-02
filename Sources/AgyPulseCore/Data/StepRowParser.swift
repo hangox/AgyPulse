@@ -237,6 +237,7 @@ private extension StepRowParser {
         let cacheHitRate = totalPrompt > 0
             ? ProtobufWireDecoder.roundTo1((Double(acc.sumCached) / Double(totalPrompt)) * 100.0)
             : 0
+        let cacheBreakdown = computeCacheBreakdown(from: allSteps)
 
         let summary = ConversationSummaryMetrics(
             stepCount: allSteps.count,
@@ -256,7 +257,8 @@ private extension StepRowParser {
             cacheHitRate: cacheHitRate,
             totalDurationSec: ProtobufWireDecoder.roundTo1(acc.sumTotalSec),
             compactCount: max(0, compactCount),
-            lastCompactDurationSec: lastCompactDurationSec
+            lastCompactDurationSec: lastCompactDurationSec,
+            cacheBreakdown: cacheBreakdown
         )
         return (acc.modelsOrdered, summary)
     }

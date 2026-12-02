@@ -46,13 +46,20 @@ extension ComposerStatusBarEvaluator {
         let compactPart = formatTooltipCompactPart(summary: summary)
 
         let cachePct = String(format: "%.1f%%", summary.cacheHitRate)
+        let cacheDisplay = CacheHitEvaluator.evaluate(stats: stats)
+        let steadyPart = cacheDisplay.steadyRate.map { rate in
+            L10n.tr(
+                String(format: "（稳态 %.1f%%）", rate),
+                en: String(format: " (steady %.1f%%)", rate)
+            )
+        } ?? ""
         let latestTps = String(format: "%.1f", summary.latestStreamTps)
         let avgTps = String(format: "%.1f", summary.avgStreamTps)
         let peakTps = String(format: "%.1f", summary.peakStreamTps)
         lines.append(
             L10n.tr(
-                "缓存命中率：\(cachePct) · 速率 \(latestTps) tok/s（均 \(avgTps) / 峰 \(peakTps)）",
-                en: "Cache hit: \(cachePct) · Speed \(latestTps) tok/s (avg \(avgTps) / peak \(peakTps))"
+                "缓存命中率：\(cachePct)\(steadyPart) · 速率 \(latestTps) tok/s（均 \(avgTps) / 峰 \(peakTps)）",
+                en: "Cache hit: \(cachePct)\(steadyPart) · Speed \(latestTps) tok/s (avg \(avgTps) / peak \(peakTps))"
             )
         )
 

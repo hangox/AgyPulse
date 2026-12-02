@@ -26,6 +26,12 @@ public struct CacheHitDisplayModel: Equatable, Sendable {
     public let latestStepRate: Double?
     /// 最新一步单步命中率语义等级（空会话或首步冷启动时为 .neutral）
     public let latestStepTone: CacheHitTone
+    /// 剔除首步及切换 0 缓存后的稳态加权命中率（仅切换或编排上下文展示，普通会话为 nil）
+    public let steadyRate: Double?
+    /// 稳态命中率语义等级
+    public let steadyTone: CacheHitTone
+    /// 稳态副行展示文案（如 `稳态 97.4%`）
+    public let steadyFootnoteText: String?
     /// 语义配色等级
     public let tone: CacheHitTone
     /// 右上角短状态胶囊文案
@@ -49,6 +55,9 @@ public struct CacheHitDisplayModel: Equatable, Sendable {
         cumulativeRate: Double?,
         latestStepRate: Double? = nil,
         latestStepTone: CacheHitTone = .neutral,
+        steadyRate: Double? = nil,
+        steadyTone: CacheHitTone = .neutral,
+        steadyFootnoteText: String? = nil,
         tone: CacheHitTone,
         badgeText: String?,
         footnoteText: String,
@@ -61,6 +70,9 @@ public struct CacheHitDisplayModel: Equatable, Sendable {
         self.cumulativeRate = cumulativeRate
         self.latestStepRate = latestStepRate
         self.latestStepTone = latestStepTone
+        self.steadyRate = steadyRate
+        self.steadyTone = steadyTone
+        self.steadyFootnoteText = steadyFootnoteText
         self.tone = tone
         self.badgeText = badgeText
         self.footnoteText = footnoteText
@@ -74,19 +86,7 @@ public enum CacheHitEvaluator {
     /// 根据完整会话快照评估缓存卡片展示状态
     public static func evaluate(stats: ConversationStatsSnapshot) -> CacheHitDisplayModel {
         guard stats.totalSteps > 0 else {
-            return CacheHitDisplayModel(
-                primaryRate: nil,
-                primaryText: "-",
-                showsPercentSymbol: false,
-                cumulativeRate: nil,
-                latestStepRate: nil,
-                latestStepTone: .neutral,
-                tone: .neutral,
-                badgeText: nil,
-                footnoteText: L10n.tr("本步 -", en: "Step -"),
-                tooltipText: nil,
-                barRatio: 0.0
-            )
+            return buildEmptyModel()
         }
 
         let latestStep = stats.steps.last
@@ -97,10 +97,34 @@ public enum CacheHitEvaluator {
             return buildWarmupModel(latestStep: latestStep)
         }
 
+        return buildActiveModel(stats: stats, latestStep: latestStep)
+    }
+
+    private static func buildEmptyModel() -> CacheHitDisplayModel {
+        CacheHitDisplayModel(
+            primaryRate: nil,
+            primaryText: "-",
+            showsPercentSymbol: false,
+            cumulativeRate: nil,
+            latestStepRate: nil,
+            latestStepTone: .neutral,
+            tone: .neutral,
+            badgeText: nil,
+            footnoteText: L10n.tr("本步 -", en: "Step -"),
+            tooltipText: nil,
+            barRatio: 0.0
+        )
+    }
+
+    private static func buildActiveModel(
+        stats: ConversationStatsSnapshot,
+        latestStep: StepMetrics?
+    ) -> CacheHitDisplayModel {
         let averageRate = stats.summary.cacheHitRate
         let latestRate = resolveLatestRate(latestStep: latestStep, summaryRate: averageRate)
         let (tone, badgeText) = resolveToneAndBadge(for: averageRate)
         let (latestTone, _) = resolveToneAndBadge(for: latestRate)
+        let steady = resolveSteadyPresentation(stats: stats)
         let ratio = averageRate > 0 ? min(max(averageRate / 100.0, 0.02), 1.0) : 0.0
         return CacheHitDisplayModel(
             primaryRate: averageRate,
@@ -109,6 +133,9 @@ public enum CacheHitEvaluator {
             cumulativeRate: averageRate,
             latestStepRate: latestRate,
             latestStepTone: latestTone,
+            steadyRate: steady.rate,
+            steadyTone: steady.tone,
+            steadyFootnoteText: steady.footnoteText,
             tone: tone,
             badgeText: badgeText,
             footnoteText: L10n.tr(
@@ -164,26 +191,30 @@ public enum CacheHitEvaluator {
         let sumTotal = max(0, stats.summary.sumInput + stats.summary.sumCached)
         let avgCachedText = TelemetryCopyFormatter.formatCompactTokens(sumCached)
         let avgTotalText = TelemetryCopyFormatter.formatCompactTokens(sumTotal)
-        let avgLine = L10n.tr(
-            String(format: "平均 %.1f%%（复用 %@ / 总 %@）", averageRate, avgCachedText, avgTotalText),
-            en: String(format: "Avg %.1f%% (reused %@ / total %@)", averageRate, avgCachedText, avgTotalText)
-        )
+        var lines: [String] = [
+            L10n.tr(
+                String(format: "平均 %.1f%%（复用 %@ / 总 %@）", averageRate, avgCachedText, avgTotalText),
+                en: String(format: "Avg %.1f%% (reused %@ / total %@)", averageRate, avgCachedText, avgTotalText)
+            )
+        ]
+        appendBreakdownTooltipLines(stats: stats, into: &lines)
+        lines.append(buildStepTooltipLine(latestStep: latestStep, latestRate: latestRate))
+        return lines.joined(separator: "\n")
+    }
 
-        let stepLine: String
+    private static func buildStepTooltipLine(latestStep: StepMetrics?, latestRate: Double) -> String {
         if let latestStep, latestStep.contextTokens > 0 {
             let stepCachedText = TelemetryCopyFormatter.formatCompactTokens(max(0, latestStep.cachedTokens))
             let stepTotalText = TelemetryCopyFormatter.formatCompactTokens(latestStep.contextTokens)
-            stepLine = L10n.tr(
+            return L10n.tr(
                 String(format: "本步 %.1f%%（复用 %@ / 总 %@）", latestRate, stepCachedText, stepTotalText),
                 en: String(format: "Step %.1f%% (reused %@ / total %@)", latestRate, stepCachedText, stepTotalText)
             )
-        } else {
-            stepLine = L10n.tr(
-                String(format: "本步 %.1f%%", latestRate),
-                en: String(format: "Step %.1f%%", latestRate)
-            )
         }
-        return "\(avgLine)\n\(stepLine)"
+        return L10n.tr(
+            String(format: "本步 %.1f%%", latestRate),
+            en: String(format: "Step %.1f%%", latestRate)
+        )
     }
 
     private static func resolveLatestRate(
@@ -198,7 +229,7 @@ public enum CacheHitEvaluator {
         )
     }
 
-    private static func resolveToneAndBadge(for rate: Double) -> (CacheHitTone, String) {
+    static func resolveToneAndBadge(for rate: Double) -> (CacheHitTone, String) {
         if rate >= 80.0 {
             return (.healthy, L10n.tr("高命中", en: "High"))
         }

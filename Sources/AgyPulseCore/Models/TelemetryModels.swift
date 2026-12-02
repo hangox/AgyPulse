@@ -214,6 +214,7 @@ public struct ConversationSummaryMetrics: Codable, Equatable, Sendable {
     public var totalDurationSec: Double
     public var compactCount: Int
     public var lastCompactDurationSec: Double?
+    public var cacheBreakdown: SessionCacheBreakdown
 
     public static let empty = ConversationSummaryMetrics(
         stepCount: 0,
@@ -233,7 +234,8 @@ public struct ConversationSummaryMetrics: Codable, Equatable, Sendable {
         cacheHitRate: 0,
         totalDurationSec: 0,
         compactCount: 0,
-        lastCompactDurationSec: nil
+        lastCompactDurationSec: nil,
+        cacheBreakdown: .empty
     )
 
     public init(
@@ -254,7 +256,8 @@ public struct ConversationSummaryMetrics: Codable, Equatable, Sendable {
         cacheHitRate: Double,
         totalDurationSec: Double = 0,
         compactCount: Int = 0,
-        lastCompactDurationSec: Double? = nil
+        lastCompactDurationSec: Double? = nil,
+        cacheBreakdown: SessionCacheBreakdown = .empty
     ) {
         self.stepCount = stepCount
         self.latestStreamTps = latestStreamTps
@@ -274,6 +277,7 @@ public struct ConversationSummaryMetrics: Codable, Equatable, Sendable {
         self.totalDurationSec = totalDurationSec
         self.compactCount = compactCount
         self.lastCompactDurationSec = lastCompactDurationSec
+        self.cacheBreakdown = cacheBreakdown
     }
 
     /// 向后兼容解码：历史 JSON 缺少耗时或压缩次数时安全回退为 nil / 0
@@ -297,6 +301,10 @@ public struct ConversationSummaryMetrics: Codable, Equatable, Sendable {
         self.totalDurationSec = try container.decodeIfPresent(Double.self, forKey: .totalDurationSec) ?? 0
         self.compactCount = try container.decodeIfPresent(Int.self, forKey: .compactCount) ?? 0
         self.lastCompactDurationSec = try container.decodeIfPresent(Double.self, forKey: .lastCompactDurationSec)
+        self.cacheBreakdown = try container.decodeIfPresent(
+            SessionCacheBreakdown.self,
+            forKey: .cacheBreakdown
+        ) ?? .empty
     }
 }
 

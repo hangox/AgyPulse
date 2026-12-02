@@ -70,15 +70,47 @@ public struct TimelineTransitionDisplay: Equatable, Sendable {
 
 /// 时间轴切换检测与首步缓存命中纯函数评估器
 public enum TimelineTransitionEvaluator {
+    private enum TransitionKind {
+        case phase(OrchestratorPhase)
+        case modelSwitch(String)
+    }
+
+    private static func detectTransitionKind(
+        from previousStep: StepMetrics,
+        to currentStep: StepMetrics
+    ) -> TransitionKind? {
+        if let currentPhase = currentStep.orchestratorPhase,
+           let previousPhase = previousStep.orchestratorPhase,
+           currentPhase != previousPhase {
+            return .phase(currentPhase)
+        }
+        guard let prevModel = TelemetryCopyFormatter.validModelLabel(previousStep.modelLabel),
+              let currModel = TelemetryCopyFormatter.validModelLabel(currentStep.modelLabel),
+              prevModel != currModel else {
+            return nil
+        }
+        return .modelSwitch(currModel)
+    }
+
+    /// 判断相邻两步（较旧步 `previousStep` -> 较新步 `currentStep`）是否发生编排阶段交接或模型/档位切换
+    public static func isTransition(
+        from previousStep: StepMetrics,
+        to currentStep: StepMetrics
+    ) -> Bool {
+        detectTransitionKind(from: previousStep, to: currentStep) != nil
+    }
+
     /// 检测相邻两步（较旧步 `previousStep` -> 较新步 `currentStep`）是否发生编排阶段交接或模型/档位切换，并评估目标步缓存命中状态
     public static func transition(
         from previousStep: StepMetrics,
         to currentStep: StepMetrics,
         allModelsUsed: [String]
     ) -> TimelineTransitionDisplay? {
-        if let currentPhase = currentStep.orchestratorPhase,
-           let previousPhase = previousStep.orchestratorPhase,
-           currentPhase != previousPhase {
+        guard let kind = detectTransitionKind(from: previousStep, to: currentStep) else {
+            return nil
+        }
+        switch kind {
+        case let .phase(currentPhase):
             let primaryLabel = TelemetryCopyFormatter.phaseTransitionLabel(
                 to: currentPhase,
                 modelLabel: currentStep.modelLabel,
@@ -98,29 +130,23 @@ public enum TimelineTransitionEvaluator {
                 cacheBadge: cacheBadge,
                 tooltip: tooltip
             )
+        case let .modelSwitch(currModel):
+            let tag = TelemetryCopyFormatter.stepModelTag(currModel, in: allModelsUsed)
+            let switchTitle = L10n.tr("切换模型", en: "Model Switch")
+            let primaryLabel = tag.isEmpty ? switchTitle : "\(switchTitle) · \(tag)"
+            let cacheBadge = evaluateCacheBadge(for: currentStep)
+            let tooltip = buildTooltip(
+                actionTitle: switchTitle,
+                step: currentStep,
+                cacheBadge: cacheBadge
+            )
+            return TimelineTransitionDisplay(
+                toPhase: nil,
+                primaryLabel: primaryLabel,
+                cacheBadge: cacheBadge,
+                tooltip: tooltip
+            )
         }
-
-        guard let prevModel = TelemetryCopyFormatter.validModelLabel(previousStep.modelLabel),
-              let currModel = TelemetryCopyFormatter.validModelLabel(currentStep.modelLabel),
-              prevModel != currModel else {
-            return nil
-        }
-
-        let tag = TelemetryCopyFormatter.stepModelTag(currModel, in: allModelsUsed)
-        let switchTitle = L10n.tr("切换模型", en: "Model Switch")
-        let primaryLabel = tag.isEmpty ? switchTitle : "\(switchTitle) · \(tag)"
-        let cacheBadge = evaluateCacheBadge(for: currentStep)
-        let tooltip = buildTooltip(
-            actionTitle: switchTitle,
-            step: currentStep,
-            cacheBadge: cacheBadge
-        )
-        return TimelineTransitionDisplay(
-            toPhase: nil,
-            primaryLabel: primaryLabel,
-            cacheBadge: cacheBadge,
-            tooltip: tooltip
-        )
     }
 
     /// 评估单步的 Prompt Cache 命中状态与紧凑徽章文案

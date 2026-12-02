@@ -156,7 +156,7 @@ extension HUDHeroMetricsCardView {
                     endPoint: .bottom
                 )
             )
-            .frame(width: 0.5, height: 56)
+            .frame(width: 0.5, height: HeroMetricsLayout.dividerHeight)
     }
 
     var horizontalOpticalDivider: some View {

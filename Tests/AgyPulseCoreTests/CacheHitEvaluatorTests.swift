@@ -105,6 +105,8 @@ final class CacheHitEvaluatorTests: XCTestCase {
         XCTAssertEqual(model.latestStepTone, .critical)
         XCTAssertEqual(model.footnoteText, "本步 0.0%")
         XCTAssertEqual(model.barRatio, 0.0)
+        XCTAssertNil(model.steadyRate)
+        XCTAssertNil(model.steadyFootnoteText)
     }
 
     private func makeStep(idx: Int, input: Int, cached: Int) -> StepMetrics {
