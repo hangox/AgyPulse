@@ -91,6 +91,7 @@ private extension HostInternalModalProbe {
             return false
         }
         let appElement = AXUIElementCreateApplication(context.pid)
+        WindowGeometryProbe.enableManualAccessibilityIfNeeded(appElement: appElement, pid: context.pid)
         guard let hostWindow = resolveHostAXWindow(appElement: appElement, context: context) else {
             return false
         }

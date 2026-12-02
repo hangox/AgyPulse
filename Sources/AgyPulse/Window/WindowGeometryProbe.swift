@@ -26,6 +26,7 @@ enum WindowGeometryProbe {
     private static var cachedWindowManagerPIDs: Set<Int32> = []
     private static var cachedDockPIDs: Set<Int32> = []
     private static var lastOverviewPIDsRefreshNs: UInt64 = 0
+    private static var manualAXActivationGate = ManualAccessibilityActivationGate()
 
     static func primaryScreenHeight() -> CGFloat {
         NSScreen.screens.first?.frame.height ?? 1080
@@ -137,6 +138,24 @@ enum WindowGeometryProbe {
         return best.windowID
     }
 
+    /// 确保 Electron 宿主已开启 `AXManualAccessibility`，打破「未见 AXWebArea 前无法展开子树」的死锁
+    @discardableResult
+    static func enableManualAccessibilityIfNeeded(appElement: AXUIElement, pid: pid_t) -> Bool {
+        let pidValue = Int32(pid)
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+        guard manualAXActivationGate.shouldAttemptActivation(for: pidValue, nowNs: nowNs) else {
+            return false
+        }
+        let err = AXUIElementSetAttributeValue(
+            appElement,
+            "AXManualAccessibility" as CFString,
+            kCFBooleanTrue
+        )
+        let succeeded = err == .success
+        manualAXActivationGate.recordAttemptResult(pid: pidValue, succeeded: succeeded, nowNs: nowNs)
+        return succeeded
+    }
+
     /// 通道 A（已授权辅助功能）：遍历过滤模态框与原生文件面板后的主窗口列表，匹配 Z-Order 窗口 ID，并按需提取 AXWebArea.AXURL
     static func readViaAccessibility(
         pid: pid_t,
@@ -145,6 +164,7 @@ enum WindowGeometryProbe {
         cachedRouteSignal: HostRouteSignal? = nil
     ) -> WindowGeometrySnapshot? {
         let appElement = AXUIElementCreateApplication(pid)
+        enableManualAccessibilityIfNeeded(appElement: appElement, pid: pid)
         for winElement in copyOrderedHostAXWindows(from: appElement, onScreenWindows: windows, pid: pid) {
             guard let quartzRect = readAXWindowBoundsQuartz(winElement),
                   let resolvedWindowID = resolveHostWindowID(
