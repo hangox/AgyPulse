@@ -60,7 +60,12 @@ bun scripts/build-app.ts --sign "<Signing Identity>"
    - 拖拽停靠位置以 `DockAnchorPosition { corner, dx, dy }` 形式持久化，兼容多显示器热插拔与窗口缩放。
 6. **SQLite 只读与内存防爆**：
    - 对话数据库仅以只读模式打开并显式配置 `busy_timeout = 3000`；已完结步骤的 `step_payload` 只解码一次摘要写入有界 LRU 缓存（最多 5 个会话），严禁常驻大文本 Blob。
+   - WAL 模式历史库缺失 `-shm` 且无非空 `-wal`（`-wal` 不存在或大小为 0）导致只读探针触发 `SQLITE_CANTOPEN (14)` 时，须统一通过 `SQLiteDatabaseHelper` 安全降级为 `SQLITE_OPEN_URI` + `?immutable=1`（存在非空 `-wal` 时严禁启用 `immutable=1`）。
 7. **动态模型发现原则**：
    - 模型 ID 名称映射由运行时 Language Server `GetUserStatus` 与 `agy models` 动态填充，严禁在源码或测试中硬编码未公开内部模型代号或个人私密配置。
 8. **消除重复代码与代码规范**：
    - 公共工具函数抽入 `AgyPulseCore` 共享复用，严格满足 `.swiftlint.yml` 长度与复杂度限制。
+9. **Electron / Chromium 宿主 `AXManualAccessibility` 先激活后扫描（严禁鸡生蛋死锁）**：
+   - Electron 应用正常启动（不带 `--force-renderer-accessibility`）时默认懒加载渲染层无障碍树；在未安装其他常驻辅助功能工具提前点亮 AX 树的干净 macOS 环境中，`AXWebArea` 不会自动暴露。
+   - 所有扫描宿主 `AXWebArea` / `AXURL` / 输入框 / 内部弹窗的探针入口（`WindowGeometryProbe`、`ComposerGeometryProbe`、`HostInternalModalProbe` 等），**必须在遍历 `AXWebArea` 之前**主动调用 `WindowGeometryProbe.enableManualAccessibilityIfNeeded(appElement:pid:)` 写入 `AXManualAccessibility = true`，严禁等到发现空 `AXWebArea` 后才触发激活。
+   - 激活状态须统一经 `ManualAccessibilityActivationGate`（有界 16 PID FIFO）门控：仅在 `AXUIElementSetAttributeValue` 返回 `.success` 时锁定该 PID，失败则按 1s 冷却允许重试，防止宿主冷启动未就绪或后补辅助功能权限时被永久跳过。
