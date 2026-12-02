@@ -30,7 +30,6 @@ final class ComposerGeometryProbe {
     var cachedWebArea: AXUIElement?
     var cachedComposerElement: AXUIElement?
     var cachedStackWrapperElement: AXUIElement?
-    private var manualAXEnabledPIDs: Set<pid_t> = []
     private var lastFailedColdProbeNs: UInt64 = 0
     var lastPopupProbeUptimeNs: UInt64 = 0
     var cachedPopupObscured = false
@@ -255,6 +254,7 @@ private extension ComposerGeometryProbe {
         hostFrameQuartz: CGRect
     ) -> Bool {
         let appElement = AXUIElementCreateApplication(pid)
+        WindowGeometryProbe.enableManualAccessibilityIfNeeded(appElement: appElement, pid: pid)
         guard let hostWindow = findMatchingAXWindow(from: appElement, hostFrameQuartz: hostFrameQuartz) else {
             return false
         }
@@ -266,7 +266,7 @@ private extension ComposerGeometryProbe {
         var allMatches: [CandidateMatch] = []
         for webArea in webAreas {
             if WindowGeometryProbe.readAXChildrenAttribute(webArea).isEmpty {
-                enableManualAccessibilityIfNeeded(appElement: appElement, pid: pid)
+                WindowGeometryProbe.enableManualAccessibilityIfNeeded(appElement: appElement, pid: pid)
                 continue
             }
             let matches = collectComposerCandidates(
@@ -306,15 +306,5 @@ private extension ComposerGeometryProbe {
             }
         }
         return bestWin ?? windows.first
-    }
-
-    func enableManualAccessibilityIfNeeded(appElement: AXUIElement, pid: pid_t) {
-        guard !manualAXEnabledPIDs.contains(pid) else { return }
-        manualAXEnabledPIDs.insert(pid)
-        _ = AXUIElementSetAttributeValue(
-            appElement,
-            "AXManualAccessibility" as CFString,
-            kCFBooleanTrue
-        )
     }
 }
