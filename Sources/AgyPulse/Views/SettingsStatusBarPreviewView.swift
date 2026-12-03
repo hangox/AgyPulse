@@ -15,6 +15,8 @@ struct SettingsStatusBarPreviewView: View {
     var customPet: CustomPetDefinition?
     var petRenderStyle: ComposerStatusBarPetRenderStyle = .emoji3d
     var celebrationStyle: ComposerStatusBarPetCelebrationStyle = .tieredCeremony
+    var statusBarScale: Double = DropletDisplayPreferences.defaultStatusBarScale
+    var petScale: Double = DropletDisplayPreferences.defaultStatusBarPetScale
     var streamTps: Double = 64.0
     @Binding var previewDarkHost: Bool
     var showsExternalShadow: Bool = true
@@ -36,6 +38,16 @@ struct SettingsStatusBarPreviewView: View {
             : Color.black.opacity(0.08)
         let composerWidth = selectedWidth.width
         let scale = resolvedScale(forStageWidth: stageWidth, composerWidth: composerWidth)
+        let model = previewResult.displayModel.withScaledStyle(CGFloat(statusBarScale))
+        let effectivePetScale = DropletDisplayPreferences.resolvedEffectivePetScale(
+            statusBarScale: Double(model.style.uiScale),
+            petScale: petScale
+        )
+        let petRoofTopSpace: CGFloat = isPetShown
+            ? ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: Double(effectivePetScale))
+            : 0
+        let rawTotalHeight = petRoofTopSpace + model.computedBarHeight + Self.composerGap + Self.composerMockHeight
+        let minStageHeight = min(240, max(isPetShown ? 176 : 144, ceil(rawTotalHeight * scale + 68)))
 
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
@@ -61,7 +73,7 @@ struct SettingsStatusBarPreviewView: View {
                         .padding(.bottom, 7)
                 }
             }
-            .frame(minHeight: isPetShown ? 176 : 144)
+            .frame(minHeight: minStageHeight)
             .clipShape(shape)
             .overlay(shape.strokeBorder(border, lineWidth: 0.75))
             .background {
@@ -78,7 +90,6 @@ struct SettingsStatusBarPreviewView: View {
             }
             .animation(.easeInOut(duration: 0.16), value: previewDarkHost)
             .animation(.easeInOut(duration: 0.16), value: selectedWidth)
-            .animation(.easeInOut(duration: 0.16), value: previewResult.displayModel.computedBarHeight)
 
             if let errorHint = previewResult.errorHint, !errorHint.isEmpty {
                 errorBanner(message: errorHint)
@@ -95,14 +106,20 @@ private extension SettingsStatusBarPreviewView {
     }
 
     func resolvedScale(forStageWidth width: CGFloat, composerWidth: CGFloat) -> CGFloat {
-        min(1.0, max(0.45, (width - 28) / max(composerWidth, 1)))
+        min(1.0, max(0.38, (width - 28) / max(composerWidth, 1)))
     }
 
     func scaledComposerStage(composerWidth: CGFloat, scale: CGFloat, isDark: Bool) -> some View {
-        let model = previewResult.displayModel
+        let model = previewResult.displayModel.withScaledStyle(CGFloat(statusBarScale))
         let effectiveBarWidth = min(composerWidth, model.style.maxWidth)
         let barHeight = model.computedBarHeight
-        let petRoofTopSpace: CGFloat = isPetShown ? 42 : 0
+        let effectivePetScale = DropletDisplayPreferences.resolvedEffectivePetScale(
+            statusBarScale: Double(model.style.uiScale),
+            petScale: petScale
+        )
+        let petRoofTopSpace: CGFloat = isPetShown
+            ? ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: Double(effectivePetScale))
+            : 0
         let rawTotalHeight = petRoofTopSpace + barHeight + Self.composerGap + Self.composerMockHeight
         let mockGap = simulateScrollToBottomBall ? resolvedPreviewSplitGap(barWidth: effectiveBarWidth) : nil
 
@@ -116,6 +133,7 @@ private extension SettingsStatusBarPreviewView {
                     customPet: customPet,
                     petRenderStyle: petRenderStyle,
                     celebrationStyle: celebrationStyle,
+                    petScaleMultiplier: CGFloat(petScale),
                     streamTps: streamTps > 0 ? streamTps : 64.0,
                     showsExternalShadow: showsExternalShadow,
                     splitGap: mockGap,

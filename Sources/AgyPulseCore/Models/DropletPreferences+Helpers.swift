@@ -82,4 +82,34 @@ public extension DropletDisplayPreferences {
         let roundedPt = Int(clampHudHeight(height).rounded())
         return "\(roundedPt) pt"
     }
+
+    /// 将状态条整体缩放倍率安全夹紧在 0.85 ... 1.50 区间内
+    static func clampStatusBarScale(_ scale: Double) -> Double {
+        guard scale.isFinite else { return defaultStatusBarScale }
+        return min(max(scale, minStatusBarScale), maxStatusBarScale)
+    }
+
+    /// 将状态条缩放倍率格式化为整数百分比（如 "100%"、"125%"）
+    static func formatStatusBarScalePercent(_ scale: Double) -> String {
+        let percent = Int((clampStatusBarScale(scale) * 100.0).rounded())
+        return "\(percent)%"
+    }
+
+    /// 将屋顶萌宠独立缩放倍率安全夹紧在 0.75 ... 2.00 区间内
+    static func clampStatusBarPetScale(_ scale: Double) -> Double {
+        guard scale.isFinite else { return defaultStatusBarPetScale }
+        return min(max(scale, minStatusBarPetScale), maxStatusBarPetScale)
+    }
+
+    /// 将屋顶萌宠独立缩放倍率格式化为整数百分比（如 "100%"、"160%"）
+    static func formatStatusBarPetScalePercent(_ scale: Double) -> String {
+        let percent = Int((clampStatusBarPetScale(scale) * 100.0).rounded())
+        return "\(percent)%"
+    }
+
+    /// 计算最终生效的屋顶萌宠缩放倍率（状态条缩放 × 萌宠独立缩放，安全夹紧在 0.65 ... 2.50）
+    static func resolvedEffectivePetScale(statusBarScale: Double, petScale: Double) -> CGFloat {
+        let combined = clampStatusBarScale(statusBarScale) * clampStatusBarPetScale(petScale)
+        return CGFloat(min(max(combined, 0.65), 2.50))
+    }
 }

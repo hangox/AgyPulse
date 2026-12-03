@@ -76,26 +76,27 @@ extension ComposerStatusBarPetRenderer {
 
     static func drawSpeechBubble(in ctx: CGContext, request: RenderRequest) {
         guard let bubble = request.state.speechBubble, !bubble.text.isEmpty else { return }
+        let ps = max(0.5, request.petScale)
         let fadeAlpha = CGFloat(min(1.0, max(0.0, bubble.life / 0.35)))
-        let floatUp = CGFloat(max(0.0, 1.0 - bubble.life / max(0.01, bubble.maxLife))) * 3.0
+        let floatUp = CGFloat(max(0.0, 1.0 - bubble.life / max(0.01, bubble.maxLife))) * 3.0 * ps
 
         let textColor = request.isDark
             ? NSColor(srgbRed: 0.96, green: 0.97, blue: 0.99, alpha: 1.0)
             : NSColor(srgbRed: 0.11, green: 0.13, blue: 0.17, alpha: 1.0)
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 10.0, weight: .medium),
+            .font: NSFont.systemFont(ofSize: 10.0 * ps, weight: .medium),
             .foregroundColor: textColor,
         ]
         let attrStr = NSAttributedString(string: bubble.text, attributes: attrs)
         let textSize = attrStr.size()
-        let bubbleW = ceil(textSize.width) + 14.0
-        let bubbleH: CGFloat = 19.0
+        let bubbleW = ceil(textSize.width) + 14.0 * ps
+        let bubbleH: CGFloat = 19.0 * ps
         let minX: CGFloat = 8.0
         let maxX = max(minX, request.size.width - bubbleW - 8.0)
         let bx = min(maxX, max(minX, CGFloat(request.state.x) - bubbleW * 0.5))
-        let by = max(2.0, request.roofY - CGFloat(request.state.y) - 43.0 - floatUp)
+        let by = max(2.0, request.roofY - CGFloat(request.state.y) * ps - 43.0 * ps - floatUp)
         let rect = CGRect(x: bx, y: by, width: bubbleW, height: bubbleH)
-        let path = CGPath(roundedRect: rect, cornerWidth: 9.5, cornerHeight: 9.5, transform: nil)
+        let path = CGPath(roundedRect: rect, cornerWidth: 9.5 * ps, cornerHeight: 9.5 * ps, transform: nil)
 
         ctx.saveGState()
         ctx.setAlpha(fadeAlpha)
@@ -109,19 +110,19 @@ extension ComposerStatusBarPetRenderer {
             ? CGColor(red: 0, green: 0, blue: 0, alpha: 0.42)
             : CGColor(red: 0.08, green: 0.10, blue: 0.16, alpha: 0.14)
 
-        ctx.setShadow(offset: CGSize(width: 0, height: 1.2), blur: 3.5, color: shadow)
+        ctx.setShadow(offset: CGSize(width: 0, height: 1.2 * ps), blur: 3.5 * ps, color: shadow)
         ctx.setFillColor(fill)
         ctx.addPath(path)
         ctx.fillPath()
         ctx.setShadow(offset: .zero, blur: 0, color: nil)
         ctx.setStrokeColor(stroke)
-        ctx.setLineWidth(0.75)
+        ctx.setLineWidth(0.75 * ps)
         ctx.addPath(path)
         ctx.strokePath()
 
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
-        let textPoint = NSPoint(x: rect.minX + 7.0, y: rect.minY + (bubbleH - textSize.height) * 0.5 - 0.5)
+        let textPoint = NSPoint(x: rect.minX + 7.0 * ps, y: rect.minY + (bubbleH - textSize.height) * 0.5 - 0.5)
         attrStr.draw(at: textPoint)
         NSGraphicsContext.restoreGraphicsState()
         ctx.restoreGState()

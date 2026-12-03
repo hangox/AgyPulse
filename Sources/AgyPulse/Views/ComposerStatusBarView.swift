@@ -11,7 +11,15 @@ struct ComposerStatusBarView: View {
         let petCompanion = viewModel.dropletPreferences.statusBarPetCompanion
         let isPetEnabled = petCompanion.isEnabled || viewModel.activeCustomPet != nil
         let bleed = ComposerStatusBarLayoutCalculator.panelShadowBleed
-        let extraTop = isPetEnabled ? ComposerStatusBarLayoutCalculator.petRoofExtraBleed : 0
+        let statusBarScale = viewModel.dropletPreferences.statusBarScale
+        let petScale = viewModel.dropletPreferences.statusBarPetScale
+        let effectivePetScale = DropletDisplayPreferences.resolvedEffectivePetScale(
+            statusBarScale: statusBarScale,
+            petScale: petScale
+        )
+        let extraTop = isPetEnabled
+            ? ComposerStatusBarLayoutCalculator.petRoofExtraBleed(forScale: Double(effectivePetScale))
+            : 0
 
         ComposerStatusBarContentView(
             displayModel: displayModel,
@@ -21,6 +29,7 @@ struct ComposerStatusBarView: View {
             customPet: viewModel.activeCustomPet,
             petRenderStyle: viewModel.dropletPreferences.statusBarPetRenderStyle,
             celebrationStyle: viewModel.dropletPreferences.statusBarPetCelebrationStyle,
+            petScaleMultiplier: CGFloat(petScale),
             sessionSwitchToken: viewModel.sessionSwitchToken,
             conversationId: viewModel.snapshot.conversationId,
             streamTps: viewModel.snapshot.stats.summary.latestStreamTps,
@@ -50,6 +59,7 @@ struct ComposerStatusBarContentView: View {
     var customPet: CustomPetDefinition?
     var petRenderStyle: ComposerStatusBarPetRenderStyle = .emoji3d
     var celebrationStyle: ComposerStatusBarPetCelebrationStyle = .tieredCeremony
+    var petScaleMultiplier: CGFloat = 1.0
     var sessionSwitchToken: Int = 0
     var conversationId: String = ""
     var streamTps: Double = 60.0
@@ -87,7 +97,12 @@ struct ComposerStatusBarContentView: View {
                 ? .spring(duration: AgyMotion.statusBarSplitSpringDuration, bounce: AgyMotion.statusBarSplitSpringBounce)
                 : .spring(duration: AgyMotion.statusBarMergeSpringDuration, bounce: AgyMotion.statusBarMergeSpringBounce))
 
-        let roofHeight: CGFloat = 46
+        let uiScale = displayModel.style.uiScale
+        let effectivePetScale = DropletDisplayPreferences.resolvedEffectivePetScale(
+            statusBarScale: Double(uiScale),
+            petScale: Double(petScaleMultiplier)
+        )
+        let roofHeight = ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: Double(effectivePetScale))
         let isCriticalContext = displayModel.segments.contains { $0.id == "context" && $0.tone == .critical }
 
         return LiquidBridgeAnimatedBarView(
@@ -122,6 +137,7 @@ struct ComposerStatusBarContentView: View {
                     customPet: customPet,
                     petRenderStyle: petRenderStyle,
                     celebrationStyle: celebrationStyle,
+                    petScale: effectivePetScale,
                     activityState: displayModel.activityState,
                     streamTps: streamTps,
                     isDarkBackdrop: isDarkBackdrop,
@@ -196,7 +212,7 @@ struct ComposerStatusBarContentView: View {
         if let totalBarWidth, totalBarWidth > 40 {
             return totalBarWidth
         }
-        return displayModel.style.maxWidth
+        return min(displayModel.style.maxWidth, 780)
     }
 
     private func updateMeasuredWidth(_ width: CGFloat) {

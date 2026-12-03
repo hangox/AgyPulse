@@ -189,7 +189,7 @@ public enum ComposerStatusBarTemplates {
         - `style`:
           - `rowHeight` (20~36), `rowSpacing` (0~8), `cornerRadius` (4~16)
           - `horizontalPadding`, `itemSpacing`, `fontSize`, `labelFontSize`, `detailFontSize`
-          - `showActivityDot`, `showDividers`, `maxWidth` (260~1100), `backgroundTintHex`, `borderTintHex`
+          - `showActivityDot`, `showDividers`, `maxWidth` (260~2400，默认自动匹配输入框宽度), `backgroundTintHex`, `borderTintHex`
         - `rows`（最多 3 行）里的 `items` 支持 `type`：
           `context`, `quota_5h`, `quota_weekly`, `quota_gemini_5h`, `quota_gemini_weekly`,
           `quota_claude_5h`, `quota_claude_weekly`, `cache`, `compact`, `session`, `duration`, `model`, `speed`, `text`

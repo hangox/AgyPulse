@@ -13,6 +13,7 @@ struct SettingsStatusBarPaneView: View {
         let manualReloadToken: Int
         let contextCapMode: ContextRingCapMode
         let showQuotaDecimals: Bool
+        let statusBarScale: Double
         let liveTimestampMs: Int64?
         let livePreselectedModel: String?
     }
@@ -46,13 +47,17 @@ struct SettingsStatusBarPaneView: View {
     }
 
     var body: some View {
-        Form {
-            previewSection
-            displaySection
-            petSection
-            customConfigSection
+        VStack(spacing: 0) {
+            pinnedPreviewStage
+            Divider()
+            Form {
+                previewControlsSection
+                displaySection
+                petSection
+                customConfigSection
+            }
+            .formStyle(.grouped)
         }
-        .formStyle(.grouped)
         .onAppear {
             permissionManager.beginMonitoring()
             permissionManager.refreshAllStatuses()
@@ -102,6 +107,7 @@ extension SettingsStatusBarPaneView {
             manualReloadToken: manualReloadToken,
             contextCapMode: viewModel.dropletPreferences.contextCapMode,
             showQuotaDecimals: viewModel.dropletPreferences.showQuotaDecimals,
+            statusBarScale: viewModel.dropletPreferences.statusBarScale,
             liveTimestampMs: dataSource == .live ? viewModel.snapshot.timestampMs : nil,
             livePreselectedModel: dataSource == .live ? viewModel.snapshot.preselectedModelLabel : nil
         )
@@ -120,25 +126,32 @@ extension SettingsStatusBarPaneView {
         dataSource == .live && viewModel.snapshot.stats.totalSteps == 0 && viewModel.snapshot.quotas.isEmpty
     }
 
-    private var previewSection: some View {
-        Section {
-            SettingsStatusBarPreviewView(
-                previewResult: previewResult,
-                isBarEnabled: viewModel.dropletPreferences.showComposerStatusBar,
-                selectedWidth: widthPreset,
-                glassIntensity: viewModel.dropletPreferences.glassIntensity,
-                motionStyle: viewModel.dropletPreferences.statusBarMotionStyle,
-                petCompanion: viewModel.dropletPreferences.statusBarPetCompanion,
-                customPet: viewModel.activeCustomPet,
-                petRenderStyle: viewModel.dropletPreferences.statusBarPetRenderStyle,
-                celebrationStyle: viewModel.dropletPreferences.statusBarPetCelebrationStyle,
-                streamTps: activePreviewSnapshot.stats.summary.latestStreamTps,
-                previewDarkHost: $previewDarkHost,
-                showsExternalShadow: dataSource == .sample || viewModel.showsComposerStatusBarExternalShadow
-            ) { event in
-                viewModel.recordPetInteraction(event)
-            }
+    private var pinnedPreviewStage: some View {
+        SettingsStatusBarPreviewView(
+            previewResult: previewResult,
+            isBarEnabled: viewModel.dropletPreferences.showComposerStatusBar,
+            selectedWidth: widthPreset,
+            glassIntensity: viewModel.dropletPreferences.glassIntensity,
+            motionStyle: viewModel.dropletPreferences.statusBarMotionStyle,
+            petCompanion: viewModel.dropletPreferences.statusBarPetCompanion,
+            customPet: viewModel.activeCustomPet,
+            petRenderStyle: viewModel.dropletPreferences.statusBarPetRenderStyle,
+            celebrationStyle: viewModel.dropletPreferences.statusBarPetCelebrationStyle,
+            statusBarScale: viewModel.dropletPreferences.statusBarScale,
+            petScale: viewModel.dropletPreferences.statusBarPetScale,
+            streamTps: activePreviewSnapshot.stats.summary.latestStreamTps,
+            previewDarkHost: $previewDarkHost,
+            showsExternalShadow: dataSource == .sample || viewModel.showsComposerStatusBarExternalShadow
+        ) { event in
+            viewModel.recordPetInteraction(event)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
+    }
 
+    private var previewControlsSection: some View {
+        Section {
             Picker(L10n.tr("预览数据", en: "Data Source"), selection: $dataSource) {
                 ForEach(ComposerStatusBarPreviewDataSource.allCases) { source in
                     Text(source.displayTitle).tag(source)

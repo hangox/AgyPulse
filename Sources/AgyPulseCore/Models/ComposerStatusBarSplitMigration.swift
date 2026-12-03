@@ -61,7 +61,7 @@ public struct ComposerStatusBarMigrationLayoutSpec: Equatable, Sendable {
         gapMaxX: CGFloat
     ) {
         self.init(
-            dotWidth: showDot ? 6.0 : 0.0,
+            dotWidth: showDot ? (6.0 * style.uiScale) : 0.0,
             barWidth: barWidth,
             gapMaxX: gapMaxX,
             horizontalPadding: style.horizontalPadding,

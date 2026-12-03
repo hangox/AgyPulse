@@ -40,6 +40,46 @@ extension SettingsStatusBarPaneView {
                 }
             }
 
+            LabeledContent {
+                HStack(spacing: 8) {
+                    if abs(viewModel.dropletPreferences.statusBarScale - DropletDisplayPreferences.defaultStatusBarScale) > 0.01 {
+                        Button("100%") {
+                            viewModel.resetStatusBarScale()
+                        }
+                        .controlSize(.mini)
+                    }
+                    Slider(
+                        value: statusBarScaleBinding,
+                        in: DropletDisplayPreferences.minStatusBarScale ... DropletDisplayPreferences.maxStatusBarScale,
+                        onEditingChanged: { editing in
+                            if !editing {
+                                viewModel.persistStatusBarPreferences()
+                            }
+                        }
+                    )
+                    .frame(width: 120)
+
+                    Text(
+                        DropletDisplayPreferences.formatStatusBarScalePercent(
+                            viewModel.dropletPreferences.statusBarScale
+                        )
+                    )
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(width: 40, alignment: .trailing)
+                }
+            } label: {
+                Text(L10n.tr("状态条大小", en: "Status Bar Size"))
+                Text(
+                    L10n.tr(
+                        "等比放大文字、状态条高度与屋顶萌宠（85% ~ 150%），拖动滑块实时预览",
+                        en: "Scales text, bar height, and rooftop pet proportionally (85%-150%) with live preview"
+                    )
+                )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Toggle(isOn: statusBarMotionEnabledBinding) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.tr("状态条流光动画", en: "Status Bar Glow Motion"))
@@ -187,6 +227,13 @@ extension SettingsStatusBarPaneView {
         Binding(
             get: { viewModel.dropletPreferences.showQuotaDecimals },
             set: { viewModel.setShowQuotaDecimals($0) }
+        )
+    }
+
+    private var statusBarScaleBinding: Binding<Double> {
+        Binding(
+            get: { viewModel.dropletPreferences.statusBarScale },
+            set: { viewModel.setStatusBarScale($0, persist: false) }
         )
     }
 

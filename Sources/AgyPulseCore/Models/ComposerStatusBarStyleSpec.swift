@@ -72,6 +72,9 @@ public enum ComposerStatusBarRenderSource: Equatable, Sendable {
 
 /// 状态条布局与视觉外观参数（已夹紧到安全展示边界）
 public struct ComposerStatusBarStyleSpec: Equatable, Sendable {
+    public static let maxAllowedWidth: CGFloat = 2400
+    public static let defaultMatchedMaxWidth: CGFloat = 2400
+
     public var rowHeight: CGFloat
     public var rowSpacing: CGFloat
     public var verticalPadding: CGFloat
@@ -84,6 +87,7 @@ public struct ComposerStatusBarStyleSpec: Equatable, Sendable {
     public var showActivityDot: Bool
     public var showDividers: Bool
     public var maxWidth: CGFloat
+    public var uiScale: CGFloat
     public var backgroundTintHex: ComposerStatusBarAdaptiveHex?
     public var borderTintHex: ComposerStatusBarAdaptiveHex?
 
@@ -99,7 +103,8 @@ public struct ComposerStatusBarStyleSpec: Equatable, Sendable {
         detailFontSize: 9.5,
         showActivityDot: true,
         showDividers: true,
-        maxWidth: 780,
+        maxWidth: defaultMatchedMaxWidth,
+        uiScale: 1.0,
         backgroundTintHex: nil,
         borderTintHex: nil
     )
@@ -116,7 +121,8 @@ public struct ComposerStatusBarStyleSpec: Equatable, Sendable {
         detailFontSize: CGFloat = 9.5,
         showActivityDot: Bool = true,
         showDividers: Bool = true,
-        maxWidth: CGFloat = 780,
+        maxWidth: CGFloat = ComposerStatusBarStyleSpec.defaultMatchedMaxWidth,
+        uiScale: CGFloat = 1.0,
         backgroundTintHex: ComposerStatusBarAdaptiveHex? = nil,
         borderTintHex: ComposerStatusBarAdaptiveHex? = nil
     ) {
@@ -132,27 +138,96 @@ public struct ComposerStatusBarStyleSpec: Equatable, Sendable {
         self.showActivityDot = showActivityDot
         self.showDividers = showDividers
         self.maxWidth = maxWidth
+        self.uiScale = uiScale
         self.backgroundTintHex = backgroundTintHex
         self.borderTintHex = borderTintHex
     }
 
-    /// 夹紧各项几何参数，避免配置越界撑破包络或文字不可读
+    /// 将状态条 UI 缩放倍率安全夹紧在 0.85 ... 1.50 区间内
+    public static func clampUIScale(_ scale: CGFloat) -> CGFloat {
+        guard scale.isFinite else { return CGFloat(DropletDisplayPreferences.defaultStatusBarScale) }
+        return min(
+            max(scale, CGFloat(DropletDisplayPreferences.minStatusBarScale)),
+            CGFloat(DropletDisplayPreferences.maxStatusBarScale)
+        )
+    }
+
+    /// 夹紧各项几何参数，避免配置越界撑破包络或文字不可读（按 uiScale 等比放大合法上下界）
     public func clamped() -> ComposerStatusBarStyleSpec {
-        ComposerStatusBarStyleSpec(
-            rowHeight: min(36, max(20, rowHeight)),
-            rowSpacing: min(8, max(0, rowSpacing)),
-            verticalPadding: min(10, max(1, verticalPadding)),
-            cornerRadius: min(16, max(4, cornerRadius)),
-            horizontalPadding: min(18, max(6, horizontalPadding)),
-            itemSpacing: min(16, max(3, itemSpacing)),
-            fontSize: min(14, max(8.5, fontSize)),
-            labelFontSize: min(13, max(8, labelFontSize)),
-            detailFontSize: min(12.5, max(8, detailFontSize)),
+        let s = Self.clampUIScale(uiScale)
+        return ComposerStatusBarStyleSpec(
+            rowHeight: min(36 * s, max(20 * s, rowHeight)),
+            rowSpacing: min(8 * s, max(0, rowSpacing)),
+            verticalPadding: min(10 * s, max(1 * s, verticalPadding)),
+            cornerRadius: min(16 * s, max(4 * s, cornerRadius)),
+            horizontalPadding: min(18 * s, max(6 * s, horizontalPadding)),
+            itemSpacing: min(16 * s, max(3 * s, itemSpacing)),
+            fontSize: min(14 * s, max(8.5 * s, fontSize)),
+            labelFontSize: min(13 * s, max(8 * s, labelFontSize)),
+            detailFontSize: min(12.5 * s, max(8 * s, detailFontSize)),
             showActivityDot: showActivityDot,
             showDividers: showDividers,
-            maxWidth: min(1100, max(260, maxWidth)),
+            maxWidth: min(Self.maxAllowedWidth, max(260, maxWidth)),
+            uiScale: s,
             backgroundTintHex: backgroundTintHex,
             borderTintHex: borderTintHex
+        )
+    }
+
+    /// 将当前样式按目标比例原生参数化缩放（保留锐利像素渲染并对齐行高半点边界）
+    public func scaled(by factor: CGFloat) -> ComposerStatusBarStyleSpec {
+        let base = clamped()
+        let s = Self.clampUIScale(factor)
+        if abs(s - 1.0) < 0.001 && abs(base.uiScale - 1.0) < 0.001 {
+            return base
+        }
+        let ratio = s / base.uiScale
+        let scaledRowHeight = ((base.rowHeight * ratio) * 2.0).rounded() / 2.0
+        return ComposerStatusBarStyleSpec(
+            rowHeight: scaledRowHeight,
+            rowSpacing: base.rowSpacing * ratio,
+            verticalPadding: base.verticalPadding * ratio,
+            cornerRadius: base.cornerRadius * ratio,
+            horizontalPadding: base.horizontalPadding * ratio,
+            itemSpacing: base.itemSpacing * ratio,
+            fontSize: base.fontSize * ratio,
+            labelFontSize: base.labelFontSize * ratio,
+            detailFontSize: base.detailFontSize * ratio,
+            showActivityDot: base.showActivityDot,
+            showDividers: base.showDividers,
+            maxWidth: base.maxWidth,
+            uiScale: s,
+            backgroundTintHex: base.backgroundTintHex,
+            borderTintHex: base.borderTintHex
+        ).clamped()
+    }
+}
+
+public extension ComposerStatusBarLayoutCalculator {
+    /// 按有效宠物缩放倍率计算屋顶萌宠跑道逻辑高度（支持独立放大至 2.50x 而不削头）
+    static func petRoofHeight(forScale scale: Double) -> CGFloat {
+        let safeScale = scale.isFinite ? scale : 1.0
+        let clamped = max(1.0, min(2.50, CGFloat(safeScale)))
+        return ceil(46.0 * clamped)
+    }
+
+    /// 按状态条缩放倍率计算屋顶萌宠在 NSPanel 顶部所需的额外透明出血高度
+    static func petRoofExtraBleed(forScale scale: Double) -> CGFloat {
+        max(petRoofExtraBleed, ceil(petRoofHeight(forScale: scale) + 2.0 - panelShadowBleed))
+    }
+}
+
+public extension ComposerStatusBarDisplayModel {
+    /// 返回仅对视觉样式应用缩放倍率的展示模型（供脚本模式即时响应缩放设置）
+    func withScaledStyle(_ scale: CGFloat) -> ComposerStatusBarDisplayModel {
+        let scaledStyle = style.scaled(by: scale)
+        guard scaledStyle != style else { return self }
+        return ComposerStatusBarDisplayModel(
+            rows: rows,
+            style: scaledStyle,
+            tooltipText: tooltipText,
+            activityState: activityState,
+            source: source
         )
     }
 }

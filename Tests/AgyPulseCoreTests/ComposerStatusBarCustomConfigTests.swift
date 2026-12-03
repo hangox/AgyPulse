@@ -71,7 +71,7 @@ final class ComposerStatusBarCustomConfigTests: XCTestCase {
             "rowHeight": 99,
             "cornerRadius": 1,
             "fontSize": 22,
-            "maxWidth": 2000,
+            "maxWidth": 3000,
             "backgroundTintHex": "#10B981",
             "borderTintHex": { "light": "#111111", "dark": "#EEEEEE" }
           }
@@ -85,7 +85,7 @@ final class ComposerStatusBarCustomConfigTests: XCTestCase {
         XCTAssertEqual(style?.rowHeight, 36)
         XCTAssertEqual(style?.cornerRadius, 4)
         XCTAssertEqual(style?.fontSize, 14)
-        XCTAssertEqual(style?.maxWidth, 1100)
+        XCTAssertEqual(style?.maxWidth, 2400)
         XCTAssertEqual(style?.backgroundTintHex?.resolvedHex(isDark: true), "#10B981")
         XCTAssertEqual(style?.borderTintHex?.resolvedHex(isDark: false), "#111111")
         XCTAssertEqual(style?.borderTintHex?.resolvedHex(isDark: true), "#EEEEEE")

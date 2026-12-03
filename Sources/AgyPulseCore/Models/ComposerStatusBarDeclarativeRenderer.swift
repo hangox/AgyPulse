@@ -21,13 +21,15 @@ public enum ComposerStatusBarDeclarativeRenderer {
         availableWidth: CGFloat,
         now: Date = Date()
     ) -> ComposerStatusBarDisplayModel {
-        let style = (config.style?.resolvedStyleSpec() ?? .defaultStyle).clamped()
+        let uiScale = CGFloat(DropletDisplayPreferences.clampStatusBarScale(preferences.statusBarScale))
+        let style = (config.style?.resolvedStyleSpec() ?? .defaultStyle).scaled(by: uiScale)
+        let effectiveWidth = availableWidth / uiScale
         let options = config.options ?? ComposerStatusBarOptionsConfig()
         let context = buildContext(
             snapshot: snapshot,
             preferences: preferences,
             options: options,
-            availableWidth: availableWidth,
+            availableWidth: effectiveWidth,
             now: now
         )
 
@@ -39,7 +41,7 @@ public enum ComposerStatusBarDeclarativeRenderer {
                 stats: snapshot.stats,
                 miniDisplay: context.miniDisplay,
                 matchedQuotas: context.matchedQuotas,
-                availableWidth: availableWidth,
+                availableWidth: effectiveWidth,
                 showQuotaDecimals: context.showQuotaDecimals,
                 now: now
             )

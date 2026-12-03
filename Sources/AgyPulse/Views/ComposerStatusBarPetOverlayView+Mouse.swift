@@ -10,7 +10,10 @@ extension PetRoofCALayerView {
         if isDraggingPet {
             return self
         }
-        let hitRect = petState.petHitRectInBar(roofHeight: Double(config.roofHeight))
+        let hitRect = petState.petHitRectInBar(
+            roofHeight: Double(config.roofHeight),
+            petScale: Double(config.petScale)
+        )
         return hitRect.contains(local) ? self : nil
     }
 
@@ -38,7 +41,10 @@ extension PetRoofCALayerView {
     override func mouseMoved(with event: NSEvent) {
         guard let config, config.isPetEnabled else { return }
         let local = convert(event.locationInWindow, from: nil)
-        let hitRect = petState.petHitRectInBar(roofHeight: Double(config.roofHeight))
+        let hitRect = petState.petHitRectInBar(
+            roofHeight: Double(config.roofHeight),
+            petScale: Double(config.petScale)
+        )
         let inside = hitRect.contains(local)
         isPointerInsidePet = inside
         updateCursorForCurrentState()
@@ -100,15 +106,15 @@ extension PetRoofCALayerView {
         guard isDraggingPet else { return }
 
         updateCursorForCurrentState()
+        let ps = max(0.5, Double(config.petScale))
         let dx = Double(local.x - startPt.x)
-        let dy = Double(startPt.y - local.y)
+        let dy = Double(startPt.y - local.y) / ps
         petState.beginOrUpdateDrag(
             x: dragStartStateX + dx,
             yOffset: dragStartStateY + dy,
             barWidth: Double(bounds.width),
             maxLiftHeight: 22.0
         )
-        _ = config
         updateTimerAndRenderIfNeeded()
     }
 
@@ -124,7 +130,10 @@ extension PetRoofCALayerView {
         if wasDragging {
             isDraggingPet = false
             petState.endDrag(barWidth: Double(bounds.width), splitGap: config.splitGap)
-            isPointerInsidePet = petState.petHitRectInBar(roofHeight: Double(config.roofHeight)).contains(local)
+            isPointerInsidePet = petState.petHitRectInBar(
+                roofHeight: Double(config.roofHeight),
+                petScale: Double(config.petScale)
+            ).contains(local)
             updateCursorForCurrentState()
             emitInteraction(.dropLanding)
             updateTimerAndRenderIfNeeded()
@@ -186,7 +195,10 @@ extension PetRoofCALayerView {
             interactionBridge?.resetHitSurface()
             return
         }
-        let rect = petState.petHitRectInBar(roofHeight: Double(config.roofHeight))
+        let rect = petState.petHitRectInBar(
+            roofHeight: Double(config.roofHeight),
+            petScale: Double(config.petScale)
+        )
         interactionBridge?.updateHitSurface(
             rectInBar: rect,
             roofHeight: config.roofHeight,

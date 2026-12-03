@@ -68,7 +68,7 @@ public enum ComposerStatusBarLayoutCalculator {
     public static let petRoofExtraBleed: CGFloat = 34
     public static let minComposerWidth: CGFloat = 220
     public static let minComposerHeight: CGFloat = 40
-    public static let maxBarWidth: CGFloat = 780
+    public static let maxBarWidth: CGFloat = ComposerStatusBarStyleSpec.defaultMatchedMaxWidth
     public static let hostTopChromeSafeInset: CGFloat = 52
     public static let hostSideSafeInset: CGFloat = 8
 
@@ -332,7 +332,7 @@ public struct ComposerStatusBarDisplayModel: Equatable, Sendable {
         let rowsHeight = clampedStyle.rowHeight * CGFloat(rows.count)
         let gapsHeight = clampedStyle.rowSpacing * CGFloat(rows.count - 1)
         let total = rowsHeight + gapsHeight + clampedStyle.verticalPadding * 2
-        return min(96, max(22, total))
+        return min(144, max(22, total))
     }
 
     public init(

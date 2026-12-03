@@ -42,6 +42,7 @@ extension ComposerStatusBarController {
     }
 
     func tearDownActiveTrackingAndHide() {
+        scalePreviewController.dismiss()
         cancelAllTrackingTasksAndTimers()
         resetTrackingStateOnTearDown()
         resetPresentationToAttachedNormal()

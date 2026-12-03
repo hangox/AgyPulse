@@ -178,7 +178,8 @@ private extension ComposerStatusBarConfigCoordinator {
         if let err = lastScriptError {
             return withFallbackError(base: builtIn, message: err)
         }
-        return lastScriptResult ?? builtIn
+        let uiScale = CGFloat(DropletDisplayPreferences.clampStatusBarScale(request.preferences.statusBarScale))
+        return lastScriptResult?.withScaledStyle(uiScale) ?? builtIn
     }
 
     func buildScriptFingerprint(request: EvaluationRequest) -> String {

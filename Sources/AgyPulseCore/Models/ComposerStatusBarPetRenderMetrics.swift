@@ -11,10 +11,13 @@ public enum ComposerStatusBarPetBodyCanvas {
 
 /// 宠物本体 CALayer GPU 仿射变换矩阵（与原 CGContext 位移/镜像/挤压/俯仰顺序严格一致）
 public enum ComposerStatusBarPetBodyTransform {
-    public static func affineTransform(for state: ComposerStatusBarPetState) -> CGAffineTransform {
+    public static func affineTransform(
+        for state: ComposerStatusBarPetState,
+        petScale: CGFloat = 1.0
+    ) -> CGAffineTransform {
         let turnScale = state.turnTimer > 0 ? max(0.35, 1.0 - state.turnTimer * 4.0) : 1.0
-        let sx = state.direction * state.squashX * turnScale
-        let sy = state.squashY
+        let sx = state.direction * state.squashX * turnScale * petScale
+        let sy = state.squashY * petScale
         let bodyTilt = state.flipAngle + (state.pose == .dragged ? state.dragSwing * 0.16 : 0)
 
         var transform = CGAffineTransform.identity.scaledBy(x: sx, y: sy)
@@ -149,10 +152,12 @@ public enum ComposerStatusBarPetEffectsBounds {
     public static func frontEffectsRect(
         state: ComposerStatusBarPetState,
         roofY: CGFloat,
-        containerSize: CGSize
+        containerSize: CGSize,
+        petScale: CGFloat = 1.0
     ) -> CGRect? {
         guard containerSize.width > 1, containerSize.height > 1 else { return nil }
         var unionRect = CGRect.null
+        let ps = max(0.5, petScale)
 
         if let shot = state.activeShot, shot.elapsed >= 0.42 {
             let ballRect = CGRect(
@@ -185,13 +190,13 @@ public enum ComposerStatusBarPetEffectsBounds {
         }
 
         if let bubble = state.speechBubble, !bubble.text.isEmpty {
-            let maxBubbleW = max(100.0, containerSize.width - 16.0)
-            let estW = min(max(100.0, CGFloat(bubble.text.count) * 13.0 + 44.0), maxBubbleW)
+            let maxBubbleW = max(100.0 * ps, containerSize.width - 16.0)
+            let estW = min(max(100.0 * ps, CGFloat(bubble.text.count) * 13.0 * ps + 44.0 * ps), maxBubbleW)
             let minX: CGFloat = 8.0
             let maxX = max(minX, containerSize.width - estW - 8.0)
             let bx = min(maxX, max(minX, CGFloat(state.x) - estW * 0.5))
-            let bottomY = max(28.0, roofY - CGFloat(state.y) - 18.0)
-            let bubbleRect = CGRect(x: bx - 14.0, y: 0, width: estW + 28.0, height: bottomY + 10.0)
+            let bottomY = max(28.0 * ps, roofY - CGFloat(state.y) * ps - 18.0 * ps)
+            let bubbleRect = CGRect(x: bx - 14.0, y: 0, width: estW + 28.0, height: bottomY + 12.0)
             unionRect = unionRect.union(bubbleRect)
         }
 

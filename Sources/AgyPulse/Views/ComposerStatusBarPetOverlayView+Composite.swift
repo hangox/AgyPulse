@@ -42,6 +42,7 @@ extension PetRoofCALayerView {
             splitGap: config.splitGap,
             isDark: config.isDarkBackdrop,
             isCritical: config.isCriticalContext,
+            petScale: config.petScale,
             colorSpace: colorSpace
         )
 
@@ -61,7 +62,7 @@ extension PetRoofCALayerView {
         updateWorldEffectsLayer(
             frontEffectsLayer,
             rect: ComposerStatusBarPetEffectsBounds.frontEffectsRect(
-                state: petState, roofY: config.roofHeight, containerSize: bounds.size
+                state: petState, roofY: config.roofHeight, containerSize: bounds.size, petScale: config.petScale
             ),
             scale: scale
         ) { ctx in
@@ -83,16 +84,17 @@ extension PetRoofCALayerView {
             groundShadowLayer.isHidden = true
             return
         }
+        let ps = max(0.5, config.petScale)
         let airFactor = CGFloat(max(0.35, 1.0 - petState.y / 26.0))
         groundShadowLayer.isHidden = false
-        groundShadowLayer.contentsScale = scale
+        groundShadowLayer.contentsScale = scale * ps
         groundShadowLayer.contents = groundShadowCache.image(
             isDark: config.isDarkBackdrop,
-            scale: scale,
+            scale: scale * ps,
             colorSpace: colorSpace
         )
         groundShadowLayer.position = CGPoint(x: petState.x, y: config.roofHeight + 0.5)
-        groundShadowLayer.transform = CATransform3DMakeScale(airFactor, airFactor, 1.0)
+        groundShadowLayer.transform = CATransform3DMakeScale(airFactor * ps, airFactor * ps, 1.0)
     }
 
     private func updateBodyLayer(
@@ -100,11 +102,12 @@ extension PetRoofCALayerView {
         scale: CGFloat,
         colorSpace: CGColorSpace
     ) {
+        let ps = max(0.5, request.petScale)
         bodyLayer.isHidden = false
-        bodyLayer.contentsScale = scale
-        bodyLayer.position = CGPoint(x: petState.x, y: request.roofY - petState.y)
+        bodyLayer.contentsScale = scale * ps
+        bodyLayer.position = CGPoint(x: petState.x, y: request.roofY - petState.y * Double(ps))
         bodyLayer.transform = CATransform3DMakeAffineTransform(
-            ComposerStatusBarPetBodyTransform.affineTransform(for: petState)
+            ComposerStatusBarPetBodyTransform.affineTransform(for: petState, petScale: ps)
         )
 
         let key = PetBodySpriteCacheKey(
@@ -113,7 +116,7 @@ extension PetRoofCALayerView {
             renderStyle: request.renderStyle,
             isDark: request.isDark,
             isCritical: request.isCritical,
-            scaleQuarter: Int((scale * 4.0).rounded()),
+            scaleQuarter: Int((scale * ps * 4.0).rounded()),
             colorSpaceName: (colorSpace.name as String?) ?? "sRGB",
             poseKey: ComposerStatusBarPetBodyPoseKey.make(from: petState)
         )

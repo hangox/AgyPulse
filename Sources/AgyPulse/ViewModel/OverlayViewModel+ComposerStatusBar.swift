@@ -56,14 +56,29 @@ extension OverlayViewModel {
     }
 
     func refreshComposerStatusBarDisplayModel() {
-        let model: ComposerStatusBarDisplayModel
-        let modeTitle: String
-        let isCustomized: Bool
-        let errorHint: String?
-        let configRevision: Int
+        let nextState = evaluateStatusBarViewState()
+        if composerStatusBarState != nextState {
+            composerStatusBarState = nextState
+            composerStatusBarController?.refreshSplitInteractiveRectsIfNeeded()
+        }
+        let isPetEnabled = dropletPreferences.statusBarPetCompanion.isEnabled || activeCustomPet != nil
+        let effectivePetScale = DropletDisplayPreferences.resolvedEffectivePetScale(
+            statusBarScale: dropletPreferences.statusBarScale,
+            petScale: dropletPreferences.statusBarPetScale
+        )
+        let extraTop = isPetEnabled
+            ? ComposerStatusBarLayoutCalculator.petRoofExtraBleed(forScale: Double(effectivePetScale))
+            : 0
+        composerStatusBarController?.updatePreferredMetrics(
+            barHeight: nextState.displayModel.computedBarHeight,
+            maxBarWidth: nextState.displayModel.style.maxWidth,
+            extraTopBleed: extraTop
+        )
+    }
 
+    private func evaluateStatusBarViewState() -> ComposerStatusBarViewState {
         if let coordinator = statusBarConfigCoordinator {
-            model = coordinator.evaluate(
+            let model = coordinator.evaluate(
                 snapshot: snapshot,
                 preferences: dropletPreferences,
                 availableWidth: composerStatusBarAvailableWidth,
@@ -71,40 +86,25 @@ extension OverlayViewModel {
                 isActiveOnScreen: shouldRunTelemetry && dropletPreferences.showComposerStatusBar
             )
             let summary = coordinator.activeModeSummary
-            modeTitle = summary.title
-            isCustomized = summary.isCustomized
-            errorHint = summary.errorHint
-            configRevision = coordinator.configRevision
-        } else {
-            model = ComposerStatusBarEvaluator.evaluate(
-                snapshot: snapshot,
-                preferences: dropletPreferences,
-                availableWidth: composerStatusBarAvailableWidth
+            return ComposerStatusBarViewState(
+                displayModel: model,
+                modeTitle: summary.title,
+                isCustomized: summary.isCustomized,
+                errorHint: summary.errorHint,
+                configRevision: coordinator.configRevision
             )
-            modeTitle = L10n.tr("内置默认", en: "Built-in Default")
-            isCustomized = false
-            errorHint = nil
-            configRevision = 0
         }
-
-        let nextState = ComposerStatusBarViewState(
-            displayModel: model,
-            modeTitle: modeTitle,
-            isCustomized: isCustomized,
-            errorHint: errorHint,
-            configRevision: configRevision
+        let model = ComposerStatusBarEvaluator.evaluate(
+            snapshot: snapshot,
+            preferences: dropletPreferences,
+            availableWidth: composerStatusBarAvailableWidth
         )
-        if composerStatusBarState != nextState {
-            composerStatusBarState = nextState
-            composerStatusBarController?.refreshSplitInteractiveRectsIfNeeded()
-        }
-        let extraTop = dropletPreferences.statusBarPetCompanion.isEnabled
-            ? ComposerStatusBarLayoutCalculator.petRoofExtraBleed
-            : 0
-        composerStatusBarController?.updatePreferredMetrics(
-            barHeight: model.computedBarHeight,
-            maxBarWidth: model.style.maxWidth,
-            extraTopBleed: extraTop
+        return ComposerStatusBarViewState(
+            displayModel: model,
+            modeTitle: L10n.tr("内置默认", en: "Built-in Default"),
+            isCustomized: false,
+            errorHint: nil,
+            configRevision: 0
         )
     }
 
@@ -128,11 +128,7 @@ extension OverlayViewModel {
             self?.panelController?.panel.windowNumber
         }
         windowTracker.additionalCompanionWindowIDsProvider = { [weak self] in
-            guard let winNum = self?.composerStatusBarController?.panel.windowNumber,
-                  winNum > 0 else {
-                return []
-            }
-            return [winNum]
+            Set(self?.composerStatusBarController?.companionWindowNumbers ?? [])
         }
         windowTracker.isDraggingAnchorProvider = { [weak self] in
             self?.stateMachine.isDragging ?? false
@@ -185,6 +181,12 @@ extension OverlayViewModel {
             guard let self else { return }
             Task { await self.refreshTelemetry(force: true, forceRefreshQuota: true) }
         }
+        controller.currentStatusBarScaleProvider = { [weak self] in
+            self?.dropletPreferences.statusBarScale ?? DropletDisplayPreferences.defaultStatusBarScale
+        }
+        controller.onSelectStatusBarScale = { [weak self] scale, persist in
+            self?.setStatusBarScale(scale, persist: persist)
+        }
         bindStatusBarPetCallbacks(to: controller)
     }
 
@@ -215,6 +217,12 @@ extension OverlayViewModel {
         }
         controller.onSelectPetRenderStyle = { [weak self] style in
             self?.setStatusBarPetRenderStyle(style)
+        }
+        controller.currentPetScaleProvider = { [weak self] in
+            self?.dropletPreferences.statusBarPetScale ?? DropletDisplayPreferences.defaultStatusBarPetScale
+        }
+        controller.onSelectPetScale = { [weak self] scale, persist in
+            self?.setStatusBarPetScale(scale, persist: persist)
         }
     }
 

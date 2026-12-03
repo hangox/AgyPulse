@@ -57,8 +57,9 @@ extension ComposerStatusBarConfigCoordinator {
                 isRunningScript: false
             )
         }
+        let uiScale = CGFloat(DropletDisplayPreferences.clampStatusBarScale(preferences.statusBarScale))
         return ComposerStatusBarPreviewResult(
-            displayModel: lastScriptResult ?? builtIn,
+            displayModel: lastScriptResult?.withScaledStyle(uiScale) ?? builtIn,
             modeTitle: L10n.tr("脚本模式", en: "Script Mode"),
             isCustomized: true,
             errorHint: nil,
@@ -112,7 +113,8 @@ extension ComposerStatusBarConfigCoordinator {
             config: config,
             inputData: inputData,
             snapshot: snapshot,
-            builtIn: builtIn
+            builtIn: builtIn,
+            uiScale: CGFloat(DropletDisplayPreferences.clampStatusBarScale(preferences.statusBarScale))
         )
     }
 
@@ -121,7 +123,8 @@ extension ComposerStatusBarConfigCoordinator {
         config: ComposerStatusBarConfig,
         inputData: Data,
         snapshot: TelemetrySnapshot,
-        builtIn: ComposerStatusBarDisplayModel
+        builtIn: ComposerStatusBarDisplayModel,
+        uiScale: CGFloat = 1.0
     ) async -> ComposerStatusBarPreviewResult {
         let baseStyle = config.style?.resolvedStyleSpec() ?? .defaultStyle
         do {
@@ -140,7 +143,7 @@ extension ComposerStatusBarConfigCoordinator {
                 throw ComposerStatusBarScriptError.invalidOutput
             }
             return ComposerStatusBarPreviewResult(
-                displayModel: parsed,
+                displayModel: parsed.withScaledStyle(uiScale),
                 modeTitle: L10n.tr("脚本模式", en: "Script Mode"),
                 isCustomized: true,
                 errorHint: nil,

@@ -37,6 +37,8 @@ public final class ComposerStatusBarController {
     public var onRefreshTelemetry: (() -> Void)?
     public var onOpenCustomConfig: (() -> Void)?
     public var onCopyAIPrompt: (() -> Void)?
+    public var currentStatusBarScaleProvider: (() -> Double)?
+    public var onSelectStatusBarScale: ((Double, Bool) -> Void)?
     public var currentPetCompanionProvider: (() -> ComposerStatusBarPetCompanion)?
     public var currentPetDailyStatsProvider: (() -> ComposerStatusBarPetDailyStats)?
     public var onTogglePetEnabled: ((Bool) -> Void)?
@@ -46,6 +48,8 @@ public final class ComposerStatusBarController {
     public var onSelectCustomPet: ((String) -> Void)?
     public var currentPetRenderStyleProvider: (() -> ComposerStatusBarPetRenderStyle)?
     public var onSelectPetRenderStyle: ((ComposerStatusBarPetRenderStyle) -> Void)?
+    public var currentPetScaleProvider: (() -> Double)?
+    public var onSelectPetScale: ((Double, Bool) -> Void)?
     public var onAvailableWidthChanged: ((CGFloat) -> Void)?
     public var onComposerFrameChanged: ((CGRect?) -> Void)?
     public var onSplitGapChanged: ((ComposerStatusBarSplitGap?) -> Void)?
@@ -59,6 +63,15 @@ public final class ComposerStatusBarController {
     let geometryProbe = ComposerGeometryProbe()
     let revealAnimator: PanelSpringFollowAnimator
     let petInteractionBridge: ComposerStatusBarPetInteractionBridge
+    let scalePreviewController = ComposerStatusBarScalePreviewController()
+
+    /// 状态条主伴随窗与无痛拖拽预览微胶囊窗口号集合（供遮挡评估豁免自身）
+    public var companionWindowNumbers: [Int] {
+        var ids: [Int] = []
+        if panel.windowNumber > 0 { ids.append(panel.windowNumber) }
+        if let previewId = scalePreviewController.activeWindowNumber { ids.append(previewId) }
+        return ids
+    }
 
     var lastTrackedState: TrackedWindowState = .initial
     var trackedHostPID: pid_t = 0
@@ -176,8 +189,8 @@ public final class ComposerStatusBarController {
         maxBarWidth: CGFloat,
         extraTopBleed: CGFloat = 0
     ) {
-        let clampedHeight = min(96, max(20, barHeight))
-        let clampedWidth = min(1100, max(260, maxBarWidth))
+        let clampedHeight = min(144, max(20, barHeight))
+        let clampedWidth = min(ComposerStatusBarStyleSpec.maxAllowedWidth, max(260, maxBarWidth))
         let clampedTop = max(0, extraTopBleed)
         guard abs(preferredBarHeight - clampedHeight) > 0.5
                 || abs(preferredMaxBarWidth - clampedWidth) > 0.5

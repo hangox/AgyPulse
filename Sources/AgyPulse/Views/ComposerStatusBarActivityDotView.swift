@@ -8,21 +8,25 @@ struct ComposerStatusBarActivityDotView: View {
     let activityState: LiveActivityState
     let motionStyle: ComposerStatusBarMotionStyle
     let isDarkBackdrop: Bool
+    var uiScale: CGFloat = 1.0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let dotDiameter = 6.0 * uiScale
+        let canvasSize = ceil(14.0 * uiScale)
         let config = ActivityDotRenderConfig(
             activityState: activityState,
             motionStyle: motionStyle,
             isDarkBackdrop: isDarkBackdrop,
-            reduceMotion: reduceMotion
+            reduceMotion: reduceMotion,
+            uiScale: uiScale
         )
         Color.clear
-            .frame(width: 6, height: 6)
+            .frame(width: dotDiameter, height: dotDiameter)
             .overlay {
                 ComposerStatusBarDotHostView(config: config)
-                    .frame(width: 14, height: 14)
+                    .frame(width: canvasSize, height: canvasSize)
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -34,6 +38,7 @@ private struct ActivityDotRenderConfig: Equatable {
     let motionStyle: ComposerStatusBarMotionStyle
     let isDarkBackdrop: Bool
     let reduceMotion: Bool
+    let uiScale: CGFloat
 }
 
 private struct ActivityDotRenderSignature: Equatable {
@@ -45,7 +50,8 @@ private struct ComposerStatusBarDotHostView: NSViewRepresentable {
     let config: ActivityDotRenderConfig
 
     func makeNSView(context: Context) -> ActivityDotCALayerView {
-        let view = ActivityDotCALayerView(frame: CGRect(x: 0, y: 0, width: 14, height: 14))
+        let side = ceil(14.0 * config.uiScale)
+        let view = ActivityDotCALayerView(frame: CGRect(x: 0, y: 0, width: side, height: side))
         view.applyConfig(config)
         return view
     }
@@ -57,8 +63,6 @@ private struct ComposerStatusBarDotHostView: NSViewRepresentable {
 
 @MainActor
 private final class ActivityDotCALayerView: NSView {
-    private static let viewCenter = CGPoint(x: 7, y: 7)
-    private static let coreRect = CGRect(x: 0, y: 0, width: 6, height: 6)
     private static let breathAnimKey = "agypulse.dot.breath"
     private static let haloAnimKey = "agypulse.dot.halo"
 
@@ -115,18 +119,20 @@ private final class ActivityDotCALayerView: NSView {
     }
 
     private func setupLayers() {
-        let circlePath = CGPath(ellipseIn: Self.coreRect, transform: nil)
+        let initialRect = CGRect(x: 0, y: 0, width: 6, height: 6)
+        let circlePath = CGPath(ellipseIn: initialRect, transform: nil)
+        let center = CGPoint(x: 7, y: 7)
         glowLayer.bounds = CGRect(x: 0, y: 0, width: 11, height: 11)
-        glowLayer.position = Self.viewCenter
+        glowLayer.position = center
 
-        haloLayer.bounds = Self.coreRect
-        haloLayer.position = Self.viewCenter
+        haloLayer.bounds = initialRect
+        haloLayer.position = center
         haloLayer.path = circlePath
         haloLayer.fillColor = nil
         haloLayer.lineWidth = 1.0
 
-        coreLayer.bounds = Self.coreRect
-        coreLayer.position = Self.viewCenter
+        coreLayer.bounds = initialRect
+        coreLayer.position = center
         coreLayer.path = circlePath
 
         layer?.addSublayer(glowLayer)
@@ -139,6 +145,26 @@ private final class ActivityDotCALayerView: NSView {
         cgColor: CGColor,
         scale: CGFloat
     ) {
+        let s = config.uiScale
+        let dotD = 6.0 * s
+        let glowSide = 11.0 * s
+        let canvasSide = ceil(14.0 * s)
+        let center = CGPoint(x: canvasSide * 0.5, y: canvasSide * 0.5)
+        let coreRect = CGRect(x: 0, y: 0, width: dotD, height: dotD)
+        let circlePath = CGPath(ellipseIn: coreRect, transform: nil)
+
+        glowLayer.bounds = CGRect(x: 0, y: 0, width: glowSide, height: glowSide)
+        glowLayer.position = center
+
+        haloLayer.bounds = coreRect
+        haloLayer.position = center
+        haloLayer.path = circlePath
+        haloLayer.lineWidth = 1.0 * s
+
+        coreLayer.bounds = coreRect
+        coreLayer.position = center
+        coreLayer.path = circlePath
+
         coreLayer.fillColor = cgColor
         haloLayer.strokeColor = cgColor
         if config.activityState == .idle {
@@ -147,7 +173,7 @@ private final class ActivityDotCALayerView: NSView {
         } else {
             glowLayer.isHidden = false
             glowLayer.contentsScale = scale
-            glowLayer.contents = makeGlowImage(cgColor: cgColor, isDark: config.isDarkBackdrop, scale: scale)
+            glowLayer.contents = makeGlowImage(cgColor: cgColor, isDark: config.isDarkBackdrop, scale: scale, uiScale: s)
         }
     }
 
@@ -213,8 +239,8 @@ private final class ActivityDotCALayerView: NSView {
         window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
     }
 
-    private func makeGlowImage(cgColor: CGColor, isDark: Bool, scale: CGFloat) -> CGImage? {
-        let sizePt: CGFloat = 11
+    private func makeGlowImage(cgColor: CGColor, isDark: Bool, scale: CGFloat, uiScale: CGFloat) -> CGImage? {
+        let sizePt: CGFloat = 11.0 * uiScale
         let space = NativeBitmapContextFactory.sRGBSpace
         guard let ctx = NativeBitmapContextFactory.makeContext(
             size: CGSize(width: sizePt, height: sizePt),
@@ -235,9 +261,9 @@ private final class ActivityDotCALayerView: NSView {
         ctx.drawRadialGradient(
             gradient,
             startCenter: center,
-            startRadius: 2.0,
+            startRadius: 2.0 * uiScale,
             endCenter: center,
-            endRadius: 5.5,
+            endRadius: 5.5 * uiScale,
             options: [.drawsBeforeStartLocation]
         )
         return ctx.makeImage()

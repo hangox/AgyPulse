@@ -134,9 +134,9 @@ public enum ComposerStatusBarSplitPlanner: Sendable {
             partCount += 1
         }
         if partCount > 1 {
-            total += CGFloat(partCount - 1) * 3.5
+            total += CGFloat(partCount - 1) * (3.5 * style.uiScale)
         }
-        return total + 1.5
+        return total + 1.5 * style.uiScale
     }
 
     /// 将多行/单行 DisplayModel 按从左到右原始顺序保序切分为左右双翼，超窄翼自动裁 detail 或省略低优分段
@@ -335,7 +335,7 @@ private extension ComposerStatusBarSplitPlanner {
         guard !segments.isEmpty else { return 0 }
         var width = style.horizontalPadding * 2
         if showDot {
-            width += 6 + style.itemSpacing
+            width += 6.0 * style.uiScale + style.itemSpacing
         }
         for (idx, seg) in segments.enumerated() {
             if idx > 0 {

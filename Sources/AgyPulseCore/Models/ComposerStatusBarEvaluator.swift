@@ -24,11 +24,13 @@ public enum ComposerStatusBarEvaluator {
             emptyPlaceholder: "-"
         )
         let matchedQuotas = matchQuotaPair(forModelName: activeModel, quotas: snapshot.quotas)
+        let uiScale = CGFloat(DropletDisplayPreferences.clampStatusBarScale(preferences.statusBarScale))
+        let effectiveWidth = availableWidth / uiScale
         let segments = assembleSegments(
             stats: stats,
             miniDisplay: miniDisplay,
             matchedQuotas: matchedQuotas,
-            availableWidth: availableWidth,
+            availableWidth: effectiveWidth,
             showQuotaDecimals: preferences.showQuotaDecimals,
             now: now
         )
@@ -42,7 +44,8 @@ public enum ComposerStatusBarEvaluator {
         return ComposerStatusBarDisplayModel(
             segments: segments,
             tooltipText: tooltip,
-            activityState: stats.liveActivity.state
+            activityState: stats.liveActivity.state,
+            style: ComposerStatusBarStyleSpec.defaultStyle.scaled(by: uiScale)
         )
     }
 }

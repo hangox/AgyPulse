@@ -6,6 +6,7 @@ public enum ComposerStatusBarPreviewWidthPreset: String, CaseIterable, Identifia
     case narrow
     case medium
     case wide
+    case ultrawide
 
     public var id: String { rawValue }
 
@@ -18,6 +19,8 @@ public enum ComposerStatusBarPreviewWidthPreset: String, CaseIterable, Identifia
             return 620
         case .wide:
             return 760
+        case .ultrawide:
+            return 1040
         }
     }
 
@@ -30,6 +33,8 @@ public enum ComposerStatusBarPreviewWidthPreset: String, CaseIterable, Identifia
             return L10n.tr("中 620", en: "Medium 620")
         case .wide:
             return L10n.tr("宽 760", en: "Wide 760")
+        case .ultrawide:
+            return L10n.tr("超宽 1040", en: "Ultrawide 1040")
         }
     }
 }

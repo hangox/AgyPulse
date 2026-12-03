@@ -6,6 +6,7 @@ extension ComposerStatusBarController {
     private enum ContextMenuEntry {
         case action(title: String, symbol: String, action: Selector)
         case separator
+        case scaleSubmenu
         case petSubmenu
         case dropletToggle
     }
@@ -29,6 +30,7 @@ extension ComposerStatusBarController {
                 title: L10n.tr("复制 AI 定制提示词", en: "Copy AI Customization Prompt"),
                 symbol: "sparkles", action: #selector(handleMenuCopyAIPrompt)
             ),
+            .scaleSubmenu,
             .petSubmenu,
             .separator,
             .dropletToggle,
@@ -58,6 +60,8 @@ extension ComposerStatusBarController {
                 menu.addItem(makeMenuItem(title: title, symbol: symbol, action: action))
             case .separator:
                 menu.addItem(.separator())
+            case .scaleSubmenu:
+                menu.addItem(buildScaleSubmenuItem())
             case .petSubmenu:
                 menu.addItem(buildPetSubmenuItem())
             case .dropletToggle:
@@ -65,6 +69,31 @@ extension ComposerStatusBarController {
             }
         }
         return menu
+    }
+
+    private func buildScaleSubmenuItem() -> NSMenuItem {
+        let title = L10n.tr("状态条大小", en: "Status Bar Size")
+        let rootItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        rootItem.image = NSImage(systemSymbolName: "textformat.size", accessibilityDescription: title)
+        let current = DropletDisplayPreferences.clampStatusBarScale(
+            currentStatusBarScaleProvider?() ?? DropletDisplayPreferences.defaultStatusBarScale
+        )
+        let sliderConfig = StatusBarScaleSliderConfig(
+            title: L10n.tr("拖动预览大小", en: "Drag to Preview"),
+            range: .statusBar,
+            initialValue: current,
+            isDarkBackdrop: panel.appearance?.name == .darkAqua,
+            formatPercent: DropletDisplayPreferences.formatStatusBarScalePercent,
+            onPreviewChange: { [weak self] val in self?.onSelectStatusBarScale?(val, false) },
+            onCommit: { [weak self] val in self?.onSelectStatusBarScale?(val, true) }
+        )
+        rootItem.submenu = makeScalePresetMenu(
+            title: title,
+            sliderConfig: sliderConfig,
+            presets: DropletDisplayPreferences.statusBarScalePresets,
+            action: #selector(handleMenuSelectStatusBarScale(_:))
+        )
+        return rootItem
     }
 
     private func buildDropletToggleMenuItem() -> NSMenuItem {
@@ -98,6 +127,7 @@ extension ComposerStatusBarController {
         menu.addItem(.separator())
         menu.addItem(makeCompanionSwitchSubmenu(currentPet: currentPet))
         menu.addItem(makeStyleSwitchSubmenu())
+        menu.addItem(makePetScaleSubmenu())
         menu.addItem(makeMenuItem(
             title: L10n.tr("暂时隐藏屋顶萌宠", en: "Hide Rooftop Pet"),
             symbol: "eye.slash", action: #selector(handleMenuHidePet)
@@ -171,6 +201,8 @@ extension ComposerStatusBarController {
         appendCompanionItems(to: submenu, currentPet: currentPet)
         submenu.addItem(.separator())
         appendStyleItems(to: submenu)
+        submenu.addItem(.separator())
+        submenu.addItem(makePetScaleSubmenu())
         rootItem.submenu = submenu
         return rootItem
     }
@@ -193,6 +225,53 @@ extension ComposerStatusBarController {
         appendStyleItems(to: sub)
         root.submenu = sub
         return root
+    }
+
+    private func makePetScaleSubmenu() -> NSMenuItem {
+        let title = L10n.tr("萌宠大小", en: "Pet Size")
+        let root = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        root.image = NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right", accessibilityDescription: title)
+        let current = DropletDisplayPreferences.clampStatusBarPetScale(
+            currentPetScaleProvider?() ?? DropletDisplayPreferences.defaultStatusBarPetScale
+        )
+        let sliderConfig = StatusBarScaleSliderConfig(
+            title: L10n.tr("拖动预览大小", en: "Drag to Preview"),
+            range: .pet,
+            initialValue: current,
+            isDarkBackdrop: panel.appearance?.name == .darkAqua,
+            formatPercent: DropletDisplayPreferences.formatStatusBarPetScalePercent,
+            onPreviewChange: { [weak self] val in self?.onSelectPetScale?(val, false) },
+            onCommit: { [weak self] val in self?.onSelectPetScale?(val, true) }
+        )
+        root.submenu = makeScalePresetMenu(
+            title: title,
+            sliderConfig: sliderConfig,
+            presets: DropletDisplayPreferences.statusBarPetScalePresets,
+            action: #selector(handleMenuSelectPetScale(_:))
+        )
+        return root
+    }
+
+    private func makeScalePresetMenu(
+        title: String,
+        sliderConfig: StatusBarScaleSliderConfig,
+        presets: [Double],
+        action: Selector
+    ) -> NSMenu {
+        let submenu = NSMenu(title: title)
+        submenu.addItem(scalePreviewController.makeMenuSliderItem(config: sliderConfig))
+        submenu.addItem(.separator())
+        for preset in presets {
+            let pctText = sliderConfig.formatPercent(preset)
+            let isDefault = abs(preset - sliderConfig.range.defaultValue) < 0.001
+            let itemTitle = isDefault ? L10n.tr("\(pctText)（默认）", en: "\(pctText) (Default)") : pctText
+            let item = NSMenuItem(title: itemTitle, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = preset
+            item.state = abs(sliderConfig.initialValue - preset) < 0.01 ? .on : .off
+            submenu.addItem(item)
+        }
+        return submenu
     }
 
     private var activeCustomPetDefinition: CustomPetDefinition? {
@@ -251,6 +330,11 @@ extension ComposerStatusBarController {
     @objc func handleMenuHideStatusBar() { onHideStatusBar?() }
     @objc func handleMenuToggleDroplet() { onToggleDroplet?() }
     @objc func handleMenuOpenSettings() { onOpenSettings?() }
+
+    @objc func handleMenuSelectStatusBarScale(_ sender: NSMenuItem) {
+        guard let scale = sender.representedObject as? Double else { return }
+        onSelectStatusBarScale?(scale, true)
+    }
     @objc func handleMenuPetHead() { petInteractionBridge.dispatch(.petHead) }
     @objc func handleMenuFeedTreat() { petInteractionBridge.dispatch(.feedTreat) }
     @objc func handleMenuNapNow() { petInteractionBridge.dispatch(.napNow) }
@@ -283,5 +367,10 @@ extension ComposerStatusBarController {
             return
         }
         onSelectPetRenderStyle?(style)
+    }
+
+    @objc func handleMenuSelectPetScale(_ sender: NSMenuItem) {
+        guard let scale = sender.representedObject as? Double else { return }
+        onSelectPetScale?(scale, true)
     }
 }

@@ -3,13 +3,14 @@ import Foundation
 
 /// 屋顶 3D 萌宠鼠标交互状态机扩展（摸头/叫醒/3连击/悬停撸毛/喂零食/拎后颈拖拽/状态短气泡/命中热区）
 extension ComposerStatusBarPetState {
-    /// 计算宠物在 flipped 屋顶视图中的交互热区矩形（宽 40pt × 高 30pt）
-    public func petHitRectInBar(roofHeight: Double) -> CGRect {
-        let hitWidth = 40.0
-        let hitHeight = 30.0
+    /// 计算宠物在 flipped 屋顶视图中的交互热区矩形（基准 40pt × 30pt，按 petScale 等比同步缩放）
+    public func petHitRectInBar(roofHeight: Double, petScale: Double = 1.0) -> CGRect {
+        let ps = max(0.5, petScale)
+        let hitWidth = 40.0 * ps
+        let hitHeight = 30.0 * ps
         return CGRect(
             x: x - hitWidth * 0.5,
-            y: roofHeight - y - hitHeight + 2.0,
+            y: roofHeight - y * ps - hitHeight + 2.0 * ps,
             width: hitWidth,
             height: hitHeight
         )

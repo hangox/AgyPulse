@@ -46,6 +46,8 @@ extension SettingsStatusBarPaneView {
                         .foregroundStyle(.secondary)
                 }
 
+                petScaleSliderRow
+
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L10n.tr("屋顶萌宠伴侣（11 只官方 + 自定义）", en: "Rooftop Pet Companion (11 Built-in + Custom)"))
                     SettingsStatusBarPetPickerGrid(
@@ -160,10 +162,59 @@ extension SettingsStatusBarPaneView {
         .padding(.vertical, 4)
     }
 
+    private var petScaleSliderRow: some View {
+        LabeledContent {
+            HStack(spacing: 8) {
+                if abs(viewModel.dropletPreferences.statusBarPetScale - DropletDisplayPreferences.defaultStatusBarPetScale) > 0.01 {
+                    Button("100%") {
+                        viewModel.resetStatusBarPetScale()
+                    }
+                    .controlSize(.mini)
+                }
+                Slider(
+                    value: statusBarPetScaleBinding,
+                    in: DropletDisplayPreferences.minStatusBarPetScale ... DropletDisplayPreferences.maxStatusBarPetScale,
+                    onEditingChanged: { editing in
+                        if !editing {
+                            viewModel.persistStatusBarPreferences()
+                        }
+                    }
+                )
+                .frame(width: 120)
+
+                Text(
+                    DropletDisplayPreferences.formatStatusBarPetScalePercent(
+                        viewModel.dropletPreferences.statusBarPetScale
+                    )
+                )
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 40, alignment: .trailing)
+            }
+        } label: {
+            Text(L10n.tr("屋顶萌宠大小", en: "Rooftop Pet Size"))
+            Text(
+                L10n.tr(
+                    "独立放大或缩小屋顶小宠物（75% ~ 200%），拖动滑块实时预览",
+                    en: "Independently resize the rooftop pet (75%-200%) with live preview while dragging"
+                )
+            )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var statusBarPetEnabledBinding: Binding<Bool> {
         Binding(
             get: { viewModel.dropletPreferences.statusBarPetCompanion.isEnabled || viewModel.activeCustomPet != nil },
             set: { viewModel.setStatusBarPetEnabled($0) }
+        )
+    }
+
+    private var statusBarPetScaleBinding: Binding<Double> {
+        Binding(
+            get: { viewModel.dropletPreferences.statusBarPetScale },
+            set: { viewModel.setStatusBarPetScale($0, persist: false) }
         )
     }
 

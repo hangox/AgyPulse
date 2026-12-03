@@ -9,6 +9,7 @@ struct ComposerStatusBarPetOverlayView: View {
     var customPet: CustomPetDefinition?
     var petRenderStyle: ComposerStatusBarPetRenderStyle = .emoji3d
     var celebrationStyle: ComposerStatusBarPetCelebrationStyle = .tieredCeremony
+    var petScale: CGFloat = 1.0
     let activityState: LiveActivityState
     let streamTps: Double
     let isDarkBackdrop: Bool
@@ -30,6 +31,7 @@ struct ComposerStatusBarPetOverlayView: View {
             customPet: customPet,
             petRenderStyle: petRenderStyle,
             celebrationStyle: celebrationStyle,
+            petScale: petScale,
             activityState: activityState,
             streamTps: streamTps,
             isDarkBackdrop: isDarkBackdrop,
@@ -55,6 +57,7 @@ struct PetOverlayConfig: Equatable {
     let customPet: CustomPetDefinition?
     let petRenderStyle: ComposerStatusBarPetRenderStyle
     let celebrationStyle: ComposerStatusBarPetCelebrationStyle
+    let petScale: CGFloat
     let activityState: LiveActivityState
     let streamTps: Double
     let isDarkBackdrop: Bool

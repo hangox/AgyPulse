@@ -98,12 +98,12 @@ enum ComposerStatusBarPetRenderer {
         return ctx.makeImage()
     }
 
-    /// 仅渲染 76×68pt 紧致宠物本体精灵纹理（不带位移/镜像/挤压，交由 CALayer GPU 变换合成）
+    /// 仅渲染 76×68pt 紧致宠物本体精灵纹理（按 scale * petScale 光栅化以保证放大后零模糊，交由 CALayer GPU 变换合成）
     static func renderBodySprite(_ request: RenderRequest) -> CGImage? {
         guard request.companion.isEnabled || request.customPet != nil,
               let ctx = NativeBitmapContextFactory.makeFlippedContext(
                   size: ComposerStatusBarPetBodyCanvas.size,
-                  scale: request.scale,
+                  scale: request.scale * max(0.5, request.petScale),
                   colorSpace: request.colorSpace
               ) else {
             return nil

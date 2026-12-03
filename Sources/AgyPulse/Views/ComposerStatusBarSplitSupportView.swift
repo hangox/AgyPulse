@@ -69,7 +69,8 @@ extension ComposerStatusBarContentView {
         ComposerStatusBarActivityDotView(
             activityState: displayModel.activityState,
             motionStyle: motionStyle,
-            isDarkBackdrop: isDarkBackdrop
+            isDarkBackdrop: isDarkBackdrop,
+            uiScale: displayModel.style.uiScale
         )
     }
 
@@ -79,7 +80,7 @@ extension ComposerStatusBarContentView {
             : Color.black.opacity(0.09)
         return Rectangle()
             .fill(dividerColor)
-            .frame(width: 0.5, height: 11)
+            .frame(width: 0.5, height: 11.0 * displayModel.style.uiScale)
     }
 
     func segmentView(
@@ -93,7 +94,7 @@ extension ComposerStatusBarContentView {
         let detailColor = resolvedHexColor(segment.detailColorHex)
             ?? SemanticTokens.textSecondarySpec.color(isDark: isDarkBackdrop)
 
-        return HStack(spacing: 3.5) {
+        return HStack(spacing: 3.5 * style.uiScale) {
             if !segment.label.isEmpty {
                 Text(segment.label)
                     .font(.system(size: style.labelFontSize, weight: .medium))

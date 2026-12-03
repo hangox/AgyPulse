@@ -42,6 +42,47 @@ extension OverlayViewModel {
         }
     }
 
+    /// 调整输入框顶部状态条整体大小缩放倍率并立即生效（可选是否立即写盘）
+    func setStatusBarScale(_ scale: Double, persist: Bool = true) {
+        let clamped = DropletDisplayPreferences.clampStatusBarScale(scale)
+        let changed = abs(dropletPreferences.statusBarScale - clamped) > 0.001
+        if changed {
+            dropletPreferences.statusBarScale = clamped
+            refreshComposerStatusBarDisplayModel()
+        }
+        if persist {
+            preferencesStore.save(dropletPreferences)
+        }
+    }
+
+    /// 重置输入框顶部状态条整体大小为默认 100%
+    func resetStatusBarScale() {
+        setStatusBarScale(DropletDisplayPreferences.defaultStatusBarScale, persist: true)
+    }
+
+    /// 调整屋顶萌宠独立缩放倍率并立即生效（可选是否立即写盘）
+    func setStatusBarPetScale(_ scale: Double, persist: Bool = true) {
+        let clamped = DropletDisplayPreferences.clampStatusBarPetScale(scale)
+        let changed = abs(dropletPreferences.statusBarPetScale - clamped) > 0.001
+        if changed {
+            dropletPreferences.statusBarPetScale = clamped
+            refreshComposerStatusBarDisplayModel()
+        }
+        if persist {
+            preferencesStore.save(dropletPreferences)
+        }
+    }
+
+    /// 重置屋顶萌宠独立大小为默认 100%
+    func resetStatusBarPetScale() {
+        setStatusBarPetScale(DropletDisplayPreferences.defaultStatusBarPetScale, persist: true)
+    }
+
+    /// 显式将当前状态条与萌宠偏好保存至本地存储（供滑块松手时落盘）
+    func persistStatusBarPreferences() {
+        preferencesStore.save(dropletPreferences)
+    }
+
     /// 切换输入框顶部状态条的运行态光学动画样式并持久化（启用档位同步记忆）
     func setStatusBarMotionStyle(_ style: ComposerStatusBarMotionStyle) {
         guard dropletPreferences.statusBarMotionStyle != style else { return }
