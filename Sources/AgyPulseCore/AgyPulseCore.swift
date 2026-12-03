@@ -3,9 +3,9 @@ import Foundation
 /// AgyPulseCore 模块元信息与全局命名空间入口
 public enum AgyPulseCoreInfo {
     /// 脱离 .app 运行（如单元测试）时的回退语义化版本号
-    public static let fallbackVersion = "0.7.2"
+    public static let fallbackVersion = "0.7.3"
     /// 脱离 .app 运行（如单元测试）时的回退单调构建号
-    public static let fallbackBuildNumber = "12"
+    public static let fallbackBuildNumber = "13"
     /// 应用显示名称
     public static let appName = "AgyPulse"
     /// 正式版（Stable）Sparkle Appcast 订阅地址
