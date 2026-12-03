@@ -25,8 +25,8 @@
 - **内核级空白区鼠标穿透与 120Hz 阻尼弹簧跟随**
   - 恒定透明包络 `NSPanel` 实时动态切换 `ignoresMouseEvents`，所有空白透明区域 100% 透传至下层编辑器。
   - 拖动宿主窗口期间按兵不动，松手瞬间经 120Hz `CADisplayLink` 二阶欠阻尼弹簧平滑追随，并持久化相对角落偏移 `{ corner, dx, dy }`。
-- **纯本地只读、零数据上传、低内存开销**
-  - 仅以只读模式打开本地 `~/.gemini/antigravity` SQLite 与 Protobuf 状态文件，配合 5 会话有界 LRU 缓存；不采集、不上传任何对话或代码内容。
+- **纯本地只读、零内容上传、极简透明隐私**
+  - 仅以只读模式打开本地 `~/.gemini/antigravity` SQLite 与 Protobuf 状态文件，配合 5 会话有界 LRU 缓存；不采集、不上传任何对话、代码或个人身份内容（仅官方发行包支持可选的首次安装/版本升级纯技术统计，开源自编译默认不上报）。
 
 ---
 
@@ -77,6 +77,15 @@ AgyPulse 严格遵循最小权限与纯本地原则（详见 [SECURITY.md](SECUR
 |---|---|---|
 | **辅助功能（Accessibility）** | 通过 `AXObserver` 以 60fps 监听 Antigravity 窗口移动/缩放、定位输入框与自动匹配当前会话 | 未授予时自动降级为 `CGWindowList` 低频轮询，基础水滴与面板仍可用 |
 | **屏幕录制（Screen Recording，可选）** | 局部 8×8 像素亮度采样，实现跨浅/深窗口自动反色 | 未授予时自动回退至 Antigravity 主题文件与系统深浅色 |
+
+### 匿名安装与版本统计（无日常心跳）
+
+为评估版本覆盖情况，官方公证发布的 AgyPulse 仅在**首次安装**（`app_installed`）和**版本升级**（`app_upgraded`，附带 `from_version` 与 `to_version`）时各发送一次纯技术匿名统计，**同一版本日常启动与运行期间 0 网络请求，彻底不做每日心跳**：
+
+- **仅含 7 项纯技术匿名字段 + 禁用 IP**：
+  - `distinct_id`（本地随机生成的 UUID v4，不采集硬件 UUID / MAC / 主机名 / 用户名）、`app_id`（固定 `"agypulse"`）、`app_version`、`build`、`arch`（`arm64` / `x86_64`）、`os_major`（macOS 主版本号）、`locale`（系统语言地区标识），并在请求体显式写入 `"$ip": null` 禁用服务端 IP 采集。
+- **开源自编译默认不上报**：源码 `Resources/Info.plist` 中统计配置占位键默认为空，且所有 `#if DEBUG` 构建在策略层自动禁用。
+- **随时关闭与重置**：可在「设置 → 通用 → 隐私与统计」中关闭 **「发送匿名安装与版本统计」**，或点击 **「重置匿名统计 ID」**。
 
 ---
 

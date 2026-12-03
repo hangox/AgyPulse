@@ -11,13 +11,15 @@ final class AppCoordinator {
     let viewModel: OverlayViewModel
     let launchAtLoginManager: LaunchAtLoginManager
     let updateManager: AppUpdateManager
+    let analyticsReporter: InstallAnalyticsReporter
     private let onboardingStore = OnboardingStore()
     private var hasStartedOverlay = false
     private lazy var settingsWindowController: SettingsWindowController = {
         let controller = SettingsWindowController(
             viewModel: viewModel,
             launchAtLoginManager: launchAtLoginManager,
-            updateManager: updateManager
+            updateManager: updateManager,
+            analyticsReporter: analyticsReporter
         )
         controller.onDidCloseWindow = { [weak self] in
             self?.updateActivationPolicyIfNeeded()
@@ -48,6 +50,7 @@ final class AppCoordinator {
         self.viewModel = OverlayViewModel()
         self.launchAtLoginManager = LaunchAtLoginManager.shared
         self.updateManager = AppUpdateManager.shared
+        self.analyticsReporter = InstallAnalyticsReporter.shared
         configureUpdateManagerHooks()
     }
 
@@ -92,6 +95,9 @@ final class AppCoordinator {
         case .show(let initialStep, let isResumed):
             onboardingWindowController.showWindow(initialStep: initialStep, isResumed: isResumed)
         }
+
+        // 启动流程就绪后，以低优先级异步执行档位 2 匿名安装与升级检查（绝不阻塞首帧 UI）
+        analyticsReporter.reportLaunchIfNeeded()
     }
 
     func openSettings(section: SettingsNavigationSection? = nil) {
@@ -125,6 +131,7 @@ final class AppCoordinator {
     }
 
     func stop() {
+        analyticsReporter.stop()
         updateManager.stop()
         menuBarController.tearDown()
         onboardingWindowController.closeForTermination()

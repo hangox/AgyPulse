@@ -8,6 +8,7 @@ enum AgyPulseLog {
     static let window = Logger(subsystem: "com.hangox.AgyPulse", category: "window")
     static let panel = Logger(subsystem: "com.hangox.AgyPulse", category: "panel")
     static let layout = Logger(subsystem: "com.hangox.AgyPulse", category: "layout")
+    static let analytics = Logger(subsystem: "com.hangox.AgyPulse", category: "analytics")
 
     static func rectSummary(_ rect: CGRect?) -> String {
         guard let rect else { return "nil" }

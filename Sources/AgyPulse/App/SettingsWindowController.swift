@@ -46,6 +46,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let viewModel: OverlayViewModel
     private let launchAtLoginManager: LaunchAtLoginManager
     private let updateManager: AppUpdateManager
+    private let analyticsReporter: InstallAnalyticsReporter
     private let navigationController = SettingsNavigationController()
     private var window: NSWindow?
     var onDidRestoreAccessoryPolicy: (() -> Void)?
@@ -60,11 +61,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     init(
         viewModel: OverlayViewModel,
         launchAtLoginManager: LaunchAtLoginManager,
-        updateManager: AppUpdateManager = .shared
+        updateManager: AppUpdateManager = .shared,
+        analyticsReporter: InstallAnalyticsReporter = .shared
     ) {
         self.viewModel = viewModel
         self.launchAtLoginManager = launchAtLoginManager
         self.updateManager = updateManager
+        self.analyticsReporter = analyticsReporter
         super.init()
     }
 
@@ -132,6 +135,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             viewModel: viewModel,
             launchAtLoginManager: launchAtLoginManager,
             updateManager: updateManager,
+            analyticsReporter: analyticsReporter,
             navigationController: navigationController
         )
         let hostingController = NSHostingController(rootView: rootView)

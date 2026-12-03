@@ -6,6 +6,7 @@ struct SettingsView: View {
     let viewModel: OverlayViewModel
     let launchAtLoginManager: LaunchAtLoginManager
     var updateManager: AppUpdateManager = .shared
+    var analyticsReporter: InstallAnalyticsReporter = .shared
     @Bindable var navigationController: SettingsNavigationController
 
     var body: some View {
@@ -86,7 +87,8 @@ private extension SettingsView {
             SettingsGeneralPaneView(
                 viewModel: viewModel,
                 launchAtLoginManager: launchAtLoginManager,
-                updateManager: updateManager
+                updateManager: updateManager,
+                analyticsReporter: analyticsReporter
             )
         case .droplet:
             SettingsDropletPaneView(viewModel: viewModel)

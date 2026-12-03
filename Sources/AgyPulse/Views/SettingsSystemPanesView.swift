@@ -27,11 +27,12 @@ struct SettingsStatusBadgeView: View {
     }
 }
 
-/// 「通用」设置分栏：窗口跟随、停靠位置、开机启动、软件更新与恢复默认
+/// 「通用」设置分栏：窗口跟随、停靠位置、开机启动、软件更新、隐私统计与恢复默认
 struct SettingsGeneralPaneView: View {
     let viewModel: OverlayViewModel
     let launchAtLoginManager: LaunchAtLoginManager
     var updateManager: AppUpdateManager = .shared
+    var analyticsReporter: InstallAnalyticsReporter = .shared
 
     var body: some View {
         Form {
@@ -39,11 +40,16 @@ struct SettingsGeneralPaneView: View {
             windowFollowSection
             launchAtLoginSection
             softwareUpdateSection
+            analyticsSection
             restoreDefaultsSection
         }
         .formStyle(.grouped)
         .onAppear {
             updateManager.refreshSnapshot()
+            analyticsReporter.clearResetNotice()
+        }
+        .onDisappear {
+            analyticsReporter.clearResetNotice()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             updateManager.refreshSnapshot()

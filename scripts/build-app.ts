@@ -206,6 +206,7 @@ function parseCliOptions(rawArgs: string[]): ParsedCliOptions {
     console.log("  --release-notes <文本> / --release-notes-file <路径>：中文更新说明（同时提供英文时生成双语 appcast）");
     console.log("  --release-notes-en <文本> / --release-notes-en-file <路径>：英文更新说明（生成 xml:lang=\"en\" 节点）");
     console.log("  --no-timestamp：离网构建时关闭安全时间戳（开启 --notarize 时禁用）");
+    console.log("  环境变量 AGYPULSE_ANALYTICS_HOST / AGYPULSE_POSTHOG_KEY：可选注入包内统计配置（不修改源码 Info.plist）");
     process.exit(0);
   }
 
@@ -377,6 +378,43 @@ function embedSparkleFramework(binDir: string, frameworksDir: string): void {
   ]);
 }
 
+/** 安全写入包内 Info.plist 字符串键值（支持对敏感字段脱敏，绝不回显明文） */
+function setBundleInfoPlistString(
+  plistPath: string,
+  key: string,
+  value: string,
+  redactInLog = false
+): void {
+  const displayValue = redactInLog ? `[REDACTED, length=${value.length}]` : value;
+  console.log(`[build-app] 写入临时 Info.plist 字段 ${key} = ${displayValue}...`);
+  const result = Bun.spawnSync(["/usr/bin/plutil", "-replace", key, "-string", value, plistPath], {
+    cwd: ROOT_DIR,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (result.exitCode !== 0) {
+    const rawStderr = new TextDecoder().decode(result.stderr).trim();
+    const safeStderr = redactInLog ? rawStderr.replaceAll(value, "[REDACTED]") : rawStderr;
+    console.error(
+      `[build-app] 写入 Info.plist 字段 ${key} 失败（退出码 ${result.exitCode}）${safeStderr ? `：${safeStderr}` : ""}`
+    );
+    process.exit(result.exitCode || 1);
+  }
+}
+
+/** 从环境变量注入包内匿名统计端点与 Key（绝不修改源码 Resources/Info.plist，也绝不打印明文 Key） */
+function applyAnalyticsInfoPlistIfNeeded(plistPath: string): void {
+  const analyticsHost = process.env.AGYPULSE_ANALYTICS_HOST?.trim();
+  const posthogKey = process.env.AGYPULSE_POSTHOG_KEY?.trim();
+
+  if (analyticsHost) {
+    setBundleInfoPlistString(plistPath, "AgyPulseAnalyticsHost", analyticsHost, false);
+  }
+  if (posthogKey) {
+    setBundleInfoPlistString(plistPath, "AgyPulsePostHogAPIKey", posthogKey, true);
+  }
+}
+
 /** 可选覆盖临时 dist 应用包 Info.plist 字段（绝不修改源码 Resources/Info.plist） */
 function applyInfoPlistOverridesIfNeeded(plistPath: string, options: ParsedCliOptions): void {
   const overrides: Array<[string, string | undefined]> = [
@@ -393,6 +431,7 @@ function applyInfoPlistOverridesIfNeeded(plistPath: string, options: ParsedCliOp
       plistPath,
     ]);
   }
+  applyAnalyticsInfoPlistIfNeeded(plistPath);
 }
 
 /** 读取最终 Info.plist 的 Bundle ID 与版本元数据 */
