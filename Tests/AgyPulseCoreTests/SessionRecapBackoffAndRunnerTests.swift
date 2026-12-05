@@ -177,4 +177,46 @@ final class SessionRecapBackoffAndRunnerTests: XCTestCase {
         XCTAssertEqual(afterResult, "after")
         XCTAssertEqual(gate.activeCount, 0)
     }
+
+    func testSanitizedChildEnvironmentStripsDeadSandboxProxyAndPreservesNormalProxy() {
+        let pollutedEnv: [String: String] = [
+            "HOME": "/Users/test",
+            "ANTIGRAVITY_AGENT": "1",
+            "ANTIGRAVITY_CONVERSATION_ID": "test",
+            "JETSKI_APP_DATA_DIR": "antigravity",
+            "AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP": "1",
+            "HTTPS_PROXY": "http://127.0.0.1:55833",
+            "https_proxy": "http://127.0.0.1:55833",
+            "SSL_CERT_FILE": "/tmp/proxy_cert_123.pem",
+            "PATH": "/usr/bin:/var/folders/x/T/agy-plugin-cli-123:/opt/homebrew/bin",
+        ]
+        let cleaned = AgyProcessRunnerBox.sanitizedChildEnvironment(
+            from: pollutedEnv,
+            fileExists: { _ in false }
+        )
+        XCTAssertEqual(cleaned["HOME"], "/Users/test")
+        XCTAssertEqual(cleaned["AGYPULSE_RECAP_CHILD"], "1")
+        XCTAssertNil(cleaned["ANTIGRAVITY_AGENT"])
+        XCTAssertNil(cleaned["ANTIGRAVITY_CONVERSATION_ID"])
+        XCTAssertNil(cleaned["JETSKI_APP_DATA_DIR"])
+        XCTAssertNil(cleaned["AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP"])
+        XCTAssertNil(cleaned["HTTPS_PROXY"])
+        XCTAssertNil(cleaned["https_proxy"])
+        XCTAssertNil(cleaned["SSL_CERT_FILE"])
+        XCTAssertEqual(cleaned["PATH"], "/usr/bin:/opt/homebrew/bin")
+
+        let normalEnv: [String: String] = [
+            "HOME": "/Users/test",
+            "HTTPS_PROXY": "http://127.0.0.1:7890",
+            "SSL_CERT_FILE": "/etc/ssl/cert.pem",
+        ]
+        let preserved = AgyProcessRunnerBox.sanitizedChildEnvironment(
+            from: normalEnv,
+            fileExists: { _ in true }
+        )
+        XCTAssertEqual(preserved["HOME"], "/Users/test")
+        XCTAssertEqual(preserved["HTTPS_PROXY"], "http://127.0.0.1:7890")
+        XCTAssertEqual(preserved["SSL_CERT_FILE"], "/etc/ssl/cert.pem")
+        XCTAssertEqual(preserved["AGYPULSE_RECAP_CHILD"], "1")
+    }
 }

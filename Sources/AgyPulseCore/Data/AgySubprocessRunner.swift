@@ -296,9 +296,59 @@ private extension AgyProcessRunnerBox {
         }
     }
 
-    func buildChildEnvironmentStrings() -> [String] {
-        var env = ProcessInfo.processInfo.environment
+    /// 清洗拉起 `agy` 子进程时的环境变量，防止继承已失效的沙盒代理、临时证书及宿主会话变量
+    internal static func sanitizedChildEnvironment(
+        from baseEnv: [String: String],
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> [String: String] {
+        let certKeys = [
+            "SSL_CERT_FILE", "CURL_CA_BUNDLE", "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH",
+            "NODE_EXTRA_CA_CERTS", "AWS_CA_BUNDLE", "PIP_CERT",
+            "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "npm_config_cafile",
+        ]
+        let isSandboxPolluted = hasSandboxPollution(in: baseEnv, certKeys: certKeys, fileExists: fileExists)
+        var env = baseEnv.filter { key, _ in
+            !key.hasPrefix("ANTIGRAVITY_") && !key.hasPrefix("JETSKI_")
+                && key != "AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP"
+        }
+        if let rawPath = env["PATH"] {
+            env["PATH"] = rawPath
+                .split(separator: ":", omittingEmptySubsequences: false)
+                .filter { !$0.contains("/agy-plugin-cli-") }
+                .joined(separator: ":")
+        }
+        for key in certKeys where !(env[key] ?? "").isEmpty && !fileExists(env[key] ?? "") {
+            env.removeValue(forKey: key)
+        }
+        if isSandboxPolluted {
+            let proxyKeys = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy"]
+            for key in proxyKeys {
+                if let value = env[key]?.lowercased(),
+                   value.contains("127.0.0.1") || value.contains("localhost") {
+                    env.removeValue(forKey: key)
+                }
+            }
+        }
         env["AGYPULSE_RECAP_CHILD"] = "1"
+        return env
+    }
+
+    private static func hasSandboxPollution(
+        in env: [String: String], certKeys: [String], fileExists: (String) -> Bool
+    ) -> Bool {
+        let markers = [
+            "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID",
+            "ANTIGRAVITY_SOURCE_METADATA", "ANTIGRAVITY_LS_ADDRESS",
+        ]
+        if markers.contains(where: { !(env[$0] ?? "").isEmpty }) { return true }
+        return certKeys.contains { key in
+            guard let path = env[key], !path.isEmpty else { return false }
+            return path.contains("proxy_cert_") && !fileExists(path)
+        }
+    }
+
+    func buildChildEnvironmentStrings() -> [String] {
+        let env = Self.sanitizedChildEnvironment(from: ProcessInfo.processInfo.environment)
         return env.map { "\($0.key)=\($0.value)" }
     }
 
