@@ -181,6 +181,13 @@ extension OverlayViewModel {
         preferencesStore.save(dropletPreferences)
     }
 
+    /// 实时热切中国鳌拜拉雪橇牵引模式（瑞兽拉车 / 勇士亲拉）并持久化
+    func setAobaiSleighPullMode(_ mode: AobaiSleighPullMode) {
+        guard dropletPreferences.aobaiSleighPullMode != mode else { return }
+        dropletPreferences.aobaiSleighPullMode = mode
+        preferencesStore.save(dropletPreferences)
+    }
+
     func saveCustomPet(_ pet: CustomPetDefinition, selectImmediately: Bool = true) throws {
         try customPetCoordinator?.savePet(pet)
         if let coordinator = customPetCoordinator {

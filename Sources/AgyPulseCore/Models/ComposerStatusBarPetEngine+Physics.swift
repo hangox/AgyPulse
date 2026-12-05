@@ -8,16 +8,26 @@ extension ComposerStatusBarPetState {
             isJumpingGap = false
             x = jumpTargetX
             y = 0
+            sleighPitch = 0
             pose = activity == .idle ? .sit : (activity == .streaming ? .run : .walk)
             squashX = 1.20
             squashY = 0.80
+            if isSleighProfileActive {
+                sleighLanternVelocity += 3.2
+                ripples.append(ComposerStatusBarPetRipple(x: x, radius: 6.0, maxRadius: 40.0, life: 0.55, maxLife: 0.55))
+            }
             spawnLandingDust(at: x)
         } else {
             let t = jumpProgress
             x = jumpStartX + (jumpTargetX - jumpStartX) * t
             y = sin(t * .pi) * jumpArcHeight
             pose = .jump
-            gaitPhase += dt * 8.0
+            gaitPhase += dt * (isSleighProfileActive ? 9.0 : 8.0)
+            if isSleighProfileActive {
+                // 起跳车头上扬(-0.34) -> 顶点平飞 -> 落地微俯冲(+0.22)
+                sleighPitch = -0.34 * (1.0 - t) + 0.22 * t
+                emitSleighTrail(dt: dt, isJump: true)
+            }
         }
     }
 
@@ -28,18 +38,28 @@ extension ComposerStatusBarPetState {
     ) -> Bool {
         let left = Double(gap.gapMinXInBar)
         let right = Double(gap.gapMaxXInBar)
-        guard x > left - 3.0 && x < right + 3.0 else { return false }
+        let clearance = resolveGapClearance(barWidth: lastBarWidthForShot)
+        guard x > left - clearance.insideBuffer && x < right + clearance.insideBuffer else { return false }
         floaters.append(
             ComposerStatusBarPetFloater(kind: .bang, x: x, y: 25, vx: 0, vy: 14, life: 0.65, maxLife: 0.65)
         )
-        let goLeft = abs(x - left) < abs(x - right)
+        let leftCandidate = left - clearance.landMargin
+        let rightCandidate = right + clearance.landMargin
+        let leftFits = leftCandidate >= minX
+        let rightFits = rightCandidate <= maxX
+        let goLeft: Bool
+        if leftFits != rightFits {
+            goLeft = leftFits
+        } else {
+            goLeft = abs(x - left) < abs(x - right)
+        }
         direction = goLeft ? -1 : 1
         isJumpingGap = true
         jumpStartX = x
-        jumpTargetX = goLeft ? max(minX, left - 14.0) : min(maxX, right + 14.0)
+        jumpTargetX = goLeft ? max(minX, leftCandidate) : min(maxX, rightCandidate)
         jumpProgress = 0
-        jumpDuration = 0.30
-        jumpArcHeight = 16.0
+        jumpDuration = isSleighProfileActive ? 0.42 : 0.30
+        jumpArcHeight = isSleighProfileActive ? 22.0 : 16.0
         return true
     }
 
@@ -49,10 +69,14 @@ extension ComposerStatusBarPetState {
         if let safeX = safeFallTargetX {
             x += (safeX - x) * min(1.0, dt * 12.0)
         }
+        if isSleighProfileActive {
+            sleighPitch = 0.20
+        }
         gaitPhase += dt * 10.0
         if y <= 0 {
             y = 0
             vy = 0
+            sleighPitch = 0
             if let safeX = safeFallTargetX {
                 x = safeX
                 safeFallTargetX = nil
@@ -61,6 +85,10 @@ extension ComposerStatusBarPetState {
             pose = activity == .idle ? .sit : .walk
             squashX = 1.24
             squashY = 0.76
+            if isSleighProfileActive {
+                sleighLanternVelocity += 4.2
+                ripples.append(ComposerStatusBarPetRipple(x: x, radius: 6.0, maxRadius: 48.0, life: 0.55, maxLife: 0.55))
+            }
             spawnLandingDust(at: x)
         }
     }
@@ -68,15 +96,25 @@ extension ComposerStatusBarPetState {
     mutating func stepBackflip(dt: Double, activity: LiveActivityState) {
         y += vy * dt
         vy -= 470.0 * dt
-        flipAngle -= (.pi * 2.0) * (dt / 0.58)
+        if isSleighProfileActive {
+            flipAngle = 0
+            sleighPitch = -0.18 * max(-1.0, min(1.0, vy / 120.0))
+        } else {
+            flipAngle -= (.pi * 2.0) * (dt / 0.58)
+        }
         gaitPhase += dt * 12.0
         if y <= 0 {
             y = 0
             vy = 0
             flipAngle = 0
+            sleighPitch = 0
             pose = activity == .idle ? .sit : (activity == .streaming ? .run : .walk)
             squashX = 1.22
             squashY = 0.78
+            if isSleighProfileActive {
+                sleighLanternVelocity += 3.0
+                ripples.append(ComposerStatusBarPetRipple(x: x, radius: 5.0, maxRadius: 36.0, life: 0.50, maxLife: 0.50))
+            }
             spawnLandingDust(at: x)
         }
     }
@@ -103,25 +141,32 @@ extension ComposerStatusBarPetState {
         }
         let targetX = min(maxX, max(minX, treat.x))
         let delta = targetX - x
-        if abs(delta) > 9.0 {
+        let stopDist = isWideSleighCanvas ? 30.0 : 9.0
+        if abs(delta) > stopDist {
             direction = delta >= 0 ? 1 : -1
-            let stepX = direction * min(abs(delta), 108.0 * dt)
+            let chaseSpeed = isSleighProfileActive ? 148.0 : 108.0
+            let stepX = direction * min(abs(delta), chaseSpeed * dt)
             x += stepX
+            speedCurrent = chaseSpeed
             pose = .run
-            gaitPhase += dt * 13.5
+            gaitPhase += dt * (isSleighProfileActive ? 11.0 : 13.5)
             y = max(0.0, sin(gaitPhase) * 0.5)
         } else {
             direction = delta >= 0 ? 1 : -1
+            speedCurrent = 0
             y = 0
             pose = .eating
-            gaitPhase += dt * 14.0
+            gaitPhase += dt * (isSleighProfileActive ? 9.0 : 14.0)
             eatTimer += dt
             treat.eatProgress = min(1.0, eatTimer / 1.2)
             if eatTimer >= 1.2 {
                 activeTreat = nil
                 eatTimer = 0
                 triggerBackflip()
-                showSpeechBubble(L10n.tr("真香～能量满格！", en: "So good! Energized!"), duration: 1.7)
+                let doneMsg = activeCustomPet == nil
+                    ? resolveSleighTreatMessage(companion: activeCompanion, finished: true)
+                    : nil
+                showSpeechBubble(doneMsg ?? L10n.tr("真香～能量满格！", en: "So good! Energized!"), duration: 1.7)
                 return
             }
         }

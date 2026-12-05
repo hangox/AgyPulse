@@ -56,6 +56,8 @@ extension ComposerStatusBarPetState {
                 dt: dt, minX: minX, maxX: maxX, input: input,
                 isRun: moveCtx.isRun, tpsNorm: moveCtx.tpsNorm, speedScale: moveCtx.speedScale
             ))
+        case .sleighGlide:
+            stepSleighLocomotion(dt: dt, minX: minX, maxX: maxX, input: input)
         case .quadruped:
             break
         }

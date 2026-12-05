@@ -215,17 +215,17 @@ extension OverlayViewModel {
         controller.onSelectCustomPet = { [weak self] petId in
             self?.selectCustomPet(id: petId)
         }
-        controller.currentPetRenderStyleProvider = { [weak self] in
-            self?.dropletPreferences.statusBarPetRenderStyle ?? .defaultStyle
-        }
-        controller.onSelectPetRenderStyle = { [weak self] style in
-            self?.setStatusBarPetRenderStyle(style)
-        }
         controller.currentPetScaleProvider = { [weak self] in
             self?.dropletPreferences.statusBarPetScale ?? DropletDisplayPreferences.defaultStatusBarPetScale
         }
         controller.onSelectPetScale = { [weak self] scale, persist in
             self?.setStatusBarPetScale(scale, persist: persist)
+        }
+        controller.currentAobaiPullModeProvider = { [weak self] in
+            self?.dropletPreferences.aobaiSleighPullMode ?? .defaultMode
+        }
+        controller.onSelectAobaiPullMode = { [weak self] mode in
+            self?.setAobaiSleighPullMode(mode)
         }
     }
 

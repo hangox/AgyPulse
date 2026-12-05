@@ -62,7 +62,7 @@ public enum ComposerStatusBarPetTemplates {
     ## 完成庆祝、物理步态与专属台词
     - `behavior.celebrationStyle`：`tieredCeremony`（默认分档仪式感）| `gentleBow`（极简鞠躬）| `joyfulSprint`（元气撒欢）| `off`
     - `behavior.gaitProfile`：`quadruped`（四足小跑，默认）| `zombieShuffle`（丧尸蹒跚）
-      | `jiangshiHop`（僵尸蹦跳）| `dribbleBounce`（双足运球）
+      | `jiangshiHop`（僵尸蹦跳）| `dribbleBounce`（双足运球）| `sleighGlide`（雪橇滑行）
     - `behavior.supportsTalismanFreeze`：`true` / `false`（是否开启单击贴符定身 1.5s 与再点揭符互动）
     - `speech` 支持场景：`idle`, `thinking`, `streaming`, `streamingFast`, `tool`,
       `compacting`, `criticalContext`, `wakeUp`, `comboCheer`, `treat`, `completedLight`, `completedHeavy`

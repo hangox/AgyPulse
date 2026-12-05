@@ -10,10 +10,10 @@ final class ComposerStatusBarPetTests: XCTestCase {
         XCTAssertEqual(ComposerStatusBarPetRenderStyle.defaultStyle, .emoji3d)
         XCTAssertEqual(DropletDisplayPreferences.defaultPreferences.statusBarPetCompanion, .husky)
         XCTAssertEqual(DropletDisplayPreferences.defaultPreferences.statusBarPetRenderStyle, .emoji3d)
-        XCTAssertEqual(ComposerStatusBarPetCompanion.allCases.count, 12)
-        XCTAssertEqual(ComposerStatusBarPetCompanion.enabledCases.count, 11)
+        XCTAssertEqual(ComposerStatusBarPetCompanion.allCases.count, 14)
+        XCTAssertEqual(ComposerStatusBarPetCompanion.enabledCases.count, 13)
         XCTAssertEqual(ComposerStatusBarMotionStyle.enabledCases.count, 4)
-        XCTAssertEqual(ComposerStatusBarPetRenderStyle.allCases.count, 4)
+        XCTAssertEqual(ComposerStatusBarPetRenderStyle.allCases, [.emoji3d])
         XCTAssertEqual(DropletDisplayPreferences.defaultPreferences.lastEnabledStatusBarPetCompanion, .husky)
         XCTAssertEqual(DropletDisplayPreferences.defaultPreferences.lastEnabledStatusBarMotionStyle, .plainLine)
         XCTAssertFalse(ComposerStatusBarPetCompanion.off.isEnabled)
@@ -29,6 +29,15 @@ final class ComposerStatusBarPetTests: XCTestCase {
         let store = DropletPreferencesStore(userDefaults: defaults)
         XCTAssertEqual(store.load().statusBarPetCompanion, .husky)
         XCTAssertEqual(store.load().statusBarPetRenderStyle, .emoji3d)
+
+        // 验证历史配置中的 pixel / cartoon / nativeEmoji 值均无痛迁移回退为 .emoji3d
+        for legacyStyle in ["pixel", "cartoon", "nativeEmoji", "unknown"] {
+            let legacyStyleJSON = """
+            {"statusBarPetRenderStyle":"\(legacyStyle)"}
+            """
+            defaults.set(Data(legacyStyleJSON.utf8), forKey: DropletPreferencesStore.defaultStorageKey)
+            XCTAssertEqual(store.load().statusBarPetRenderStyle, .emoji3d)
+        }
 
         for companion in ComposerStatusBarPetCompanion.allCases {
             var prefs = DropletDisplayPreferences.defaultPreferences
@@ -68,6 +77,15 @@ final class ComposerStatusBarPetTests: XCTestCase {
         XCTAssertEqual(store.load().lastEnabledStatusBarPetCompanion, .husky)
         XCTAssertEqual(store.load().lastEnabledStatusBarMotionStyle, .plainLine)
         XCTAssertEqual(store.load().statusBarPetRenderStyle, .emoji3d)
+
+        // 验证历史配置中的 pixel / cartoon / nativeEmoji 值均无痛迁移回退为 .emoji3d
+        for legacyStyle in ["pixel", "cartoon", "nativeEmoji", "unknown"] {
+            let legacyStyleJSON = """
+            {"statusBarPetRenderStyle":"\(legacyStyle)"}
+            """
+            defaults.set(Data(legacyStyleJSON.utf8), forKey: DropletPreferencesStore.defaultStorageKey)
+            XCTAssertEqual(store.load().statusBarPetRenderStyle, .emoji3d)
+        }
 
         // 验证关闭开关时保留上次启用品种与流光记忆，以及历史显式记忆字段持久化往返
         var offWithMemory = DropletDisplayPreferences.defaultPreferences
@@ -155,7 +173,7 @@ final class ComposerStatusBarPetTests: XCTestCase {
     }
 
     func testSplitGapHurdleJumpToolRipplesAndReduceMotion() {
-        XCTAssertEqual(ComposerStatusBarLayoutCalculator.petRoofExtraBleed, 34, accuracy: 0.01)
+        XCTAssertEqual(ComposerStatusBarLayoutCalculator.petRoofExtraBleed, 70, accuracy: 0.01)
 
         // 调工具产生波纹与节拍亮度联动
         var toolState = ComposerStatusBarPetState(initialX: 180)

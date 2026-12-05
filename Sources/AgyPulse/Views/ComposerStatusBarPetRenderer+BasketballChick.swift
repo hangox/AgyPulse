@@ -2,13 +2,12 @@ import AgyPulseCore
 import AppKit
 import CoreGraphics
 
-/// 中分篮球鸡全画风主路由 + 3D Emoji / 描边卡通双足与独立物理小篮球绘制扩展
+/// 中分篮球鸡 3D 精致画风主路由 + 双足与独立物理小篮球绘制扩展
 extension ComposerStatusBarPetRenderer {
     private struct ChickDrawCtx {
         let ctx: CGContext
         let request: RenderRequest
         let palette: PetEmoji3DPalette
-        let isCartoon: Bool
         var state: ComposerStatusBarPetState { request.state }
         var outline: CGColor { request.isDark ? palette.outlineDark : palette.outlineLight }
     }
@@ -18,60 +17,17 @@ extension ComposerStatusBarPetRenderer {
         request: RenderRequest,
         palette: PetEmoji3DPalette
     ) {
+        let shadowColor = request.isDark
+            ? CGColor(red: 0, green: 0, blue: 0, alpha: 0.48)
+            : CGColor(red: 0.18, green: 0.10, blue: 0.04, alpha: 0.18)
+        ctx.setShadow(offset: CGSize(width: 0, height: 0.8), blur: 2.6, color: shadowColor)
+
         let isBasketball = (request.companion == .basketballChick && request.customPet == nil)
             || request.customPet?.behavior.gaitProfile == .dribbleBounce
         if isBasketball {
-            applyBasketballChickStyle(in: ctx, request: request, palette: palette)
-            return
-        }
-        applyBipedalZombieStyle(in: ctx, request: request, palette: palette)
-    }
-
-    private static func applyBipedalZombieStyle(
-        in ctx: CGContext,
-        request: RenderRequest,
-        palette: PetEmoji3DPalette
-    ) {
-        switch request.renderStyle {
-        case .emoji3d:
-            let shadowColor = request.isDark
-                ? CGColor(red: 0, green: 0, blue: 0, alpha: 0.48)
-                : CGColor(red: 0.18, green: 0.10, blue: 0.04, alpha: 0.18)
-            ctx.setShadow(offset: CGSize(width: 0, height: 0.8), blur: 2.6, color: shadowColor)
-            drawBipedalZombie(in: ctx, request: request, palette: palette, isCartoon: false)
-        case .nativeEmoji:
-            drawNativeEmojiPet(in: ctx, state: request.state, companion: request.companion)
-        case .cartoon:
-            drawBipedalZombie(in: ctx, request: request, palette: palette, isCartoon: true)
-        case .pixel:
-            let zombieKind: ComposerStatusBarPetCompanion = (
-                request.companion == .westernZombie || request.customPet?.behavior.gaitProfile == .zombieShuffle
-            ) ? .westernZombie : .chineseZombie
-            drawZombiePixelPet(
-                in: ctx, state: request.state, companion: zombieKind,
-                palette: palette, isDark: request.isDark
-            )
-        }
-    }
-
-    private static func applyBasketballChickStyle(
-        in ctx: CGContext,
-        request: RenderRequest,
-        palette: PetEmoji3DPalette
-    ) {
-        switch request.renderStyle {
-        case .emoji3d:
-            let shadowColor = request.isDark
-                ? CGColor(red: 0, green: 0, blue: 0, alpha: 0.48)
-                : CGColor(red: 0.18, green: 0.10, blue: 0.04, alpha: 0.18)
-            ctx.setShadow(offset: CGSize(width: 0, height: 0.8), blur: 2.6, color: shadowColor)
-            drawBasketballChick(ChickDrawCtx(ctx: ctx, request: request, palette: palette, isCartoon: false))
-        case .nativeEmoji:
-            drawNativeEmojiPet(in: ctx, state: request.state, companion: .basketballChick)
-        case .cartoon:
-            drawBasketballChick(ChickDrawCtx(ctx: ctx, request: request, palette: palette, isCartoon: true))
-        case .pixel:
-            drawBasketballPixelPet(in: ctx, state: request.state, palette: palette, isDark: request.isDark)
+            drawBasketballChick(ChickDrawCtx(ctx: ctx, request: request, palette: palette))
+        } else {
+            drawBipedalZombie(in: ctx, request: request, palette: palette)
         }
     }
 
@@ -118,12 +74,6 @@ extension ComposerStatusBarPetRenderer {
             ctx.setFillColor(footColor)
             ctx.addPath(path)
             ctx.fillPath()
-            if c.isCartoon {
-                ctx.setStrokeColor(c.outline)
-                ctx.setLineWidth(0.9)
-                ctx.addPath(path)
-                ctx.strokePath()
-            }
             ctx.restoreGState()
         }
     }
@@ -146,13 +96,6 @@ extension ComposerStatusBarPetRenderer {
         ctx.fillEllipse(in: CGRect(x: -3.25, y: -8.6, width: 1.35, height: 1.35))
         ctx.fillEllipse(in: CGRect(x: 1.95, y: -8.6, width: 1.35, height: 1.35))
         ctx.restoreGState()
-
-        if c.isCartoon {
-            ctx.setStrokeColor(c.outline)
-            ctx.setLineWidth(1.25)
-            ctx.addPath(bodyPath)
-            ctx.strokePath()
-        }
     }
 
     private static func drawChickHeadAndHair(_ c: ChickDrawCtx, isSleep: Bool) {
@@ -218,12 +161,6 @@ extension ComposerStatusBarPetRenderer {
         ctx.setFillColor(c.palette.nose)
         ctx.addPath(beak)
         ctx.fillPath()
-        if c.isCartoon {
-            ctx.setStrokeColor(c.outline)
-            ctx.setLineWidth(0.7)
-            ctx.addPath(beak)
-            ctx.strokePath()
-        }
     }
 
     private static func drawChickWings(_ c: ChickDrawCtx) {
@@ -315,23 +252,13 @@ extension ComposerStatusBarPetRenderer {
     }
 
     private static func fillChickShape(in ctx: CGContext, path: CGPath, top: CGColor, bottom: CGColor, c: ChickDrawCtx) {
-        if c.isCartoon {
-            ctx.setFillColor(top)
-            ctx.addPath(path)
-            ctx.fillPath()
-            ctx.setStrokeColor(c.outline)
-            ctx.setLineWidth(1.2)
+        fillLinearGradient(in: ctx, path: path, start: CGPoint(x: 0, y: -6), end: CGPoint(x: 0, y: 6),
+                           stops: [(0, top), (1, bottom)])
+        if !c.request.isDark {
+            ctx.setStrokeColor(c.outline.copy(alpha: 0.32) ?? c.outline)
+            ctx.setLineWidth(0.65)
             ctx.addPath(path)
             ctx.strokePath()
-        } else {
-            fillLinearGradient(in: ctx, path: path, start: CGPoint(x: 0, y: -6), end: CGPoint(x: 0, y: 6),
-                               stops: [(0, top), (1, bottom)])
-            if !c.request.isDark {
-                ctx.setStrokeColor(c.outline.copy(alpha: 0.32) ?? c.outline)
-                ctx.setLineWidth(0.65)
-                ctx.addPath(path)
-                ctx.strokePath()
-            }
         }
     }
 }

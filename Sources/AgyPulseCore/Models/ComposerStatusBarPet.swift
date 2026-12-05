@@ -1,6 +1,60 @@
 import Foundation
 
-/// 输入框顶部状态条屋顶萌宠伴侣（共 4 猫 + 4 狗 + 2 僵尸 + 1 篮球鸡 = 11 只官方萌宠）
+/// 中国鳌拜拉雪橇牵引模式（默认瑞兽拉车，支持一键热切为第一勇士亲自套绳拉车）
+public enum AobaiSleighPullMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// 方案 A：红围巾 Q 版小白瑞狮在前拉朱红金檐雪橇，鳌拜威风坐车上
+    case beast
+    /// 方案 B：满洲第一勇士鳌拜本人套红绸粗绳，亲自拉满车金元宝礼盒狂奔
+    case warrior
+
+    public static let defaultMode: Self = .beast
+
+    public var id: String { rawValue }
+
+    /// 宽松解码：兼容旧配置与未知值，安全回退 .beast
+    public init(from decoder: Decoder) throws {
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? Self.defaultMode.rawValue
+        self = Self(rawValue: raw) ?? Self.defaultMode
+    }
+
+    /// 分段控件与菜单短标题
+    public var shortTitle: String {
+        switch self {
+        case .beast:
+            return L10n.tr("瑞兽拉车", en: "Beast Pull")
+        case .warrior:
+            return L10n.tr("勇士亲拉", en: "Warrior Pull")
+        }
+    }
+
+    /// 详细展示名称
+    public var displayTitle: String {
+        switch self {
+        case .beast:
+            return L10n.tr("瑞兽拉车（红围巾小瑞狮）", en: "Beast Pull (Lucky Lion)")
+        case .warrior:
+            return L10n.tr("勇士亲拉（鳌拜亲自套绳）", en: "Warrior Pull (Aobai Himself)")
+        }
+    }
+
+    /// 设置页副标题描述
+    public var subtitle: String {
+        switch self {
+        case .beast:
+            return L10n.tr(
+                "红围巾 Q 版小瑞狮在前拉朱红金檐雪橇，车尾摇摆红灯笼，鳌拜威风坐车上",
+                en: "Scarf-wearing lucky lion pulls the gilded crimson sleigh while Aobai rides"
+            )
+        case .warrior:
+            return L10n.tr(
+                "满洲第一勇士鳌拜本人套红绸粗绳，大步流星亲自拉满车金元宝红礼盒狂奔",
+                en: "Aobai himself straps on the crimson silk rope and pulls the treasure-loaded sleigh"
+            )
+        }
+    }
+}
+
+/// 输入框顶部状态条屋顶萌宠伴侣（共 4 猫 + 4 狗 + 2 僵尸 + 1 篮球鸡 + 2 圣诞双雪橇 = 13 只官方萌宠）
 public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identifiable, Sendable {
     /// 关闭萌宠伴侣（仅保留纯净状态条）
     case off
@@ -26,6 +80,10 @@ public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identi
     case chineseZombie
     /// 中分篮球鸡（银灰蓬松中分头 + 黑色背带裤 + 独立物理小篮球）
     case basketballChick
+    /// 西方圣诞老人拉雪橇（红鼻子鲁道夫前导 + 烫金冰刀雪橇 + 礼盒拐杖糖）
+    case westernSantaSleigh
+    /// 中国鳌拜拉雪橇（红顶戴暖帽 + 炸裂大白胡 + 深红织金白貂毛大氅 + 摆动红灯笼雪橇）
+    case aobaiSleigh
 
     /// 默认开启哈士奇，让未自定义过萌宠伴侣的用户即可在状态条顶部见到屋顶陪伴
     public static let defaultStyle: Self = .husky
@@ -35,7 +93,7 @@ public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identi
     /// 是否启用了屋顶萌宠
     public var isEnabled: Bool { self != .off }
 
-    /// 供图鉴网格展示的所有萌宠品种（11 只官方萌宠，不含关闭项）
+    /// 供图鉴网格展示的所有萌宠品种（13 只官方萌宠，不含关闭项）
     public static let enabledCases: [Self] = allCases.filter(\.isEnabled)
 
     /// 是否为犬类（影响吐舌奔跑、垂耳/卷尾与嗅探摇尾细节）
@@ -53,17 +111,22 @@ public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identi
         self == .basketballChick
     }
 
+    /// 是否为圣诞双雪橇编队（启用 118×68 宽画布与 .sleighGlide 物理步态）
+    public var isSleigh: Bool {
+        self == .westernSantaSleigh || self == .aobaiSleigh
+    }
+
     /// 默认绑定的物理步态模式
     public var defaultGaitProfile: ComposerStatusBarPetGaitProfile {
         if self == .westernZombie { return .zombieShuffle }
         if self == .chineseZombie { return .jiangshiHop }
         if self == .basketballChick { return .dribbleBounce }
+        if isSleigh { return .sleighGlide }
         return .quadruped
     }
 
     /// 对应的系统原生 Apple Color Emoji 字符
     public var nativeEmojiGlyph: String {
-        if self == .basketballChick { return "🐔" }
         switch self {
         case .off, .orangeCat, .ragdollCat, .calicoCat:
             return "🐈"
@@ -79,6 +142,10 @@ public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identi
             return "🧛"
         case .basketballChick:
             return "🐔"
+        case .westernSantaSleigh:
+            return "🎅"
+        case .aobaiSleigh:
+            return "🏮"
         }
     }
 
@@ -87,6 +154,8 @@ public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identi
         if self == .westernZombie { return L10n.tr("小脑子", en: "Mini Brain") }
         if self == .chineseZombie { return L10n.tr("糯米团子", en: "Rice Ball") }
         if self == .basketballChick { return L10n.tr("玉米粒", en: "Corn Kernel") }
+        if self == .westernSantaSleigh { return L10n.tr("姜饼人", en: "Gingerbread") }
+        if self == .aobaiSleigh { return L10n.tr("冰糖葫芦", en: "Tanghulu") }
         return isDog ? L10n.tr("小骨头", en: "Bone Treat") : L10n.tr("小鱼干", en: "Fish Treat")
     }
 
@@ -95,6 +164,8 @@ public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identi
         if self == .westernZombie { return "🧠" }
         if self == .chineseZombie { return "🍡" }
         if self == .basketballChick { return "🌽" }
+        if self == .westernSantaSleigh { return "🍪" }
+        if self == .aobaiSleigh { return "🍡" }
         return nil
     }
 
@@ -183,65 +254,54 @@ public enum ComposerStatusBarPetCompanion: String, Codable, CaseIterable, Identi
                 shortTitle: L10n.tr("篮球鸡", en: "Hoop Chick"),
                 displayTitle: L10n.tr("中分篮球鸡", en: "Hoop Chick"),
                 subtitle: L10n.tr("篮球练习鸡 · 运球转球", en: "Practice hoop chick · dribbling & ball spinning")
+            ),
+            .westernSantaSleigh: Metadata(
+                shortTitle: L10n.tr("圣诞老人", en: "Santa Sleigh"),
+                displayTitle: L10n.tr("圣诞老人拉雪橇", en: "Santa's Sleigh"),
+                subtitle: L10n.tr(
+                    "红鼻鲁道夫前导烫金冰刀雪橇，高速离地低空飞行、摇铜铃与满载礼盒拐杖糖",
+                    en: "Rudolph-led gilded sleigh with low-altitude flight, jingling bell & holiday gifts"
+                )
+            ),
+            .aobaiSleigh: Metadata(
+                shortTitle: L10n.tr("鳌拜雪橇", en: "Aobai Sleigh"),
+                displayTitle: L10n.tr("鳌拜拉雪橇", en: "Aobai's Sleigh"),
+                subtitle: L10n.tr(
+                    "红顶戴大白胡配朱红金檐红灯笼雪橇，支持瑞兽拉车 / 勇士亲拉一键热切",
+                    en: "Crimson-capped Aobai with swaying lantern sleigh; instant beast/warrior pull switch"
+                )
             )
         ]
     }
 }
 
-/// 屋顶萌宠渲染画风（4 套完整画风全部内建支持，共用物理引擎）
+/// 屋顶萌宠渲染画风（已统一收敛为唯一 3D 精致立体画风）
 public enum ComposerStatusBarPetRenderStyle: String, Codable, CaseIterable, Identifiable, Sendable {
-    /// 默认：3D 精致 Emoji 立体体积渐变
+    /// 唯一默认：3D 精致立体体积渐变
     case emoji3d
-    /// 系统原生 Apple Color Emoji 弹跳拟态
-    case nativeEmoji
-    /// 暖萌粗描边矢量卡通骨骼
-    case cartoon
-    /// 24×16 锐利微像素复古电子宠
-    case pixel
 
     public static let defaultStyle: Self = .emoji3d
 
     public var id: String { rawValue }
 
+    /// 向后兼容解码：历史配置的 pixel / cartoon / nativeEmoji 等值一律无痛迁移为 .emoji3d
+    public init(from decoder: Decoder) throws {
+        _ = try? decoder.singleValueContainer().decode(String.self)
+        self = .emoji3d
+    }
+
     /// 卡片下方简短名称
     public var shortTitle: String {
-        switch self {
-        case .emoji3d:
-            return L10n.tr("3D Emoji", en: "3D Emoji")
-        case .nativeEmoji:
-            return L10n.tr("原生 Emoji", en: "Native Emoji")
-        case .cartoon:
-            return L10n.tr("描边卡通", en: "Cartoon")
-        case .pixel:
-            return L10n.tr("微像素", en: "Pixel")
-        }
+        L10n.tr("3D 精致", en: "3D Style")
     }
 
     /// 右键菜单显示名称
     public var displayTitle: String {
-        switch self {
-        case .emoji3d:
-            return L10n.tr("3D 精致 Emoji（默认）", en: "3D Emoji (Default)")
-        case .nativeEmoji:
-            return L10n.tr("原生 Apple Emoji", en: "Native Apple Emoji")
-        case .cartoon:
-            return L10n.tr("暖萌描边卡通", en: "Outlined Cartoon")
-        case .pixel:
-            return L10n.tr("微像素 24×16", en: "Micro Pixel 24×16")
-        }
+        L10n.tr("3D 精致", en: "3D Style")
     }
 
     /// 特征说明
     public var subtitle: String {
-        switch self {
-        case .emoji3d:
-            return L10n.tr("无粗黑描边，立体软绒渐变与玻璃珠双高光眼", en: "Smooth 3D volume shading and glossy eyes without heavy outlines")
-        case .nativeEmoji:
-            return L10n.tr("系统原生彩色 Emoji 符号驱动物理弹跳", en: "macOS native color emoji driven by the live physics engine")
-        case .cartoon:
-            return L10n.tr("圆润暖棕描边插画风，线条明快可爱", en: "Playful rounded outline illustration style")
-        case .pixel:
-            return L10n.tr("24×16 整数点阵零模糊渲染，复古电子宠手感", en: "Crisp 24×16 pixel-art sprite matrices for retro vibes")
-        }
+        L10n.tr("无粗黑描边，立体软绒渐变与玻璃珠双高光眼", en: "Smooth 3D volume shading and glossy eyes without heavy outlines")
     }
 }

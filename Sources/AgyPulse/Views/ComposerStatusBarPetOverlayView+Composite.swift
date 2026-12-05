@@ -26,25 +26,7 @@ extension PetRoofCALayerView {
         }
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
         let colorSpace = NativeBitmapContextFactory.resolveDisplayColorSpace(for: window)
-        let semanticColor = config.isCriticalContext
-            ? SemanticTokens.dangerSpec.color(isDark: config.isDarkBackdrop)
-            : ComposerStatusBarOpticalPalette.color(for: config.activityState, isDark: config.isDarkBackdrop)
-        let activityCG = ComposerStatusBarOpticalPalette.resolveCGColor(semanticColor)
-        let request = ComposerStatusBarPetRenderer.RenderRequest(
-            size: bounds.size,
-            roofY: config.roofHeight,
-            scale: scale,
-            state: petState,
-            companion: config.petCompanion,
-            customPet: config.customPet,
-            renderStyle: config.petRenderStyle,
-            activityColor: activityCG,
-            splitGap: config.splitGap,
-            isDark: config.isDarkBackdrop,
-            isCritical: config.isCriticalContext,
-            petScale: config.petScale,
-            colorSpace: colorSpace
-        )
+        let request = makeRenderRequest(config: config, scale: scale, colorSpace: colorSpace)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -72,6 +54,23 @@ extension PetRoofCALayerView {
         reportHitSurface()
     }
 
+    private func makeRenderRequest(
+        config: PetOverlayConfig,
+        scale: CGFloat,
+        colorSpace: CGColorSpace
+    ) -> ComposerStatusBarPetRenderer.RenderRequest {
+        let semanticColor = config.isCriticalContext
+            ? SemanticTokens.dangerSpec.color(isDark: config.isDarkBackdrop)
+            : ComposerStatusBarOpticalPalette.color(for: config.activityState, isDark: config.isDarkBackdrop)
+        return ComposerStatusBarPetRenderer.RenderRequest(
+            size: bounds.size, roofY: config.roofHeight, scale: scale, state: petState,
+            companion: config.petCompanion, customPet: config.customPet, renderStyle: config.petRenderStyle,
+            activityColor: ComposerStatusBarOpticalPalette.resolveCGColor(semanticColor),
+            splitGap: config.splitGap, isDark: config.isDarkBackdrop, isCritical: config.isCriticalContext,
+            petScale: config.petScale, colorSpace: colorSpace, aobaiPullMode: config.aobaiPullMode
+        )
+    }
+
     private func updateGroundShadowLayer(
         config: PetOverlayConfig,
         scale: CGFloat,
@@ -84,6 +83,11 @@ extension PetRoofCALayerView {
             groundShadowLayer.isHidden = true
             return
         }
+        let canvas = ComposerStatusBarPetBodyCanvas.spec(for: config.petCompanion, customPet: config.customPet)
+        let targetShadowBounds = CGRect(origin: .zero, size: canvas.groundShadowSize)
+        if groundShadowLayer.bounds != targetShadowBounds {
+            groundShadowLayer.bounds = targetShadowBounds
+        }
         let ps = max(0.5, config.petScale)
         let airFactor = CGFloat(max(0.35, 1.0 - petState.y / 26.0))
         groundShadowLayer.isHidden = false
@@ -91,7 +95,8 @@ extension PetRoofCALayerView {
         groundShadowLayer.contents = groundShadowCache.image(
             isDark: config.isDarkBackdrop,
             scale: scale * ps,
-            colorSpace: colorSpace
+            colorSpace: colorSpace,
+            isWideSleigh: canvas.isWideSleigh
         )
         groundShadowLayer.position = CGPoint(x: petState.x, y: config.roofHeight + 0.5)
         groundShadowLayer.transform = CATransform3DMakeScale(airFactor * ps, airFactor * ps, 1.0)
@@ -102,6 +107,14 @@ extension PetRoofCALayerView {
         scale: CGFloat,
         colorSpace: CGColorSpace
     ) {
+        let canvas = ComposerStatusBarPetBodyCanvas.spec(for: request.companion, customPet: request.customPet)
+        let targetBounds = CGRect(origin: .zero, size: canvas.size)
+        if bodyLayer.bounds != targetBounds {
+            bodyLayer.bounds = targetBounds
+        }
+        if bodyLayer.anchorPoint != canvas.anchorPoint {
+            bodyLayer.anchorPoint = canvas.anchorPoint
+        }
         let ps = max(0.5, request.petScale)
         bodyLayer.isHidden = false
         bodyLayer.contentsScale = scale * ps

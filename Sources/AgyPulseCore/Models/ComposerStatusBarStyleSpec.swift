@@ -204,11 +204,11 @@ public struct ComposerStatusBarStyleSpec: Equatable, Sendable {
 }
 
 public extension ComposerStatusBarLayoutCalculator {
-    /// 按有效宠物缩放倍率计算屋顶萌宠跑道逻辑高度（支持独立放大至 2.50x 而不削头）
+    /// 按有效宠物缩放倍率计算屋顶萌宠跑道逻辑高度（覆盖跨栏/拎起峰值 30pt 与角色及起跳仰角顶高 50pt，放大至 2.50x 不削头）
     static func petRoofHeight(forScale scale: Double) -> CGFloat {
         let safeScale = scale.isFinite ? scale : 1.0
         let clamped = max(1.0, min(2.50, CGFloat(safeScale)))
-        return ceil(46.0 * clamped)
+        return ceil(82.0 * clamped)
     }
 
     /// 按状态条缩放倍率计算屋顶萌宠在 NSPanel 顶部所需的额外透明出血高度

@@ -2,13 +2,12 @@ import AgyPulseCore
 import CoreGraphics
 import Foundation
 
-/// 双足萌系僵尸（西方丧尸 × 中国僵尸）在 3D Emoji 与描边卡通画风下的全身绘制扩展
+/// 双足萌系僵尸（西方丧尸 × 中国僵尸）3D 精致画风全身绘制扩展
 extension ComposerStatusBarPetRenderer {
     private struct BipedalCtx {
         let ctx: CGContext
         let request: RenderRequest
         let palette: PetEmoji3DPalette
-        let isCartoon: Bool
         var state: ComposerStatusBarPetState { request.state }
         var outline: CGColor { request.isDark ? palette.outlineDark : palette.outlineLight }
     }
@@ -16,10 +15,9 @@ extension ComposerStatusBarPetRenderer {
     static func drawBipedalZombie(
         in ctx: CGContext,
         request: RenderRequest,
-        palette: PetEmoji3DPalette,
-        isCartoon: Bool
+        palette: PetEmoji3DPalette
     ) {
-        let context = BipedalCtx(ctx: ctx, request: request, palette: palette, isCartoon: isCartoon)
+        let context = BipedalCtx(ctx: ctx, request: request, palette: palette)
         if request.companion == .westernZombie || request.customPet?.behavior.gaitProfile == .zombieShuffle {
             drawWesternZombie(context)
         } else {
@@ -309,12 +307,6 @@ extension ComposerStatusBarPetRenderer {
         ctx.setFillColor(isBack ? b.palette.markingDark : color)
         ctx.addPath(path)
         ctx.fillPath()
-        if b.isCartoon {
-            ctx.setStrokeColor(b.outline)
-            ctx.setLineWidth(1.1)
-            ctx.addPath(path)
-            ctx.strokePath()
-        }
         ctx.restoreGState()
     }
 
@@ -330,29 +322,13 @@ extension ComposerStatusBarPetRenderer {
         ctx.setFillColor(spec.sleeve)
         ctx.addPath(sleevePath)
         ctx.fillPath()
-        if b.isCartoon {
-            ctx.setStrokeColor(b.outline)
-            ctx.setLineWidth(1.0)
-            ctx.addPath(sleevePath)
-            ctx.strokePath()
-        }
         ctx.setFillColor(spec.hand)
         ctx.fillEllipse(in: CGRect(x: spec.length - 2.3, y: -1.4, width: 2.8, height: 2.8))
         ctx.restoreGState()
     }
 
-    private static func fillStyledShape(in ctx: CGContext, path: CGPath, top: CGColor, bottom: CGColor, b: BipedalCtx) {
-        if b.isCartoon {
-            ctx.setFillColor(top)
-            ctx.addPath(path)
-            ctx.fillPath()
-            ctx.setStrokeColor(b.outline)
-            ctx.setLineWidth(1.35)
-            ctx.addPath(path)
-            ctx.strokePath()
-        } else {
-            fillLinearGradient(in: ctx, path: path, start: CGPoint(x: 0, y: -8), end: CGPoint(x: 0, y: 8),
-                               stops: [(0, top), (1, bottom)])
-        }
+    private static func fillStyledShape(in ctx: CGContext, path: CGPath, top: CGColor, bottom: CGColor, b _: BipedalCtx) {
+        fillLinearGradient(in: ctx, path: path, start: CGPoint(x: 0, y: -8), end: CGPoint(x: 0, y: 8),
+                           stops: [(0, top), (1, bottom)])
     }
 }

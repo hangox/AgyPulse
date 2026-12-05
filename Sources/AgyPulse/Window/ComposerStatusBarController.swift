@@ -47,10 +47,10 @@ public final class ComposerStatusBarController {
     public var customPetsProvider: (() -> [CustomPetDefinition])?
     public var currentCustomPetIdProvider: (() -> String?)?
     public var onSelectCustomPet: ((String) -> Void)?
-    public var currentPetRenderStyleProvider: (() -> ComposerStatusBarPetRenderStyle)?
-    public var onSelectPetRenderStyle: ((ComposerStatusBarPetRenderStyle) -> Void)?
     public var currentPetScaleProvider: (() -> Double)?
     public var onSelectPetScale: ((Double, Bool) -> Void)?
+    public var currentAobaiPullModeProvider: (() -> AobaiSleighPullMode)?
+    public var onSelectAobaiPullMode: ((AobaiSleighPullMode) -> Void)?
     public var onAvailableWidthChanged: ((CGFloat) -> Void)?
     public var onComposerFrameChanged: ((CGRect?) -> Void)?
     public var onSplitGapChanged: ((ComposerStatusBarSplitGap?) -> Void)?

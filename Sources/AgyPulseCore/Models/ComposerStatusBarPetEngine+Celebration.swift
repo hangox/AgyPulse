@@ -131,9 +131,15 @@ extension ComposerStatusBarPetState {
     ) {
         switch style {
         case .tieredCeremony:
-            celebrationDuration = tier == .heavy ? 2.1 : 1.3
+            celebrationDuration = tier == .heavy ? (isSleighProfileActive ? 2.4 : 2.1) : 1.35
             celebrationTimer = celebrationDuration
-            if tier == .heavy {
+            if isSleighProfileActive {
+                if tier == .heavy {
+                    y = 1.0
+                    vy = 112.0
+                }
+                spawnSleighCelebrationBurst(tier: tier)
+            } else if tier == .heavy {
                 y = 0.6
                 vy = 136.0
             } else {
@@ -144,7 +150,11 @@ extension ComposerStatusBarPetState {
         case .gentleBow:
             celebrationDuration = 1.15
             celebrationTimer = 1.15
-            spawnCelebrationBurst(count: 2, confetti: false)
+            if isSleighProfileActive {
+                spawnSleighCelebrationBurst(tier: .light)
+            } else {
+                spawnCelebrationBurst(count: 2, confetti: false)
+            }
         case .joyfulSprint:
             celebrationDuration = 1.9
             celebrationTimer = 1.9
@@ -163,6 +173,7 @@ extension ComposerStatusBarPetState {
         celebrationTimer = 0
         celebrationDuration = 0
         flipAngle = 0
+        sleighPitch = 0
         vy = 0
         if pose == .celebrate {
             y = 0
@@ -218,46 +229,45 @@ extension ComposerStatusBarPetState {
     private mutating func stepTieredCeremonyFrame(dt: Double) {
         let elapsed = celebrationDuration - celebrationTimer
         if elapsed < 0.08 && y <= 1.0 {
-            squashX = 1.12
-            squashY = 0.88
-            gaitPhase += dt * 6.0
+            squashX = 1.12; squashY = 0.88; gaitPhase += dt * 6.0
             return
         }
         if y > 0 || vy > 0 {
             y += vy * dt
-            vy -= 480.0 * dt
-            if celebrationTier == .heavy {
+            vy -= (isSleighProfileActive ? 420.0 : 480.0) * dt
+            if isSleighProfileActive {
+                flipAngle = 0
+                sleighPitch = sin(gaitPhase * 0.8) * 0.08
+            } else if celebrationTier == .heavy {
                 flipAngle -= (.pi * 2.0) * (dt / 0.56)
                 if gaitProfile == .jiangshiHop || activeCompanion == .chineseZombie {
                     talismanDetachedOffsetY = max(0, y * 0.65)
                 }
             }
-            gaitPhase += dt * 11.0
-            if y <= 0 {
-                y = 0
-                vy = 0
-                flipAngle = 0
-                talismanDetachedOffsetY = 0
-                squashX = 1.22
-                squashY = 0.78
-                spawnLandingDust(at: x)
-                if celebrationTier == .heavy {
-                    spawnCelebrationBurst(count: 5, confetti: true)
-                    if isDribbleProfileActive {
-                        floaters.append(
-                            ComposerStatusBarPetFloater(kind: .note, x: x - 5, y: 24, vx: -6, vy: 18, life: 1.0, maxLife: 1.0)
-                        )
-                        floaters.append(
-                            ComposerStatusBarPetFloater(kind: .sparkle, x: x + 6, y: 25, vx: 6, vy: 18, life: 1.0, maxLife: 1.0)
-                        )
-                    }
-                }
-            }
+            gaitPhase += dt * (isSleighProfileActive ? 8.0 : 11.0)
+            if y <= 0 { finishTieredCeremonyLanding() }
             return
         }
         flipAngle = 0
+        if isSleighProfileActive { sleighPitch = sin(gaitPhase * 0.8) * 0.06 }
         happyTimer = max(happyTimer, 0.3)
         gaitPhase += dt * (celebrationTier == .heavy ? 9.5 : 5.5)
+    }
+
+    private mutating func finishTieredCeremonyLanding() {
+        y = 0; vy = 0; flipAngle = 0; sleighPitch = 0; talismanDetachedOffsetY = 0
+        squashX = 1.22; squashY = 0.78
+        spawnLandingDust(at: x)
+        if isSleighProfileActive {
+            sleighLanternVelocity += 3.6
+            ripples.append(ComposerStatusBarPetRipple(x: x, radius: 6.0, maxRadius: 42.0, life: 0.5, maxLife: 0.5))
+        } else if celebrationTier == .heavy {
+            spawnCelebrationBurst(count: 5, confetti: true)
+            if isDribbleProfileActive {
+                floaters.append(ComposerStatusBarPetFloater(kind: .note, x: x - 5, y: 24, vx: -6, vy: 18, life: 1.0, maxLife: 1.0))
+                floaters.append(ComposerStatusBarPetFloater(kind: .sparkle, x: x + 6, y: 25, vx: 6, vy: 18, life: 1.0, maxLife: 1.0))
+            }
+        }
     }
 
     private mutating func stepJoyfulSprintFrame(
@@ -308,8 +318,9 @@ extension ComposerStatusBarPetState {
         splitGap: ComposerStatusBarSplitGap?
     ) -> CelebrationBounds {
         guard let gap = splitGap else { return bounds }
-        let leftLimit = max(bounds.minX, Double(gap.gapMinXInBar) - 16.0)
-        let rightLimit = min(bounds.maxX, Double(gap.gapMaxXInBar) + 16.0)
+        let wingGapMargin = isWideSleighCanvas ? resolveGapClearance(barWidth: lastBarWidthForShot).landMargin : 16.0
+        let leftLimit = max(bounds.minX, Double(gap.gapMinXInBar) - wingGapMargin)
+        let rightLimit = min(bounds.maxX, Double(gap.gapMaxXInBar) + wingGapMargin)
         if currentX <= Double(gap.gapMinXInBar) && leftLimit > bounds.minX + 12.0 {
             return CelebrationBounds(minX: bounds.minX, maxX: leftLimit)
         }
@@ -324,32 +335,19 @@ extension ComposerStatusBarPetState {
         for idx in 0..<max(1, count) {
             let spread = Double(idx) - Double(max(0, count - 1)) * 0.5
             let kind: PetCelebrationParticleKind = confetti && idx % 2 == 1 ? .confetti : .star
-            let color = palette[idx % palette.count]
-            let particle = ComposerStatusBarPetCelebrationParticle(
-                kind: kind,
-                x: x + spread * 4.0,
-                y: max(12.0, y + 18.0),
-                vx: spread * 14.0,
-                vy: confetti ? (28.0 + Double(idx % 3) * 10.0) : (18.0 + Double(idx % 2) * 6.0),
-                colorHex: color,
-                size: kind == .star ? 3.8 : 2.8,
-                life: 1.05,
-                maxLife: 1.05
-            )
-            celebrationParticles.append(particle)
+            celebrationParticles.append(ComposerStatusBarPetCelebrationParticle(
+                kind: kind, x: x + spread * 4.0, y: max(12.0, y + 18.0),
+                vx: spread * 14.0, vy: confetti ? (28.0 + Double(idx % 3) * 10.0) : (18.0 + Double(idx % 2) * 6.0),
+                colorHex: palette[idx % palette.count], size: kind == .star ? 3.8 : 2.8, life: 1.05, maxLife: 1.05
+            ))
         }
     }
 
     mutating func stepCelebrationParticles(dt: Double) {
-        if celebrationCooldown > 0 {
-            celebrationCooldown = max(0, celebrationCooldown - dt)
-        }
+        if celebrationCooldown > 0 { celebrationCooldown = max(0, celebrationCooldown - dt) }
         celebrationParticles = celebrationParticles.compactMap { item in
             var next = item
-            next.x += next.vx * dt
-            next.y += next.vy * dt
-            next.vy -= 52.0 * dt
-            next.life -= dt
+            next.x += next.vx * dt; next.y += next.vy * dt; next.vy -= 52.0 * dt; next.life -= dt
             return next.life > 0 && next.y >= -2.0 ? next : nil
         }
     }
@@ -380,6 +378,9 @@ extension ComposerStatusBarPetState {
         }
         if let zombieLine = resolveZombieCelebrationText(companion: activeCompanion, tier: tier) {
             return zombieLine
+        }
+        if let sleighLine = resolveSleighCelebrationText(companion: activeCompanion, tier: tier) {
+            return sleighLine
         }
         if tier == .light {
             return L10n.tr("搞定啦 ✨", en: "Done ✨")

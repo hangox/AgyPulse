@@ -80,11 +80,12 @@ final class ComposerStatusBarWidthAndScaleTests: XCTestCase {
 
         let roofH15 = ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: 1.5)
         let bleed15 = ComposerStatusBarLayoutCalculator.petRoofExtraBleed(forScale: 1.5)
-        XCTAssertEqual(roofH15, 69)
-        XCTAssertEqual(bleed15, 57)
+        XCTAssertEqual(roofH15, 123)
+        XCTAssertEqual(bleed15, 111)
 
         let pet = ComposerStatusBarPetState(initialX: 200)
-        let hit10 = pet.petHitRectInBar(roofHeight: 46, petScale: 1.0)
+        let roofH10 = Double(ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: 1.0))
+        let hit10 = pet.petHitRectInBar(roofHeight: roofH10, petScale: 1.0)
         let hit15 = pet.petHitRectInBar(roofHeight: Double(roofH15), petScale: 1.5)
         XCTAssertEqual(hit15.width, hit10.width * 1.5, accuracy: 0.1)
         XCTAssertEqual(hit15.height, hit10.height * 1.5, accuracy: 0.1)
@@ -137,9 +138,10 @@ final class ComposerStatusBarWidthAndScaleTests: XCTestCase {
             accuracy: 0.001
         )
 
-        XCTAssertEqual(ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: 2.0), 92)
-        XCTAssertEqual(ComposerStatusBarLayoutCalculator.petRoofExtraBleed(forScale: 2.0), 80)
-        XCTAssertEqual(ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: 2.5), 115)
+        XCTAssertEqual(ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: 2.0), 164)
+        XCTAssertEqual(ComposerStatusBarLayoutCalculator.petRoofExtraBleed(forScale: 2.0), 152)
+        XCTAssertEqual(ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: 2.5), 205)
+        XCTAssertEqual(ComposerStatusBarLayoutCalculator.petRoofExtraBleed(forScale: 2.5), 193)
     }
 
     func testScaleSliderMathNormalizationSnappingAndFloatingPlacement() {
@@ -217,5 +219,44 @@ final class ComposerStatusBarWidthAndScaleTests: XCTestCase {
         let clampedBody = ComposerStatusBarScaleSliderMath.cardBodyFrame(inPanelFrame: clampedWithBleed)
         XCTAssertEqual(clampedBody.maxX, visible.maxX - 8, accuracy: 0.5)
         XCTAssertEqual(clampedBody.minY, visible.minY + 8, accuracy: 0.5)
+    }
+
+    func testMaxPetScaleRoofEnvelopeSafetyAndZeroBarShift() throws {
+        let scales = [1.0, 1.5, 2.0, 2.5]
+        for scale in scales {
+            let roofHeight = ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: scale)
+            let extraBleed = ComposerStatusBarLayoutCalculator.petRoofExtraBleed(forScale: scale)
+            XCTAssertGreaterThanOrEqual(roofHeight, ceil((30.0 + 50.0) * scale))
+            XCTAssertGreaterThanOrEqual(
+                ComposerStatusBarLayoutCalculator.panelShadowBleed + extraBleed,
+                roofHeight + 2.0
+            )
+        }
+
+        let composerFrame = CGRect(x: 100, y: 80, width: 640, height: 60)
+        let hostFrame = CGRect(x: 40, y: 40, width: 960, height: 700)
+        let baseLayout = try XCTUnwrap(
+            ComposerStatusBarLayoutCalculator.solveLayout(
+                composerFrameCocoa: composerFrame,
+                hostFrameCocoa: hostFrame,
+                extraTopBleed: 0
+            )
+        )
+        let maxPetBleed = ComposerStatusBarLayoutCalculator.petRoofExtraBleed(forScale: 2.5)
+        let maxPetLayout = try XCTUnwrap(
+            ComposerStatusBarLayoutCalculator.solveLayout(
+                composerFrameCocoa: composerFrame,
+                hostFrameCocoa: hostFrame,
+                extraTopBleed: maxPetBleed
+            )
+        )
+        XCTAssertEqual(maxPetLayout.barFrameCocoa, baseLayout.barFrameCocoa)
+        XCTAssertEqual(maxPetLayout.barRectInPanel, baseLayout.barRectInPanel)
+        XCTAssertEqual(maxPetLayout.interactiveRectsInPanel, baseLayout.interactiveRectsInPanel)
+        XCTAssertEqual(
+            maxPetLayout.panelEnvelopeFrame.height - baseLayout.panelEnvelopeFrame.height,
+            maxPetBleed,
+            accuracy: 0.01
+        )
     }
 }

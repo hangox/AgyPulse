@@ -122,12 +122,37 @@ struct CustomPetEditorDraft: Identifiable, Equatable {
             applyChineseZombiePreset(&draft, treatLabel: companion.defaultTreatLabel)
         } else if companion == .basketballChick {
             applyBasketballChickPreset(&draft, treatLabel: companion.defaultTreatLabel)
+        } else if companion.isSleigh {
+            applyChristmasSleighPreset(&draft, companion: companion)
         } else {
             draft.species = companion.isDog ? .dog : .cat
             draft.treatKind = companion.isDog ? .bone : .fish
             draft.gaitProfile = .quadruped
         }
         return draft
+    }
+
+    private static func applyChristmasSleighPreset(_ draft: inout Self, companion: ComposerStatusBarPetCompanion) {
+        draft.species = .custom
+        draft.furHex = "#DC2626"; draft.bellyHex = "#FFFFFF"; draft.markingHex = "#FACC15"
+        draft.collarHex = "#F59E0B"; draft.eyeHex = "#181210"
+        draft.treatKind = .emoji; draft.treatLabel = companion.defaultTreatLabel
+        draft.treatEmoji = companion.defaultTreatEmoji ?? "🍪"
+        draft.gaitProfile = .sleighGlide; draft.supportsTalismanFreeze = false
+        let isWest = companion == .westernSantaSleigh
+        draft.speechIdle = isWest ? L10n.tr("Ho Ho Ho!", en: "Ho Ho Ho!") : L10n.tr("我全都要！", en: "I want them all!")
+        draft.speechStreaming = isWest
+            ? L10n.tr("红鼻子导航中 ✨", en: "Red-nose radar active ✨")
+            : L10n.tr("圣诞快乐，免礼！", en: "Merry Christmas, at ease!")
+        draft.speechTreat = isWest
+            ? L10n.tr("哇！香喷喷的姜饼人 🍪", en: "Ooh! Fresh gingerbread man 🍪")
+            : L10n.tr("冰糖葫芦！加速冲过去 🍡", en: "Tanghulu ahead! Full speed! 🍡")
+        draft.speechCompletedLight = isWest
+            ? L10n.tr("任务完成，叮叮当！🔔", en: "Task complete, jingle bells! 🔔")
+            : L10n.tr("不错不错，赏金元宝！💰", en: "Well done, gold ingots for you! 💰")
+        draft.speechCompletedHeavy = isWest
+            ? L10n.tr("Ho Ho Ho! 圣诞大礼满载发放 🎁", en: "Ho Ho Ho! Holiday gifts delivered 🎁")
+            : L10n.tr("大功告成！元宝红包全都要！🧧", en: "Mission complete! Ingots & red packets for all! 🧧")
     }
 
     private static func applyWesternZombiePreset(_ draft: inout Self, treatLabel: String) {

@@ -28,7 +28,8 @@ extension ComposerStatusBarPetRenderer {
         renderStyle: ComposerStatusBarPetRenderStyle,
         isDark: Bool,
         size: CGSize,
-        scale: CGFloat
+        scale: CGFloat,
+        aobaiPullMode: AobaiSleighPullMode = .defaultMode
     ) -> NSImage? {
         guard companion.isEnabled else { return nil }
         return renderSampleThumbnail(ThumbnailSpec(
@@ -37,7 +38,8 @@ extension ComposerStatusBarPetRenderer {
             renderStyle: renderStyle,
             isDark: isDark,
             size: size,
-            scale: scale
+            scale: scale,
+            aobaiPullMode: aobaiPullMode
         ))
     }
 
@@ -48,13 +50,22 @@ extension ComposerStatusBarPetRenderer {
         let isDark: Bool
         let size: CGSize
         let scale: CGFloat
+        var aobaiPullMode: AobaiSleighPullMode = .defaultMode
     }
 
     private static func renderSampleThumbnail(_ spec: ThumbnailSpec) -> NSImage? {
+        let isSleigh = spec.customPet == nil && spec.companion.isSleigh
         var sampleState = ComposerStatusBarPetState(initialX: spec.size.width * 0.5)
+        sampleState.activeCompanion = spec.companion
+        sampleState.aobaiPullMode = spec.aobaiPullMode
         sampleState.pose = .run
         sampleState.gaitPhase = 0.55
         sampleState.direction = 1
+        if isSleigh {
+            sampleState.isSleighLowFlying = true
+            sampleState.sleighLanternAngle = -0.18
+            sampleState.x = spec.size.width * 0.5 + (spec.companion == .aobaiSleigh ? 3.5 : 1.0)
+        }
         if spec.companion == .basketballChick || spec.customPet?.behavior.gaitProfile == .dribbleBounce {
             sampleState.basketballXOffset = 7.5
             sampleState.basketballY = 7.2
@@ -63,7 +74,7 @@ extension ComposerStatusBarPetRenderer {
         let activityCG = ComposerStatusBarOpticalPalette.resolveCGColor(cgColor)
         let request = RenderRequest(
             size: spec.size,
-            roofY: spec.size.height * 0.78,
+            roofY: spec.size.height * (isSleigh ? 0.80 : 0.78),
             scale: spec.scale,
             state: sampleState,
             companion: spec.companion,
@@ -72,7 +83,8 @@ extension ComposerStatusBarPetRenderer {
             activityColor: activityCG,
             isDark: spec.isDark,
             isCritical: false,
-            petScale: 1.55
+            petScale: isSleigh ? 1.02 : 1.55,
+            aobaiPullMode: spec.aobaiPullMode
         )
         guard let cgImage = render(request) else { return nil }
         return NSImage(cgImage: cgImage, size: spec.size)
@@ -140,8 +152,9 @@ extension ComposerStatusBarPetRenderer {
         let shadowAlpha: CGFloat = isDark ? 0.52 : 0.17
         let shade: CGFloat = isDark ? 0 : 0.08
         ctx.setFillColor(CGColor(red: shade, green: shade, blue: isDark ? 0 : 0.14, alpha: shadowAlpha))
-        let rx = 11.0 * airFactor
-        let ry = 2.0 * airFactor
+        let isWide = request.customPet == nil && request.companion.isSleigh
+        let rx = (isWide ? 27.0 : 11.0) * airFactor
+        let ry = (isWide ? 2.2 : 2.0) * airFactor
         ctx.fillEllipse(in: CGRect(x: state.x - rx, y: roofY + 0.5 - ry, width: rx * 2.0, height: ry * 2.0))
         ctx.restoreGState()
     }

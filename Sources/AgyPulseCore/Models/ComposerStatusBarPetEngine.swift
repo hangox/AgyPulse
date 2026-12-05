@@ -62,6 +62,16 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
     public var activeCustomPet: CustomPetDefinition?
     public var activeCompanion: ComposerStatusBarPetCompanion = .husky
     public var gaitProfile: ComposerStatusBarPetGaitProfile = .quadruped
+    public var aobaiPullMode: AobaiSleighPullMode = .defaultMode
+    public var sleighHoverOffset: Double = 0
+    public var sleighPitch: Double = 0
+    public var isSleighLowFlying: Bool = false
+    public var sleighLanternAngle: Double = 0
+    public var sleighLanternVelocity: Double = 0
+    var sleighTrailTimer: Double = 0
+    var sleighPreviousVx: Double = 0
+    var sleighQuoteIndex: Int = 0
+    var activePetScale: Double = 1.0
     public var talismanFreezeTimer: Double = 0
     public var talismanFlutterAngle: Double = 0
     public var talismanDetachedOffsetY: Double = 0
@@ -134,13 +144,16 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
             && activeTreat == nil
             && speechBubble == nil
             && !isInteractingPose
+            && !isSleighLowFlying
+            && abs(sleighLanternAngle) <= 0.03
+            && abs(sleighLanternVelocity) <= 0.12
             && celebrationParticles.isEmpty
             && floaters.isEmpty
             && landingDust.isEmpty
             && footprints.isEmpty
     }
 
-    /// 是否需要 60fps 高刷新率（高速冲刺、投篮、后空翻、拖拽、掉落、庆祝或明显形变/转身中）
+    /// 是否需要 60fps 高刷新率（高速冲刺、投篮、后空翻、拖拽、掉落、庆祝、低空飞行或明显形变/转身中）
     public var prefersHighRefreshCadence: Bool {
         pose == .run
             || pose == .shooting
@@ -149,6 +162,8 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
             || pose == .falling
             || pose == .celebrate
             || isJumpingGap
+            || isSleighLowFlying
+            || abs(sleighLanternVelocity) > 0.35
             || activeShot != nil
             || abs(squashX - 1.0) > 0.03
             || abs(squashY - 1.0) > 0.03
@@ -207,18 +222,7 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
     public mutating func step(_ input: ComposerStatusBarPetStepInput) {
         let dt = min(0.05, max(0.001, input.dt.isFinite ? input.dt : 0.016))
         let width = max(60.0, input.barWidth)
-        let pad = 24.0
-        let minX = pad
-        let maxX = max(minX + 20.0, width - pad)
-        x = min(maxX, max(minX, x))
-
-        activeCompanion = input.companion
-        activeCustomPet = input.customPet
-        gaitProfile = input.customPet?.behavior.gaitProfile ?? input.companion.defaultGaitProfile
-        lastBarWidthForShot = width
-        lastSplitGapForShot = input.splitGap
-        squashX += (1.0 - squashX) * min(1.0, dt * 14.0)
-        squashY += (1.0 - squashY) * min(1.0, dt * 14.0)
+        let (minX, maxX) = syncStepContextAndBounds(input: input, width: width, dt: dt)
 
         trackHotHandStreamingShot(input: input)
         trackSessionAndCelebrationTrigger(input: input)
@@ -226,17 +230,14 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
         stepInteractionTimers(dt: dt)
         stepBipedalSecondaryPhysics(dt: dt)
         stepBasketballSecondaryPhysics(dt: dt, activity: input.activityState)
+        stepSleighSecondaryPhysics(dt: dt, input: input)
         stepParticles(dt: dt)
         stepCelebrationParticles(dt: dt)
 
-        if stepPriorityInteraction(dt: dt, minX: minX, maxX: maxX, input: input) {
-            return
-        }
-        if stepActiveCelebration(dt: dt, minX: minX, maxX: maxX, input: input) {
-            return
-        }
+        if stepPriorityInteraction(dt: dt, minX: minX, maxX: maxX, input: input) { return }
+        if stepActiveCelebration(dt: dt, minX: minX, maxX: maxX, input: input) { return }
         if input.reduceMotion {
-            applyReduceMotionStep(maxX: maxX, activity: input.activityState)
+            applyReduceMotionStep(minX: minX, maxX: maxX, activity: input.activityState)
             return
         }
         if isJumpingGap {
@@ -248,14 +249,30 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
         }
 
         switch input.activityState {
-        case .idle:
-            stepIdle(dt: dt, sleepDelaySec: input.customPet?.behavior.sleepDelaySec)
-        case .tool:
-            stepTool(dt: dt)
-        case .compacting:
-            stepCompacting(dt: dt)
-        case .thinking, .streaming:
-            stepLocomotion(dt: dt, minX: minX, maxX: maxX, input: input)
+        case .idle: stepIdle(dt: dt, sleepDelaySec: input.customPet?.behavior.sleepDelaySec)
+        case .tool: stepTool(dt: dt)
+        case .compacting: stepCompacting(dt: dt)
+        case .thinking, .streaming: stepLocomotion(dt: dt, minX: minX, maxX: maxX, input: input)
         }
+    }
+
+    private mutating func syncStepContextAndBounds(
+        input: ComposerStatusBarPetStepInput,
+        width: Double,
+        dt: Double
+    ) -> (Double, Double) {
+        activeCompanion = input.companion
+        activeCustomPet = input.customPet
+        activePetScale = input.petScale
+        aobaiPullMode = input.aobaiPullMode
+        gaitProfile = input.customPet?.behavior.gaitProfile ?? input.companion.defaultGaitProfile
+        lastBarWidthForShot = width
+        lastSplitGapForShot = input.splitGap
+
+        let bounds = resolveHorizontalBounds(barWidth: width)
+        x = min(bounds.maxX, max(bounds.minX, x))
+        squashX += (1.0 - squashX) * min(1.0, dt * 14.0)
+        squashY += (1.0 - squashY) * min(1.0, dt * 14.0)
+        return bounds
     }
 }

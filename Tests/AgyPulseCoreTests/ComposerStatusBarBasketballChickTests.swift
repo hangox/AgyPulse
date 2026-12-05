@@ -5,8 +5,8 @@ import XCTest
 /// 第 11 只官方内置宠「中分篮球鸡（Hoop Chick）」双语零 CJK、独立小篮球物理、指尖转球、3 连击连招与投篮庆祝单测
 final class ComposerStatusBarBasketballChickTests: XCTestCase {
     func testBasketballChickMetadataEnglishNoCJKAndCornTreat() {
-        XCTAssertEqual(ComposerStatusBarPetCompanion.allCases.count, 12)
-        XCTAssertEqual(ComposerStatusBarPetCompanion.enabledCases.count, 11)
+        XCTAssertEqual(ComposerStatusBarPetCompanion.allCases.count, 14)
+        XCTAssertEqual(ComposerStatusBarPetCompanion.enabledCases.count, 13)
         let chick = ComposerStatusBarPetCompanion.basketballChick
         XCTAssertTrue(chick.isBasketballChick)
         XCTAssertEqual(chick.defaultGaitProfile, .dribbleBounce)

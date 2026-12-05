@@ -2,7 +2,7 @@ import AppKit
 import AgyPulseCore
 import CoreGraphics
 
-/// 中分篮球鸡投篮世界坐标迷你篮筐、Swish 鼓胀白网兜与飞行篮球 4 画风渲染扩展
+/// 中分篮球鸡投篮世界坐标迷你篮筐、Swish 鼓胀白网兜与飞行篮球 3D 精致渲染扩展
 extension ComposerStatusBarPetRenderer {
     static func drawBasketballHoopWorld(in ctx: CGContext, request: RenderRequest) {
         guard let shot = request.state.activeShot, shot.hoopAppearProgress > 0.01 else { return }
@@ -19,17 +19,12 @@ extension ComposerStatusBarPetRenderer {
         ctx.setAlpha(alpha)
         ctx.translateBy(x: shot.hoopX, y: request.roofY)
         ctx.scaleBy(x: dir * scale, y: scale)
-
-        if request.renderStyle == .pixel {
-            drawPixelBasketballHoop(in: ctx, shot: shot, shakeY: shakeY, isDark: request.isDark)
-        } else {
-            drawVectorBasketballHoop(
-                in: ctx,
-                isDark: request.isDark,
-                shakeY: shakeY,
-                swishBulge: swishBulge
-            )
-        }
+        drawVectorBasketballHoop(
+            in: ctx,
+            isDark: request.isDark,
+            shakeY: shakeY,
+            swishBulge: swishBulge
+        )
         ctx.restoreGState()
     }
 
@@ -42,22 +37,15 @@ extension ComposerStatusBarPetRenderer {
         ctx.saveGState()
         ctx.translateBy(x: shot.ballWorldX, y: ballCenterY - 3.6)
 
-        switch request.renderStyle {
-        case .pixel:
-            drawPixelWorldBall(in: ctx, spinAngle: state.basketballSpinAngle, isDark: request.isDark)
-        case .nativeEmoji:
-            drawNativeEmojiWorldBall(in: ctx, spinAngle: state.basketballSpinAngle)
-        case .emoji3d, .cartoon:
-            let outline = request.isDark
-                ? PetEmoji3DPalette.cgColor(0xE2E8F0, alpha: 0.72)
-                : PetEmoji3DPalette.cgColor(0x1E293B, alpha: 0.85)
-            drawVectorBasketball(
-                in: ctx,
-                spinAngle: state.basketballSpinAngle,
-                scaleY: 1.0,
-                outline: outline
-            )
-        }
+        let outline = request.isDark
+            ? PetEmoji3DPalette.cgColor(0xE2E8F0, alpha: 0.72)
+            : PetEmoji3DPalette.cgColor(0x1E293B, alpha: 0.85)
+        drawVectorBasketball(
+            in: ctx,
+            spinAngle: state.basketballSpinAngle,
+            scaleY: 1.0,
+            outline: outline
+        )
         ctx.restoreGState()
     }
 
@@ -145,45 +133,6 @@ extension ComposerStatusBarPetRenderer {
         ctx.strokePath()
     }
 
-    private static func drawPixelBasketballHoop(
-        in ctx: CGContext,
-        shot: ComposerStatusBarBasketballShot,
-        shakeY: CGFloat,
-        isDark: Bool
-    ) {
-        ctx.saveGState()
-        ctx.interpolationQuality = .none
-        let sy = shakeY.rounded()
-        let pole = PetEmoji3DPalette.cgColor(isDark ? 0xCBD5E1 : 0x475569)
-        let board = PetEmoji3DPalette.cgColor(isDark ? 0xE2E8F0 : 0xF8FAFC, alpha: 0.85)
-        let border = PetEmoji3DPalette.cgColor(isDark ? 0x94A3B8 : 0x1E293B)
-
-        ctx.setFillColor(pole)
-        ctx.fill(CGRect(x: 2, y: -2, width: 6, height: 2))
-        ctx.fill(CGRect(x: 5, y: -28, width: 2, height: 26))
-
-        ctx.setFillColor(border)
-        ctx.fill(CGRect(x: 3, y: -34 + sy, width: 6, height: 13))
-        ctx.setFillColor(board)
-        ctx.fill(CGRect(x: 4, y: -33 + sy, width: 4, height: 11))
-        ctx.setFillColor(PetEmoji3DPalette.cgColor(0xEF4444))
-        ctx.fill(CGRect(x: 5, y: -29 + sy, width: 2, height: 4))
-
-        // 2 帧刷网动态像素网兜
-        let rimY = -22 + sy
-        let swishSpread: CGFloat = (shot.swishTimer > 0 && Int(shot.swishTimer * 14.0) % 2 == 1) ? 2 : 0
-        ctx.setFillColor(PetEmoji3DPalette.cgColor(0xF8FAFC, alpha: 0.92))
-        ctx.fill(CGRect(x: -4 - swishSpread, y: rimY + 2, width: 1, height: 5))
-        ctx.fill(CGRect(x: -2, y: rimY + 2, width: 1, height: 6))
-        ctx.fill(CGRect(x: 1, y: rimY + 2, width: 1, height: 6))
-        ctx.fill(CGRect(x: 3 + swishSpread, y: rimY + 2, width: 1, height: 5))
-        ctx.fill(CGRect(x: -3, y: rimY + 6, width: 6 + swishSpread, height: 1))
-
-        ctx.setFillColor(PetEmoji3DPalette.cgColor(0xEA580C))
-        ctx.fill(CGRect(x: -5, y: rimY, width: 9, height: 2))
-        ctx.restoreGState()
-    }
-
     private static func drawShotAirTrail(
         in ctx: CGContext,
         shot: ComposerStatusBarBasketballShot,
@@ -191,54 +140,15 @@ extension ComposerStatusBarPetRenderer {
     ) {
         guard !shot.trailPoints.isEmpty else { return }
         ctx.saveGState()
-        let isPixel = request.renderStyle == .pixel
-        if isPixel { ctx.interpolationQuality = .none }
         let color = PetEmoji3DPalette.cgColor(0xFB923C)
         for (idx, pt) in shot.trailPoints.enumerated() {
             let ratio = CGFloat(idx + 1) / CGFloat(shot.trailPoints.count + 1)
             ctx.setAlpha(ratio * 0.42)
             ctx.setFillColor(color)
             let wy = request.roofY - Double(pt.y) - 3.6
-            if isPixel {
-                ctx.fill(CGRect(x: Double(pt.x).rounded(), y: wy.rounded(), width: 2, height: 2))
-            } else {
-                let r = 1.0 + ratio * 0.9
-                ctx.fillEllipse(in: CGRect(x: Double(pt.x) - r, y: wy - r, width: r * 2, height: r * 2))
-            }
+            let r = 1.0 + ratio * 0.9
+            ctx.fillEllipse(in: CGRect(x: Double(pt.x) - r, y: wy - r, width: r * 2, height: r * 2))
         }
-        ctx.restoreGState()
-    }
-
-    private static func drawPixelWorldBall(in ctx: CGContext, spinAngle: Double, isDark: Bool) {
-        ctx.saveGState()
-        ctx.interpolationQuality = .none
-        let border = isDark ? PetEmoji3DPalette.cgColor(0xCBD5E1) : PetEmoji3DPalette.cgColor(0x1E293B)
-        let orange = PetEmoji3DPalette.cgColor(0xEA580C)
-        let seam = PetEmoji3DPalette.cgColor(0x431407)
-        ctx.setFillColor(border)
-        ctx.fill(CGRect(x: -2, y: -2, width: 5, height: 5))
-        ctx.setFillColor(orange)
-        ctx.fill(CGRect(x: -1, y: -1, width: 3, height: 3))
-        ctx.setFillColor(seam)
-        if Int(abs(spinAngle * 2.0)) % 2 == 0 {
-            ctx.fill(CGRect(x: 0, y: -1, width: 1, height: 3))
-        } else {
-            ctx.fill(CGRect(x: -1, y: 0, width: 3, height: 1))
-        }
-        ctx.restoreGState()
-    }
-
-    private static func drawNativeEmojiWorldBall(in ctx: CGContext, spinAngle: Double) {
-        ctx.saveGState()
-        ctx.rotate(by: spinAngle)
-        let font = NSFont(name: "Apple Color Emoji", size: 11.5) ?? NSFont.systemFont(ofSize: 11.5)
-        let attrs: [NSAttributedString.Key: Any] = [.font: font]
-        let ball = "🏀" as NSString
-        let size = ball.size(withAttributes: attrs)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
-        ball.draw(at: NSPoint(x: -size.width * 0.5, y: -size.height * 0.5), withAttributes: attrs)
-        NSGraphicsContext.restoreGraphicsState()
         ctx.restoreGState()
     }
 }

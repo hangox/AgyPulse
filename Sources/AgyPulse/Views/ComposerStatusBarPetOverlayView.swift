@@ -9,6 +9,7 @@ struct ComposerStatusBarPetOverlayView: View {
     var customPet: CustomPetDefinition?
     var petRenderStyle: ComposerStatusBarPetRenderStyle = .emoji3d
     var celebrationStyle: ComposerStatusBarPetCelebrationStyle = .tieredCeremony
+    var aobaiPullMode: AobaiSleighPullMode = .defaultMode
     var petScale: CGFloat = 1.0
     let activityState: LiveActivityState
     let streamTps: Double
@@ -31,6 +32,7 @@ struct ComposerStatusBarPetOverlayView: View {
             customPet: customPet,
             petRenderStyle: petRenderStyle,
             celebrationStyle: celebrationStyle,
+            aobaiPullMode: aobaiPullMode,
             petScale: petScale,
             activityState: activityState,
             streamTps: streamTps,
@@ -57,6 +59,7 @@ struct PetOverlayConfig: Equatable {
     let customPet: CustomPetDefinition?
     let petRenderStyle: ComposerStatusBarPetRenderStyle
     let celebrationStyle: ComposerStatusBarPetCelebrationStyle
+    let aobaiPullMode: AobaiSleighPullMode
     let petScale: CGFloat
     let activityState: LiveActivityState
     let streamTps: Double
@@ -209,10 +212,14 @@ final class PetRoofCALayerView: NSView {
         }
 
         if !wasEnabled && next.isPetEnabled {
-            let initX = max(48.0, min(140.0, bounds.width * 0.25))
+            let initX = max(60.0, min(160.0, bounds.width * 0.25))
             petState = ComposerStatusBarPetState(initialX: initX)
             lastTickUptime = ProcessInfo.processInfo.systemUptime
         }
+        petState.activeCompanion = next.petCompanion
+        petState.activeCustomPet = next.customPet
+        petState.aobaiPullMode = next.aobaiPullMode
+        petState.gaitProfile = next.customPet?.behavior.gaitProfile ?? next.petCompanion.defaultGaitProfile
 
         if !next.isPetEnabled {
             stopTimer()
@@ -300,7 +307,9 @@ final class PetRoofCALayerView: NSView {
             conversationId: config.conversationId,
             celebrationStyle: config.celebrationStyle,
             customPet: config.customPet,
-            companion: config.petCompanion
+            companion: config.petCompanion,
+            petScale: Double(config.petScale),
+            aobaiPullMode: config.aobaiPullMode
         )
         petState.step(input)
 

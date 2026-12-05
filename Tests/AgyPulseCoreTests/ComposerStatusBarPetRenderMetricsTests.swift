@@ -102,6 +102,60 @@ final class ComposerStatusBarPetRenderMetricsTests: XCTestCase {
         )
     }
 
+    func testSleighBodyPoseKeyDistinguishesLanternModeFlightAndBrake() {
+        var aobaiBase = ComposerStatusBarPetState(initialX: 200)
+        aobaiBase.activeCompanion = .aobaiSleigh
+        aobaiBase.gaitProfile = .sleighGlide
+        aobaiBase.pose = .run
+        aobaiBase.aobaiPullMode = .beast
+        aobaiBase.sleighLanternAngle = 0.0
+        aobaiBase.isSleighLowFlying = false
+        let aobaiKeyBase = ComposerStatusBarPetBodyPoseKey.make(from: aobaiBase)
+
+        var aobaiWarrior = aobaiBase
+        aobaiWarrior.aobaiPullMode = .warrior
+        XCTAssertNotEqual(aobaiKeyBase, ComposerStatusBarPetBodyPoseKey.make(from: aobaiWarrior))
+
+        var aobaiLanternSwung = aobaiBase
+        aobaiLanternSwung.sleighLanternAngle = -0.42
+        XCTAssertNotEqual(aobaiKeyBase, ComposerStatusBarPetBodyPoseKey.make(from: aobaiLanternSwung))
+
+        var aobaiFlying = aobaiBase
+        aobaiFlying.isSleighLowFlying = true
+        XCTAssertNotEqual(aobaiKeyBase, ComposerStatusBarPetBodyPoseKey.make(from: aobaiFlying))
+
+        var aobaiBraking = aobaiBase
+        aobaiBraking.pose = .compact
+        XCTAssertNotEqual(aobaiKeyBase, ComposerStatusBarPetBodyPoseKey.make(from: aobaiBraking))
+    }
+
+    func testWideSleighCanvasSpecAndPitchTransform() {
+        let std = ComposerStatusBarPetBodyCanvas.spec(for: .husky)
+        XCTAssertEqual(std.size, CGSize(width: 76, height: 68))
+        XCTAssertEqual(std.footOrigin, CGPoint(x: 38, y: 52))
+        XCTAssertEqual(std.groundShadowSize, CGSize(width: 28, height: 8))
+        XCTAssertFalse(std.isWideSleigh)
+
+        let santa = ComposerStatusBarPetBodyCanvas.spec(for: .westernSantaSleigh)
+        XCTAssertEqual(santa.size, CGSize(width: 118, height: 68))
+        XCTAssertEqual(santa.footOrigin, CGPoint(x: 59, y: 52))
+        XCTAssertEqual(santa.groundShadowSize, CGSize(width: 64, height: 8))
+        XCTAssertTrue(santa.isWideSleigh)
+
+        let aobai = ComposerStatusBarPetBodyCanvas.spec(for: .aobaiSleigh)
+        XCTAssertEqual(aobai, santa)
+
+        // 雪橇俯仰角 sleighPitch 应绕 (0, -10) 生效于 GPU 变换矩阵
+        var state = ComposerStatusBarPetState(initialX: 200)
+        state.sleighPitch = -0.30
+        let tx = ComposerStatusBarPetBodyTransform.affineTransform(for: state)
+        let pivot = CGPoint(x: 0, y: -10.0).applying(tx)
+        XCTAssertEqual(pivot.x, 0, accuracy: 0.001)
+        XCTAssertEqual(pivot.y, -10.0, accuracy: 0.001)
+        let nose = CGPoint(x: 30, y: -10.0).applying(tx)
+        XCTAssertLessThan(nose.y, -10.0)
+    }
+
     func testEffectsBoundsCompactAndNilWhenEmpty() {
         let state = ComposerStatusBarPetState(initialX: 200)
         let containerSize = CGSize(width: 720, height: 74)

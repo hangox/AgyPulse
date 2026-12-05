@@ -2,7 +2,7 @@ import AgyPulseCore
 import AppKit
 import CoreGraphics
 
-/// 屋顶萌宠渲染调度器（支持 3D 精致 Emoji / 原生 Emoji / 描边卡通 / 微像素 24×16 四套画风 + 缩略图生成）
+/// 屋顶萌宠渲染调度器（统一采用 3D 精致立体体积画风 + 缩略图生成）
 @MainActor
 enum ComposerStatusBarPetRenderer {
     static let rgbSpace = NativeBitmapContextFactory.sRGBSpace
@@ -21,6 +21,7 @@ enum ComposerStatusBarPetRenderer {
         let isCritical: Bool
         let petScale: CGFloat
         let colorSpace: CGColorSpace?
+        let aobaiPullMode: AobaiSleighPullMode
 
         init(
             size: CGSize,
@@ -35,7 +36,8 @@ enum ComposerStatusBarPetRenderer {
             isDark: Bool,
             isCritical: Bool,
             petScale: CGFloat = 1.0,
-            colorSpace: CGColorSpace? = nil
+            colorSpace: CGColorSpace? = nil,
+            aobaiPullMode: AobaiSleighPullMode = .defaultMode
         ) {
             self.size = size
             self.roofY = roofY
@@ -50,6 +52,7 @@ enum ComposerStatusBarPetRenderer {
             self.isCritical = isCritical
             self.petScale = petScale
             self.colorSpace = colorSpace
+            self.aobaiPullMode = aobaiPullMode
         }
     }
 
@@ -98,11 +101,12 @@ enum ComposerStatusBarPetRenderer {
         return ctx.makeImage()
     }
 
-    /// 仅渲染 76×68pt 紧致宠物本体精灵纹理（按 scale * petScale 光栅化以保证放大后零模糊，交由 CALayer GPU 变换合成）
+    /// 仅渲染紧致宠物本体精灵纹理（单宠 76×68pt，圣诞双雪橇 118×68pt；按 scale * petScale 光栅化以保证放大零模糊）
     static func renderBodySprite(_ request: RenderRequest) -> CGImage? {
+        let canvas = ComposerStatusBarPetBodyCanvas.spec(for: request.companion, customPet: request.customPet)
         guard request.companion.isEnabled || request.customPet != nil,
               let ctx = NativeBitmapContextFactory.makeFlippedContext(
-                  size: ComposerStatusBarPetBodyCanvas.size,
+                  size: canvas.size,
                   scale: request.scale * max(0.5, request.petScale),
                   colorSpace: request.colorSpace
               ) else {
@@ -110,26 +114,37 @@ enum ComposerStatusBarPetRenderer {
         }
         let palette = resolvePalette(for: request)
         let metrics = resolveMetrics(for: request)
-        ctx.translateBy(
-            x: ComposerStatusBarPetBodyCanvas.footOrigin.x,
-            y: ComposerStatusBarPetBodyCanvas.footOrigin.y
-        )
+        ctx.translateBy(x: canvas.footOrigin.x, y: canvas.footOrigin.y)
         applyBodyRenderStyle(in: ctx, request: request, metrics: metrics, palette: palette)
         return ctx.makeImage()
     }
 
-    /// 渲染 28×8pt 标准脚底软阴影纹理（缓存后全程交由 GPU 平移与缩放）
-    static func renderGroundShadow(isDark: Bool, scale: CGFloat, colorSpace: CGColorSpace?) -> CGImage? {
-        let size = ComposerStatusBarPetBodyCanvas.groundShadowSize
+    /// 渲染脚底软阴影纹理（单宠 28×8pt / 圣诞双雪橇 64×8pt，缓存后全程交由 GPU 平移与缩放）
+    static func renderGroundShadow(
+        isDark: Bool,
+        scale: CGFloat,
+        colorSpace: CGColorSpace?,
+        isWideSleigh: Bool = false
+    ) -> CGImage? {
+        let size = ComposerStatusBarPetBodyCanvas.spec(isSleigh: isWideSleigh).groundShadowSize
         guard let ctx = NativeBitmapContextFactory.makeFlippedContext(
             size: size, scale: scale, colorSpace: colorSpace
         ) else {
             return nil
         }
-        let shadowAlpha: CGFloat = isDark ? 0.52 : 0.17
+        let shadowAlpha: CGFloat = isDark ? (isWideSleigh ? 0.44 : 0.52) : (isWideSleigh ? 0.16 : 0.17)
         let shade: CGFloat = isDark ? 0 : 0.08
+        let ellipseW: CGFloat = isWideSleigh ? 54.0 : 22.0
+        let ellipseH: CGFloat = isWideSleigh ? 4.4 : 4.0
         ctx.setFillColor(CGColor(red: shade, green: shade, blue: isDark ? 0 : 0.14, alpha: shadowAlpha))
-        ctx.fillEllipse(in: CGRect(x: size.width * 0.5 - 11.0, y: size.height * 0.5 - 2.0, width: 22.0, height: 4.0))
+        ctx.fillEllipse(
+            in: CGRect(
+                x: (size.width - ellipseW) * 0.5,
+                y: (size.height - ellipseH) * 0.5,
+                width: ellipseW,
+                height: ellipseH
+            )
+        )
         return ctx.makeImage()
     }
 
@@ -171,32 +186,27 @@ enum ComposerStatusBarPetRenderer {
                 break
             }
         }
+        if request.customPet == nil && request.companion.isSleigh {
+            drawChristmasSleigh(in: ctx, request: request)
+            return
+        }
         let isCustomBipedal = request.customPet?.appearance.mode == .parametric
             && request.customPet?.behavior.gaitProfile != .quadruped
+            && request.customPet?.behavior.gaitProfile != .sleighGlide
         let isBuiltInSpecial = request.customPet == nil
             && (request.companion.isBipedalZombie || request.companion.isBasketballChick)
         if isBuiltInSpecial || isCustomBipedal {
             applySpecialBipedalRenderStyle(in: ctx, request: request, palette: palette)
             return
         }
-        switch request.renderStyle {
-        case .emoji3d:
-            let shadowColor = request.isDark
-                ? CGColor(red: 0, green: 0, blue: 0, alpha: 0.48)
-                : CGColor(red: 0.18, green: 0.10, blue: 0.04, alpha: 0.18)
-            ctx.setShadow(offset: CGSize(width: 0, height: 0.8), blur: 2.6, color: shadowColor)
-            if state.pose == .sleep {
-                drawSleepingPet(in: ctx, state: state, palette: palette)
-            } else {
-                drawActivePet(in: ctx, state: state, metrics: metrics, palette: palette, isCritical: request.isCritical)
-            }
-        case .nativeEmoji:
-            let glyph = request.customPet.map { $0.species == .dog ? "🐕" : ($0.species == .cat ? "🐈" : $0.appearance.emoji) }
-            drawNativeEmojiPet(in: ctx, state: state, companion: request.companion, glyphOverride: glyph)
-        case .cartoon:
-            drawCartoonPet(in: ctx, request: request, metrics: metrics, palette: palette)
-        case .pixel:
-            drawPixelPet(in: ctx, state: state, palette: palette, isDark: request.isDark)
+        let shadowColor = request.isDark
+            ? CGColor(red: 0, green: 0, blue: 0, alpha: 0.48)
+            : CGColor(red: 0.18, green: 0.10, blue: 0.04, alpha: 0.18)
+        ctx.setShadow(offset: CGSize(width: 0, height: 0.8), blur: 2.6, color: shadowColor)
+        if state.pose == .sleep {
+            drawSleepingPet(in: ctx, state: state, palette: palette)
+        } else {
+            drawActivePet(in: ctx, state: state, metrics: metrics, palette: palette, isCritical: request.isCritical)
         }
     }
 }

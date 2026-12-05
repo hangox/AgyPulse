@@ -206,9 +206,13 @@ extension ComposerStatusBarPetState {
         if turnTimer > 0 { turnTimer = max(0, turnTimer - dt) }
     }
 
-    mutating func applyReduceMotionStep(maxX: Double, activity: LiveActivityState) {
-        x = max(24.0, maxX - 18.0)
+    mutating func applyReduceMotionStep(minX: Double, maxX: Double, activity: LiveActivityState) {
+        let inset = isWideSleighCanvas ? 4.0 : 18.0
+        x = max(minX, maxX - inset)
         y = 0
+        sleighHoverOffset = 0
+        sleighPitch = 0
+        isSleighLowFlying = false
         direction = -1
         speedCurrent = 0
         pose = activity == .tool ? .paw : .sit
@@ -260,6 +264,10 @@ extension ComposerStatusBarPetState {
     }
 
     mutating func stepCompacting(dt: Double) {
+        if isSleighProfileActive {
+            stepSleighCompacting(dt: dt)
+            return
+        }
         idleTimer = 0
         stretchTimer = 0
         speedCurrent = 0
@@ -322,12 +330,14 @@ extension ComposerStatusBarPetState {
             turnTimer = 0.14
             squashX = 0.90
             squashY = 1.08
+            if isSleighProfileActive { sleighLanternVelocity += 2.6 }
         } else if nextX <= minX {
             x = minX
             direction = 1
             turnTimer = 0.14
             squashX = 0.90
             squashY = 1.08
+            if isSleighProfileActive { sleighLanternVelocity -= 2.6 }
         } else {
             x = nextX
         }
@@ -342,16 +352,16 @@ extension ComposerStatusBarPetState {
     ) -> Bool {
         let left = Double(gap.gapMinXInBar)
         let right = Double(gap.gapMaxXInBar)
-        let approachingLeft = direction > 0 && x <= left && nextX >= left - 8.0
-        let approachingRight = direction < 0 && x >= right && nextX <= right + 8.0
+        let clearance = resolveGapClearance(barWidth: lastBarWidthForShot)
+        let approachingLeft = direction > 0 && x <= left && nextX >= left - clearance.triggerLead
+        let approachingRight = direction < 0 && x >= right && nextX <= right + clearance.triggerLead
         guard approachingLeft || approachingRight else { return false }
 
         isJumpingGap = true
         jumpStartX = x
-        jumpTargetX = direction > 0 ? min(maxX, right + 14.0) : max(minX, left - 14.0)
+        jumpTargetX = direction > 0 ? min(maxX, right + clearance.landMargin) : max(minX, left - clearance.landMargin)
         jumpProgress = 0
-        jumpDuration = isRun ? 0.34 : 0.44
-        jumpArcHeight = min(21.5, max(16.5, abs(jumpTargetX - jumpStartX) * 0.28))
+        configureGapJumpArc(isRun: isRun)
         squashX = 0.86
         squashY = 1.15
         spawnLandingDust(at: x)
@@ -365,9 +375,7 @@ extension ComposerStatusBarPetState {
                 pauseCooldown = 6.2
                 pauseTimer = 1.15
                 floaters.append(
-                    ComposerStatusBarPetFloater(
-                        kind: .dots, x: x + direction * 4.0, y: 23, vx: 0, vy: 8, life: 1.05, maxLife: 1.05
-                    )
+                    ComposerStatusBarPetFloater(kind: .dots, x: x + direction * 4.0, y: 23, vx: 0, vy: 8, life: 1.05, maxLife: 1.05)
                 )
             }
         }
@@ -375,11 +383,10 @@ extension ComposerStatusBarPetState {
             floaterSpawnTimer -= dt
             if floaterSpawnTimer <= 0 {
                 floaterSpawnTimer = 1.25
-                floaters.append(
-                    ComposerStatusBarPetFloater(
-                        kind: .sweat, x: x + direction * 8.0, y: 22, vx: direction * 4.0, vy: -8, life: 0.7, maxLife: 0.7
-                    )
+                let sweat = ComposerStatusBarPetFloater(
+                    kind: .sweat, x: x + direction * 8.0, y: 22, vx: direction * 4.0, vy: -8, life: 0.7, maxLife: 0.7
                 )
+                floaters.append(sweat)
             }
         }
         if isRun {

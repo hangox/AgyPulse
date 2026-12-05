@@ -133,7 +133,6 @@ extension ComposerStatusBarController {
         appendPetActionMenuItems(to: menu, currentPet: currentPet, activeCustom: activeCustom)
         menu.addItem(.separator())
         menu.addItem(makeCompanionSwitchSubmenu(currentPet: currentPet))
-        menu.addItem(makeStyleSwitchSubmenu())
         menu.addItem(makePetScaleSubmenu())
         menu.addItem(makeMenuItem(
             title: L10n.tr("暂时隐藏屋顶萌宠", en: "Hide Rooftop Pet"),
@@ -176,6 +175,32 @@ extension ComposerStatusBarController {
                 symbol: "flame.fill", action: #selector(handleMenuShootBasketball)
             ))
         }
+        if activeCustom == nil && currentPet == .aobaiSleigh {
+            menu.addItem(.separator())
+            appendAobaiPullModeItems(to: menu)
+        }
+    }
+
+    private func appendAobaiPullModeItems(to menu: NSMenu, prefixed: Bool = true) {
+        let currentMode = currentAobaiPullModeProvider?() ?? .defaultMode
+        for mode in AobaiSleighPullMode.allCases {
+            let title = prefixed ? L10n.tr("牵引：\(mode.shortTitle)", en: "Pull: \(mode.shortTitle)") : mode.displayTitle
+            let symbol = mode == .beast ? "hare.fill" : "figure.run"
+            let item = makeMenuItem(title: title, symbol: symbol, action: #selector(handleMenuSelectAobaiPullMode(_:)))
+            item.representedObject = mode.rawValue
+            item.state = currentMode == mode ? .on : .off
+            menu.addItem(item)
+        }
+    }
+
+    private func makeAobaiPullModeSubmenu() -> NSMenuItem {
+        let title = L10n.tr("鳌拜牵引模式", en: "Aobai Pull Mode")
+        let root = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        root.image = NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: title)
+        let sub = NSMenu(title: title)
+        appendAobaiPullModeItems(to: sub, prefixed: false)
+        root.submenu = sub
+        return root
     }
 
     private func resolveNapMenuTitle(
@@ -186,6 +211,8 @@ extension ComposerStatusBarController {
         if currentPet == .westernZombie { return L10n.tr("躺平装死", en: "Play Dead") }
         if currentPet == .chineseZombie { return L10n.tr("立正定身", en: "Stand Frozen") }
         if currentPet == .basketballChick { return L10n.tr("抱球打盹", en: "Nap with Ball") }
+        if currentPet == .westernSantaSleigh { return L10n.tr("靠礼盒小憩", en: "Nap by Gifts") }
+        if currentPet == .aobaiSleigh { return L10n.tr("靠元宝小憩", en: "Nap by Gold") }
         return L10n.tr("哄它打盹", en: "Tuck Into Nap")
     }
 
@@ -206,8 +233,10 @@ extension ComposerStatusBarController {
         submenu.addItem(toggleItem)
         submenu.addItem(.separator())
         appendCompanionItems(to: submenu, currentPet: currentPet)
-        submenu.addItem(.separator())
-        appendStyleItems(to: submenu)
+        if activeCustomPetDefinition == nil && currentPet == .aobaiSleigh {
+            submenu.addItem(.separator())
+            submenu.addItem(makeAobaiPullModeSubmenu())
+        }
         submenu.addItem(.separator())
         submenu.addItem(makePetScaleSubmenu())
         rootItem.submenu = submenu
@@ -220,16 +249,6 @@ extension ComposerStatusBarController {
         root.image = NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: title)
         let sub = NSMenu(title: title)
         appendCompanionItems(to: sub, currentPet: currentPet)
-        root.submenu = sub
-        return root
-    }
-
-    private func makeStyleSwitchSubmenu() -> NSMenuItem {
-        let title = L10n.tr("切换渲染画风", en: "Switch Render Style")
-        let root = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        root.image = NSImage(systemSymbolName: "paintbrush.pointed", accessibilityDescription: title)
-        let sub = NSMenu(title: title)
-        appendStyleItems(to: sub)
         root.submenu = sub
         return root
     }
@@ -312,17 +331,6 @@ extension ComposerStatusBarController {
         }
     }
 
-    private func appendStyleItems(to menu: NSMenu) {
-        let currentStyle = currentPetRenderStyleProvider?() ?? .defaultStyle
-        for style in ComposerStatusBarPetRenderStyle.allCases {
-            let item = NSMenuItem(title: style.displayTitle, action: #selector(handleMenuSelectPetRenderStyle(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = style.rawValue
-            item.state = (style == currentStyle) ? .on : .off
-            menu.addItem(item)
-        }
-    }
-
     private func makeMenuItem(title: String, symbol: String, action: Selector) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
         item.target = self
@@ -368,16 +376,16 @@ extension ComposerStatusBarController {
         onSelectCustomPet?(petId)
     }
 
-    @objc func handleMenuSelectPetRenderStyle(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let style = ComposerStatusBarPetRenderStyle(rawValue: raw) else {
-            return
-        }
-        onSelectPetRenderStyle?(style)
-    }
-
     @objc func handleMenuSelectPetScale(_ sender: NSMenuItem) {
         guard let scale = sender.representedObject as? Double else { return }
         onSelectPetScale?(scale, true)
+    }
+
+    @objc func handleMenuSelectAobaiPullMode(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let mode = AobaiSleighPullMode(rawValue: raw) else {
+            return
+        }
+        onSelectAobaiPullMode?(mode)
     }
 }

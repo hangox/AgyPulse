@@ -64,8 +64,8 @@ public enum ComposerStatusBarLayoutCalculator {
     public static let horizontalInset: CGFloat = 6
     public static let barHeight: CGFloat = 26
     public static let panelShadowBleed: CGFloat = 14
-    /// 启用屋顶 3D 萌宠时，NSPanel 顶部额外扩展的透明跑道出血高度（叠加 14pt 后共 48pt，可完整容纳跨栏腾空不削头）
-    public static let petRoofExtraBleed: CGFloat = 34
+    /// 启用屋顶 3D 萌宠时，NSPanel 顶部额外扩展的透明跑道出血高度（叠加 14pt 后共 84pt，完整容纳跨栏腾空、起跳仰角与高配饰不削头）
+    public static let petRoofExtraBleed: CGFloat = 70
     public static let minComposerWidth: CGFloat = 220
     public static let minComposerHeight: CGFloat = 40
     public static let maxBarWidth: CGFloat = ComposerStatusBarStyleSpec.defaultMatchedMaxWidth

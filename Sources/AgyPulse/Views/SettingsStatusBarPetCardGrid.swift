@@ -12,10 +12,13 @@ enum SettingsStatusBarPetThumbnailCache {
         renderStyle: ComposerStatusBarPetRenderStyle,
         isDark: Bool,
         size: CGSize,
-        scale: CGFloat
+        scale: CGFloat,
+        aobaiPullMode: AobaiSleighPullMode = .defaultMode
     ) -> NSImage? {
+        let modeSuffix = companion == .aobaiSleigh ? aobaiPullMode.rawValue : "std"
         let rawKey = [
             companion.rawValue,
+            modeSuffix,
             renderStyle.rawValue,
             "\(isDark ? 1 : 0)",
             "\(Int(size.width))x\(Int(size.height))-\(scale)"
@@ -25,7 +28,12 @@ enum SettingsStatusBarPetThumbnailCache {
             return hit
         }
         guard let image = ComposerStatusBarPetRenderer.renderThumbnail(
-            companion: companion, renderStyle: renderStyle, isDark: isDark, size: size, scale: scale
+            companion: companion,
+            renderStyle: renderStyle,
+            isDark: isDark,
+            size: size,
+            scale: scale,
+            aobaiPullMode: aobaiPullMode
         ) else {
             return nil
         }
@@ -65,63 +73,13 @@ enum SettingsStatusBarPetThumbnailCache {
     }
 }
 
-/// 4 卡横向铺开的屋顶萌宠画风图选网格（3D Emoji / 原生 Emoji / 描边卡通 / 微像素）
-struct SettingsStatusBarPetStyleCardGrid: View {
-    let selectedStyle: ComposerStatusBarPetRenderStyle
-    let sampleCompanion: ComposerStatusBarPetCompanion
-    var activeCustomPet: CustomPetDefinition?
-    let isDarkHost: Bool
-    let onSelect: (ComposerStatusBarPetRenderStyle) -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ForEach(ComposerStatusBarPetRenderStyle.allCases) { style in
-                styleCard(for: style)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
-    private func styleCard(for style: ComposerStatusBarPetRenderStyle) -> some View {
-        let isSelected = selectedStyle == style
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        let accent = SemanticTokens.accent
-        let strokeColor = isSelected ? accent : Color.primary.opacity(0.08)
-        let fillColor = isSelected ? SemanticTokens.accentTint : Color.primary.opacity(0.03)
-        let previewPet = sampleCompanion.isEnabled ? sampleCompanion : .defaultStyle
-
-        return Button {
-            onSelect(style)
-        } label: {
-            VStack(spacing: 6) {
-                PetCardThumbnailCanvas(
-                    companion: previewPet,
-                    customPet: activeCustomPet,
-                    renderStyle: style,
-                    isDarkHost: isDarkHost,
-                    height: 48
-                )
-                Text(style.shortTitle)
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? accent : .primary)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(7)
-            .background(shape.fill(fillColor))
-            .overlay(shape.strokeBorder(strokeColor, lineWidth: isSelected ? 1.5 : 0.75))
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// 4 列铺开的屋顶萌宠伴侣图鉴（首两行内置 4 猫 + 4 狗，紧随自定义宠物与「+ 自定义」入口）
+/// 4 列铺开的屋顶萌宠伴侣图鉴（13 只官方内置萌宠 + 自定义宠物与「+ 自定义」入口）
 struct SettingsStatusBarPetPickerGrid: View {
     let selectedCompanion: ComposerStatusBarPetCompanion
     var selectedCustomPetId: String?
     var customPets: [CustomPetDefinition] = []
     let renderStyle: ComposerStatusBarPetRenderStyle
+    var aobaiPullMode: AobaiSleighPullMode = .defaultMode
     let isDarkHost: Bool
     let onSelect: (ComposerStatusBarPetCompanion) -> Void
     var onSelectCustom: ((CustomPetDefinition) -> Void)?
@@ -169,6 +127,7 @@ struct SettingsStatusBarPetPickerGrid: View {
                 PetCardThumbnailCanvas(
                     companion: companion,
                     renderStyle: renderStyle,
+                    aobaiPullMode: aobaiPullMode,
                     isDarkHost: isDarkHost,
                     height: 52
                 )
@@ -191,6 +150,7 @@ struct PetCardThumbnailCanvas: View {
     let companion: ComposerStatusBarPetCompanion
     var customPet: CustomPetDefinition?
     let renderStyle: ComposerStatusBarPetRenderStyle
+    var aobaiPullMode: AobaiSleighPullMode = .defaultMode
     let isDarkHost: Bool
     let height: CGFloat
 
@@ -203,7 +163,7 @@ struct PetCardThumbnailCanvas: View {
         let glassFill = isDarkHost ? Color(red: 0.125, green: 0.149, blue: 0.200).opacity(0.82) : Color.white.opacity(0.86)
         let glassStroke = isDarkHost ? SemanticTokens.darkCoolEdgeBase.color.opacity(0.24) : Color.black.opacity(0.10)
         let beamColor = SemanticTokens.accentSpec.color(isDark: isDarkHost)
-        let usesPixelInterp = renderStyle == .pixel || customPet?.appearance.mode == .pixelMatrix
+        let usesPixelInterp = customPet?.appearance.mode == .pixelMatrix
 
         return ZStack(alignment: .bottom) {
             bg
@@ -231,7 +191,8 @@ struct PetCardThumbnailCanvas: View {
                     .resizable()
                     .interpolation(usesPixelInterp ? .none : .high)
                     .scaledToFit()
-                    .frame(height: height)
+                    .frame(maxWidth: .infinity, maxHeight: height)
+                    .padding(.horizontal, companion.isSleigh && customPet == nil ? 3 : 0)
                     .offset(y: -2)
             }
         }
@@ -241,7 +202,8 @@ struct PetCardThumbnailCanvas: View {
     }
 
     private var renderedImage: NSImage? {
-        let size = CGSize(width: 96, height: height)
+        let isSleigh = customPet == nil && companion.isSleigh
+        let size = CGSize(width: isSleigh ? 112 : 96, height: height)
         let scale = max(2.0, displayScale)
         if let customPet {
             return SettingsStatusBarPetThumbnailCache.thumbnail(
@@ -249,7 +211,12 @@ struct PetCardThumbnailCanvas: View {
             )
         }
         return SettingsStatusBarPetThumbnailCache.thumbnail(
-            companion: companion, renderStyle: renderStyle, isDark: isDarkHost, size: size, scale: scale
+            companion: companion,
+            renderStyle: renderStyle,
+            isDark: isDarkHost,
+            size: size,
+            scale: scale,
+            aobaiPullMode: aobaiPullMode
         )
     }
 }

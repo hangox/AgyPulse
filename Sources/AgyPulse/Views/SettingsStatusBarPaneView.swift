@@ -137,6 +137,7 @@ extension SettingsStatusBarPaneView {
             customPet: viewModel.activeCustomPet,
             petRenderStyle: viewModel.dropletPreferences.statusBarPetRenderStyle,
             celebrationStyle: viewModel.dropletPreferences.statusBarPetCelebrationStyle,
+            aobaiPullMode: viewModel.dropletPreferences.aobaiSleighPullMode,
             statusBarScale: viewModel.dropletPreferences.statusBarScale,
             petScale: viewModel.dropletPreferences.statusBarPetScale,
             streamTps: activePreviewSnapshot.stats.summary.latestStreamTps,

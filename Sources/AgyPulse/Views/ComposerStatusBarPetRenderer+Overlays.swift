@@ -38,7 +38,7 @@ extension ComposerStatusBarPetRenderer {
     }
 
     static func drawCelebrationParticles(in ctx: CGContext, request: RenderRequest) {
-        let isPixelStyle = request.renderStyle == .pixel || request.customPet?.appearance.mode == .pixelMatrix
+        let isPixelStyle = request.customPet?.appearance.mode == .pixelMatrix
         for pt in request.state.celebrationParticles {
             let alpha = CGFloat(min(1.0, max(0.0, pt.life / max(0.01, pt.maxLife))))
             let px = CGFloat(pt.x)
@@ -47,17 +47,58 @@ extension ComposerStatusBarPetRenderer {
 
             ctx.saveGState()
             ctx.translateBy(x: px, y: py)
-            ctx.setFillColor(color)
+            ctx.setAlpha(alpha)
             if isPixelStyle {
+                ctx.setFillColor(color)
                 let s = CGFloat(max(2.0, pt.size * 0.7))
                 ctx.fill(CGRect(x: (-s * 0.5).rounded(), y: (-s * 0.5).rounded(), width: s.rounded(), height: s.rounded()))
-            } else if pt.kind == .star {
-                drawSparkleStar(in: ctx, radius: CGFloat(pt.size), color: color)
             } else {
-                ctx.rotate(by: CGFloat((pt.maxLife - pt.life) * 5.0))
-                ctx.fillEllipse(in: CGRect(x: -2.2, y: -1.1, width: 4.4, height: 2.2))
+                drawVectorCelebrationParticle(in: ctx, pt: pt, color: color, isDark: request.isDark)
             }
             ctx.restoreGState()
+        }
+    }
+
+    private static func drawVectorCelebrationParticle(
+        in ctx: CGContext,
+        pt: ComposerStatusBarPetCelebrationParticle,
+        color: CGColor,
+        isDark: Bool
+    ) {
+        let spin = CGFloat((pt.maxLife - pt.life) * 4.5)
+        switch pt.kind {
+        case .star:
+            drawSparkleStar(in: ctx, radius: CGFloat(pt.size), color: color)
+        case .snowflake:
+            ctx.rotate(by: spin * 0.6)
+            drawSleighSnowflake(in: ctx, radius: CGFloat(max(2.8, pt.size)), color: color)
+        case .giftBox:
+            ctx.rotate(by: spin * 0.35)
+            let w = CGFloat(max(5.0, pt.size * 1.2))
+            drawSleighGiftBox(
+                in: ctx,
+                spec: GiftBoxSpec(
+                    x: 0, y: w * 0.45, width: w, height: w * 0.85,
+                    topHex: pt.colorHex, bottomHex: 0x1E3A8A, ribbonHex: 0xFDE047
+                ),
+                isDark: isDark
+            )
+        case .candyCane:
+            drawSleighCandyCane(in: ctx, x: 0, y: 0, angle: spin * 0.5, scale: CGFloat(max(0.65, pt.size / 6.0)))
+        case .goldIngot:
+            ctx.rotate(by: spin * 0.3)
+            drawSleighGoldIngot(in: ctx, x: 0, y: 0, scale: CGFloat(max(0.65, pt.size / 7.5)), isDark: isDark)
+        case .redPacket:
+            ctx.rotate(by: spin * 0.35)
+            drawSleighRedPacket(in: ctx, scale: CGFloat(max(0.68, pt.size / 7.0)), isDark: isDark)
+        case .sparkDot:
+            ctx.setFillColor(color)
+            let r = CGFloat(max(1.2, pt.size * 0.55))
+            ctx.fillEllipse(in: CGRect(x: -r, y: -r, width: r * 2, height: r * 2))
+        case .confetti, .heart:
+            ctx.setFillColor(color)
+            ctx.rotate(by: spin)
+            ctx.fillEllipse(in: CGRect(x: -2.2, y: -1.1, width: 4.4, height: 2.2))
         }
     }
 

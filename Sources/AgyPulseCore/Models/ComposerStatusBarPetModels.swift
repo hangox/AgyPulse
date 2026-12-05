@@ -35,11 +35,17 @@ public enum ComposerStatusBarPetCelebrationTier: String, Equatable, Sendable {
     case heavy
 }
 
-/// 庆祝粒子种类（闪星 / 彩屑 / 爱心）
+/// 庆祝与节日尾迹抛洒粒子种类（闪星 / 彩屑 / 爱心 / 雪花 / 圣诞彩盒 / 拐杖糖 / 金元宝 / 小红包 / 星尘微粒）
 public enum PetCelebrationParticleKind: Equatable, Sendable {
     case star
     case confetti
     case heart
+    case snowflake
+    case giftBox
+    case candyCane
+    case goldIngot
+    case redPacket
+    case sparkDot
 }
 
 /// 任务完成庆祝抛洒粒子
@@ -157,19 +163,22 @@ public struct ComposerStatusBarPetTapContext: Equatable, Sendable {
     public let streamTps: Double
     public let isCriticalContext: Bool
     public let customPet: CustomPetDefinition?
+    public let aobaiPullMode: AobaiSleighPullMode
 
     public init(
         companion: ComposerStatusBarPetCompanion,
         activityState: LiveActivityState,
         streamTps: Double = 0,
         isCriticalContext: Bool = false,
-        customPet: CustomPetDefinition? = nil
+        customPet: CustomPetDefinition? = nil,
+        aobaiPullMode: AobaiSleighPullMode = .defaultMode
     ) {
         self.companion = companion
         self.activityState = activityState
         self.streamTps = streamTps
         self.isCriticalContext = isCriticalContext
         self.customPet = customPet
+        self.aobaiPullMode = aobaiPullMode
     }
 }
 
@@ -275,6 +284,8 @@ public struct ComposerStatusBarPetBodyMetrics: Equatable, Sendable {
             return Self(bodyLen: 22.5, bodyH: 10.8, legLen: 6.6, earSize: 5.6)
         case .westernZombie, .chineseZombie, .basketballChick:
             return Self(bodyLen: 15.0, bodyH: 12.6, legLen: 5.6, earSize: 5.0)
+        case .westernSantaSleigh, .aobaiSleigh:
+            return Self(bodyLen: 60.0, bodyH: 18.0, legLen: 6.0, earSize: 5.0)
         }
     }
 }
@@ -306,6 +317,8 @@ public struct ComposerStatusBarPetStepInput: Equatable, Sendable {
     public let celebrationStyle: ComposerStatusBarPetCelebrationStyle
     public let customPet: CustomPetDefinition?
     public let companion: ComposerStatusBarPetCompanion
+    public let petScale: Double
+    public let aobaiPullMode: AobaiSleighPullMode
 
     public init(
         dt: Double,
@@ -328,6 +341,8 @@ public struct ComposerStatusBarPetStepInput: Equatable, Sendable {
         self.celebrationStyle = .tieredCeremony
         self.customPet = nil
         self.companion = .husky
+        self.petScale = 1.0
+        self.aobaiPullMode = .defaultMode
     }
 
     public init(
@@ -342,7 +357,9 @@ public struct ComposerStatusBarPetStepInput: Equatable, Sendable {
         conversationId: String = "",
         celebrationStyle: ComposerStatusBarPetCelebrationStyle = .tieredCeremony,
         customPet: CustomPetDefinition? = nil,
-        companion: ComposerStatusBarPetCompanion = .husky
+        companion: ComposerStatusBarPetCompanion = .husky,
+        petScale: Double = 1.0,
+        aobaiPullMode: AobaiSleighPullMode = .defaultMode
     ) {
         self.dt = dt
         self.barWidth = barWidth
@@ -356,5 +373,7 @@ public struct ComposerStatusBarPetStepInput: Equatable, Sendable {
         self.celebrationStyle = celebrationStyle
         self.customPet = customPet
         self.companion = companion
+        self.petScale = petScale
+        self.aobaiPullMode = aobaiPullMode
     }
 }

@@ -3,11 +3,11 @@ import Foundation
 
 /// 屋顶 3D 萌宠鼠标交互状态机扩展（摸头/叫醒/3连击/悬停撸毛/喂零食/拎后颈拖拽/状态短气泡/命中热区）
 extension ComposerStatusBarPetState {
-    /// 计算宠物在 flipped 屋顶视图中的交互热区矩形（基准 40pt × 30pt，按 petScale 等比同步缩放）
+    /// 计算宠物在 flipped 屋顶视图中的交互热区矩形（普通单宠 40×30pt，雪橇编队 96×34pt，按 petScale 同步缩放）
     public func petHitRectInBar(roofHeight: Double, petScale: Double = 1.0) -> CGRect {
         let ps = max(0.5, petScale)
-        let hitWidth = 40.0 * ps
-        let hitHeight = 30.0 * ps
+        let hitWidth = (isWideSleighCanvas ? 96.0 : 40.0) * ps
+        let hitHeight = (isWideSleighCanvas ? 34.0 : 30.0) * ps
         return CGRect(
             x: x - hitWidth * 0.5,
             y: roofHeight - y * ps - hitHeight + 2.0 * ps,
@@ -25,6 +25,7 @@ extension ComposerStatusBarPetState {
         cancelCelebrationIfNeeded()
         activeCompanion = context.companion
         activeCustomPet = context.customPet ?? activeCustomPet
+        aobaiPullMode = context.aobaiPullMode
         idleTimer = 0
         stretchTimer = 0
 
@@ -49,6 +50,9 @@ extension ComposerStatusBarPetState {
             tapComboCount = 0
             tapComboResetTimer = 0
             triggerBackflip()
+            if context.companion.isSleigh && context.customPet == nil {
+                spawnSleighCelebrationBurst(tier: .light)
+            }
             let comboLine = context.customPet?.pickSpeech(for: .comboCheer)
                 ?? resolveComboDefaultLine(context: context)
             showSpeechBubble(comboLine)
@@ -56,7 +60,9 @@ extension ComposerStatusBarPetState {
         }
 
         triggerHappyReaction()
-        let bubble = resolveZombieTapBubbleText(context: context) ?? resolveContextualBubbleText(context: context)
+        let bubble = resolveZombieTapBubbleText(context: context)
+            ?? resolveSleighTapBubbleText(context: context)
+            ?? resolveContextualBubbleText(context: context)
         showSpeechBubble(bubble)
         return .petHead
     }
@@ -122,7 +128,7 @@ extension ComposerStatusBarPetState {
         return true
     }
 
-    /// 投放专属小零食（猫小鱼干 / 狗小骨头 / 自定义零食），自动避开裂口并引导小跑啃食
+    /// 投放专属小零食（猫小鱼干 / 狗小骨头 / 节日姜饼人&冰糖葫芦 / 自定义零食），自动避开裂口并引导小跑啃食
     @discardableResult
     public mutating func triggerFeedTreat(
         companion: ComposerStatusBarPetCompanion,
@@ -132,19 +138,23 @@ extension ComposerStatusBarPetState {
     ) -> ComposerStatusBarPetInteractionEvent {
         cancelBasketballShotIfNeeded()
         cancelCelebrationIfNeeded()
+        activeCompanion = companion
         activeCustomPet = customPet ?? activeCustomPet
-        let minX = 30.0
-        let maxX = max(minX + 20.0, barWidth - 30.0)
-        var targetX = min(maxX, max(minX, x + direction * 28.0))
-        if abs(targetX - x) < 12.0 {
-            targetX = x + 28.0 <= maxX ? x + 28.0 : max(minX, x - 28.0)
+        let bounds = resolveHorizontalBounds(barWidth: barWidth)
+        let minX = max(30.0, bounds.minX)
+        let maxX = max(minX + 20.0, min(barWidth - 30.0, bounds.maxX))
+        let throwDist = isWideSleighCanvas ? 64.0 : 28.0
+        var targetX = min(maxX, max(minX, x + direction * throwDist))
+        if abs(targetX - x) < (isWideSleighCanvas ? 36.0 : 12.0) {
+            targetX = x + throwDist <= maxX ? x + throwDist : max(minX, x - throwDist)
         }
         if let gap = splitGap {
             let left = Double(gap.gapMinXInBar)
             let right = Double(gap.gapMaxXInBar)
+            let gapBuffer = isWideSleighCanvas ? resolveGapClearance(barWidth: barWidth).landMargin : 18.0
             if targetX >= left - 8.0 && targetX <= right + 8.0 {
-                let candidateLeft = max(minX, left - 18.0)
-                let candidateRight = min(maxX, right + 18.0)
+                let candidateLeft = max(minX, left - gapBuffer)
+                let candidateRight = min(maxX, right + gapBuffer)
                 targetX = abs(x - candidateLeft) <= abs(x - candidateRight) ? candidateLeft : candidateRight
             }
         }
@@ -161,18 +171,23 @@ extension ComposerStatusBarPetState {
         stretchTimer = 0
         isJumpingGap = false
         direction = targetX >= x ? 1 : -1
-        let defaultMsg: String
-        if companion == .westernZombie && customPet == nil {
-            defaultMsg = L10n.tr("啊呜！小脑子满血 🧠", en: "Nom! Brain boost 🧠")
-        } else if companion == .chineseZombie && customPet == nil {
-            defaultMsg = L10n.tr("糯米真香，灵力恢复 🍡", en: "Sweet rice ball 🍡")
-        } else if companion == .basketballChick && customPet == nil {
-            defaultMsg = L10n.tr("嘎嘣脆！香酥玉米粒 🌽", en: "Crunchy sweet corn! 🌽")
-        } else {
-            defaultMsg = kind == .fish ? L10n.tr("小鱼干来啦！", en: "Yummy fish!") : L10n.tr("香香大骨头！", en: "Tasty bone!")
-        }
+        let defaultMsg = resolveFeedTreatDefaultMessage(companion: companion, kind: kind, customPet: customPet)
         showSpeechBubble(customPet?.pickSpeech(for: .treat) ?? defaultMsg, duration: 1.5)
         return .feedTreat
+    }
+
+    private func resolveFeedTreatDefaultMessage(
+        companion: ComposerStatusBarPetCompanion,
+        kind: ComposerStatusBarPetTreatKind,
+        customPet: CustomPetDefinition?
+    ) -> String {
+        if customPet == nil {
+            if let sleighMsg = resolveSleighTreatMessage(companion: companion, finished: false) { return sleighMsg }
+            if companion == .westernZombie { return L10n.tr("啊呜！小脑子满血 🧠", en: "Nom! Brain boost 🧠") }
+            if companion == .chineseZombie { return L10n.tr("糯米真香，灵力恢复 🍡", en: "Sweet rice ball 🍡") }
+            if companion == .basketballChick { return L10n.tr("嘎嘣脆！香酥玉米粒 🌽", en: "Crunchy sweet corn! 🌽") }
+        }
+        return kind == .fish ? L10n.tr("小鱼干来啦！", en: "Yummy fish!") : L10n.tr("香香大骨头！", en: "Tasty bone!")
     }
 
     /// 开始或更新拎后颈拖拽位置
@@ -185,65 +200,58 @@ extension ComposerStatusBarPetState {
         cancelBasketballShotIfNeeded()
         cancelCelebrationIfNeeded()
         let prevX = x
-        let minX = 24.0
-        let maxX = max(minX + 20.0, barWidth - 24.0)
-        x = min(maxX, max(minX, nextX))
+        let bounds = resolveHorizontalBounds(barWidth: barWidth)
+        x = min(bounds.maxX, max(bounds.minX, nextX))
         y = min(maxLiftHeight, max(2.0, nextY))
-        vy = 0
-        flipAngle = 0
-        pose = .dragged
-        isJumpingGap = false
-        activeTreat = nil
-        eatTimer = 0
-        idleTimer = 0
-        stretchTimer = 0
+        vy = 0; flipAngle = 0; pose = .dragged; isJumpingGap = false
+        activeTreat = nil; eatTimer = 0; idleTimer = 0; stretchTimer = 0
         let delta = x - prevX
         dragSwing = max(-1.2, min(1.2, dragSwing * 0.72 + delta * 0.08))
-        squashX = 0.94
-        squashY = 1.08
-        if hoverLookTimer <= 0 && abs(delta) > 0.4 {
-            direction = delta > 0 ? 1 : -1
+        if isSleighProfileActive {
+            sleighLanternVelocity -= delta * 0.32
+            sleighPitch = dragSwing * 0.22
         }
+        squashX = 0.94; squashY = 1.08
+        if hoverLookTimer <= 0 && abs(delta) > 0.4 { direction = delta > 0 ? 1 : -1 }
     }
 
     /// 松开鼠标结束拖拽，进入自由落体（若在裂口正上方则自动滑向最近一侧玻璃翼）
     public mutating func endDrag(barWidth: Double, splitGap: ComposerStatusBarSplitGap?) {
         guard pose == .dragged else { return }
-        let minX = 24.0
-        let maxX = max(minX + 20.0, barWidth - 24.0)
-        let clampedX = min(maxX, max(minX, x))
+        let bounds = resolveHorizontalBounds(barWidth: barWidth)
+        let clampedX = min(bounds.maxX, max(bounds.minX, x))
         safeFallTargetX = nil
         if let gap = splitGap {
             let left = Double(gap.gapMinXInBar)
             let right = Double(gap.gapMaxXInBar)
-            if clampedX >= left - 6.0 && clampedX <= right + 6.0 {
-                let leftSafe = max(minX, left - 16.0)
-                let rightSafe = min(maxX, right + 16.0)
-                let chooseLeft = abs(clampedX - leftSafe) <= abs(clampedX - rightSafe)
+            let clearance = resolveGapClearance(barWidth: barWidth)
+            let checkBuf = isWideSleighCanvas ? clearance.insideBuffer : 6.0
+            let safeOffset = isWideSleighCanvas ? clearance.landMargin : 16.0
+            if clampedX >= left - checkBuf && clampedX <= right + checkBuf {
+                let leftSafe = max(bounds.minX, left - safeOffset)
+                let rightSafe = min(bounds.maxX, right + safeOffset)
+                let leftFits = (left - safeOffset) >= bounds.minX
+                let rightFits = (right + safeOffset) <= bounds.maxX
+                let chooseLeft = (leftFits != rightFits) ? leftFits : (abs(clampedX - leftSafe) <= abs(clampedX - rightSafe))
                 safeFallTargetX = chooseLeft ? leftSafe : rightSafe
                 direction = chooseLeft ? -1 : 1
             }
         }
-        pose = .falling
-        vy = 0
-        dragSwing = 0
+        pose = .falling; vy = 0; dragSwing = 0
     }
 
     /// 菜单指令：立刻伸懒腰进入团睡打盹
     public mutating func triggerNapNow() {
         cancelBasketballShotIfNeeded()
         cancelCelebrationIfNeeded()
-        pose = .sleep
-        y = 0
-        vy = 0
-        flipAngle = 0
-        dragSwing = 0
-        activeTreat = nil
-        eatTimer = 0
-        isJumpingGap = false
+        pose = .sleep; y = 0; vy = 0; flipAngle = 0
+        sleighPitch = 0; sleighHoverOffset = 0; isSleighLowFlying = false
+        dragSwing = 0; activeTreat = nil; eatTimer = 0; isJumpingGap = false
         idleTimer = Self.idleToSleepThresholdSec + Self.stretchDurationSec + 1.0
         let msg: String
-        if activeCompanion == .westernZombie && activeCustomPet == nil {
+        if activeCustomPet == nil, let sleighNap = resolveSleighNapMessage(companion: activeCompanion) {
+            msg = sleighNap
+        } else if activeCompanion == .westernZombie && activeCustomPet == nil {
             msg = L10n.tr("啪叽！躺平装死中…", en: "Plop! Playing dead...")
         } else if activeCompanion == .chineseZombie && activeCustomPet == nil {
             msg = L10n.tr("立正闭眼，原地定身…", en: "Standing still...")
@@ -279,6 +287,14 @@ extension ComposerStatusBarPetState {
     }
 
     private func resolveComboDefaultLine(context: ComposerStatusBarPetTapContext) -> String {
+        if context.customPet == nil {
+            if context.companion == .westernSantaSleigh {
+                return L10n.tr("Ho Ho Ho! 驯鹿起飞啦 ✨", en: "Ho Ho Ho! Reindeer takeoff! ✨")
+            }
+            if context.companion == .aobaiSleigh {
+                return L10n.tr("我全都要！满载起飞 🧧", en: "I want them all! Full takeoff 🧧")
+            }
+        }
         let isDog = context.customPet.map { $0.species == .dog } ?? context.companion.isDog
         return isDog
             ? L10n.tr("汪！超开心飞起来啦！", en: "Woof! So happy!")

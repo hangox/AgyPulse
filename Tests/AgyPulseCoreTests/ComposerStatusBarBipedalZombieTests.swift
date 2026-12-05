@@ -5,7 +5,7 @@ import XCTest
 /// 第二波「西方丧尸 × 中国僵尸」双足步态、贴符定身与再点揭符、摇铃唤醒、专属庆祝及 gaitProfile 兼容单测
 final class ComposerStatusBarBipedalZombieTests: XCTestCase {
     func testBuiltInZombieCompanionsMetadataAndTreats() {
-        XCTAssertEqual(ComposerStatusBarPetCompanion.enabledCases.count, 11)
+        XCTAssertEqual(ComposerStatusBarPetCompanion.enabledCases.count, 13)
         XCTAssertTrue(ComposerStatusBarPetCompanion.westernZombie.isBipedalZombie)
         XCTAssertTrue(ComposerStatusBarPetCompanion.chineseZombie.isBipedalZombie)
         XCTAssertEqual(ComposerStatusBarPetCompanion.westernZombie.defaultGaitProfile, .zombieShuffle)

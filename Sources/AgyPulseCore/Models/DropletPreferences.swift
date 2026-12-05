@@ -148,6 +148,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public var statusBarScale: Double
     /// 屋顶萌宠独立缩放倍率（0.75 ... 2.00，默认 1.0，实际渲染与状态条缩放相乘并安全夹紧）
     public var statusBarPetScale: Double
+    /// 中国鳌拜拉雪橇牵引模式（默认 .beast 瑞兽拉车，可热切 .warrior 勇士亲拉）
+    public var aobaiSleighPullMode: AobaiSleighPullMode
 
     public static let defaultPreferences = DropletDisplayPreferences(
         contrastMode: .auto,
@@ -177,7 +179,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         backgroundAuditShareThresholdPercent: defaultAuditShareThresholdPercent,
         backgroundAuditTokenThresholdK: defaultAuditTokenThresholdK,
         statusBarScale: defaultStatusBarScale,
-        statusBarPetScale: defaultStatusBarPetScale
+        statusBarPetScale: defaultStatusBarPetScale,
+        aobaiSleighPullMode: .defaultMode
     )
 
     public init(
@@ -208,7 +211,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         backgroundAuditShareThresholdPercent: Int = DropletDisplayPreferences.defaultAuditShareThresholdPercent,
         backgroundAuditTokenThresholdK: Int = DropletDisplayPreferences.defaultAuditTokenThresholdK,
         statusBarScale: Double = DropletDisplayPreferences.defaultStatusBarScale,
-        statusBarPetScale: Double = DropletDisplayPreferences.defaultStatusBarPetScale
+        statusBarPetScale: Double = DropletDisplayPreferences.defaultStatusBarPetScale,
+        aobaiSleighPullMode: AobaiSleighPullMode = .defaultMode
     ) {
         self.contrastMode = contrastMode
         self.contextCapMode = contextCapMode
@@ -244,6 +248,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.backgroundAuditTokenThresholdK = Self.clampAuditTokenThresholdK(backgroundAuditTokenThresholdK)
         self.statusBarScale = Self.clampStatusBarScale(statusBarScale)
         self.statusBarPetScale = Self.clampStatusBarPetScale(statusBarPetScale)
+        self.aobaiSleighPullMode = aobaiSleighPullMode
     }
 
     /// 向后兼容解码：历史配置缺少新字段时安全回退默认值，避免丢失既有设置
@@ -283,7 +288,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
             ),
             backgroundAuditTokenThresholdK: try c.val(.backgroundAuditTokenThresholdK, Self.defaultAuditTokenThresholdK),
             statusBarScale: try c.val(.statusBarScale, Self.defaultStatusBarScale),
-            statusBarPetScale: try c.val(.statusBarPetScale, Self.defaultStatusBarPetScale)
+            statusBarPetScale: try c.val(.statusBarPetScale, Self.defaultStatusBarPetScale),
+            aobaiSleighPullMode: try c.val(.aobaiSleighPullMode, .defaultMode)
         )
     }
 

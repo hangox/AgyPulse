@@ -225,7 +225,8 @@ extension PetRoofCALayerView {
             activityState: config.activityState,
             streamTps: config.streamTps,
             isCriticalContext: config.isCriticalContext,
-            customPet: config.customPet
+            customPet: config.customPet,
+            aobaiPullMode: config.aobaiPullMode
         )
         let event = petState.triggerTapInteraction(context: context)
         emitInteraction(event)

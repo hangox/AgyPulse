@@ -1,12 +1,78 @@
 import CoreGraphics
 import Foundation
 
+/// 按角色类型解析的宠物本体离屏纹理画布规范（常规单宠 76×68，圣诞双雪橇宽编队 118×68）
+public struct ComposerStatusBarPetCanvasSpec: Equatable, Sendable {
+    public let size: CGSize
+    public let footOrigin: CGPoint
+    public let anchorPoint: CGPoint
+    public let groundShadowSize: CGSize
+    public let safeHalfWidth: Double
+    public let isWideSleigh: Bool
+
+    public init(
+        size: CGSize,
+        footOrigin: CGPoint,
+        groundShadowSize: CGSize,
+        safeHalfWidth: Double,
+        isWideSleigh: Bool
+    ) {
+        self.size = size
+        self.footOrigin = footOrigin
+        self.anchorPoint = CGPoint(x: footOrigin.x / size.width, y: footOrigin.y / size.height)
+        self.groundShadowSize = groundShadowSize
+        self.safeHalfWidth = safeHalfWidth
+        self.isWideSleigh = isWideSleigh
+    }
+}
+
 /// 宠物本体独立离屏纹理画布规范（紧致包围盒，供 CALayer GPU 平移/镜像/旋转合成）
 public enum ComposerStatusBarPetBodyCanvas {
     public static let size = CGSize(width: 76, height: 68)
     public static let footOrigin = CGPoint(x: 38, y: 52)
     public static let anchorPoint = CGPoint(x: 38.0 / 76.0, y: 52.0 / 68.0)
     public static let groundShadowSize = CGSize(width: 28, height: 8)
+
+    /// 常规 11 只单宠标准紧致画布（76×68，零开销膨胀）
+    public static let standard = ComposerStatusBarPetCanvasSpec(
+        size: size,
+        footOrigin: footOrigin,
+        groundShadowSize: groundShadowSize,
+        safeHalfWidth: 24.0,
+        isWideSleigh: false
+    )
+
+    /// 圣诞双雪橇宽编队画布（118×68，footOrigin (59, 52)，groundShadow 64×8）
+    public static let wideSleigh = ComposerStatusBarPetCanvasSpec(
+        size: CGSize(width: 118, height: 68),
+        footOrigin: CGPoint(x: 59, y: 52),
+        groundShadowSize: CGSize(width: 64, height: 8),
+        safeHalfWidth: 52.0,
+        isWideSleigh: true
+    )
+
+    public static func spec(isSleigh: Bool) -> ComposerStatusBarPetCanvasSpec {
+        isSleigh ? wideSleigh : standard
+    }
+
+    public static func spec(
+        for companion: ComposerStatusBarPetCompanion,
+        customPet: CustomPetDefinition? = nil
+    ) -> ComposerStatusBarPetCanvasSpec {
+        spec(isSleigh: customPet == nil && companion.isSleigh)
+    }
+
+    /// 计算角色水平运动与边界停靠时的安全半宽（雪橇随缩放按比例扩展，单宠保持 24pt 零回归）
+    public static func horizontalSafeHalfWidth(
+        companion: ComposerStatusBarPetCompanion,
+        customPet: CustomPetDefinition? = nil,
+        petScale: Double = 1.0
+    ) -> Double {
+        let canvas = spec(for: companion, customPet: customPet)
+        guard canvas.isWideSleigh else { return canvas.safeHalfWidth }
+        let clampedScale = max(0.75, min(2.5, petScale))
+        return max(canvas.safeHalfWidth, canvas.safeHalfWidth * clampedScale)
+    }
 }
 
 /// 宠物本体 CALayer GPU 仿射变换矩阵（与原 CGContext 位移/镜像/挤压/俯仰顺序严格一致）
@@ -18,7 +84,7 @@ public enum ComposerStatusBarPetBodyTransform {
         let turnScale = state.turnTimer > 0 ? max(0.35, 1.0 - state.turnTimer * 4.0) : 1.0
         let sx = state.direction * state.squashX * turnScale * petScale
         let sy = state.squashY * petScale
-        let bodyTilt = state.flipAngle + (state.pose == .dragged ? state.dragSwing * 0.16 : 0)
+        let bodyTilt = state.flipAngle + state.sleighPitch + (state.pose == .dragged ? state.dragSwing * 0.16 : 0)
 
         var transform = CGAffineTransform.identity.scaledBy(x: sx, y: sy)
         if abs(bodyTilt) > 0.001 {
@@ -51,6 +117,10 @@ public struct ComposerStatusBarPetBodyPoseKey: Hashable, Sendable {
     public let shotFollowThrough: Bool
     public let shotBallReleased: Bool
     public let shotPitchBucket: Int
+    public let lanternAngleBucket: Int
+    public let aobaiPullModeRaw: Int
+    public let isSleighLowFlying: Bool
+    public let isSleighBraking: Bool
 
     public static func make(from state: ComposerStatusBarPetState) -> Self {
         let twoPi = Double.pi * 2.0
@@ -58,23 +128,17 @@ public struct ComposerStatusBarPetBodyPoseKey: Hashable, Sendable {
         let positiveGait = normalizedGait < 0 ? normalizedGait + twoPi : normalizedGait
         let gaitSteps = state.pose == .sleep ? 16.0 : 24.0
         let gaitBucket = Int((positiveGait / twoPi * gaitSteps).rounded()) % Int(gaitSteps)
-
-        let tierRaw: Int
-        if state.pose == .celebrate {
-            tierRaw = state.celebrationTier == .heavy ? 2 : 1
-        } else {
-            tierRaw = 0
-        }
+        let tierRaw = state.pose == .celebrate ? (state.celebrationTier == .heavy ? 2 : 1) : 0
 
         let isZombie = state.gaitProfile == .zombieShuffle || state.gaitProfile == .jiangshiHop
-        let talismanFlutterBucket = isZombie ? Int((state.talismanFlutterAngle / 0.06).rounded()) : 0
-        let talismanDetachBucket = isZombie ? Int((state.talismanDetachedOffsetY / 0.5).rounded()) : 0
-        let lostBandage = isZombie ? (state.lostBandageTimer > 0) : false
-
         let isBasketball = state.gaitProfile == .dribbleBounce
+        let isSleigh = state.gaitProfile == .sleighGlide || state.activeCompanion.isSleigh
         let normalizedBallSpin = state.basketballSpinAngle.truncatingRemainder(dividingBy: twoPi)
         let positiveBallSpin = normalizedBallSpin < 0 ? normalizedBallSpin + twoPi : normalizedBallSpin
         let shot = isBasketball ? state.activeShot : nil
+        let aobaiRaw = state.activeCompanion == .aobaiSleigh
+            ? (state.aobaiPullMode == .warrior ? 2 : 1)
+            : 0
 
         return Self(
             pose: state.pose,
@@ -82,9 +146,9 @@ public struct ComposerStatusBarPetBodyPoseKey: Hashable, Sendable {
             isHappy: state.happyTimer > 0,
             celebrationTierRaw: tierRaw,
             gaitBucket: gaitBucket,
-            talismanFlutterBucket: talismanFlutterBucket,
-            talismanDetachBucket: talismanDetachBucket,
-            lostBandage: lostBandage,
+            talismanFlutterBucket: isZombie ? Int((state.talismanFlutterAngle / 0.06).rounded()) : 0,
+            talismanDetachBucket: isZombie ? Int((state.talismanDetachedOffsetY / 0.5).rounded()) : 0,
+            lostBandage: isZombie ? (state.lostBandageTimer > 0) : false,
             hairSwingBucket: isBasketball ? Int((state.partHairSwingAngle / 0.05).rounded()) : 0,
             ballXBucket: isBasketball ? Int((state.basketballXOffset / 0.5).rounded()) : 0,
             ballYBucket: isBasketball ? Int((state.basketballY / 0.5).rounded()) : 0,
@@ -94,7 +158,11 @@ public struct ComposerStatusBarPetBodyPoseKey: Hashable, Sendable {
             shotPrepCrouch: shot.map { $0.elapsed < 0.28 } ?? false,
             shotFollowThrough: shot?.isFollowThroughPose ?? false,
             shotBallReleased: shot.map { $0.elapsed >= 0.42 } ?? false,
-            shotPitchBucket: shot.map { Int(($0.shotPitch / 0.05).rounded()) } ?? 0
+            shotPitchBucket: shot.map { Int(($0.shotPitch / 0.05).rounded()) } ?? 0,
+            lanternAngleBucket: isSleigh ? Int((state.sleighLanternAngle / 0.07).rounded()) : 0,
+            aobaiPullModeRaw: aobaiRaw,
+            isSleighLowFlying: isSleigh ? state.isSleighLowFlying : false,
+            isSleighBraking: isSleigh ? (state.pose == .compact) : false
         )
     }
 }
@@ -179,7 +247,7 @@ public enum ComposerStatusBarPetEffectsBounds {
         }
 
         for pt in state.celebrationParticles {
-            let pad = max(6.0, pt.size + 3.0)
+            let pad = max(8.0, pt.size + 4.5)
             let rect = CGRect(x: pt.x - pad, y: Double(roofY) - pt.y - pad, width: pad * 2.0, height: pad * 2.0)
             unionRect = unionRect.union(rect)
         }

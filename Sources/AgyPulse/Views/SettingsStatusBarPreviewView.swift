@@ -15,6 +15,7 @@ struct SettingsStatusBarPreviewView: View {
     var customPet: CustomPetDefinition?
     var petRenderStyle: ComposerStatusBarPetRenderStyle = .emoji3d
     var celebrationStyle: ComposerStatusBarPetCelebrationStyle = .tieredCeremony
+    var aobaiPullMode: AobaiSleighPullMode = .defaultMode
     var statusBarScale: Double = DropletDisplayPreferences.defaultStatusBarScale
     var petScale: Double = DropletDisplayPreferences.defaultStatusBarPetScale
     var streamTps: Double = 64.0
@@ -47,7 +48,8 @@ struct SettingsStatusBarPreviewView: View {
             ? ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: Double(effectivePetScale))
             : 0
         let rawTotalHeight = petRoofTopSpace + model.computedBarHeight + Self.composerGap + Self.composerMockHeight
-        let minStageHeight = min(240, max(isPetShown ? 176 : 144, ceil(rawTotalHeight * scale + 68)))
+        let maxStageHeight: CGFloat = isPetShown ? 320 : 240
+        let minStageHeight = min(maxStageHeight, max(isPetShown ? 176 : 144, ceil(rawTotalHeight * scale + 68)))
 
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
@@ -125,28 +127,12 @@ private extension SettingsStatusBarPreviewView {
 
         return VStack(spacing: Self.composerGap) {
             ZStack {
-                ComposerStatusBarContentView(
-                    displayModel: model,
-                    isDarkBackdrop: isDark,
-                    motionStyle: motionStyle,
-                    petCompanion: petCompanion,
-                    customPet: customPet,
-                    petRenderStyle: petRenderStyle,
-                    celebrationStyle: celebrationStyle,
-                    petScaleMultiplier: CGFloat(petScale),
-                    streamTps: streamTps > 0 ? streamTps : 64.0,
-                    showsExternalShadow: showsExternalShadow,
-                    splitGap: mockGap,
-                    totalBarWidth: effectiveBarWidth,
-                    petInteractionBridge: stageBridge,
-                    onPetInteractionEvent: onPetInteractionEvent,
-                    onTogglePanel: nil
-                )
-                .padding(.top, petRoofTopSpace)
-                .frame(width: effectiveBarWidth)
-                .environment(\.colorScheme, isDark ? .dark : .light)
-                .environment(\.liquidGlassIntensity, glassIntensity)
-                .opacity(isBarEnabled ? 1.0 : 0.48)
+                previewStatusBarContent(model: model, isDark: isDark, mockGap: mockGap, effectiveBarWidth: effectiveBarWidth)
+                    .padding(.top, petRoofTopSpace)
+                    .frame(width: effectiveBarWidth)
+                    .environment(\.colorScheme, isDark ? .dark : .light)
+                    .environment(\.liquidGlassIntensity, glassIntensity)
+                    .opacity(isBarEnabled ? 1.0 : 0.48)
 
                 if simulateScrollToBottomBall {
                     mockScrollToBottomBall(isDark: isDark)
@@ -163,6 +149,22 @@ private extension SettingsStatusBarPreviewView {
         .frame(width: composerWidth, height: rawTotalHeight)
         .scaleEffect(scale, anchor: .center)
         .frame(width: composerWidth * scale, height: rawTotalHeight * scale)
+    }
+
+    private func previewStatusBarContent(
+        model: ComposerStatusBarDisplayModel,
+        isDark: Bool,
+        mockGap: ComposerStatusBarSplitGap?,
+        effectiveBarWidth: CGFloat
+    ) -> some View {
+        ComposerStatusBarContentView(
+            displayModel: model, isDarkBackdrop: isDark, motionStyle: motionStyle,
+            petCompanion: petCompanion, customPet: customPet, petRenderStyle: petRenderStyle,
+            celebrationStyle: celebrationStyle, aobaiPullMode: aobaiPullMode,
+            petScaleMultiplier: CGFloat(petScale), streamTps: streamTps > 0 ? streamTps : 64.0,
+            showsExternalShadow: showsExternalShadow, splitGap: mockGap, totalBarWidth: effectiveBarWidth,
+            petInteractionBridge: stageBridge, onPetInteractionEvent: onPetInteractionEvent, onTogglePanel: nil
+        )
     }
 
     func resolvedPreviewSplitGap(barWidth: CGFloat) -> ComposerStatusBarSplitGap? {

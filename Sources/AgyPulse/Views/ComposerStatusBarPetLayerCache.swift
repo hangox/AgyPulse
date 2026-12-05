@@ -70,13 +70,14 @@ final class PetBodySpriteCache {
     }
 }
 
-/// 宠物脚底软阴影缓存（28×8pt 纹理随暗亮/屏幕缩放/色域缓存一次并全程 GPU 缩放位移）
+/// 宠物脚底软阴影缓存（常规 28×8pt / 圣诞雪橇 64×8pt，随暗亮/屏幕缩放/色域缓存一次并全程 GPU 缩放位移）
 @MainActor
 final class PetGroundShadowCache {
     private struct Key: Hashable {
         let isDark: Bool
         let scaleQuarter: Int
         let colorSpaceName: String
+        let isWideSleigh: Bool
     }
 
     private var lastKey: Key?
@@ -85,13 +86,15 @@ final class PetGroundShadowCache {
     func image(
         isDark: Bool,
         scale: CGFloat,
-        colorSpace: CGColorSpace
+        colorSpace: CGColorSpace,
+        isWideSleigh: Bool = false
     ) -> CGImage? {
         let csName = (colorSpace.name as String?) ?? "sRGB"
         let key = Key(
             isDark: isDark,
             scaleQuarter: Int((scale * 4.0).rounded()),
-            colorSpaceName: csName
+            colorSpaceName: csName,
+            isWideSleigh: isWideSleigh
         )
         if key == lastKey, let cachedImage {
             return cachedImage
@@ -99,7 +102,8 @@ final class PetGroundShadowCache {
         let img = ComposerStatusBarPetRenderer.renderGroundShadow(
             isDark: isDark,
             scale: scale,
-            colorSpace: colorSpace
+            colorSpace: colorSpace,
+            isWideSleigh: isWideSleigh
         )
         lastKey = key
         cachedImage = img

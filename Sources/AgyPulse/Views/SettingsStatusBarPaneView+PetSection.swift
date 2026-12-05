@@ -1,13 +1,12 @@
 import AgyPulseCore
 import SwiftUI
 
-/// 「状态条」设置分栏：屋顶萌宠与画风、完成庆祝动作与开放式自定义宠物管理
+/// 「状态条」设置分栏：屋顶萌宠、完成庆祝动作与开放式自定义宠物管理
 extension SettingsStatusBarPaneView {
     var petSection: some View {
         let petCompanion = viewModel.dropletPreferences.statusBarPetCompanion
         let activeCustom = viewModel.activeCustomPet
         let isPetActive = petCompanion.isEnabled || activeCustom != nil
-        let petStyle = viewModel.dropletPreferences.statusBarPetRenderStyle
         let celebrationStyle = viewModel.dropletPreferences.statusBarPetCelebrationStyle
         let dailyStats = viewModel.petDailyStats
         let activeName = activeCustom?.shortName ?? petCompanion.shortTitle
@@ -49,12 +48,13 @@ extension SettingsStatusBarPaneView {
                 petScaleSliderRow
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.tr("屋顶萌宠伴侣（11 只官方 + 自定义）", en: "Rooftop Pet Companion (11 Built-in + Custom)"))
+                    Text(L10n.tr("屋顶萌宠伴侣（13 只官方 + 自定义）", en: "Rooftop Pet Companion (13 Built-in + Custom)"))
                     SettingsStatusBarPetPickerGrid(
                         selectedCompanion: petCompanion,
                         selectedCustomPetId: activeCustom?.id,
                         customPets: viewModel.customPets,
-                        renderStyle: petStyle,
+                        renderStyle: .defaultStyle,
+                        aobaiPullMode: viewModel.dropletPreferences.aobaiSleighPullMode,
                         isDarkHost: previewDarkHost,
                         onSelect: { viewModel.setStatusBarPetCompanion($0) },
                         onSelectCustom: { viewModel.selectCustomPet(id: $0.id) },
@@ -66,19 +66,19 @@ extension SettingsStatusBarPaneView {
                         .foregroundStyle(.secondary)
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.tr("萌宠画风（4 套全内建）", en: "Pet Render Style"))
-                    SettingsStatusBarPetStyleCardGrid(
-                        selectedStyle: petStyle,
-                        sampleCompanion: petCompanion,
-                        activeCustomPet: activeCustom,
-                        isDarkHost: previewDarkHost
-                    ) { nextStyle in
-                        viewModel.setStatusBarPetRenderStyle(nextStyle)
+                if activeCustom == nil && petCompanion == .aobaiSleigh {
+                    let pullMode = viewModel.dropletPreferences.aobaiSleighPullMode
+                    VStack(alignment: .leading, spacing: 6) {
+                        Picker(L10n.tr("鳌拜牵引模式", en: "Aobai Pull Mode"), selection: aobaiPullModeBinding) {
+                            ForEach(AobaiSleighPullMode.allCases) { mode in
+                                Text(mode.shortTitle).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        Text(pullMode.subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    Text(petStyle.subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -100,7 +100,7 @@ extension SettingsStatusBarPaneView {
                 }
             }
         } header: {
-            Text(L10n.tr("屋顶萌宠与画风", en: "Rooftop Pet & Style"))
+            Text(L10n.tr("屋顶萌宠", en: "Rooftop Pet"))
         } footer: {
             Text(
                 L10n.tr(
@@ -222,6 +222,13 @@ extension SettingsStatusBarPaneView {
         Binding(
             get: { viewModel.dropletPreferences.statusBarPetCelebrationStyle },
             set: { viewModel.setStatusBarPetCelebrationStyle($0) }
+        )
+    }
+
+    private var aobaiPullModeBinding: Binding<AobaiSleighPullMode> {
+        Binding(
+            get: { viewModel.dropletPreferences.aobaiSleighPullMode },
+            set: { viewModel.setAobaiSleighPullMode($0) }
         )
     }
 

@@ -29,6 +29,7 @@ struct ComposerStatusBarView: View {
             customPet: viewModel.activeCustomPet,
             petRenderStyle: viewModel.dropletPreferences.statusBarPetRenderStyle,
             celebrationStyle: viewModel.dropletPreferences.statusBarPetCelebrationStyle,
+            aobaiPullMode: viewModel.dropletPreferences.aobaiSleighPullMode,
             petScaleMultiplier: CGFloat(petScale),
             sessionSwitchToken: viewModel.sessionSwitchToken,
             conversationId: viewModel.snapshot.conversationId,
@@ -59,6 +60,7 @@ struct ComposerStatusBarContentView: View {
     var customPet: CustomPetDefinition?
     var petRenderStyle: ComposerStatusBarPetRenderStyle = .emoji3d
     var celebrationStyle: ComposerStatusBarPetCelebrationStyle = .tieredCeremony
+    var aobaiPullMode: AobaiSleighPullMode = .defaultMode
     var petScaleMultiplier: CGFloat = 1.0
     var sessionSwitchToken: Int = 0
     var conversationId: String = ""
@@ -137,6 +139,7 @@ struct ComposerStatusBarContentView: View {
                     customPet: customPet,
                     petRenderStyle: petRenderStyle,
                     celebrationStyle: celebrationStyle,
+                    aobaiPullMode: aobaiPullMode,
                     petScale: effectivePetScale,
                     activityState: displayModel.activityState,
                     streamTps: streamTps,
