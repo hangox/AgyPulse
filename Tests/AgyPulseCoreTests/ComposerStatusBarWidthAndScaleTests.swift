@@ -190,4 +190,32 @@ final class ComposerStatusBarWidthAndScaleTests: XCTestCase {
         XCTAssertEqual(clampedEdge.maxX, visible.maxX - 8, accuracy: 0.5)
         XCTAssertEqual(clampedEdge.minY, visible.minY + 8, accuracy: 0.5)
     }
+
+    func testFloatingScaleBleedAndCardBody() {
+        let visible = CGRect(x: 0, y: 30, width: 1440, height: 870)
+        let bleed = ComposerStatusBarScaleSliderMath.floatingShadowBleed
+        XCTAssertEqual(bleed, 14)
+
+        let centeredWithBleed = ComposerStatusBarScaleSliderMath.floatingPanelFrame(
+            matchingMenuItemRect: CGRect(x: 500, y: 400, width: 216, height: 52),
+            panelSize: CGSize(width: 216, height: 52),
+            visibleScreenFrame: visible,
+            shadowBleed: bleed
+        )
+        XCTAssertEqual(centeredWithBleed, CGRect(x: 486, y: 386, width: 244, height: 80))
+        XCTAssertEqual(
+            ComposerStatusBarScaleSliderMath.cardBodyFrame(inPanelFrame: centeredWithBleed),
+            CGRect(x: 500, y: 400, width: 216, height: 52)
+        )
+
+        let clampedWithBleed = ComposerStatusBarScaleSliderMath.floatingPanelFrame(
+            matchingMenuItemRect: CGRect(x: 1380, y: 10, width: 216, height: 52),
+            panelSize: CGSize(width: 216, height: 52),
+            visibleScreenFrame: visible,
+            shadowBleed: bleed
+        )
+        let clampedBody = ComposerStatusBarScaleSliderMath.cardBodyFrame(inPanelFrame: clampedWithBleed)
+        XCTAssertEqual(clampedBody.maxX, visible.maxX - 8, accuracy: 0.5)
+        XCTAssertEqual(clampedBody.minY, visible.minY + 8, accuracy: 0.5)
+    }
 }

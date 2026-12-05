@@ -187,6 +187,9 @@ extension OverlayViewModel {
         controller.onSelectStatusBarScale = { [weak self] scale, persist in
             self?.setStatusBarScale(scale, persist: persist)
         }
+        controller.currentGlassIntensityProvider = { [weak self] in
+            self?.dropletPreferences.glassIntensity ?? .clear
+        }
         bindStatusBarPetCallbacks(to: controller)
     }
 

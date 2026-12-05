@@ -7,6 +7,7 @@ extension ComposerStatusBarController {
         case action(title: String, symbol: String, action: Selector)
         case separator
         case scaleSubmenu
+        case petScaleSubmenu
         case petSubmenu
         case dropletToggle
     }
@@ -31,6 +32,7 @@ extension ComposerStatusBarController {
                 symbol: "sparkles", action: #selector(handleMenuCopyAIPrompt)
             ),
             .scaleSubmenu,
+            .petScaleSubmenu,
             .petSubmenu,
             .separator,
             .dropletToggle,
@@ -62,6 +64,10 @@ extension ComposerStatusBarController {
                 menu.addItem(.separator())
             case .scaleSubmenu:
                 menu.addItem(buildScaleSubmenuItem())
+            case .petScaleSubmenu:
+                if (currentPetCompanionProvider?() ?? .defaultStyle) != .off {
+                    menu.addItem(makePetScaleSubmenu(title: L10n.tr("屋顶萌宠大小", en: "Rooftop Pet Size")))
+                }
             case .petSubmenu:
                 menu.addItem(buildPetSubmenuItem())
             case .dropletToggle:
@@ -83,6 +89,7 @@ extension ComposerStatusBarController {
             range: .statusBar,
             initialValue: current,
             isDarkBackdrop: panel.appearance?.name == .darkAqua,
+            glassIntensity: currentGlassIntensityProvider?() ?? .clear,
             formatPercent: DropletDisplayPreferences.formatStatusBarScalePercent,
             onPreviewChange: { [weak self] val in self?.onSelectStatusBarScale?(val, false) },
             onCommit: { [weak self] val in self?.onSelectStatusBarScale?(val, true) }
@@ -227,8 +234,7 @@ extension ComposerStatusBarController {
         return root
     }
 
-    private func makePetScaleSubmenu() -> NSMenuItem {
-        let title = L10n.tr("萌宠大小", en: "Pet Size")
+    private func makePetScaleSubmenu(title: String = L10n.tr("萌宠大小", en: "Pet Size")) -> NSMenuItem {
         let root = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         root.image = NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right", accessibilityDescription: title)
         let current = DropletDisplayPreferences.clampStatusBarPetScale(
@@ -239,6 +245,7 @@ extension ComposerStatusBarController {
             range: .pet,
             initialValue: current,
             isDarkBackdrop: panel.appearance?.name == .darkAqua,
+            glassIntensity: currentGlassIntensityProvider?() ?? .clear,
             formatPercent: DropletDisplayPreferences.formatStatusBarPetScalePercent,
             onPreviewChange: { [weak self] val in self?.onSelectPetScale?(val, false) },
             onCommit: { [weak self] val in self?.onSelectPetScale?(val, true) }

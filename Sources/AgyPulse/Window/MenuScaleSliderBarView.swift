@@ -8,9 +8,30 @@ struct StatusBarScaleSliderConfig {
     let range: ComposerStatusBarScaleSliderRange
     let initialValue: Double
     let isDarkBackdrop: Bool
+    let glassIntensity: LiquidGlassIntensity
     let formatPercent: (Double) -> String
     let onPreviewChange: (Double) -> Void
     let onCommit: (Double) -> Void
+
+    init(
+        title: String,
+        range: ComposerStatusBarScaleSliderRange,
+        initialValue: Double,
+        isDarkBackdrop: Bool,
+        glassIntensity: LiquidGlassIntensity = .clear,
+        formatPercent: @escaping (Double) -> String,
+        onPreviewChange: @escaping (Double) -> Void,
+        onCommit: @escaping (Double) -> Void
+    ) {
+        self.title = title
+        self.range = range
+        self.initialValue = initialValue
+        self.isDarkBackdrop = isDarkBackdrop
+        self.glassIntensity = glassIntensity
+        self.formatPercent = formatPercent
+        self.onPreviewChange = onPreviewChange
+        self.onCommit = onCommit
+    }
 }
 
 /// 菜单内嵌滑块与悬浮微胶囊共用的原生 Retina 矢量绘制与拖拽视图
@@ -29,6 +50,7 @@ final class MenuScaleSliderBarView: NSView {
     var onHandoffToFloatingPreview: ((CGRect, Double) -> Void)?
 
     override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
     override var intrinsicContentSize: NSSize { Self.preferredSize }
 
     private var trackRect: CGRect {
@@ -53,6 +75,8 @@ final class MenuScaleSliderBarView: NSView {
         self.isEmbeddedInMenu = isEmbeddedInMenu
         self.currentValue = config.initialValue
         super.init(frame: CGRect(origin: .zero, size: Self.preferredSize))
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
     }
 
     @available(*, unavailable)

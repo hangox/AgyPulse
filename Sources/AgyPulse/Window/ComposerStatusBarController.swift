@@ -39,6 +39,7 @@ public final class ComposerStatusBarController {
     public var onCopyAIPrompt: (() -> Void)?
     public var currentStatusBarScaleProvider: (() -> Double)?
     public var onSelectStatusBarScale: ((Double, Bool) -> Void)?
+    public var currentGlassIntensityProvider: (() -> LiquidGlassIntensity)?
     public var currentPetCompanionProvider: (() -> ComposerStatusBarPetCompanion)?
     public var currentPetDailyStatsProvider: (() -> ComposerStatusBarPetDailyStats)?
     public var onTogglePetEnabled: ((Bool) -> Void)?

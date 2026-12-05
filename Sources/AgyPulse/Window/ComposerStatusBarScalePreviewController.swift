@@ -1,12 +1,55 @@
 import AgyPulseCore
 import AppKit
 import Foundation
+import SwiftUI
 
-/// 接力右键菜单拖拽的极简无焦点液态玻璃微胶囊滑块控制器（按下即收起菜单、零遮挡实时预览）
+/// 悬浮缩放微胶囊的动态外观状态（随宿主明暗背景与设置页液态玻璃档位实时联动）
+@MainActor
+private final class FloatingScaleGlassState: ObservableObject {
+    @Published var isDarkBackdrop: Bool
+    @Published var glassIntensity: LiquidGlassIntensity
+
+    init(isDarkBackdrop: Bool, glassIntensity: LiquidGlassIntensity) {
+        self.isDarkBackdrop = isDarkBackdrop
+        self.glassIntensity = glassIntensity
+    }
+}
+
+/// 桥接原生 Retina 滑块视图到 SwiftUI Liquid Glass 容器
+private struct ScaleSliderRepresentable: NSViewRepresentable {
+    let sliderView: MenuScaleSliderBarView
+
+    func makeNSView(context: Context) -> MenuScaleSliderBarView {
+        sliderView
+    }
+
+    func updateNSView(_ nsView: MenuScaleSliderBarView, context: Context) {}
+}
+
+/// 悬浮微胶囊宿主视图：严格复用 `.liquidGlassPanel` 并为 Even-Odd 外部阴影留出透明 bleed，彻底消除灰白矩形边角
+private struct FloatingScaleGlassHostView: View {
+    @ObservedObject var state: FloatingScaleGlassState
+    let sliderView: MenuScaleSliderBarView
+
+    var body: some View {
+        ScaleSliderRepresentable(sliderView: sliderView)
+            .frame(
+                width: MenuScaleSliderBarView.preferredSize.width,
+                height: MenuScaleSliderBarView.preferredSize.height
+            )
+            .liquidGlassPanel(cornerRadius: 14, isDarkBackdrop: state.isDarkBackdrop)
+            .padding(ComposerStatusBarScaleSliderMath.floatingShadowBleed)
+            .environment(\.colorScheme, state.isDarkBackdrop ? .dark : .light)
+            .environment(\.liquidGlassIntensity, state.glassIntensity)
+    }
+}
+
+/// 接力右键菜单拖拽的极简无焦点原生液态玻璃微胶囊滑块控制器（按下即收起菜单、零遮挡实时预览）
 @MainActor
 final class ComposerStatusBarScalePreviewController {
     private var panel: NSPanel?
-    private var backdropView: NSVisualEffectView?
+    private var hostingView: NSHostingView<FloatingScaleGlassHostView>?
+    private var glassState: FloatingScaleGlassState?
     private var sliderView: MenuScaleSliderBarView?
 
     private var globalDismissMonitor: Any?
@@ -43,20 +86,26 @@ final class ComposerStatusBarScalePreviewController {
         initialDragValue: Double
     ) {
         removeAllMonitors()
-        let (win, view) = ensurePanel(config: config)
+        let bundle = ensurePanel(config: config)
+        let win = bundle.panel
+        let view = bundle.sliderView
+        let state = bundle.glassState
         let center = CGPoint(x: anchorScreenRect.midX, y: anchorScreenRect.midY)
         let visibleFrame = NSScreen.screens.first(where: { $0.frame.contains(center) })?.visibleFrame
             ?? NSScreen.main?.visibleFrame
         let targetFrame = ComposerStatusBarScaleSliderMath.floatingPanelFrame(
             matchingMenuItemRect: anchorScreenRect,
             panelSize: MenuScaleSliderBarView.preferredSize,
-            visibleScreenFrame: visibleFrame
+            visibleScreenFrame: visibleFrame,
+            shadowBleed: ComposerStatusBarScaleSliderMath.floatingShadowBleed
         )
 
+        state.isDarkBackdrop = config.isDarkBackdrop
+        state.glassIntensity = config.glassIntensity
         win.appearance = NSAppearance(named: config.isDarkBackdrop ? .darkAqua : .aqua)
-        backdropView?.layer?.borderColor = NSColor.labelColor.withAlphaComponent(config.isDarkBackdrop ? 0.18 : 0.10).cgColor
         win.setFrame(targetFrame, display: true)
         view.applyConfig(config, value: initialDragValue)
+        win.contentView?.layoutSubtreeIfNeeded()
         win.orderFrontRegardless()
 
         installDismissMonitors()
@@ -79,13 +128,22 @@ final class ComposerStatusBarScalePreviewController {
         panel?.orderOut(nil)
     }
 
-    private func ensurePanel(config: StatusBarScaleSliderConfig) -> (NSPanel, MenuScaleSliderBarView) {
-        if let panel, let sliderView {
-            return (panel, sliderView)
+    private struct PanelBundle {
+        let panel: NSPanel
+        let sliderView: MenuScaleSliderBarView
+        let glassState: FloatingScaleGlassState
+    }
+
+    private func ensurePanel(config: StatusBarScaleSliderConfig) -> PanelBundle {
+        if let panel, let sliderView, let glassState {
+            return PanelBundle(panel: panel, sliderView: sliderView, glassState: glassState)
         }
-        let size = MenuScaleSliderBarView.preferredSize
+        let bleed = ComposerStatusBarScaleSliderMath.floatingShadowBleed
+        let cardSize = MenuScaleSliderBarView.preferredSize
+        let panelSize = CGSize(width: cardSize.width + bleed * 2, height: cardSize.height + bleed * 2)
+
         let newPanel = NSPanel(
-            contentRect: CGRect(origin: .zero, size: size),
+            contentRect: CGRect(origin: .zero, size: panelSize),
             styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -93,30 +151,36 @@ final class ComposerStatusBarScalePreviewController {
         newPanel.level = .floating
         newPanel.isOpaque = false
         newPanel.backgroundColor = .clear
-        newPanel.hasShadow = true
+        // 投影统一由 SwiftUI `.liquidGlassPanel` 内部 Even-Odd 挖空层绘制，严禁开启系统窗口矩形阴影
+        newPanel.hasShadow = false
         newPanel.hidesOnDeactivate = false
         newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
 
-        let effect = NSVisualEffectView(frame: CGRect(origin: .zero, size: size))
-        effect.material = .popover
-        effect.state = .active
-        effect.blendingMode = .behindWindow
-        effect.wantsLayer = true
-        effect.layer?.cornerRadius = 12
-        effect.layer?.cornerCurve = .continuous
-        effect.layer?.masksToBounds = true
-        effect.layer?.borderWidth = 0.5
+        let rootContainer = NSView(frame: CGRect(origin: .zero, size: panelSize))
+        rootContainer.wantsLayer = true
+        rootContainer.layer?.backgroundColor = NSColor.clear.cgColor
 
         let bar = MenuScaleSliderBarView(config: config, isEmbeddedInMenu: false)
-        bar.frame = effect.bounds
-        bar.autoresizingMask = [.width, .height]
-        effect.addSubview(bar)
-        newPanel.contentView = effect
+        let state = FloatingScaleGlassState(
+            isDarkBackdrop: config.isDarkBackdrop,
+            glassIntensity: config.glassIntensity
+        )
+        let host = NSHostingView(
+            rootView: FloatingScaleGlassHostView(state: state, sliderView: bar)
+        )
+        host.frame = rootContainer.bounds
+        host.autoresizingMask = [.width, .height]
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.clear.cgColor
+
+        rootContainer.addSubview(host)
+        newPanel.contentView = rootContainer
 
         self.panel = newPanel
-        self.backdropView = effect
+        self.hostingView = host
+        self.glassState = state
         self.sliderView = bar
-        return (newPanel, bar)
+        return PanelBundle(panel: newPanel, sliderView: bar, glassState: state)
     }
 
     private func installDismissMonitors() {
@@ -184,7 +248,8 @@ final class ComposerStatusBarScalePreviewController {
               sliderView?.isDragging != true else {
             return
         }
-        if !panel.frame.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation) {
+        let bodyFrame = ComposerStatusBarScaleSliderMath.cardBodyFrame(inPanelFrame: panel.frame)
+        if !bodyFrame.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation) {
             dismiss()
         }
     }
