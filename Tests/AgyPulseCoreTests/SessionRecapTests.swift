@@ -18,7 +18,7 @@ final class SessionRecapTests: XCTestCase {
 
         let defaultsLoaded = store.load()
         XCTAssertTrue(defaultsLoaded.isEnabled)
-        XCTAssertEqual(defaultsLoaded.agyModel, "gpt-oss-120b-medium")
+        XCTAssertEqual(defaultsLoaded.agyModel, "gemini-2.5-flash-low")
         XCTAssertEqual(defaultsLoaded.dismissMode, .untilFirstMessage)
         XCTAssertNil(defaultsLoaded.effectiveHoldDurationSec)
         XCTAssertEqual(SessionRecapHoldOption.from(preferences: defaultsLoaded), .untilFirstMessage)
@@ -47,13 +47,13 @@ final class SessionRecapTests: XCTestCase {
         XCTAssertEqual(keptFixed.dismissMode, .fixedDuration)
         XCTAssertEqual(keptFixed.effectiveHoldDurationSec ?? 0, 6.0, accuracy: 0.001)
 
-        // 旧版默认 2.5 Flash 自动迁移至 GPT-OSS 120B，手动选定或新版显式选回保留原值
-        let autoMigrated = loadJSON(#"{"isEnabled":true,"agyModel":"gemini-2.5-flash-low"}"#)
-        XCTAssertEqual(autoMigrated.agyModel, "gpt-oss-120b-medium")
+        // 旧版默认 gpt-oss-120b-medium 自动迁移至 gemini-2.5-flash-low，手动选定或新版显式选回保留原值
+        let autoMigrated = loadJSON(#"{"isEnabled":true,"agyModel":"gpt-oss-120b-medium"}"#)
+        XCTAssertEqual(autoMigrated.agyModel, "gemini-2.5-flash-low")
         XCTAssertTrue(autoMigrated.agyAutoFallbackEnabled)
         XCTAssertEqual(loadJSON(#"{"isEnabled":true,"agyModel":"gemini-2.5-pro-low"}"#).agyModel, "gemini-2.5-pro-low")
-        let explicitFlash = #"{"isEnabled":true,"agyModel":"gemini-2.5-flash-low","agyAutoFallbackEnabled":true}"#
-        XCTAssertEqual(loadJSON(explicitFlash).agyModel, "gemini-2.5-flash-low")
+        let explicitLegacy = #"{"isEnabled":true,"agyModel":"gpt-oss-120b-medium","agyAutoFallbackEnabled":true}"#
+        XCTAssertEqual(loadJSON(explicitLegacy).agyModel, "gpt-oss-120b-medium")
 
         XCTAssertEqual(SessionRecapPreferences.clampHoldDuration(0.2), 2.0, accuracy: 0.001)
         XCTAssertEqual(SessionRecapPreferences.clampHoldDuration(99.0), 10.0, accuracy: 0.001)

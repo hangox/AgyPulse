@@ -9,6 +9,12 @@ public struct RecapModelCatalogState: Equatable, Sendable {
     public var agyAutoSwitchedNotice: String?
     public var lastLoadedAgyPath: String?
 
+    public var codexModels: [RecapModelOption] = []
+    public var isLoadingCodexModels: Bool = false
+    public var codexModelsError: String?
+    public var codexAutoSwitchedNotice: String?
+    public var lastLoadedCodexPath: String?
+
     public var openAIModels: [RecapModelOption] = []
     public var isLoadingOpenAIModels: Bool = false
     public var openAIModelsError: String?
@@ -74,6 +80,8 @@ public extension OverlayViewModel {
         switch recapPreferences.engineMode {
         case .antigravityCLI:
             refreshRecapAgyModels(force: false, debounceMs: debounceMs)
+        case .codexCLI:
+            refreshRecapCodexModels(force: false)
         case .openAICompatible:
             refreshRecapOpenAIModels(force: false, debounceMs: debounceMs)
         case .localOnly:
@@ -170,6 +178,50 @@ public extension OverlayViewModel {
             debounceMs: debounceMs
         )
     }
+
+    /// 应用本地模型服务预设（Ollama / LM Studio / MLX）并立刻拉取可用模型列表
+    func applyLocalOpenAIPreset(_ preset: LocalOpenAIEndpointPreset) {
+        recapPreferences.openAIBaseURL = preset.baseURL
+        recapConnectionTestMessage = nil
+        recapConnectionTestSucceeded = nil
+        recapPreferencesStore.save(recapPreferences)
+        refreshRecapOpenAIModels(force: true)
+    }
+
+    /// 自动探测本机运行中的 OpenAI 兼容本地服务（Ollama / LM Studio / MLX），命中后自动填充端点与可用模型
+    func probeAndSelectLocalOpenAIService() {
+        recapModelFetchTasks.openAITask?.cancel()
+        recapModelCatalog.isLoadingOpenAIModels = true
+        recapModelCatalog.openAIModelsError = nil
+        recapConnectionTestMessage = nil
+        recapConnectionTestSucceeded = nil
+
+        recapModelFetchTasks.openAITask = Task { @MainActor [weak self] in
+            let hit = await SessionRecapModelDiscovery.probeLocalOpenAIService()
+            guard !Task.isCancelled, let self else { return }
+            self.recapModelCatalog.isLoadingOpenAIModels = false
+            self.recapModelFetchTasks.openAITask = nil
+            guard let hit else {
+                self.recapModelCatalog.openAIModelsError = L10n.tr(
+                    "未检测到运行中的本地模型服务（Ollama / LM Studio / MLX）",
+                    en: "No running local model service detected (Ollama / LM Studio / MLX)"
+                )
+                return
+            }
+            self.recapPreferences.openAIBaseURL = hit.preset.baseURL
+            if !hit.models.contains(where: { $0.id == self.recapPreferences.openAIModel }),
+               let firstModel = hit.models.first {
+                self.recapPreferences.openAIModel = firstModel.id
+            }
+            self.recapPreferencesStore.save(self.recapPreferences)
+            self.recapModelCatalog.openAIModels = hit.models
+            self.recapModelCatalog.openAIModelsError = nil
+            if let modelsURL = SessionRecapModelDiscovery.normalizeOpenAIModelsURL(hit.preset.baseURL) {
+                let cleanKey = self.recapOpenAIAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                self.recapModelCatalog.lastLoadedOpenAIFingerprint = "\(modelsURL.absoluteString)\n\(cleanKey)"
+            }
+        }
+    }
 }
 
 private extension OverlayViewModel {
@@ -251,9 +303,14 @@ extension OverlayViewModel {
         }
     }
 
-    /// 运行时确认原模型已下架时，在自动顺延开启的前提下把偏好配置自愈切换至可用模型
+    /// 运行时确认原模型已下架时，按当前引擎类型把偏好配置自愈切换至可用模型
     func applyRuntimeAgyFallbackResult(_ result: SessionRecapGenerationResult) {
-        guard recapPreferences.agyAutoFallbackEnabled,
+        if recapPreferences.engineMode == .codexCLI {
+            applyRuntimeCodexFallbackResult(result)
+            return
+        }
+        guard recapPreferences.engineMode == .antigravityCLI,
+              recapPreferences.agyAutoFallbackEnabled,
               let retiredId = result.retiredPrimaryModelId,
               result.usedModelId != retiredId else {
             return

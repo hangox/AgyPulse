@@ -50,15 +50,46 @@ public final class SessionRecapModelCacheStore: Sendable {
     }
 }
 
+/// 本机 OpenAI 兼容本地模型服务常用预设（Ollama / LM Studio / MLX / llama-server）
+public struct LocalOpenAIEndpointPreset: Equatable, Identifiable, Sendable {
+    public let id: String
+    public let name: String
+    public let baseURL: String
+
+    public init(id: String, name: String, baseURL: String) {
+        self.id = id
+        self.name = name
+        self.baseURL = baseURL
+    }
+
+    /// 常见本地 OpenAI 兼容端点预设列表
+    public static let allPresets: [LocalOpenAIEndpointPreset] = [
+        LocalOpenAIEndpointPreset(id: "ollama", name: "Ollama (11434)", baseURL: "http://127.0.0.1:11434/v1"),
+        LocalOpenAIEndpointPreset(id: "lmstudio", name: "LM Studio (1234)", baseURL: "http://127.0.0.1:1234/v1"),
+        LocalOpenAIEndpointPreset(id: "mlx", name: "MLX / llama-server (8080)", baseURL: "http://127.0.0.1:8080/v1"),
+    ]
+}
+
+/// 本地 OpenAI 兼容服务探测命中结果
+public struct LocalOpenAIProbeResult: Equatable, Sendable {
+    public let preset: LocalOpenAIEndpointPreset
+    public let models: [RecapModelOption]
+
+    public init(preset: LocalOpenAIEndpointPreset, models: [RecapModelOption]) {
+        self.preset = preset
+        self.models = models
+    }
+}
+
 /// 静态会话回顾（Recap）可用模型发现、输出解析与端点规范化服务
 public enum SessionRecapModelDiscovery {
     /// 内置通用兜底 `agy` 模型清单（冷启动未缓存或离线时提供基础选项；联网后由 `agy models` 自动刷新真实目录）
     public static let builtinAgyModels: [RecapModelOption] = [
-        RecapModelOption(id: "gpt-oss-120b-medium", displayName: "GPT-OSS 120B (Medium)"),
         RecapModelOption(id: "gemini-2.5-flash-low", displayName: "Gemini 2.5 Flash (Low)"),
         RecapModelOption(id: "gemini-2.5-flash-medium", displayName: "Gemini 2.5 Flash (Medium)"),
         RecapModelOption(id: "gemini-2.5-flash-high", displayName: "Gemini 2.5 Flash (High)"),
         RecapModelOption(id: "gemini-2.5-pro-low", displayName: "Gemini 2.5 Pro (Low)"),
+        RecapModelOption(id: "gpt-oss-120b-medium", displayName: "GPT-OSS 120B (Medium)"),
         RecapModelOption(id: "gemini-2.5-pro-medium", displayName: "Gemini 2.5 Pro (Medium)"),
         RecapModelOption(id: "gemini-2.5-pro-high", displayName: "Gemini 2.5 Pro (High)"),
         RecapModelOption(id: "claude-sonnet-4-low", displayName: "Claude Sonnet 4 (Low)"),
@@ -222,6 +253,26 @@ public enum SessionRecapModelDiscovery {
             throw SessionRecapError.emptyResponse
         }
         return models
+    }
+
+    /// 依次探测常见本地模型服务端口（Ollama / LM Studio / MLX），返回首个在线且包含可用模型的服务
+    public static func probeLocalOpenAIService(
+        presets: [LocalOpenAIEndpointPreset] = LocalOpenAIEndpointPreset.allPresets,
+        urlSession: URLSession = .shared,
+        timeoutSec: TimeInterval = 1.5
+    ) async -> LocalOpenAIProbeResult? {
+        for preset in presets {
+            guard !Task.isCancelled else { return nil }
+            if let models = try? await fetchOpenAIModels(
+                baseURL: preset.baseURL,
+                apiKey: "",
+                urlSession: urlSession,
+                timeoutSec: timeoutSec
+            ), !models.isEmpty {
+                return LocalOpenAIProbeResult(preset: preset, models: models)
+            }
+        }
+        return nil
     }
 }
 

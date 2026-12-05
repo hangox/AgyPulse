@@ -4,6 +4,8 @@ import Foundation
 public enum SessionRecapEngineMode: String, Codable, Equatable, Sendable, CaseIterable {
     /// 复用本机 Antigravity CLI (`agy`)，免配置 API Key
     case antigravityCLI
+    /// 复用本机 Codex CLI (`codex`)，免配置 API Key（独立 Codex 额度）
+    case codexCLI
     /// 调用 OpenAI 兼容 HTTP 接口（支持自定义中转、DeepSeek、Flash-Lite 等）
     case openAICompatible
     /// 仅使用纯本地零耗时规则卡（最后一次问/答）
@@ -13,9 +15,11 @@ public enum SessionRecapEngineMode: String, Codable, Equatable, Sendable, CaseIt
     public var displayTitle: String {
         switch self {
         case .antigravityCLI:
-            return L10n.tr("Antigravity CLI (agy · 免 Key)", en: "Antigravity CLI (agy · No Key)")
+            return "Antigravity CLI"
+        case .codexCLI:
+            return "Codex CLI"
         case .openAICompatible:
-            return L10n.tr("OpenAI 兼容接口", en: "OpenAI-Compatible API")
+            return L10n.tr("OpenAI 兼容 / 本地模型", en: "OpenAI-Compatible / Local")
         case .localOnly:
             return L10n.tr("仅本地摘要（免模型）", en: "Local Summary Only")
         }
@@ -26,8 +30,10 @@ public enum SessionRecapEngineMode: String, Codable, Equatable, Sendable, CaseIt
         switch self {
         case .antigravityCLI:
             return "agy CLI"
+        case .codexCLI:
+            return "codex CLI"
         case .openAICompatible:
-            return "OpenAI API"
+            return L10n.tr("OpenAI / 本地", en: "OpenAI / Local")
         case .localOnly:
             return L10n.tr("仅本地", en: "Local")
         }
@@ -92,8 +98,9 @@ public enum SessionRecapHoldOption: String, Equatable, Hashable, Sendable, CaseI
 
 /// 静态会话回顾（Recap）用户偏好设置（持久化于 UserDefaults）
 public struct SessionRecapPreferences: Codable, Equatable, Sendable {
-    public static let defaultAgyModel = "gpt-oss-120b-medium"
-    public static let legacyDefaultAgyModel = "gemini-2.5-flash-low"
+    public static let defaultAgyModel = "gemini-2.5-flash-low"
+    public static let legacyDefaultAgyModel = "gpt-oss-120b-medium"
+    public static let defaultCodexModel = SessionRecapCodexSupport.defaultCodexModel
     public static let defaultOpenAIModel = "gemini-2.5-flash-lite"
     public static let holdDurationPresets: [Double] = [3.0, 4.5, 6.0]
     public static let minHoldDurationSec: Double = 2.0
@@ -105,6 +112,8 @@ public struct SessionRecapPreferences: Codable, Equatable, Sendable {
     public var agyCLIPath: String
     public var agyModel: String
     public var agyAutoFallbackEnabled: Bool
+    public var codexCLIPath: String
+    public var codexModel: String
     public var openAIBaseURL: String
     public var openAIModel: String
     public var pregenerateOnIdle: Bool
@@ -128,13 +137,17 @@ public struct SessionRecapPreferences: Codable, Equatable, Sendable {
         pregenerateOnIdle: Bool = true,
         holdDurationSec: Double = SessionRecapPreferences.defaultHoldDurationSec,
         agyAutoFallbackEnabled: Bool = true,
-        dismissMode: SessionRecapDismissMode = .untilFirstMessage
+        dismissMode: SessionRecapDismissMode = .untilFirstMessage,
+        codexCLIPath: String = "",
+        codexModel: String = SessionRecapPreferences.defaultCodexModel
     ) {
         self.isEnabled = isEnabled
         self.engineMode = engineMode
         self.agyCLIPath = agyCLIPath
         self.agyModel = agyModel
         self.agyAutoFallbackEnabled = agyAutoFallbackEnabled
+        self.codexCLIPath = codexCLIPath
+        self.codexModel = codexModel
         self.openAIBaseURL = openAIBaseURL
         self.openAIModel = openAIModel
         self.pregenerateOnIdle = pregenerateOnIdle
@@ -142,7 +155,7 @@ public struct SessionRecapPreferences: Codable, Equatable, Sendable {
         self.dismissMode = dismissMode
     }
 
-    /// 向后兼容解码：缺失新字段时回退安全默认值，并将旧版默认 Flash 模型与旧版默认 `4.5s` 无感迁移至新版默认值
+    /// 向后兼容解码：缺失新字段时回退安全默认值，并将旧版默认独立模型与旧版默认 `4.5s` 无感迁移至新版默认值
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
@@ -156,6 +169,9 @@ public struct SessionRecapPreferences: Codable, Equatable, Sendable {
         self.agyModel = (rawAutoFallback == nil && trimmedModel == Self.legacyDefaultAgyModel)
             ? Self.defaultAgyModel
             : (decodedModel ?? Self.defaultAgyModel)
+        self.codexCLIPath = try container.decodeIfPresent(String.self, forKey: .codexCLIPath) ?? ""
+        self.codexModel = try container.decodeIfPresent(String.self, forKey: .codexModel)
+            ?? Self.defaultCodexModel
         self.openAIBaseURL = try container.decodeIfPresent(String.self, forKey: .openAIBaseURL) ?? ""
         self.openAIModel = try container.decodeIfPresent(String.self, forKey: .openAIModel)
             ?? Self.defaultOpenAIModel

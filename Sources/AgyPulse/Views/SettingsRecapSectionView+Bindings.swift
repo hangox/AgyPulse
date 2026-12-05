@@ -17,11 +17,20 @@ extension SettingsRecapSectionView {
                 en: "Stays visible until your first new message; runs agy in an isolated directory without polluting history, "
                     + "and shows a local Q/A card at 0ms when uncached."
             )
+        case .codexCLI:
+            return L10n.tr(
+                "默认持续展示至发出第一条新消息后自动收起；通过无痕模式（--ephemeral）及最低思考档调用 codex，仅消耗 Codex 额度不占 Antigravity 配额，未缓存时 0ms 先出本地问/答卡片。",
+                en: "Stays visible until your first new message; runs codex in ephemeral mode with low effort using your Codex quota "
+                    + "instead of Antigravity quota, showing a local Q/A card at 0ms when uncached."
+            )
         case .openAICompatible:
             return L10n.tr(
-                "默认持续展示至发出第一条新消息后自动收起；API Key 仅以 0600 权限本地保存，按步骤号增量缓存。",
-                en: "Stays visible until your first new message; API Key is stored locally with 0600 permissions "
-                    + "and cached incrementally by step."
+                "默认持续展示至发出第一条新消息后自动收起；"
+                    + "支持云端接口或 Ollama / LM Studio / MLX 等本地模型"
+                    + "（如 gemma3:4b、qwen2.5:3b），本地服务可留空 API Key。",
+                en: "Stays visible until your first new message; works with cloud endpoints or "
+                    + "local servers such as Ollama / LM Studio / MLX (e.g. gemma3:4b, qwen2.5:3b) without an API Key."
+                    + "(e.g. gemma3:4b, qwen2.5:3b) without an API Key."
             )
         case .localOnly:
             return L10n.tr(
@@ -65,6 +74,23 @@ extension SettingsRecapSectionView {
         Binding(
             get: { viewModel.recapPreferences.agyAutoFallbackEnabled },
             set: { viewModel.setRecapAgyAutoFallbackEnabled($0) }
+        )
+    }
+
+    var codexPathBinding: Binding<String> {
+        Binding(get: { viewModel.recapPreferences.codexCLIPath }, set: { viewModel.setRecapCodexCLIPath($0) })
+    }
+
+    var codexModelPickerBinding: Binding<String> {
+        Binding(
+            get: {
+                let options = viewModel.resolvedRecapCodexModelOptions
+                return SessionRecapCodexSupport.resolveExecutionModel(
+                    preferredModelId: viewModel.recapPreferences.codexModel,
+                    availableModels: options
+                )
+            },
+            set: { viewModel.setRecapCodexModel($0) }
         )
     }
 

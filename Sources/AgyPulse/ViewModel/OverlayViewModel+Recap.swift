@@ -10,7 +10,7 @@ public extension OverlayViewModel {
         recapPreferencesStore.save(recapPreferences)
     }
 
-    /// 切换 Recap 推理引擎（agy CLI / OpenAI 兼容接口 / 仅本地）
+    /// 切换 Recap 推理引擎（agy CLI / codex CLI / OpenAI 兼容接口 / 仅本地）
     func setRecapEngineMode(_ mode: SessionRecapEngineMode) {
         guard recapPreferences.engineMode != mode else { return }
         recapPreferences.engineMode = mode
@@ -18,6 +18,9 @@ public extension OverlayViewModel {
         recapConnectionTestSucceeded = nil
         clearRecapFailureBackoffs()
         recapPreferencesStore.save(recapPreferences)
+        if mode == .codexCLI {
+            refreshRecapCodexModels(force: false)
+        }
     }
 
     /// 更新自定义 agy CLI 路径
@@ -109,6 +112,7 @@ public extension OverlayViewModel {
         let prefs = recapPreferences
         let key = recapOpenAIAPIKey
         let agyModels = recapModelCatalog.agyModels
+        let codexModels = recapModelCatalog.codexModels
         let quotas = snapshot.quotas
 
         Task { @MainActor [weak self] in
@@ -116,7 +120,8 @@ public extension OverlayViewModel {
                 preferences: prefs,
                 apiKey: key,
                 availableAgyModels: agyModels,
-                quotas: quotas
+                quotas: quotas,
+                availableCodexModels: codexModels
             )
             guard let self else { return }
             self.isTestingRecapConnection = false
@@ -293,10 +298,11 @@ private extension OverlayViewModel {
         let prefs = recapPreferences
         let key = recapOpenAIAPIKey
         let agyModels = recapModelCatalog.agyModels
+        let codexModels = recapModelCatalog.codexModels
         let quotas = snapshot.quotas
         recapGenerationTask = Task { @MainActor [weak self] in
             defer { self?.recapGenerationTask = nil }
-            // 切会话驻留 1.5s 防抖：快速连点翻找会话时只展示 0ms 本地兜底，不连续冷启动 agy 子进程
+            // 切会话驻留 1.5s 防抖：快速连点翻找会话时只展示 0ms 本地兜底，不连续冷启动 CLI 子进程
             try? await Task.sleep(nanoseconds: Self.sessionSwitchRecapDebounceNs)
             guard !Task.isCancelled, let self, self.lastObservedSessionKey == sessionKey else { return }
             do {
@@ -305,7 +311,8 @@ private extension OverlayViewModel {
                     preferences: prefs,
                     apiKey: key,
                     availableAgyModels: agyModels,
-                    quotas: quotas
+                    quotas: quotas,
+                    availableCodexModels: codexModels
                 )
                 guard !Task.isCancelled else { return }
                 self.persistAndUpgradeSwitchRecap(result, context: context, sessionKey: sessionKey)

@@ -312,19 +312,13 @@ private extension AgyProcessRunnerBox {
                 && key != "AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP"
         }
         if let rawPath = env["PATH"] {
-            env["PATH"] = rawPath
-                .split(separator: ":", omittingEmptySubsequences: false)
-                .filter { !$0.contains("/agy-plugin-cli-") }
-                .joined(separator: ":")
+            env["PATH"] = rawPath.split(separator: ":", omittingEmptySubsequences: false)
+                .filter { !$0.contains("/agy-plugin-cli-") }.joined(separator: ":")
         }
-        for key in certKeys where !(env[key] ?? "").isEmpty && !fileExists(env[key] ?? "") {
-            env.removeValue(forKey: key)
-        }
+        for key in certKeys where !(env[key] ?? "").isEmpty && !fileExists(env[key] ?? "") { env.removeValue(forKey: key) }
         if isSandboxPolluted {
-            let proxyKeys = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy"]
-            for key in proxyKeys {
-                if let value = env[key]?.lowercased(),
-                   value.contains("127.0.0.1") || value.contains("localhost") {
+            for key in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy"] {
+                if let value = env[key]?.lowercased(), value.contains("127.0.0.1") || value.contains("localhost") {
                     env.removeValue(forKey: key)
                 }
             }
@@ -333,7 +327,7 @@ private extension AgyProcessRunnerBox {
         return env
     }
 
-    private static func hasSandboxPollution(
+    static func hasSandboxPollution(
         in env: [String: String], certKeys: [String], fileExists: (String) -> Bool
     ) -> Bool {
         let markers = [
@@ -348,7 +342,15 @@ private extension AgyProcessRunnerBox {
     }
 
     func buildChildEnvironmentStrings() -> [String] {
-        let env = Self.sanitizedChildEnvironment(from: ProcessInfo.processInfo.environment)
+        var env = Self.sanitizedChildEnvironment(from: ProcessInfo.processInfo.environment)
+        // 为 `#!/usr/bin/env node` 等基于 nvm/Homebrew 的 CLI 补全可执行所在 bin 目录到 PATH 前端
+        let execDir = URL(fileURLWithPath: executablePath).deletingLastPathComponent().path
+        let existingDirs = (env["PATH"] ?? "").split(separator: ":").map(String.init).filter { !$0.isEmpty }
+        let extra = [execDir, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+            .filter { !$0.isEmpty && !existingDirs.contains($0) }
+        var uniqueExtra: [String] = []
+        for dir in extra where !uniqueExtra.contains(dir) { uniqueExtra.append(dir) }
+        env["PATH"] = (uniqueExtra + existingDirs).joined(separator: ":")
         return env.map { "\($0.key)=\($0.value)" }
     }
 

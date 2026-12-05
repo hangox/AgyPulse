@@ -56,10 +56,20 @@ public enum SessionRecapModelOrchestrator {
         if lower.contains("gemini") {
             return .gemini
         }
-        if lower.contains("claude") || lower.contains("opus") || lower.contains("sonnet") {
+        if lower.contains("claude") || lower.contains("opus") || lower.contains("sonnet") || lower.contains("haiku") {
             return .claude
         }
         return .unknown
+    }
+
+    /// 判断模型是否属于稀缺高价自动排除区（第三方 Claude/Opus/Sonnet/Haiku、独立词段 `core` 与 `orchestrator`）
+    /// 仅当用户手动明确选中且未下架时才允许作为主模型使用，绝不参与默认推荐或自动顺延候选
+    public static func isAutoFallbackExcluded(modelId: String) -> Bool {
+        let lower = modelId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !lower.isEmpty else { return false }
+        if quotaPool(for: lower) == .claude { return true }
+        if lower.contains("orchestrator") { return true }
+        return modelTokens(for: lower).contains("core")
     }
 
     /// 计算指定额度池在 5h 与周配额桶中的最小剩余百分比；独立池或无数据时返回 `nil`
@@ -81,25 +91,32 @@ public enum SessionRecapModelOrchestrator {
         return matched.map(\.remainingPct).min()
     }
 
-    /// 评估模型调用成本梯队分数（越小越经济：独立 120B < Flash < 低档常规 < 中档 < 高档 < 编排器）
-    public static func costTierRank(for modelId: String) -> Int {
+    /// 评估模型调用成本梯队分数（越小越经济：Gemini Lite < Flash < 轻量 Gemini Low < 旗舰/Pro Low < 独立池 < Medium < High < XHigh < 排除区）
+    public static func costTierRank(for modelId: String, heavyFamilies: Set<String> = []) -> Int {
         let lower = modelId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if lower == SessionRecapPreferences.defaultAgyModel { return 0 }
-        if lower.contains("gpt-oss") { return 2 }
-        if lower.contains("orchestrator") { return 90 }
-        if lower.contains("flash") { return flashRank(for: lower) }
-        return effortBaseRank(for: lower) + familyWeight(for: lower)
+        if isAutoFallbackExcluded(modelId: lower) { return excludedTierRank(for: lower) }
+        switch quotaPool(for: lower) {
+        case .gemini: return geminiCostTierRank(for: lower, heavyFamilies: heavyFamilies)
+        case .independent: return 26 + effortOffset(for: lower)
+        case .claude: return excludedTierRank(for: lower)
+        case .unknown: return 35 + effortOffset(for: lower)
+        }
     }
 
-    /// 按经济梯队排序菜单展示列表（保持相同分值内的原始相对顺序）
+    /// 按经济梯队排序菜单展示列表（最经济 Gemini 置顶，排除类沉底，同分值保持原始相对顺序）
     public static func sortModelsForDisplay(_ models: [RecapModelOption]) -> [RecapModelOption] {
         let unique = SessionRecapModelDiscovery.deduplicateModels(models)
+        let heavy = heavyFamilies(in: unique.map(\.id))
         return unique.enumerated().sorted { lhs, rhs in
-            let lRank = costTierRank(for: lhs.element.id)
-            let rRank = costTierRank(for: rhs.element.id)
-            if lRank != rRank { return lRank < rRank }
-            return lhs.offset < rhs.offset
+            let lRank = costTierRank(for: lhs.element.id, heavyFamilies: heavy)
+            let rRank = costTierRank(for: rhs.element.id, heavyFamilies: heavy)
+            return lRank != rRank ? lRank < rRank : lhs.offset < rhs.offset
         }.map(\.element)
+    }
+
+    /// 返回当前可用列表中最经济的非排除推荐模型 ID（供设置页标注推荐标签）
+    public static func recommendedLowestCostModelId(in models: [RecapModelOption]) -> String? {
+        sortModelsForDisplay(models).first { !isAutoFallbackExcluded(modelId: $0.id) }?.id
     }
 
     /// 规划本次推理候选模型列表与预判提示
@@ -121,36 +138,21 @@ public enum SessionRecapModelOrchestrator {
         }
 
         let skipReason = resolvePrimarySkipReason(
-            primary: primary,
-            isRetired: isRetired,
-            quotas: quotas,
-            cooledDownModelIds: cooledDownModelIds
+            primary: primary, isRetired: isRetired, quotas: quotas, cooledDownModelIds: cooledDownModelIds
         )
-        let baseOptions = availableModels.isEmpty ? SessionRecapModelDiscovery.builtinAgyModels : availableModels
-        var rawIds = SessionRecapModelDiscovery.deduplicateModels(baseOptions).map(\.id)
-        if !isRetired, !rawIds.contains(primary) {
-            rawIds.append(primary)
-        }
-
+        let candidateInput = buildAutoFallbackCandidatePool(
+            primary: primary, isRetired: isRetired, isPrimaryHealthy: skipReason == nil, availableModels: availableModels
+        )
         let ranked = rankCandidateIds(
-            rawIds,
-            primary: primary,
-            isPrimaryHealthy: skipReason == nil,
-            quotas: quotas,
-            cooledDownModelIds: cooledDownModelIds
+            candidateInput, primary: primary, isPrimaryHealthy: skipReason == nil,
+            quotas: quotas, cooledDownModelIds: cooledDownModelIds
         )
         let selected = diversifyAndCapCandidates(
-            ranked,
-            quotas: quotas,
-            cooledDownModelIds: cooledDownModelIds,
-            limit: max(1, maxAttempts)
+            ranked, quotas: quotas, cooledDownModelIds: cooledDownModelIds, limit: max(1, maxAttempts)
         )
         return RecapExecutionPlan(
-            primaryModelId: primary,
-            candidates: selected,
-            isPrimaryRetired: isRetired,
-            primarySkippedReason: skipReason,
-            strictBlockedReason: nil
+            primaryModelId: primary, candidates: selected, isPrimaryRetired: isRetired,
+            primarySkippedReason: skipReason, strictBlockedReason: nil
         )
     }
 }
@@ -167,39 +169,96 @@ private extension SessionRecapModelOrchestrator {
         let originalIndex: Int
     }
 
-    static func flashRank(for lower: String) -> Int {
-        if lower.hasSuffix("-low") { return 10 }
-        if lower.hasSuffix("-medium") { return 11 }
-        if lower.hasSuffix("-high") { return 12 }
-        return 13
+    struct AutoFallbackCandidatePool {
+        let poolIds: [String]
+        let heavyFamilies: Set<String>
     }
 
-    static func effortBaseRank(for lower: String) -> Int {
-        if lower.hasSuffix("-low") { return 20 }
-        if lower.hasSuffix("-medium") { return 30 }
-        if lower.hasSuffix("-high") { return 40 }
-        if lower.hasSuffix("-xhigh") || lower.hasSuffix("-max") { return 50 }
-        return 35
+    static let tierSuffixes = ["-xhigh", "-max", "-high", "-medium", "-low"]
+
+    static func familyKey(for lower: String) -> String {
+        for suffix in tierSuffixes where lower.hasSuffix(suffix) { return String(lower.dropLast(suffix.count)) }
+        return lower
     }
 
-    static func familyWeight(for lower: String) -> Int {
-        if lower.contains("lite") || lower.contains("mini") { return 0 }
-        if lower.contains("flash") { return 1 }
-        if lower.contains("pro") { return 2 }
-        if lower.contains("sonnet") { return 3 }
-        if lower.contains("ultra") { return 5 }
-        if lower.contains("opus") { return 6 }
-        return 4
+    static func heavyFamilies(in modelIds: [String]) -> Set<String> {
+        var result: Set<String> = []
+        for id in modelIds {
+            let lower = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if lower.hasSuffix("-xhigh") || lower.hasSuffix("-max") { result.insert(familyKey(for: lower)) }
+        }
+        return result
+    }
+
+    static func effortOffset(for lower: String) -> Int {
+        if lower.hasSuffix("-low") { return 0 }
+        if lower.hasSuffix("-medium") { return 1 }
+        if lower.hasSuffix("-high") { return 2 }
+        if lower.hasSuffix("-xhigh") || lower.hasSuffix("-max") { return 3 }
+        return 1
+    }
+
+    static func modelTokens(for lower: String) -> Set<String> {
+        Set(lower.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
+    }
+
+    static func excludedTierRank(for lower: String) -> Int {
+        if lower.contains("orchestrator") || modelTokens(for: lower).contains("core") { return 90 + effortOffset(for: lower) }
+        if lower.contains("opus") { return 80 + effortOffset(for: lower) }
+        return 70 + effortOffset(for: lower)
+    }
+
+    static func geminiCostTierRank(for lower: String, heavyFamilies: Set<String>) -> Int {
+        let tokens = modelTokens(for: lower)
+        if lower.contains("flash-lite") || tokens.contains("lite") || tokens.contains("mini") {
+            return effortOffset(for: lower)
+        }
+        if tokens.contains("flash") {
+            return 10 + effortOffset(for: lower)
+        }
+        let isHeavyOrPro = tokens.contains("pro") || heavyFamilies.contains(familyKey(for: lower))
+        let tierWeight = tokens.contains("ultra") ? 4 : (isHeavyOrPro ? 2 : 0)
+        if lower.hasSuffix("-low") { return 20 + tierWeight }
+        if lower.hasSuffix("-medium") { return 30 + tierWeight }
+        if lower.hasSuffix("-high") { return 40 + tierWeight }
+        if lower.hasSuffix("-xhigh") || lower.hasSuffix("-max") { return 50 + tierWeight }
+        return 31 + tierWeight
     }
 
     static func costMajorBucket(for rank: Int) -> Int {
-        if rank < 10 { return 0 }
-        if rank < 20 { return 1 }
-        if rank < 30 { return 2 }
-        if rank < 40 { return 3 }
-        if rank < 50 { return 4 }
-        if rank < 90 { return 5 }
-        return 6
+        switch rank {
+        case ..<10: return 0
+        case ..<20: return 1
+        case ..<22: return 2
+        case ..<26: return 3
+        case ..<30: return 4
+        case ..<40: return 5
+        case ..<50: return 6
+        case ..<70: return 7
+        default: return 8
+        }
+    }
+
+    static func buildAutoFallbackCandidatePool(
+        primary: String,
+        isRetired: Bool,
+        isPrimaryHealthy: Bool,
+        availableModels: [RecapModelOption]
+    ) -> AutoFallbackCandidatePool {
+        let baseOptions = availableModels.isEmpty ? SessionRecapModelDiscovery.builtinAgyModels : availableModels
+        var allIds = SessionRecapModelDiscovery.deduplicateModels(baseOptions).map(\.id)
+        if !isRetired, !allIds.contains(primary) { allIds.append(primary) }
+        let heavy = heavyFamilies(in: allIds)
+        let eligibleIds = allIds.filter { !isAutoFallbackExcluded(modelId: $0) }
+        guard !eligibleIds.isEmpty else {
+            return AutoFallbackCandidatePool(poolIds: allIds, heavyFamilies: heavy)
+        }
+        var pool = eligibleIds
+        // 用户手动选中的稀缺/高价模型仅在健康且未下架时保留在首位，后续顺延绝不纳入同类排除模型
+        if isAutoFallbackExcluded(modelId: primary), !isRetired, isPrimaryHealthy, !pool.contains(primary) {
+            pool.append(primary)
+        }
+        return AutoFallbackCandidatePool(poolIds: pool, heavyFamilies: heavy)
     }
 
     static func makeStrictPlan(
@@ -258,18 +317,18 @@ private extension SessionRecapModelOrchestrator {
     }
 
     static func rankCandidateIds(
-        _ rawIds: [String],
+        _ candidateInput: AutoFallbackCandidatePool,
         primary: String,
         isPrimaryHealthy: Bool,
         quotas: [QuotaBucket],
         cooledDownModelIds: Set<String>
     ) -> [String] {
-        let scored = rawIds.enumerated().map { index, id in
+        let scored = candidateInput.poolIds.enumerated().map { index, id in
             let pool = quotaPool(for: id)
             let poolRemaining = minRemainingQuotaPct(for: pool, quotas: quotas)
             let isQuotaHealthy = poolRemaining.map { $0 > lowQuotaThresholdPct } ?? true
             let effectiveRemaining = pool == .independent ? 100.0 : (poolRemaining ?? 50.0)
-            let rank = costTierRank(for: id)
+            let rank = costTierRank(for: id, heavyFamilies: candidateInput.heavyFamilies)
             return CandidateScore(
                 modelId: id,
                 isHealthyPrimary: id == primary && isPrimaryHealthy,
@@ -312,7 +371,12 @@ private extension SessionRecapModelOrchestrator {
         if pool0 != .independent, pool0 != .unknown, pool0 == pool1, pool1 == pool2 {
             if let crossIdx = result.dropFirst(2).firstIndex(where: { candidate in
                 let pool = quotaPool(for: candidate)
-                guard pool != pool0, !cooledDownModelIds.contains(candidate) else { return false }
+                guard pool != pool0,
+                      pool != .claude,
+                      !isAutoFallbackExcluded(modelId: candidate),
+                      !cooledDownModelIds.contains(candidate) else {
+                    return false
+                }
                 let rem = minRemainingQuotaPct(for: pool, quotas: quotas)
                 return rem.map { $0 > lowQuotaThresholdPct } ?? true
             }) {

@@ -8,6 +8,9 @@ public enum SessionRecapError: Error, LocalizedError, Equatable, Sendable {
     case agyTimedOut
     case agyBusySkipped
     case agyExecutionFailed(String)
+    case codexExecutableNotFound
+    case codexTimedOut
+    case codexExecutionFailed(String)
     case missingBaseURL
     case invalidBaseURL
     case missingAPIKey
@@ -38,6 +41,20 @@ public enum SessionRecapError: Error, LocalizedError, Equatable, Sendable {
             return detail.isEmpty
                 ? L10n.tr("agy CLI 调用失败", en: "agy CLI execution failed")
                 : L10n.tr("agy CLI 调用失败：\(detail)", en: "agy CLI failed: \(detail)")
+        case .codexExecutableNotFound:
+            return L10n.tr(
+                "未找到 codex CLI，请在设置中检查可执行文件路径",
+                en: "codex CLI not found; check executable path in Settings"
+            )
+        case .codexTimedOut:
+            return L10n.tr(
+                "codex CLI 响应超时，请检查网络连通性",
+                en: "codex CLI timed out; check network connectivity"
+            )
+        case .codexExecutionFailed(let detail):
+            return detail.isEmpty
+                ? L10n.tr("codex CLI 调用失败", en: "codex CLI execution failed")
+                : L10n.tr("codex CLI 调用失败：\(detail)", en: "codex CLI failed: \(detail)")
         case .missingBaseURL:
             return L10n.tr("请填写 OpenAI 兼容接口 Base URL", en: "Please enter an OpenAI-compatible Base URL")
         case .invalidBaseURL:
@@ -163,9 +180,9 @@ public enum SessionRecapGenerator {
         return (body, normalizedConvId)
     }
 
-    /// 清洗模型返回正文：剥离 Markdown 标记与常见前缀并限长 120 字符
+    /// 清洗模型返回正文：剥离思考标签、Markdown 标记与常见前缀并限长 120 字符
     public static func sanitizeRecapOutput(_ raw: String) -> String {
-        let stripped = raw
+        let stripped = stripThinkTags(raw)
             .replacingOccurrences(of: "**", with: "")
             .replacingOccurrences(of: "__", with: "")
             .replacingOccurrences(of: "`", with: "")
@@ -202,7 +219,8 @@ public enum SessionRecapGenerator {
         availableAgyModels: [RecapModelOption] = [],
         quotas: [QuotaBucket] = [],
         cooldownStore: SessionRecapModelCooldownStore = .shared,
-        acquirePolicy: AgySubprocessAcquirePolicy = .wait
+        acquirePolicy: AgySubprocessAcquirePolicy = .wait,
+        availableCodexModels: [RecapModelOption] = []
     ) async throws -> SessionRecapGenerationResult {
         let prompt = SessionRecapContextExtractor.buildPrompt(from: context)
         return try await executePrompt(
@@ -211,6 +229,7 @@ public enum SessionRecapGenerator {
             apiKey: apiKey,
             routing: AgyRoutingContext(
                 availableModels: availableAgyModels,
+                availableCodexModels: availableCodexModels,
                 quotas: quotas,
                 cooldownStore: cooldownStore,
                 acquirePolicy: acquirePolicy
@@ -224,7 +243,8 @@ public enum SessionRecapGenerator {
         apiKey: String,
         availableAgyModels: [RecapModelOption] = [],
         quotas: [QuotaBucket] = [],
-        cooldownStore: SessionRecapModelCooldownStore = .shared
+        cooldownStore: SessionRecapModelCooldownStore = .shared,
+        availableCodexModels: [RecapModelOption] = []
     ) async -> Result<String, SessionRecapError> {
         let start = DispatchTime.now().uptimeNanoseconds
         cooldownStore.clearGlobalAgyBackoff()
@@ -235,13 +255,14 @@ public enum SessionRecapGenerator {
                 apiKey: apiKey,
                 routing: AgyRoutingContext(
                     availableModels: availableAgyModels,
+                    availableCodexModels: availableCodexModels,
                     quotas: quotas,
                     cooldownStore: cooldownStore,
                     respectGlobalBackoff: false
                 )
             )
             let elapsedSec = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000_000.0
-            if preferences.engineMode == .antigravityCLI {
+            if preferences.engineMode == .antigravityCLI || preferences.engineMode == .codexCLI {
                 if result.fallbackFromModelId != nil {
                     let fmt = L10n.tr("连接正常（已退备至 %@，%.1fs）", en: "Connected (fallback to %@, %.1fs)")
                     return .success(String(format: fmt, result.usedModelId, elapsedSec))
@@ -283,6 +304,7 @@ public enum SessionRecapGenerator {
 private extension SessionRecapGenerator {
     struct AgyRoutingContext {
         let availableModels: [RecapModelOption]
+        var availableCodexModels: [RecapModelOption] = []
         let quotas: [QuotaBucket]
         let cooldownStore: SessionRecapModelCooldownStore
         var respectGlobalBackoff: Bool = true
@@ -314,6 +336,13 @@ private extension SessionRecapGenerator {
                     acquirePolicy: routing.acquirePolicy
                 )
             }
+        case .codexCLI:
+            return try await SessionRecapCodexSupport.execute(
+                prompt: prompt,
+                preferences: preferences,
+                availableModels: routing.availableCodexModels,
+                acquirePolicy: routing.acquirePolicy
+            )
         case .openAICompatible:
             let summary = try await callOpenAICompatible(prompt: prompt, preferences: preferences, apiKey: apiKey)
             let model = preferences.openAIModel.trimmingCharacters(in: .whitespacesAndNewlines)

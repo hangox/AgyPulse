@@ -61,6 +61,11 @@ struct SettingsRecapSectionView: View {
                 viewModel.refreshRecapAgyModels(force: false, debounceMs: 600)
             }
         }
+        .onChange(of: prefs.codexCLIPath) { _, _ in
+            if prefs.isEnabled, prefs.engineMode == .codexCLI {
+                viewModel.refreshRecapCodexModels(force: true)
+            }
+        }
         .onChange(of: prefs.openAIBaseURL) { _, _ in
             if prefs.isEnabled, prefs.engineMode == .openAICompatible {
                 viewModel.refreshRecapOpenAIModels(force: false, debounceMs: 700)
@@ -74,12 +79,15 @@ struct SettingsRecapSectionView: View {
     }
 }
 
-private extension SettingsRecapSectionView {
+extension SettingsRecapSectionView {
     @ViewBuilder
     func engineSpecificRows(for prefs: SessionRecapPreferences) -> some View {
         switch prefs.engineMode {
         case .antigravityCLI:
             agyEngineRows(for: prefs)
+            pregenerateToggleRow
+        case .codexCLI:
+            codexEngineRows(for: prefs)
             pregenerateToggleRow
         case .openAICompatible:
             openAIEngineRows(for: prefs)
@@ -126,6 +134,7 @@ private extension SettingsRecapSectionView {
     func agyModelPickerRow(prefs: SessionRecapPreferences, detectedPath: String?) -> some View {
         let catalog = viewModel.recapModelCatalog
         let options = viewModel.resolvedRecapAgyModelOptions
+        let recommendedModelId = SessionRecapModelOrchestrator.recommendedLowestCostModelId(in: options)
         let syncedMessage: String? = catalog.agyAutoSwitchedNotice
             ?? ((catalog.lastLoadedAgyPath != nil && !catalog.agyModels.isEmpty)
                 ? L10n.tr("已同步 \(catalog.agyModels.count) 个可用模型", en: "Synced \(catalog.agyModels.count) models")
@@ -139,7 +148,7 @@ private extension SettingsRecapSectionView {
             HStack(spacing: 6) {
                 Picker("", selection: agyModelPickerBinding) {
                     ForEach(options) { option in
-                        Text(agyModelDisplayTitle(option)).tag(option.id)
+                        Text(agyModelDisplayTitle(option, recommendedModelId: recommendedModelId)).tag(option.id)
                     }
                 }
                 .labelsHidden()
@@ -182,57 +191,6 @@ private extension SettingsRecapSectionView {
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
             }
-        }
-    }
-
-    @ViewBuilder
-    func openAIEngineRows(for prefs: SessionRecapPreferences) -> some View {
-        let catalog = viewModel.recapModelCatalog
-        let hasValidURL = SessionRecapModelDiscovery.normalizeOpenAIModelsURL(prefs.openAIBaseURL) != nil
-        let syncedMessage: String? = !catalog.openAIModels.isEmpty
-            ? L10n.tr("已获取 \(catalog.openAIModels.count) 个模型，可选或直接输入", en: "Fetched \(catalog.openAIModels.count) models; pick or type")
-            : nil
-
-        TextField("Base URL", text: openAIBaseURLBinding, prompt: Text("https://api.example.com/v1"))
-            .textFieldStyle(.roundedBorder)
-            .onSubmit {
-                viewModel.refreshRecapOpenAIModels(force: true)
-            }
-
-        SecureField("API Key", text: openAIAPIKeyBinding, prompt: Text("sk-..."))
-            .textFieldStyle(.roundedBorder)
-            .onSubmit {
-                viewModel.refreshRecapOpenAIModels(force: true)
-            }
-
-        LabeledContent {
-            HStack(spacing: 6) {
-                TextField("", text: openAIModelBinding, prompt: Text(SessionRecapPreferences.defaultOpenAIModel))
-                    .labelsHidden()
-                    .textFieldStyle(.roundedBorder)
-
-                if !catalog.openAIModels.isEmpty {
-                    openAIModelPickerMenu(options: catalog.openAIModels, currentModel: prefs.openAIModel)
-                }
-
-                modelRefreshButton(
-                    isLoading: catalog.isLoadingOpenAIModels,
-                    isDisabled: !hasValidURL,
-                    helpText: hasValidURL
-                        ? L10n.tr("从兼容接口获取模型列表", en: "Fetch models from compatible endpoint")
-                        : L10n.tr("请先填写有效的 Base URL", en: "Enter a valid Base URL first")
-                ) {
-                    viewModel.refreshRecapOpenAIModels(force: true)
-                }
-            }
-        } label: {
-            modelFieldLabel(
-                title: L10n.tr("模型名称", en: "Model Name"),
-                loadingText: L10n.tr("正在获取模型列表…", en: "Fetching models…"),
-                isLoading: catalog.isLoadingOpenAIModels,
-                errorMessage: catalog.openAIModelsError,
-                successMessage: syncedMessage
-            )
         }
     }
 
@@ -285,30 +243,11 @@ private extension SettingsRecapSectionView {
         .help(helpText)
     }
 
-    func openAIModelPickerMenu(options: [RecapModelOption], currentModel: String) -> some View {
-        let trimmedCurrent = currentModel.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Menu(L10n.tr("选择", en: "Select")) {
-            ForEach(options) { option in
-                Button {
-                    viewModel.setRecapOpenAIModel(option.id)
-                } label: {
-                    if option.id == trimmedCurrent {
-                        Label(option.displayName, systemImage: "checkmark")
-                    } else {
-                        Text(option.displayName)
-                    }
-                }
-            }
-        }
-        .controlSize(.small)
-        .fixedSize()
-    }
-
-    func agyModelDisplayTitle(_ option: RecapModelOption) -> String {
-        if option.id == SessionRecapPreferences.defaultAgyModel {
+    func agyModelDisplayTitle(_ option: RecapModelOption, recommendedModelId: String?) -> String {
+        if option.id == recommendedModelId {
             return L10n.tr(
-                "\(option.displayName)（推荐 · 独立额度）",
-                en: "\(option.displayName) (Best · Own Quota)"
+                "\(option.displayName)（推荐 · 最经济）",
+                en: "\(option.displayName) (Recommended · Lowest Cost)"
             )
         }
         return option.displayName

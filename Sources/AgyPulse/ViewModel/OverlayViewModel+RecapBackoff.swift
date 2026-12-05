@@ -52,7 +52,8 @@ extension OverlayViewModel {
                 apiKey: recapOpenAIAPIKey,
                 availableAgyModels: recapModelCatalog.agyModels,
                 quotas: snapshot.quotas,
-                acquirePolicy: .dropIfBusy
+                acquirePolicy: .dropIfBusy,
+                availableCodexModels: recapModelCatalog.codexModels
             )
             guard !Task.isCancelled else { return }
             persistPregeneratedRecapResult(result, context: context)
@@ -68,7 +69,8 @@ extension OverlayViewModel {
     }
 
     private func canRunBackgroundAgyIdlePregeneration() -> Bool {
-        guard recapPreferences.engineMode == .antigravityCLI else { return true }
+        let isLocalCLI = recapPreferences.engineMode == .antigravityCLI || recapPreferences.engineMode == .codexCLI
+        guard isLocalCLI else { return true }
         let gate = AgySubprocessConcurrencyGate.shared
         guard gate.activeCount == 0 else { return false }
         if let lastDone = gate.lastCompletedUptimeSec {

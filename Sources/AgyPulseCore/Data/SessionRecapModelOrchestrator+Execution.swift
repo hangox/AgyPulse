@@ -145,7 +145,7 @@ public extension SessionRecapModelOrchestrator {
         if error is CancellationError { return .fatalEnvironment }
         if let recapError = error as? SessionRecapError {
             switch recapError {
-            case .agyExecutableNotFound, .localOnlyModeEnabled, .agyBusySkipped:
+            case .agyExecutableNotFound, .codexExecutableNotFound, .localOnlyModeEnabled, .agyBusySkipped:
                 return .fatalEnvironment
             case .agyTimedOut:
                 return .timeoutOrHung
