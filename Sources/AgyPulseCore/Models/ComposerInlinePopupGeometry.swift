@@ -13,6 +13,9 @@ public struct ComposerInlinePopupGeometry: Sendable {
     public let pointerQuartz: CGPoint?
     public let isPointerOnStatusBar: Bool
     public let hasReadableText: Bool
+    public let hasInteractiveDescendant: Bool
+    public let isGhostSignature: Bool
+    public let isHitTestable: Bool
 
     public init(
         subrole: String = "",
@@ -24,7 +27,10 @@ public struct ComposerInlinePopupGeometry: Sendable {
         hostQuartz: CGRect,
         pointerQuartz: CGPoint? = nil,
         isPointerOnStatusBar: Bool = false,
-        hasReadableText: Bool = false
+        hasReadableText: Bool = false,
+        hasInteractiveDescendant: Bool = false,
+        isGhostSignature: Bool = false,
+        isHitTestable: Bool = false
     ) {
         self.subrole = subrole
         self.roleDescription = roleDescription
@@ -36,6 +42,9 @@ public struct ComposerInlinePopupGeometry: Sendable {
         self.pointerQuartz = pointerQuartz
         self.isPointerOnStatusBar = isPointerOnStatusBar
         self.hasReadableText = hasReadableText
+        self.hasInteractiveDescendant = hasInteractiveDescendant
+        self.isGhostSignature = isGhostSignature
+        self.isHitTestable = isHitTestable
     }
 }
 
@@ -117,12 +126,32 @@ public extension ComposerPopupOverlapGeometry {
               geometry.frameQuartz.minY < geometry.composerQuartz.minY - 6 else {
             return false
         }
-        if isStrongPopupRole(role) || hasExplicitSemantic {
+        if isStrongPopupRole(role) {
+            return true
+        }
+        // 非强弹窗 Role 若没有任何可交互后代且不具明确对话/菜单子角色（如侧栏残留只读 agy-overlay 悬停卡），
+        // 仅允许经由上方只读悬停通道（校验指针邻近度与幽灵指纹）触发，绝不无条件屏蔽状态条
+        let isInteractiveOrModal = geometry.hasInteractiveDescendant
+            || isExplicitModalOrMenuSemantics(subrole: geometry.subrole, roleDescription: geometry.roleDescription)
+        guard isInteractiveOrModal else {
+            return false
+        }
+        if hasExplicitSemantic {
             return true
         }
         return isFloatingOverlayCSSClassList(classList)
             && geometry.frameQuartz.width >= 140
             && geometry.frameQuartz.height >= 56
+    }
+
+    private static func isExplicitModalOrMenuSemantics(subrole: String, roleDescription: String) -> Bool {
+        let modalSubroles: Set<String> = ["AXDialog", "AXPopover", "AXSheet", "AXFloatingWindow", "AXMenu"]
+        if modalSubroles.contains(subrole) {
+            return true
+        }
+        let desc = roleDescription.lowercased()
+        let modalKeywords = ["dialog", "popover", "sheet", "menu", "listbox"]
+        return modalKeywords.contains { desc.contains($0) }
     }
 
     private static func isCompactInlineHoverTooltip(
@@ -143,8 +172,8 @@ public extension ComposerPopupOverlapGeometry {
             domId: geometry.domId,
             classList: classList,
             hasReadableText: geometry.hasReadableText,
-            isGhostSignature: false,
-            isHitTestable: false,
+            isGhostSignature: geometry.isGhostSignature,
+            isHitTestable: geometry.isHitTestable,
             allowUnmarkedOverlay: false,
             frameQuartz: geometry.frameQuartz
         )
@@ -157,6 +186,9 @@ public extension ComposerPopupOverlapGeometry {
         )
         if shouldTreatReadOnlyOverlayAsHoverPopup(descriptor, context: context) {
             return true
+        }
+        guard !geometry.isGhostSignature || geometry.isHitTestable else {
+            return false
         }
         return isFloatingOverlayCSSClassList(classList)
             && isHoverTooltipOverlayRect(

@@ -46,6 +46,8 @@ extension ComposerStatusBarController {
         popupRecheckTask = nil
         isHostWindowTransitioning = false
         isHiddenByPopup = false
+        unavailableRecoveryUntilUptime = 0
+        lastLayoutRecoveryArmUptime = 0
         pendingRevealWithFade = false
         isFadingOutForTransition = false
         floatingControlClearDebounceTask?.cancel()

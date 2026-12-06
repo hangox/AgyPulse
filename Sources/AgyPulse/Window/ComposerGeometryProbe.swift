@@ -8,7 +8,7 @@ import Foundation
 final class ComposerGeometryProbe {
     static let composerDOMIdentifier = "antigravity.agentSidePanelInputBox"
     static let composerCSSClassHint = "surface-composer"
-    static let coldProbeRetryCooldownNs: UInt64 = 250_000_000
+    static let coldProbeRetryCooldownNs: UInt64 = 120_000_000
     static let minValidWidth: CGFloat = 180
     static let minValidHeight: CGFloat = 40
     static let parentAncestorSearchDepth = 8
@@ -17,6 +17,7 @@ final class ComposerGeometryProbe {
     static let floatingControlProbeThrottleNs: UInt64 = 3_500_000_000
     static let floatingControlActiveThrottleNs: UInt64 = 220_000_000
     static let expansionRecheckThrottleNs: UInt64 = 3_000_000_000
+    static let exposureProbeThrottleNs: UInt64 = 240_000_000
 
     struct CandidateMatch {
         let webArea: AXUIElement
@@ -30,7 +31,10 @@ final class ComposerGeometryProbe {
     var cachedWebArea: AXUIElement?
     var cachedComposerElement: AXUIElement?
     var cachedStackWrapperElement: AXUIElement?
+    var cachedCandidateSignals = ComposerSemanticSignals()
     private var lastFailedColdProbeNs: UInt64 = 0
+    var lastExposureProbeUptimeNs: UInt64 = 0
+    var cachedComposerExposed = true
     var lastPopupProbeUptimeNs: UInt64 = 0
     var cachedPopupObscured = false
     var lastFloatingControlProbeUptimeNs: UInt64 = 0
@@ -147,6 +151,9 @@ private extension ComposerGeometryProbe {
         cachedWebArea = nil
         cachedComposerElement = nil
         cachedStackWrapperElement = nil
+        cachedCandidateSignals = ComposerSemanticSignals()
+        lastExposureProbeUptimeNs = 0
+        cachedComposerExposed = true
         lastPopupProbeUptimeNs = 0
         cachedPopupObscured = false
         lastFloatingControlProbeUptimeNs = 0
@@ -208,15 +215,15 @@ private extension ComposerGeometryProbe {
         hostFrameQuartz: CGRect,
         options: ProbeOptions
     ) -> ComposerAnchorSnapshot? {
-        guard let composer = cachedComposerElement,
-              let composerRect = WindowGeometryProbe.readAXFrameQuartz(composer),
-              isValidComposerFrame(composerRect, insideHostQuartz: hostFrameQuartz) else {
+        guard let valid = resolveValidExposedComposer(
+            pid: pid, hostFrameQuartz: hostFrameQuartz, options: options
+        ) else {
             return nil
         }
 
         let effectiveQuartz = resolveEffectiveComposerRect(
-            composer: composer,
-            composerRect: composerRect,
+            composer: valid.composer,
+            composerRect: valid.rect,
             hostFrameQuartz: hostFrameQuartz,
             forceRebind: options.forceRebind
         )
@@ -249,6 +256,39 @@ private extension ComposerGeometryProbe {
         )
     }
 
+    private func resolveValidExposedComposer(
+        pid: pid_t,
+        hostFrameQuartz: CGRect,
+        options: ProbeOptions
+    ) -> (composer: AXUIElement, rect: CGRect)? {
+        guard let composer = cachedComposerElement,
+              let composerRect = WindowGeometryProbe.readAXFrameQuartz(composer),
+              isValidComposerFrame(composerRect, insideHostQuartz: hostFrameQuartz),
+              !ComposerExposureEvaluator.isCollapsedFloatingAskCapsule(
+                  frameQuartz: composerRect,
+                  signals: cachedCandidateSignals,
+                  hostFrameQuartz: hostFrameQuartz
+              ) else {
+            return nil
+        }
+
+        let isExposed = resolveComposerExposureWithThrottle(
+            context: ExposureCheckInput(
+                pid: pid,
+                composer: composer,
+                stackWrapper: cachedStackWrapperElement,
+                composerRect: composerRect,
+                hostFrameQuartz: hostFrameQuartz
+            ),
+            options: options
+        )
+        guard isExposed else {
+            clearCachedNodes()
+            return nil
+        }
+        return (composer, composerRect)
+    }
+
     func rebindComposerNodes(
         pid: pid_t,
         hostWindowID: Int,
@@ -277,8 +317,9 @@ private extension ComposerGeometryProbe {
             )
             allMatches.append(contentsOf: matches)
         }
-        guard let bestMatch = selectGlobalBestCandidate(
+        guard let bestMatch = selectExposedBestCandidate(
             from: allMatches,
+            pid: pid,
             hostFrameQuartz: hostFrameQuartz
         ) else {
             return false
@@ -288,6 +329,9 @@ private extension ComposerGeometryProbe {
         cachedWebArea = bestMatch.webArea
         cachedComposerElement = bestMatch.composerElement
         cachedStackWrapperElement = bestMatch.stackWrapperElement
+        cachedCandidateSignals = bestMatch.descriptor.signals
+        lastExposureProbeUptimeNs = DispatchTime.now().uptimeNanoseconds
+        cachedComposerExposed = true
         return true
     }
 

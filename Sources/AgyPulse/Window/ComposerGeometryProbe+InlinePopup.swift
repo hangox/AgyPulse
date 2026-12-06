@@ -110,6 +110,9 @@ private extension ComposerGeometryProbe {
     }
 
     func evaluateInlinePopupNode(_ element: AXUIElement, query: OverlapQuery) -> Bool {
+        guard WindowGeometryProbe.readAXBoolAttribute(element, attribute: "AXHidden") != true else {
+            return false
+        }
         let role = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXRoleAttribute) ?? ""
         if Self.inlinePopupSkipRoles.contains(role) {
             return false
@@ -131,25 +134,45 @@ private extension ComposerGeometryProbe {
         let semantic = hasExplicitPopupSemantics(
             element, role: role, subrole: subrole, domId: domId, classes: classList
         )
-        let shouldCheckReadableText = shouldEvaluateInlineHoverText(frame: frame, query: query)
-        let hasReadableText = shouldCheckReadableText ? hasReadableTextDescendant(element) : false
-        let geometry = ComposerInlinePopupGeometry(
-            subrole: subrole,
-            roleDescription: roleDesc,
-            domId: domId,
-            frameQuartz: frame,
-            expectedBarZone: query.expectedZone,
-            composerQuartz: query.composerQuartz,
-            hostQuartz: query.hostQuartz,
-            pointerQuartz: query.pointerQuartz,
-            isPointerOnStatusBar: query.isPointerOnStatusBar,
-            hasReadableText: hasReadableText
+        let meta = PortalNodeMetadata(
+            role: role, subrole: subrole, roleDescription: roleDesc,
+            domId: domId, classes: classList, frame: frame
         )
+        let geometry = buildInlinePopupGeometry(element, metadata: meta, query: query)
         return ComposerPopupOverlapGeometry.isComposerInlinePopupCandidate(
             role: role,
             classList: classList,
             hasExplicitSemantic: semantic,
             geometry: geometry
+        )
+    }
+
+    func buildInlinePopupGeometry(
+        _ element: AXUIElement,
+        metadata: PortalNodeMetadata,
+        query: OverlapQuery
+    ) -> ComposerInlinePopupGeometry {
+        let hasInteractive = ComposerPopupOverlapGeometry.isStrongPopupRole(metadata.role)
+            || hasInteractiveOrPopupDescendant(element)
+        let shouldCheckReadableText = !hasInteractive && shouldEvaluateInlineHoverText(frame: metadata.frame, query: query)
+        let hasReadableText = shouldCheckReadableText ? hasReadableTextDescendant(element) : false
+        let ghostStatus: (isGhost: Bool, isHitTestable: Bool) = shouldCheckReadableText
+            ? resolveInlineGhostHitStatus(for: element, metadata: metadata, pid: query.pid)
+            : (false, false)
+        return ComposerInlinePopupGeometry(
+            subrole: metadata.subrole,
+            roleDescription: metadata.roleDescription,
+            domId: metadata.domId,
+            frameQuartz: metadata.frame,
+            expectedBarZone: query.expectedZone,
+            composerQuartz: query.composerQuartz,
+            hostQuartz: query.hostQuartz,
+            pointerQuartz: query.pointerQuartz,
+            isPointerOnStatusBar: query.isPointerOnStatusBar,
+            hasReadableText: hasReadableText,
+            hasInteractiveDescendant: hasInteractive,
+            isGhostSignature: ghostStatus.isGhost,
+            isHitTestable: ghostStatus.isHitTestable
         )
     }
 

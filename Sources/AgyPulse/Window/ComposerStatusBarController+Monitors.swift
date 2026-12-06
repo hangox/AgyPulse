@@ -44,17 +44,13 @@ extension ComposerStatusBarController {
             pendingForceRebind = true
             pendingForcePopupCheck = true
             boostHotTracking(duration: Self.hotWindowDurationSec)
+            boostUnavailableRecovery()
         } else if notifName == "AXLayoutChanged" {
             // 流式输出高频触发 AXLayoutChanged 时仅按 120ms 节流轻量重探，绝不盲目开启高频热轮询
-            let now = ProcessInfo.processInfo.systemUptime
-            guard (now - lastLayoutEventReprobeUptime) >= 0.12 else { return }
-            lastLayoutEventReprobeUptime = now
-            // 键鼠热窗口内或指针处于悬停避让热区/避让期收到布局变更（如 React 异步挂载/卸载菜单或 Tooltip），立即放行一次弹窗重检
-            if now < hotTrackingUntilUptime || hoverAvoidanceState.isPointerInHotZone || isHiddenByPopup {
-                pendingForcePopupCheck = true
-            }
+            guard handleLayoutChangedAXNotification() else { return }
         } else {
             boostHotTracking(duration: Self.hotWindowDurationSec)
+            boostUnavailableRecovery()
         }
         scheduleCoalescedReprobe(forceRebind: needRebind)
     }
@@ -76,6 +72,9 @@ extension ComposerStatusBarController {
         pendingForcePopupCheck = true
         pendingForceFloatingControlCheck = true
         boostHotTracking(duration: Self.composerChangeBoostSec)
+        if lastTrackedState.isAntigravityActive {
+            boostUnavailableRecovery()
+        }
         requestHostTrackerSyncAsync()
 
         if isHostWindowTransitioning {
@@ -310,9 +309,12 @@ extension ComposerStatusBarController {
             MainActor.assumeIsolated { self?.handleGlobalLeftMouseUp() }
             return event
         }
-        // 仅在当前窗口处于聚焦前台打字时提速重采样，过滤系统修饰快捷键且不读取任何按键内容或键码
+        // 仅在当前窗口处于聚焦前台打字时提速重采样；系统修饰快捷键仅在无可用布局等待退出最大化恢复时触发轻量恢复探测
         globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            guard !Self.shouldIgnoreKeyEventForComposerHotTracking(event) else { return }
+            if Self.shouldIgnoreKeyEventForComposerHotTracking(event) {
+                MainActor.assumeIsolated { self?.handleGlobalKeyShortcutRecoveryIfNeeded() }
+                return
+            }
             MainActor.assumeIsolated {
                 guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier
                     == AntigravityWindowTracker.targetBundleIdentifier else {
@@ -355,28 +357,20 @@ extension ComposerStatusBarController {
             currentPollCadence = nil
             return
         }
-        let targetCadence: PollCadence
-        if ProcessInfo.processInfo.systemUptime < hotTrackingUntilUptime {
-            targetCadence = .fast
-        } else if !lastTrackedState.isAntigravityActive {
-            targetCadence = isHostWindowTransitioning ? .fast : .unfocusedIdle
-        } else {
-            targetCadence = .foregroundIdle
-        }
+        let targetCadence = ComposerStatusBarRecoveryPolicy.resolvePollCadence(
+            context: ComposerStatusBarPollContext(
+                nowUptime: ProcessInfo.processInfo.systemUptime,
+                hotTrackingUntilUptime: hotTrackingUntilUptime,
+                unavailableRecoveryUntilUptime: unavailableRecoveryUntilUptime,
+                isHostActive: lastTrackedState.isAntigravityActive,
+                isHostWindowTransitioning: isHostWindowTransitioning,
+                hasResolvedLayout: currentLayout != nil
+            )
+        )
         if pollTimer != nil && currentPollCadence == targetCadence { return }
         pollTimer?.invalidate()
         currentPollCadence = targetCadence
-        let interval: TimeInterval
-        switch targetCadence {
-        case .fast:
-            interval = Self.fastPollInterval
-        case .foregroundIdle:
-            interval = Self.idlePollInterval
-        case .backgroundIdle:
-            interval = Self.backgroundIdlePollInterval
-        case .unfocusedIdle:
-            interval = Self.unfocusedIdlePollInterval
-        }
+        let interval = ComposerStatusBarRecoveryPolicy.interval(for: targetCadence)
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.handlePollTick() }
         }
@@ -389,6 +383,9 @@ extension ComposerStatusBarController {
             if !Self.isLeftMouseButtonCurrentlyPressed { checkLiveHostFrameDuringTransition() }
             ensurePollTimerRunning()
             return
+        }
+        if currentPollCadence == .unavailableRecovery || currentLayout == nil {
+            pendingForcePopupCheck = true
         }
         refreshComposerPlacement(forceRebind: false)
         ensurePollTimerRunning()

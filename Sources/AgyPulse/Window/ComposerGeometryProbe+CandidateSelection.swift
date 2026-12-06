@@ -43,21 +43,6 @@ extension ComposerGeometryProbe {
         return collected
     }
 
-    func selectGlobalBestCandidate(
-        from matches: [CandidateMatch],
-        hostFrameQuartz: CGRect
-    ) -> CandidateMatch? {
-        guard !matches.isEmpty else { return nil }
-        let descriptors = matches.map(\.descriptor)
-        guard let winnerID = ComposerCandidateEvaluator.selectBestCandidateIndex(
-            from: descriptors,
-            hostFrameQuartz: hostFrameQuartz
-        ) else {
-            return nil
-        }
-        return matches.first { $0.descriptor.id == winnerID }
-    }
-
     private func evaluateCandidate(
         from textField: AXUIElement,
         in webArea: AXUIElement,

@@ -129,6 +129,33 @@ extension ComposerGeometryProbe {
         }
         return false
     }
+
+    /// 供内联定点探测复用的只读幽灵签名与中心可命中性校验（兼容外层 `:r*:` 包装与内层 `agy-overlay` 结构）
+    func resolveInlineGhostHitStatus(
+        for element: AXUIElement,
+        metadata: PortalNodeMetadata,
+        pid: pid_t
+    ) -> (isGhost: Bool, isHitTestable: Bool) {
+        let ownSignature = ComposerHoverGhostSignature(domId: metadata.domId, frameQuartz: metadata.frame)
+        var isGhost = staleHoverGhostSignatures.contains(ownSignature)
+        if !isGhost,
+           let parent = WindowGeometryProbe.readAXElementAttribute(element, attribute: kAXParentAttribute),
+           let parentDomId = WindowGeometryProbe.readAXStringAttribute(parent, attribute: "AXDOMIdentifier"),
+           !parentDomId.isEmpty {
+            let parentSignature = ComposerHoverGhostSignature(domId: parentDomId, frameQuartz: metadata.frame)
+            isGhost = staleHoverGhostSignatures.contains(parentSignature)
+        }
+        guard isGhost else { return (false, false) }
+        let isTooltip = ComposerPopupOverlapGeometry.isTooltipSemantics(
+            role: metadata.role,
+            subrole: metadata.subrole,
+            roleDescription: metadata.roleDescription,
+            domId: metadata.domId,
+            classList: metadata.classes
+        )
+        let isHitTestable = isTooltip ? false : isElementHitTestableAtCenter(element, frameQuartz: metadata.frame, pid: pid)
+        return (true, isHitTestable)
+    }
 }
 
 private extension ComposerGeometryProbe {

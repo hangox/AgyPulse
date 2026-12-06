@@ -7,17 +7,8 @@ import SwiftUI
 /// 输入框顶部动态状态条独立伴随窗口控制器（内部输入/分隔条拖拽 60fps 实时跟随，宿主窗口移动/缩放时静默淡出停稳后淡入）
 @MainActor
 public final class ComposerStatusBarController {
-    enum PollCadence: Equatable {
-        case fast
-        case foregroundIdle
-        case backgroundIdle
-        case unfocusedIdle
-    }
+    typealias PollCadence = ComposerStatusBarPollCadence
 
-    static let fastPollInterval: TimeInterval = 1.0 / 30.0
-    static let idlePollInterval: TimeInterval = 1.20
-    static let backgroundIdlePollInterval: TimeInterval = 2.00
-    static let unfocusedIdlePollInterval: TimeInterval = 5.00
     static let hotWindowDurationSec: TimeInterval = 0.8
     static let composerChangeBoostSec: TimeInterval = 0.6
     static let hostSettleDelayAfterMouseUpNs: UInt64 = 120_000_000
@@ -112,6 +103,8 @@ public final class ComposerStatusBarController {
     var pollTimer: Timer?
     var currentPollCadence: PollCadence?
     var hotTrackingUntilUptime: TimeInterval = 0
+    var unavailableRecoveryUntilUptime: TimeInterval = 0
+    var lastLayoutRecoveryArmUptime: TimeInterval = 0
     var reprobeQueued = false
     var pendingForceRebind = false
     var pendingForcePopupCheck = false

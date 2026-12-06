@@ -162,4 +162,90 @@ final class ComposerInlinePopupTests: XCTestCase {
             )
         )
     }
+
+    func testNarrowSplitPaneComposerIgnoresStaleReadOnlyAgyOverlayGhostCard() {
+        let fullscreenHost = CGRect(x: 0, y: 33, width: 1512, height: 949)
+        let narrowComposer = CGRect(x: 286, y: 876, width: 269, height: 82)
+        let expectedZone = ComposerPopupOverlapGeometry.expectedBarZoneQuartz(
+            composerQuartz: narrowComposer,
+            barHeight: 38
+        )
+        let sidebarOverlayCard = CGRect(x: 272, y: 760, width: 274, height: 112)
+        let overlayClasses = ["agy-overlay", "surface-glass", "bg-card", "rounded-2xl", "overflow-hidden"]
+
+        // 1. 鼠标已远离到 (200, 200)，仅因定点 AX 命中到侧栏残留只读 agy-overlay 卡，绝不隐藏状态条
+        let pointerFar = ComposerInlinePopupGeometry(
+            domId: ":r954:",
+            frameQuartz: sidebarOverlayCard,
+            expectedBarZone: expectedZone,
+            composerQuartz: narrowComposer,
+            hostQuartz: fullscreenHost,
+            pointerQuartz: CGPoint(x: 200, y: 200),
+            isPointerOnStatusBar: false,
+            hasReadableText: false,
+            hasInteractiveDescendant: false
+        )
+        XCTAssertFalse(
+            ComposerPopupOverlapGeometry.isComposerInlinePopupCandidate(
+                role: "AXGroup",
+                classList: overlayClasses,
+                hasExplicitSemantic: true,
+                geometry: pointerFar
+            )
+        )
+
+        // 2. 鼠标在输入框附近且该卡片已记入幽灵指纹且中心不可 hit-test，同样不误藏状态条
+        let staleGhostNearPointer = ComposerInlinePopupGeometry(
+            domId: ":r954:",
+            frameQuartz: sidebarOverlayCard,
+            expectedBarZone: expectedZone,
+            composerQuartz: narrowComposer,
+            hostQuartz: fullscreenHost,
+            pointerQuartz: CGPoint(x: 400, y: 910),
+            isPointerOnStatusBar: false,
+            hasReadableText: true,
+            hasInteractiveDescendant: false,
+            isGhostSignature: true,
+            isHitTestable: false
+        )
+        XCTAssertFalse(
+            ComposerPopupOverlapGeometry.isComposerInlinePopupCandidate(
+                role: "AXGroup",
+                classList: overlayClasses,
+                hasExplicitSemantic: true,
+                geometry: staleGhostNearPointer
+            )
+        )
+    }
+
+    func testNarrowSplitPaneComposerStillAvoidsInteractivePopup() {
+        let fullscreenHost = CGRect(x: 0, y: 33, width: 1512, height: 949)
+        let narrowComposer = CGRect(x: 286, y: 876, width: 269, height: 82)
+        let expectedZone = ComposerPopupOverlapGeometry.expectedBarZoneQuartz(
+            composerQuartz: narrowComposer,
+            barHeight: 38
+        )
+        let overlayClasses = ["agy-overlay", "surface-glass", "bg-card", "rounded-2xl", "overflow-hidden"]
+
+        // 真正包含可交互控件的浮层菜单（如命令/模型弹窗）即使在窄分栏中仍必须避让
+        let interactivePopup = ComposerInlinePopupGeometry(
+            domId: ":r-menu:",
+            frameQuartz: CGRect(x: 286, y: 690, width: 269, height: 178),
+            expectedBarZone: expectedZone,
+            composerQuartz: narrowComposer,
+            hostQuartz: fullscreenHost,
+            pointerQuartz: CGPoint(x: 200, y: 200),
+            isPointerOnStatusBar: false,
+            hasReadableText: true,
+            hasInteractiveDescendant: true
+        )
+        XCTAssertTrue(
+            ComposerPopupOverlapGeometry.isComposerInlinePopupCandidate(
+                role: "AXGroup",
+                classList: overlayClasses,
+                hasExplicitSemantic: true,
+                geometry: interactivePopup
+            )
+        )
+    }
 }

@@ -169,6 +169,9 @@ extension ComposerStatusBarController {
     func resetTrackingStateOnTearDown() {
         resetHoverAvoidanceState()
         currentPollCadence = nil
+        hotTrackingUntilUptime = 0
+        unavailableRecoveryUntilUptime = 0
+        lastLayoutRecoveryArmUptime = 0
         reprobeQueued = false
         pendingForceRebind = false
         pendingForcePopupCheck = false
@@ -202,5 +205,53 @@ extension ComposerStatusBarController {
             lastReportedComposerFrameCocoa = nextFrame
             onComposerFrameChanged?(nextFrame)
         }
+    }
+
+    /// 退出最大化辅助面板或折叠胶囊时启动短窗高响应恢复轮询（不延续到稳态高功耗）
+    func boostUnavailableRecovery(
+        duration: TimeInterval = ComposerStatusBarRecoveryPolicy.unavailableRecoveryWindowSec
+    ) {
+        guard currentLayout == nil else { return }
+        let target = ProcessInfo.processInfo.systemUptime + duration
+        if target > unavailableRecoveryUntilUptime {
+            unavailableRecoveryUntilUptime = target
+        }
+        ensurePollTimerRunning()
+    }
+
+    /// 响应全局键盘快捷键（不读任何键码）并在无布局等待恢复期拉起恢复轮询与延时复检
+    func handleGlobalKeyShortcutRecoveryIfNeeded() {
+        let isFrontmostHost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            == AntigravityWindowTracker.targetBundleIdentifier
+        guard ComposerStatusBarRecoveryPolicy.shouldArmUnavailableRecoveryFromKeyShortcut(
+            hasResolvedLayout: currentLayout != nil,
+            isFrontmostHostApp: isFrontmostHost
+        ),
+              isEnabled, !isManuallyHidden, lastTrackedState.shouldShowOverlay,
+              !isHostWindowTransitioning else {
+            return
+        }
+        boostUnavailableRecovery()
+        scheduleCoalescedReprobe(forceRebind: false)
+        schedulePopupRecheck(delayNs: 160_000_000)
+    }
+
+    /// 响应 AXLayoutChanged 节流重探，并在无可用布局等待恢复期按冷却窗重臂短窗恢复轮询
+    func handleLayoutChangedAXNotification() -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard (now - lastLayoutEventReprobeUptime) >= 0.12 else { return false }
+        lastLayoutEventReprobeUptime = now
+        if now < hotTrackingUntilUptime || hoverAvoidanceState.isPointerInHotZone || isHiddenByPopup || currentLayout == nil {
+            pendingForcePopupCheck = true
+        }
+        if ComposerStatusBarRecoveryPolicy.shouldArmUnavailableRecoveryFromLayoutEvent(
+            hasResolvedLayout: currentLayout != nil,
+            nowUptime: now,
+            lastLayoutArmUptime: lastLayoutRecoveryArmUptime
+        ) {
+            lastLayoutRecoveryArmUptime = now
+            boostUnavailableRecovery()
+        }
+        return true
     }
 }

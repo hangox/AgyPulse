@@ -11,6 +11,7 @@ extension ComposerStatusBarController {
     ) {
         switch outcome {
         case let .resolved(layout, composerFrame):
+            unavailableRecoveryUntilUptime = 0
             if let prev = lastComposerFrameCocoa, hasSignificantChange(prev, composerFrame) {
                 boostHotTracking(duration: Self.composerChangeBoostSec)
             }
@@ -33,6 +34,7 @@ extension ComposerStatusBarController {
         case .unavailable:
             isHiddenByPopup = false
             pendingRevealWithFade = false
+            currentLayout = nil
             reportComposerFrameIfChanged(nil)
             hidePanelKeepingState()
         }

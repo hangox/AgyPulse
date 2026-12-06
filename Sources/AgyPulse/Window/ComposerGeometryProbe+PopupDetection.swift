@@ -300,6 +300,28 @@ private extension ComposerGeometryProbe {
         return WindowGeometryProbe.readAXChildrenAttribute(element).isEmpty ? .ignore : .continueScan
     }
 
+    func scanWrapperSiblingPopups(wrapper: AXUIElement, query: OverlapQuery) -> Bool {
+        guard let parent = WindowGeometryProbe.readAXElementAttribute(wrapper, attribute: kAXParentAttribute) else {
+            return false
+        }
+        for sibling in WindowGeometryProbe.readAXChildrenAttribute(parent) {
+            if CFEqual(sibling, wrapper) { continue }
+            if let composer = cachedComposerElement, CFEqual(sibling, composer) { continue }
+            let role = WindowGeometryProbe.readAXStringAttribute(sibling, attribute: kAXRoleAttribute) ?? ""
+            guard hasExplicitPopupSemantics(sibling, role: role),
+                  let frame = WindowGeometryProbe.readAXFrameQuartz(sibling) else {
+                continue
+            }
+            let isFloatingBall = ComposerPopupOverlapGeometry.isFloatingBottomScrollButtonRect(
+                frame, expectedBarZone: query.expectedZone, composerQuartz: query.composerQuartz
+            )
+            if !isFloatingBall && query.overlapsPopupRect(frame) { return true }
+        }
+        return false
+    }
+}
+
+extension ComposerGeometryProbe {
     func hasInteractiveOrPopupDescendant(_ root: AXUIElement) -> Bool {
         var queue: [(element: AXUIElement, depth: Int)] = [(root, 0)]
         var cursor = 0
@@ -322,26 +344,6 @@ private extension ComposerGeometryProbe {
                 if queue.count >= maxVisited { break }
                 queue.append((child, current.depth + 1))
             }
-        }
-        return false
-    }
-
-    func scanWrapperSiblingPopups(wrapper: AXUIElement, query: OverlapQuery) -> Bool {
-        guard let parent = WindowGeometryProbe.readAXElementAttribute(wrapper, attribute: kAXParentAttribute) else {
-            return false
-        }
-        for sibling in WindowGeometryProbe.readAXChildrenAttribute(parent) {
-            if CFEqual(sibling, wrapper) { continue }
-            if let composer = cachedComposerElement, CFEqual(sibling, composer) { continue }
-            let role = WindowGeometryProbe.readAXStringAttribute(sibling, attribute: kAXRoleAttribute) ?? ""
-            guard hasExplicitPopupSemantics(sibling, role: role),
-                  let frame = WindowGeometryProbe.readAXFrameQuartz(sibling) else {
-                continue
-            }
-            let isFloatingBall = ComposerPopupOverlapGeometry.isFloatingBottomScrollButtonRect(
-                frame, expectedBarZone: query.expectedZone, composerQuartz: query.composerQuartz
-            )
-            if !isFloatingBall && query.overlapsPopupRect(frame) { return true }
         }
         return false
     }
