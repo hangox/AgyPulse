@@ -30,11 +30,18 @@ extension FloatingPanelController {
         }
     }
 
-    func applyWindowFollowUpdate(hostFrame: CGRect, forceCommitDeferred: Bool) {
+    static func hasSignificantHostFrameChange(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
+        abs(lhs.minX - rhs.minX) > 0.5
+            || abs(lhs.minY - rhs.minY) > 0.5
+            || abs(lhs.width - rhs.width) > 0.5
+            || abs(lhs.height - rhs.height) > 0.5
+    }
+
+    func applyWindowFollowUpdate(hostFrame: CGRect, forceCommitDeferred: Bool, hostWindowChanged: Bool = false) {
+        if hostWindowChanged { commitImmediateSnap(in: hostFrame); return }
         if panel.isVisible, !isHostWindowTransitioning, !hasDeferredHostFrame, !followAnimator.isAnimating,
            let displayed = displayedHostFrame, currentLayout?.expandDirection == anchorPosition.preferredExpandDirection,
-           abs(displayed.minX - hostFrame.minX) <= 0.5, abs(displayed.minY - hostFrame.minY) <= 0.5,
-           abs(displayed.width - hostFrame.width) <= 0.5, abs(displayed.height - hostFrame.height) <= 0.5 {
+           !Self.hasSignificantHostFrameChange(displayed, hostFrame) {
             return
         }
         let decision = WindowFollowPolicy.decide(
@@ -97,6 +104,7 @@ extension FloatingPanelController {
         clearHostTransitionState(advanceGeneration: true)
         windowFollowDebounceTask?.cancel()
         windowFollowDebounceTask = nil
+        debouncedTransitionHostFrame = nil
         mouseUpRecheckTask?.cancel()
         mouseUpRecheckTask = nil
         hasDeferredHostFrame = false
@@ -148,32 +156,6 @@ extension FloatingPanelController {
             containerView.interactiveRects = computeInteractiveHitRects(for: solved)
         }
     }
-
-    func removeAllEventMonitors() {
-        let monitors: [Any?] = [
-            globalMouseMoveMonitor,
-            localMouseMoveMonitor,
-            globalMouseMonitor,
-            localMouseMonitor,
-            globalMouseUpMonitor,
-            localMouseUpMonitor,
-            globalKeyMonitor,
-            localKeyMonitor,
-        ]
-        monitors.compactMap { $0 }.forEach { NSEvent.removeMonitor($0) }
-        globalMouseMoveMonitor = nil
-        localMouseMoveMonitor = nil
-        globalMouseMonitor = nil
-        localMouseMonitor = nil
-        globalMouseUpMonitor = nil
-        localMouseUpMonitor = nil
-        globalKeyMonitor = nil
-        localKeyMonitor = nil
-
-        let center = NotificationCenter.default
-        menuTrackingObservers.forEach { center.removeObserver($0) }
-        menuTrackingObservers.removeAll()
-    }
 }
 
 private extension FloatingPanelController {
@@ -181,6 +163,7 @@ private extension FloatingPanelController {
         let wasVisible = panel.isVisible
         windowFollowDebounceTask?.cancel()
         windowFollowDebounceTask = nil
+        debouncedTransitionHostFrame = nil
         clearHostTransitionState(advanceGeneration: true)
         hasDeferredHostFrame = false
         displayedHostFrame = hostFrame
@@ -193,6 +176,7 @@ private extension FloatingPanelController {
     func deferFollowUntilMouseRelease(in hostFrame: CGRect) {
         windowFollowDebounceTask?.cancel()
         windowFollowDebounceTask = nil
+        debouncedTransitionHostFrame = nil
         guard isHostWindowTransitioning || hasSignificantEnvelopeDisplacement(for: hostFrame) else {
             return
         }
@@ -206,6 +190,7 @@ private extension FloatingPanelController {
     func commitSpringAnimation(in hostFrame: CGRect) {
         windowFollowDebounceTask?.cancel()
         windowFollowDebounceTask = nil
+        debouncedTransitionHostFrame = nil
         hasDeferredHostFrame = false
         displayedHostFrame = hostFrame
         if isHostWindowTransitioning || !panel.isVisible || exceedsDirectSpringDistance(for: hostFrame) {
@@ -221,17 +206,26 @@ private extension FloatingPanelController {
             displayedHostFrame = hostFrame
             return
         }
+        // 已处于过渡等待且目标宿主几何未发生实质变化时，严禁取消重排防抖定时器，防止高频刷新饿死揭幕
+        if isHostWindowTransitioning,
+           windowFollowDebounceTask != nil,
+           let pendingFrame = debouncedTransitionHostFrame,
+           !Self.hasSignificantHostFrameChange(pendingFrame, hostFrame) {
+            return
+        }
         beginHostTransitionFadeOutIfNeeded()
         if stateMachine.phase == .expandedTransient {
             mutateState { $0.collapseTransientIfNeeded() }
         }
+        debouncedTransitionHostFrame = hostFrame
         windowFollowDebounceTask?.cancel()
         let debounceNs = UInt64(AgyMotion.windowFollowSettleDebounceMs) * 1_000_000
         windowFollowDebounceTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: debounceNs)
-            guard !Task.isCancelled,
-                  let self,
-                  self.panel.isVisible || self.isHostWindowTransitioning,
+            guard !Task.isCancelled, let self else { return }
+            self.windowFollowDebounceTask = nil
+            self.debouncedTransitionHostFrame = nil
+            guard self.panel.isVisible || self.isHostWindowTransitioning,
                   !Self.isLeftMouseButtonCurrentlyPressed,
                   !self.isPointerPressedOnAnchor,
                   !self.stateMachine.isDragging,

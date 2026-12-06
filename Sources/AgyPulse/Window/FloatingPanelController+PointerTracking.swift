@@ -114,6 +114,14 @@ extension FloatingPanelController {
         }
 
         let isDraggingOrResizing = isPointerPressedOnAnchor || stateMachine.isDragging || isResizingHud
+        // 多窗热路径早退：指针远离面板且当前已处于完全穿透闲置态时跳过命中计算
+        if !isDraggingOrResizing,
+           panel.ignoresMouseEvents,
+           !isPointerInsideInteractiveZone,
+           hoveredResizeZone == nil,
+           !panel.frame.insetBy(dx: -16, dy: -16).contains(screenPoint) {
+            return
+        }
         let pointInPanel = CGPoint(
             x: screenPoint.x - panel.frame.minX,
             y: screenPoint.y - panel.frame.minY
@@ -159,16 +167,24 @@ extension FloatingPanelController {
         let moveMask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
         globalMouseMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: moveMask) { [weak self] _ in
             MainActor.assumeIsolated {
+                guard let self else { return }
                 let point = NSEvent.mouseLocation
-                self?.syncMousePassthrough(at: point)
-                self?.onPointerHoverElevationCheck?(point, NSEvent.pressedMouseButtons, false)
+                self.syncMousePassthrough(at: point)
+                if self.lastTrackedState.isPointerHoveringExposedHost
+                    || self.latestHostFrame?.insetBy(dx: -8, dy: -8).contains(point) == true {
+                    self.onPointerHoverElevationCheck?(point, NSEvent.pressedMouseButtons, false)
+                }
             }
         }
         localMouseMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: moveMask) { [weak self] event in
             MainActor.assumeIsolated {
+                guard let self else { return }
                 let point = NSEvent.mouseLocation
-                self?.syncMousePassthrough(at: point)
-                self?.onPointerHoverElevationCheck?(point, NSEvent.pressedMouseButtons, false)
+                self.syncMousePassthrough(at: point)
+                if self.lastTrackedState.isPointerHoveringExposedHost
+                    || self.latestHostFrame?.insetBy(dx: -8, dy: -8).contains(point) == true {
+                    self.onPointerHoverElevationCheck?(point, NSEvent.pressedMouseButtons, false)
+                }
             }
             return event
         }

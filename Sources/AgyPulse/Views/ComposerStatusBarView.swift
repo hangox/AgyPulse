@@ -4,9 +4,11 @@ import SwiftUI
 /// Antigravity 输入框正上方 6pt 的动态 Liquid Glass 遥测状态条（支持自定义多行、脚本引擎与 Q 弹水熔断紧致双翼）
 struct ComposerStatusBarView: View {
     let viewModel: OverlayViewModel
+    var hostWindowID: Int?
 
     var body: some View {
-        let displayModel = viewModel.composerStatusBarState.displayModel
+        let hostSnapshot = viewModel.snapshot(forHostWindowID: hostWindowID)
+        let displayModel = viewModel.statusBarViewState(forHostWindowID: hostWindowID).displayModel
         let isDark = viewModel.resolvedComposerStatusBarDarkBackdrop
         let petCompanion = viewModel.dropletPreferences.statusBarPetCompanion
         let isPetEnabled = petCompanion.isEnabled || viewModel.activeCustomPet != nil
@@ -32,14 +34,14 @@ struct ComposerStatusBarView: View {
             aobaiPullMode: viewModel.dropletPreferences.aobaiSleighPullMode,
             petScaleMultiplier: CGFloat(petScale),
             sessionSwitchToken: viewModel.sessionSwitchToken,
-            conversationId: viewModel.snapshot.conversationId,
-            streamTps: viewModel.snapshot.stats.summary.latestStreamTps,
-            showsExternalShadow: viewModel.showsComposerStatusBarExternalShadow,
-            splitGap: viewModel.composerStatusBarSplitGap,
-            totalBarWidth: viewModel.composerStatusBarAvailableWidth,
-            petInteractionBridge: viewModel.petInteractionBridge,
+            conversationId: hostSnapshot.conversationId,
+            streamTps: hostSnapshot.stats.summary.latestStreamTps,
+            showsExternalShadow: viewModel.statusBarExternalShadow(forHostWindowID: hostWindowID),
+            splitGap: viewModel.statusBarSplitGap(forHostWindowID: hostWindowID),
+            totalBarWidth: viewModel.statusBarAvailableWidth(forHostWindowID: hostWindowID),
+            petInteractionBridge: viewModel.statusBarPetBridge(forHostWindowID: hostWindowID),
             onTogglePanel: {
-                viewModel.toggleDetailsFromStatusBar()
+                viewModel.toggleDetailsFromStatusBar(forHostWindowID: hostWindowID)
             }
         )
         .padding(.top, bleed + extraTop)
@@ -105,6 +107,7 @@ struct ComposerStatusBarContentView: View {
             petScale: Double(petScaleMultiplier)
         )
         let roofHeight = ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: Double(effectivePetScale))
+        let constrainedWidth = resolvedExplicitBarWidth()
         let isCriticalContext = displayModel.segments.contains { $0.id == "context" && $0.tone == .critical }
 
         return LiquidBridgeAnimatedBarView(
@@ -112,6 +115,7 @@ struct ComposerStatusBarContentView: View {
             displayModel: displayModel,
             splitPlan: activePlan,
             resolvedWidth: resolvedWidth,
+            constrainedWidth: constrainedWidth,
             isDarkBackdrop: isDarkBackdrop,
             intensity: intensity,
             motionStyle: motionStyle,
@@ -130,7 +134,8 @@ struct ComposerStatusBarContentView: View {
                 onTogglePanel?()
             }
         )
-        .frame(maxWidth: .infinity)
+        .frame(width: constrainedWidth)
+        .frame(maxWidth: constrainedWidth ?? .infinity)
         .frame(height: displayModel.computedBarHeight)
         .overlay(alignment: .topLeading) {
             if petCompanion.isEnabled || customPet != nil {
@@ -208,12 +213,19 @@ struct ComposerStatusBarContentView: View {
         }
     }
 
+    private func resolvedExplicitBarWidth() -> CGFloat? {
+        guard let totalBarWidth, totalBarWidth > 40 else {
+            return nil
+        }
+        return min(totalBarWidth, displayModel.style.maxWidth)
+    }
+
     private func resolveTotalBarWidth() -> CGFloat {
+        if let explicit = resolvedExplicitBarWidth() {
+            return explicit
+        }
         if measuredWidth > 40 {
             return measuredWidth
-        }
-        if let totalBarWidth, totalBarWidth > 40 {
-            return totalBarWidth
         }
         return min(displayModel.style.maxWidth, 780)
     }
@@ -230,6 +242,7 @@ struct LiquidBridgeAnimatedBarView: View, @MainActor Animatable {
     let displayModel: ComposerStatusBarDisplayModel
     let splitPlan: ComposerStatusBarSplitPlan?
     let resolvedWidth: CGFloat
+    let constrainedWidth: CGFloat?
     let isDarkBackdrop: Bool
     let intensity: LiquidGlassIntensity
     let motionStyle: ComposerStatusBarMotionStyle
@@ -271,10 +284,16 @@ struct LiquidBridgeAnimatedBarView: View, @MainActor Animatable {
             )
 
             pinchHighlightLayer(in: shape)
-            textOverlayLayer(effectiveProgress: effectiveProgress)
         }
-        .frame(maxWidth: .infinity)
+        .frame(width: constrainedWidth)
+        .frame(minWidth: 0, maxWidth: constrainedWidth ?? .infinity)
         .frame(height: displayModel.computedBarHeight)
+        // 文字层通过 overlay 叠加并用受限容器裁剪，彻底避免内部 fixedSize 把外层形状撑破面板边界切平圆角
+        .overlay {
+            textOverlayLayer(effectiveProgress: effectiveProgress)
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+        }
         .clipShape(shape)
         .applyLiquidBridgeGlassEffect(shape: shape, useRegular: intensity == .regular)
         .overlay {

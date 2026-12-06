@@ -15,11 +15,14 @@ extension AntigravityWindowTracker {
     /// AXTitleChanged 标题连发合并窗口（120ms，吸收流式输出时的标题高频抖动）
     static let axTitleCoalesceDelayNs: UInt64 = 120_000_000
 
-    /// AXObserver 通知回调触发：焦点/主窗事件 32ms 合并并重探模态；标题事件 120ms 合并且不打穿模态节流
+    /// AXObserver 通知回调触发：焦点/主窗/窗口生命周期事件 32ms 合并并重探模态；标题事件 120ms 合并且不打穿模态节流
     func handleAXObserverNotification(name notifName: String) {
         let isTitleChanged = notifName == (kAXTitleChangedNotification as String)
         let isFocusOrWindowChanged = notifName == (kAXFocusedWindowChangedNotification as String)
             || notifName == (kAXMainWindowChangedNotification as String)
+            || notifName == (kAXWindowCreatedNotification as String)
+            || notifName == (kAXWindowMiniaturizedNotification as String)
+            || notifName == (kAXWindowDeminiaturizedNotification as String)
         if isFocusOrWindowChanged {
             pendingAXForceRouteProbe = true
             internalModalProbe.markNeedsImmediateProbe()
@@ -42,7 +45,7 @@ extension AntigravityWindowTracker {
         }
     }
 
-    /// 350ms 轻量遮挡轮询入口：宿主位置尺寸稳态期间完全跳过跨进程 AX 窗口枚举，仅在失配或兜底到点时回退全量刷新
+    /// 500ms 轻量遮挡轮询入口：所有可见宿主窗口位置尺寸稳态期间跳过跨进程 AX 枚举，仅在集合变化或失配时回退全量刷新
     func refreshLightweightOcclusionTick() {
         let trusted = permissionManager.isTrusted()
         let frontApp = NSWorkspace.shared.frontmostApplication
@@ -71,7 +74,11 @@ extension AntigravityWindowTracker {
             refreshWindowStateFromActiveChannel(bypassWindowListCache: true)
             return
         }
-        guard let steadySnapshot = resolveCachedHostSnapshotIfSteady(pid: pid, onScreenWindows: onScreenWindows) else {
+        guard let steadyBatch = resolveCachedHostBatchIfSteady(
+            pid: pid,
+            onScreenWindows: onScreenWindows,
+            isFrontAntigravity: isFrontAntigravity
+        ) else {
             refreshWindowStateFromActiveChannel(bypassWindowListCache: false)
             return
         }
@@ -82,7 +89,7 @@ extension AntigravityWindowTracker {
             windows: onScreenWindows
         )
         publishSnapshotAndSyncZOrder(
-            snapshot: steadySnapshot,
+            batch: steadyBatch,
             pid: pid,
             onScreenWindows: onScreenWindows,
             isFrontAntigravity: isFrontAntigravity,
@@ -90,9 +97,9 @@ extension AntigravityWindowTracker {
         )
     }
 
-    /// 统一计算悬停预抬升、水滴遮挡与模态并发布 TrackedWindowState 及同层 Z-Order 纠偏
+    /// 统一计算悬停预抬升、多窗独立遮挡与模态并发布 TrackedWindowState 及全池 Z-Order 纠偏
     func publishSnapshotAndSyncZOrder(
-        snapshot: WindowGeometrySnapshot?,
+        batch: HostWindowProbeBatch,
         pid: pid_t,
         onScreenWindows: [ScreenWindowEntry],
         isFrontAntigravity: Bool,
@@ -100,75 +107,50 @@ extension AntigravityWindowTracker {
     ) {
         let trusted = permissionManager.isTrusted()
         let (hoveringExposedHost, occluded) = evaluatePointerHoverAndOcclusion(
-            snapshot: snapshot,
+            snapshot: batch.primarySnapshot,
             isFrontAntigravity: isFrontAntigravity,
             hostPID: pid,
             windows: onScreenWindows
         )
         let internalModalActive = evaluateHostInternalModal(
-            snapshot: snapshot,
+            snapshot: batch.primarySnapshot,
             hostPID: pid,
             trusted: trusted,
             onScreenWindows: onScreenWindows,
             isHostActive: isFrontAntigravity
         )
+        let visibleHostWindows = buildVisibleHostWindows(
+            from: batch,
+            primaryOccluded: occluded,
+            hostPID: pid,
+            onScreenWindows: onScreenWindows,
+            isFrontAntigravity: isFrontAntigravity
+        )
 
         publishIfChanged(
             TrackedWindowState(
                 isAntigravityActive: isFrontAntigravity,
-                hostWindowID: snapshot?.windowID,
-                hostFrameCocoa: snapshot?.frameCocoa,
-                windowTitle: snapshot?.title,
-                hostRouteSignal: snapshot?.routeSignal,
+                hostWindowID: batch.primarySnapshot?.windowID,
+                hostFrameCocoa: batch.primarySnapshot?.frameCocoa,
+                windowTitle: batch.primarySnapshot?.title,
+                hostRouteSignal: batch.primarySnapshot?.routeSignal,
                 isAccessibilityTrusted: trusted,
                 isOccludedByFrontWindow: occluded,
                 isPointerHoveringExposedHost: hoveringExposedHost,
                 isSettingsPreviewActive: isSettingsPreviewActive,
                 isSystemDesktopOverviewActive: false,
                 isSpaceTransitionActive: false,
-                isHostInternalModalActive: internalModalActive
+                isHostInternalModalActive: internalModalActive,
+                visibleHostWindows: visibleHostWindows
             )
         )
-        reorderCompanionIfNeeded(snapshot: snapshot, hostPID: pid, windows: onScreenWindows)
-    }
-
-    private func resolveCachedHostSnapshotIfSteady(
-        pid: pid_t,
-        onScreenWindows: [ScreenWindowEntry]
-    ) -> WindowGeometrySnapshot? {
-        guard permissionManager.isTrusted(),
-              let knownHostID = state.hostWindowID,
-              let knownHostFrame = state.hostFrameCocoa,
-              !forceNextRouteProbe else {
-            return nil
-        }
-        let nowNs = DispatchTime.now().uptimeNanoseconds
-        guard lastRouteProbeUptimeNs > 0,
-              nowNs >= lastRouteProbeUptimeNs,
-              (nowNs - lastRouteProbeUptimeNs) < Self.routeProbeThrottleNs else {
-            return nil
-        }
-        guard let hostEntry = onScreenWindows.first(where: {
-            $0.windowID == knownHostID && $0.ownerPID == Int32(pid) && $0.layer == 0
-        }) else {
-            return nil
-        }
-        let liveCocoa = ScreenCoordinateConverter.quartzToCocoa(
-            rect: hostEntry.boundsQuartz,
-            primaryScreenHeight: WindowGeometryProbe.primaryScreenHeight()
-        )
-        guard abs(liveCocoa.minX - knownHostFrame.minX) <= 1.0,
-              abs(liveCocoa.minY - knownHostFrame.minY) <= 1.0,
-              abs(liveCocoa.width - knownHostFrame.width) <= 1.0,
-              abs(liveCocoa.height - knownHostFrame.height) <= 1.0 else {
-            return nil
-        }
-        return WindowGeometrySnapshot(
-            windowID: knownHostID,
-            frameCocoa: liveCocoa,
-            frameQuartz: hostEntry.boundsQuartz,
-            title: state.windowTitle,
-            routeSignal: state.hostRouteSignal
+        reorderCompanionIfNeeded(snapshot: batch.primarySnapshot, hostPID: pid, windows: onScreenWindows)
+        reorderMultiWindowCompanionsIfNeeded(
+            visibleHostWindows: visibleHostWindows,
+            isAntigravityActive: isFrontAntigravity,
+            primaryHostWindowID: batch.selectedWindowID,
+            hostPID: pid,
+            windows: onScreenWindows
         )
     }
 
@@ -187,42 +169,6 @@ extension AntigravityWindowTracker {
             self.internalModalProbe.markNeedsImmediateProbe()
             self.refreshWindowStateFromActiveChannel()
         }
-    }
-
-    /// 按节流或强制标志通过通道 A 探测宿主几何与 AXURL 路由，并经 450ms 稳定器抑制瞬态空窗回退
-    func probeAccessibilityWithThrottledRoute(
-        pid: pid_t,
-        onScreenWindows: [ScreenWindowEntry]
-    ) -> WindowGeometrySnapshot? {
-        let nowNs = DispatchTime.now().uptimeNanoseconds
-        let cached = routeStabilizer.lastValidSignal
-        let shouldProbeRoute = forceNextRouteProbe
-            || lastRouteProbeUptimeNs == 0
-            || nowNs < lastRouteProbeUptimeNs
-            || (nowNs - lastRouteProbeUptimeNs) >= Self.routeProbeThrottleNs
-        forceNextRouteProbe = false
-
-        guard let snapshot = WindowGeometryProbe.readViaAccessibility(
-            pid: pid,
-            windows: onScreenWindows,
-            shouldProbeRoute: shouldProbeRoute,
-            cachedRouteSignal: cached
-        ) else {
-            return nil
-        }
-
-        guard shouldProbeRoute else {
-            return snapshot
-        }
-        lastRouteProbeUptimeNs = nowNs
-        let stabilizedRoute = applyStabilizedRouteSignal(probed: snapshot.routeSignal, nowNs: nowNs)
-        return WindowGeometrySnapshot(
-            windowID: snapshot.windowID,
-            frameCocoa: snapshot.frameCocoa,
-            frameQuartz: snapshot.frameQuartz,
-            title: snapshot.title,
-            routeSignal: stabilizedRoute
-        )
     }
 
     func applyStabilizedRouteSignal(probed: HostRouteSignal?, nowNs: UInt64) -> HostRouteSignal? {
@@ -244,8 +190,41 @@ extension AntigravityWindowTracker {
         transientNilRecheckTask?.cancel()
         transientNilRecheckTask = nil
     }
+}
 
-    private func scheduleTransientNilRouteRecheckIfNeeded() {
+private extension AntigravityWindowTracker {
+    func buildVisibleHostWindows(
+        from batch: HostWindowProbeBatch,
+        primaryOccluded: Bool,
+        hostPID: pid_t,
+        onScreenWindows: [ScreenWindowEntry],
+        isFrontAntigravity: Bool
+    ) -> [TrackedHostWindow] {
+        batch.candidates.map { candidate in
+            let isSelected = candidate.windowID == batch.selectedWindowID
+            let isCandidateOccluded: Bool = if isSelected {
+                primaryOccluded
+            } else {
+                isDropletOccluded(
+                    hostWindowID: candidate.windowID,
+                    hostFrameCocoa: candidate.frameCocoa,
+                    hostPID: hostPID,
+                    windows: onScreenWindows,
+                    strictEdgeGuard: false
+                )
+            }
+            return TrackedHostWindow(
+                windowID: candidate.windowID,
+                frameCocoa: candidate.frameCocoa,
+                frameQuartz: candidate.frameQuartz,
+                title: candidate.title,
+                isFocused: isFrontAntigravity && isSelected,
+                isOccludedByFrontWindow: isCandidateOccluded
+            )
+        }
+    }
+
+    func scheduleTransientNilRouteRecheckIfNeeded() {
         guard isRunning,
               permissionManager.isTrusted(),
               transientNilRecheckTask == nil else {

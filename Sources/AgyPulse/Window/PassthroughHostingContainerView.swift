@@ -26,6 +26,7 @@ public final class FloatingCompanionPanel: NSPanel {
         isMovable = false
         isMovableByWindowBackground = false
         hidesOnDeactivate = false
+        isReleasedWhenClosed = false
         minSize = contentRect.size
         maxSize = contentRect.size
         // 启动与悬停外一律默认穿透给底层应用，由 PointerTracking 单一真相源实时按需打开接收
@@ -41,6 +42,10 @@ public final class FloatingCompanionPanel: NSPanel {
         setAccessibilityElement(false)
         hasFinishedInit = true
         installExternalGeometryGuards()
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     override public var canBecomeKey: Bool { false }
@@ -219,18 +224,35 @@ public final class PassthroughHostingContainerView: NSView {
     public var onContextMenuRequested: (() -> NSMenu)?
     public var onContextMenuAtPointRequested: ((CGPoint) -> NSMenu)?
 
-    private let hostingView: NSHostingView<AnyView>
+    /// 当前承载的根视图是否为占位 EmptyView（用于诊断与单元测试防隐身守卫）
+    public private(set) var isPlaceholderEmptyView: Bool
+
+    private var hostingView: NSHostingView<AnyView>?
     private var hoverCursorTrackingArea: NSTrackingArea?
 
     public init<Content: View>(frameRect: CGRect, rootView: Content) {
-        self.hostingView = NSHostingView(rootView: AnyView(rootView))
+        self.isPlaceholderEmptyView = (Content.self == EmptyView.self)
+        let host = NSHostingView(rootView: AnyView(rootView))
+        self.hostingView = host
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
 
-        hostingView.frame = bounds
-        hostingView.autoresizingMask = [.width, .height]
-        addSubview(hostingView)
+        host.frame = bounds
+        host.autoresizingMask = [.width, .height]
+        addSubview(host)
+    }
+
+    /// 释放内部 SwiftUI 视图树强引用及回调闭包，彻底打断控制器与 NSPanel 之间的循环引用
+    public func tearDown() {
+        interactiveRects = []
+        anchorHitRect = .zero
+        onContextMenuRequested = nil
+        onContextMenuAtPointRequested = nil
+        isPlaceholderEmptyView = true
+        hostingView?.rootView = AnyView(EmptyView())
+        hostingView?.removeFromSuperview()
+        hostingView = nil
     }
 
     @available(*, unavailable)
@@ -314,7 +336,8 @@ public final class PassthroughHostingContainerView: NSView {
 
     /// 更新承载的根 SwiftUI 视图
     public func updateRootView<Content: View>(_ rootView: Content) {
-        hostingView.rootView = AnyView(rootView)
+        isPlaceholderEmptyView = (Content.self == EmptyView.self)
+        hostingView?.rootView = AnyView(rootView)
     }
 
     /// 进程内二道防护：仅当鼠标位于可见交互卡片/胶囊/桥接条内时命中，其余空白区返回 nil

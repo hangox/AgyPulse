@@ -37,14 +37,16 @@ public enum ComposerStatusBarDeclarativeRenderer {
         let tooltip = buildCustomTooltip(context: context, source: .declarativeJSON)
 
         if builtRows.isEmpty {
-            let fallbackSegments = ComposerStatusBarEvaluator.assembleSegments(
+            let input = ComposerStatusBarEvaluator.AssemblyInput(
                 stats: snapshot.stats,
                 miniDisplay: context.miniDisplay,
                 matchedQuotas: context.matchedQuotas,
-                availableWidth: effectiveWidth,
+                availableWidth: availableWidth,
+                style: style,
                 showQuotaDecimals: context.showQuotaDecimals,
                 now: now
             )
+            let fallbackSegments = ComposerStatusBarEvaluator.assembleSegments(input)
             return ComposerStatusBarDisplayModel(
                 segments: fallbackSegments,
                 tooltipText: tooltip,

@@ -23,7 +23,9 @@ public extension OverlayViewModel {
         if persist {
             preferencesStore.save(dropletPreferences)
         }
-        panelController?.setHudScale(clamped)
+        for controller in panelControllers.values {
+            controller.setHudScale(clamped)
+        }
     }
 
     /// 设置大浮窗逻辑基准高度并同步更新透明包络与停靠坐标（可选是否立即写盘）
@@ -36,7 +38,9 @@ public extension OverlayViewModel {
         if persist {
             preferencesStore.save(dropletPreferences)
         }
-        panelController?.setHudHeight(clamped)
+        for controller in panelControllers.values {
+            controller.setHudHeight(clamped)
+        }
     }
 
     /// 开始拖拽展开面板外角或自由边调整尺寸

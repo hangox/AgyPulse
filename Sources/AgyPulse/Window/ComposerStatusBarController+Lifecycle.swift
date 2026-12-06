@@ -41,6 +41,105 @@ extension ComposerStatusBarController {
         scheduleCoalescedReprobe(forceRebind: false)
     }
 
+    func applyHostMotionDecision(hostFrameCocoa: CGRect, hostFrameChanged: Bool) {
+        let action = ComposerStatusBarMotionPolicy.decide(
+            isHostFrameChanged: hostFrameChanged,
+            isInHostTransition: isHostWindowTransitioning,
+            isHostSettledReveal: false
+        )
+        switch action {
+        case .hideDuringHostTransition:
+            if hostFrameChanged {
+                stableHostFrameCocoa = hostFrameCocoa
+                beginHostWindowTransition(isMousePressed: Self.isLeftMouseButtonCurrentlyPressed)
+            } else if isHostWindowTransitioning,
+                      hostSettleTask == nil,
+                      !Self.isLeftMouseButtonCurrentlyPressed {
+                scheduleHostSettleReveal(delayNs: Self.hostSettleDelayNonMouseNs)
+            }
+        case .revealAfterHostSettled, .trackRealtimeImmediately:
+            stableHostFrameCocoa = hostFrameCocoa
+            refreshComposerPlacement(forceRebind: false, hostFrameOverride: hostFrameCocoa)
+        }
+    }
+
+    /// 非聚焦宿主窗口在几何位置或尺寸变更时触发短时快速跟随与重排复检，消除 5s 静置延迟
+    public func notifyUnfocusedHostGeometryChanged() {
+        guard isEnabled, !isManuallyHidden, lastTrackedState.shouldShowOverlay else { return }
+        pendingForcePopupCheck = true
+        pendingForceFloatingControlCheck = true
+        boostHotTracking(duration: 1.5)
+        if !isHostWindowTransitioning {
+            scheduleCoalescedReprobe(forceRebind: false)
+        }
+        scheduleUnfocusedPostResizeRecheck()
+    }
+
+    func scheduleUnfocusedPostResizeRecheck(delayNs: UInt64 = 260_000_000) {
+        unfocusedPostResizeRecheckTask?.cancel()
+        unfocusedPostResizeRecheckTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard !Task.isCancelled, let self,
+                  self.isEnabled, !self.isManuallyHidden,
+                  self.lastTrackedState.shouldShowOverlay,
+                  !self.isHostWindowTransitioning else {
+                return
+            }
+            self.unfocusedPostResizeRecheckTask = nil
+            self.pendingForcePopupCheck = true
+            self.pendingForceFloatingControlCheck = true
+            self.refreshComposerPlacement(forceRebind: false)
+        }
+    }
+
+    /// 仅当前聚焦宿主挂载 AXObserver，非聚焦可见窗主动解绑以消除多窗并发 AX 风暴
+    func syncAXObserverForFocusState(isFocused: Bool, hostPID: pid_t) {
+        if isFocused {
+            ensureAXObserverAttached(for: hostPID)
+        } else {
+            detachAXObserver()
+        }
+    }
+
+    /// 销毁实例时解除外部回调闭包，避免多窗池销毁后残留强引用环
+    func clearExternalCallbacksOnTearDown() {
+        panel.onBeforeExternalGeometryCorrection = nil
+        containerView.onContextMenuRequested = nil
+        containerView.onContextMenuAtPointRequested = nil
+        petInteractionBridge.onPetHitSurfaceChanged = nil
+        petInteractionBridge.onInteractionEvent = nil
+        onToggleDetailsPanel = nil
+        onHideStatusBar = nil
+        currentShowDropletProvider = nil
+        onToggleDroplet = nil
+        onOpenSettings = nil
+        onRefreshTelemetry = nil
+        onOpenCustomConfig = nil
+        onCopyAIPrompt = nil
+        currentStatusBarScaleProvider = nil
+        onSelectStatusBarScale = nil
+        currentGlassIntensityProvider = nil
+        currentPetCompanionProvider = nil
+        currentPetDailyStatsProvider = nil
+        onTogglePetEnabled = nil
+        onSelectPetCompanion = nil
+        customPetsProvider = nil
+        currentCustomPetIdProvider = nil
+        onSelectCustomPet = nil
+        currentPetScaleProvider = nil
+        onSelectPetScale = nil
+        currentAobaiPullModeProvider = nil
+        onSelectAobaiPullMode = nil
+        onAvailableWidthChanged = nil
+        onComposerFrameChanged = nil
+        onSplitGapChanged = nil
+        splitWingWidthsProvider = nil
+        onHostWindowRefreshRequested = nil
+        onBarScreenFrameChanged = nil
+        isPointOccludedProvider = nil
+        isRectOccludedBeforeHostProvider = nil
+    }
+
     func tearDownActiveTrackingAndHide() {
         scalePreviewController.dismiss()
         cancelAllTrackingTasksAndTimers()
@@ -56,6 +155,8 @@ extension ComposerStatusBarController {
     func cancelAllTrackingTasksAndTimers() {
         hostSettleTask?.cancel()
         hostSettleTask = nil
+        unfocusedPostResizeRecheckTask?.cancel()
+        unfocusedPostResizeRecheckTask = nil
         popupRecheckTask?.cancel()
         popupRecheckTask = nil
         floatingControlClearDebounceTask?.cancel()

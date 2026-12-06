@@ -67,13 +67,26 @@ public struct OverlayRootView: View {
     private static let hoverBridgeHeight: CGFloat = 8
 
     public let viewModel: OverlayViewModel
+    public let hostWindowID: Int?
+    @ObservedObject private var panelController: FloatingPanelController
 
     @Namespace private var morphNamespace
     @State private var dragStartMouseScreenPoint: CGPoint?
     @State private var lastDragScreenDelta: CGPoint = .zero
 
-    public init(viewModel: OverlayViewModel) {
+    public init(
+        viewModel: OverlayViewModel,
+        hostWindowID: Int? = nil,
+        panelController: FloatingPanelController? = nil
+    ) {
         self.viewModel = viewModel
+        self.hostWindowID = hostWindowID
+        self.panelController = panelController
+            ?? hostWindowID.flatMap { viewModel.panelControllers[$0] }
+            ?? viewModel.panelController
+            ?? FloatingPanelController(anchorStore: viewModel.anchorStore, initialState: viewModel.stateMachine) {
+                EmptyView()
+            }
     }
 
     public var body: some View {
@@ -98,7 +111,8 @@ public struct OverlayRootView: View {
             viewModel.updateMeasuredSwiftUIHitRects(
                 interactiveSwiftUIRects: allSwiftUIRects,
                 anchorSwiftUIRect: anchorRect,
-                containerHeight: envelopeSize.height
+                containerHeight: envelopeSize.height,
+                forHostWindowID: hostWindowID
             )
         }
         .onPreferenceChange(TaskHintFramePreferenceKey.self) { taskHintRect in
@@ -141,9 +155,10 @@ public struct OverlayRootView: View {
 
     @ViewBuilder
     private func taskHintOverlay(direction: HUDExpandDirection) -> some View {
-        if !viewModel.stateMachine.isExpanded,
+        if !panelController.stateMachine.isExpanded,
+           viewModel.isInteractiveHost(forHostWindowID: hostWindowID),
            !viewModel.shouldShowDropletAuditPopup,
-           viewModel.stateMachine.toastMessage == nil,
+           panelController.stateMachine.toastMessage == nil,
            let hint = viewModel.displayedTaskHint {
             let upward = growsUpward(direction)
             let anchorTrailing = horizontalAlignment(for: direction) == .trailing
@@ -177,8 +192,9 @@ public struct OverlayRootView: View {
 
     @ViewBuilder
     private func auditAlertOverlay(direction: HUDExpandDirection) -> some View {
-        if viewModel.shouldShowDropletAuditPopup,
-           viewModel.stateMachine.toastMessage == nil {
+        if viewModel.isInteractiveHost(forHostWindowID: hostWindowID),
+           viewModel.shouldShowDropletAuditPopup,
+           panelController.stateMachine.toastMessage == nil {
             let upward = growsUpward(direction)
             let anchorTrailing = horizontalAlignment(for: direction) == .trailing
             let bleed = DockAnchorCalculator.panelShadowBleed
@@ -204,7 +220,7 @@ public struct OverlayRootView: View {
     @ViewBuilder
     private var toastSlot: some View {
         // 展开态下 Toast 已作为 PopoverHUDView 内部底部浮层展示，不额外撑高外层 VStack 防止溢出裁切
-        if !viewModel.stateMachine.isExpanded, let toast = viewModel.stateMachine.toastMessage {
+        if !panelController.stateMachine.isExpanded, let toast = panelController.stateMachine.toastMessage {
             CopiedToastView(message: toast, isDarkBackdrop: viewModel.resolvedDarkBackdrop)
                 .reportInteractiveHitZone(role: .overlay)
                 .padding(.vertical, SemanticTokens.space6)
@@ -218,7 +234,7 @@ public struct OverlayRootView: View {
         let hudScale = viewModel.hudScale
         let hudHeight = viewModel.hudHeight
         let scaledHud = DockAnchorCalculator.scaledHudSize(for: hudScale, baseHeight: hudHeight)
-        switch viewModel.stateMachine.phase {
+        switch panelController.stateMachine.phase {
         case .miniDot:
             EmptyView()
         case .expandedTransient, .expandedPinned:
@@ -276,7 +292,7 @@ public struct OverlayRootView: View {
     /// 位于水滴与上方/下方大面板之间的透明可命中悬停桥接区，杜绝鼠标跨越 8pt 间隙时误判移出闪烁
     @ViewBuilder
     private var hoverBridgeSlot: some View {
-        if viewModel.stateMachine.isExpanded {
+        if panelController.stateMachine.isExpanded {
             let scaledHud = DockAnchorCalculator.scaledHudSize(
                 for: viewModel.hudScale,
                 baseHeight: viewModel.hudHeight
@@ -308,17 +324,19 @@ public struct OverlayRootView: View {
         .reportInteractiveHitZone(role: .anchor)
         .gesture(anchorDragAndClickGesture)
     }
+}
 
+private extension OverlayRootView {
     // MARK: - 基于全局屏幕鼠标坐标的零回授抖动拖拽与单击手势
 
-    private var anchorDragAndClickGesture: some Gesture {
+    var anchorDragAndClickGesture: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { _ in
                 let mouseScreen = NSEvent.mouseLocation
                 if dragStartMouseScreenPoint == nil {
                     dragStartMouseScreenPoint = mouseScreen
                     lastDragScreenDelta = .zero
-                    viewModel.beginDrag()
+                    viewModel.beginDrag(forHostWindowID: hostWindowID)
                 }
                 guard let startScreen = dragStartMouseScreenPoint else { return }
                 let delta = CGPoint(
@@ -326,7 +344,7 @@ public struct OverlayRootView: View {
                     y: mouseScreen.y - startScreen.y
                 )
                 lastDragScreenDelta = delta
-                viewModel.updateDrag(screenDelta: delta)
+                viewModel.updateDrag(screenDelta: delta, forHostWindowID: hostWindowID)
             }
             .onEnded { _ in
                 // 仅沿用最后一次 .onChanged 的拖拽位移结算，避免三指拖移延迟 leftMouseUp 或松手甩鼠标时光标已移开导致球被拉走
@@ -335,12 +353,9 @@ public struct OverlayRootView: View {
                 let clickCount = currentEvent?.type == .leftMouseUp ? currentEvent?.clickCount : nil
                 dragStartMouseScreenPoint = nil
                 lastDragScreenDelta = .zero
-                viewModel.endDrag(screenDelta: finalDelta, clickCount: clickCount)
+                viewModel.endDrag(screenDelta: finalDelta, clickCount: clickCount, forHostWindowID: hostWindowID)
             }
     }
-}
-
-private extension OverlayRootView {
     // MARK: - 四角生长方向布局对齐映射
 
     func growsUpward(_ direction: HUDExpandDirection) -> Bool {

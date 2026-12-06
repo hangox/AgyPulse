@@ -106,8 +106,12 @@ extension FloatingPanelController {
 
     /// 全局左键按下时立刻处理悬停预抬升（点外部窗即时降级 / 点宿主维持），同层命中宿主时同步纠偏 Z-Order
     func handleGlobalMouseDownElevationAndZOrder(at screenPoint: CGPoint) {
-        onPointerHoverElevationCheck?(screenPoint, NSEvent.pressedMouseButtons, true)
-        guard panel.isVisible else {
+        let isRelevantHostOrPanel = (latestHostFrame?.insetBy(dx: -8, dy: -8).contains(screenPoint) == true)
+            || panel.frame.contains(screenPoint)
+        if isRelevantHostOrPanel || lastTrackedState.isPointerHoveringExposedHost {
+            onPointerHoverElevationCheck?(screenPoint, NSEvent.pressedMouseButtons, true)
+        }
+        guard panel.isVisible, isRelevantHostOrPanel else {
             return
         }
         onHostInteractionDetected?()
@@ -165,5 +169,41 @@ extension FloatingPanelController {
         }
         let proximityRect = rect.insetBy(dx: -14, dy: -14)
         reportPointerNearTaskHintIfChanged(proximityRect.contains(pointInPanel))
+    }
+
+    /// 按当前全局指针坐标同步大面板外角/自由边悬停热区与原生光标
+    func syncHoveredResizeZone(pointInPanel: CGPoint?, shouldCapture: Bool) {
+        let effectiveZone: HudResizeZone?
+        if isResizingHud {
+            effectiveZone = activeDragResizeZone
+        } else if let pointInPanel,
+                  panel.isVisible,
+                  shouldCapture,
+                  stateMachine.isExpanded,
+                  !followAnimator.isAnimating,
+                  !isMenuTrackingActive,
+                  !isPointerPressedOnAnchor,
+                  !stateMachine.isDragging,
+                  let layout = currentLayout {
+            let hudSize = DockAnchorCalculator.scaledHudSize(for: hudScale, baseHeight: hudHeight)
+            let hudRect = expandedCardRectInPanel(
+                cardSize: hudSize,
+                anchorRect: layout.anchorFrameInPanel,
+                direction: layout.expandDirection,
+                gap: 8
+            )
+            effectiveZone = FloatingPointerPassthroughPolicy.hitTestHudResizeZone(
+                pointInPanel: pointInPanel,
+                hudRectInPanel: hudRect,
+                direction: layout.expandDirection
+            )
+        } else {
+            effectiveZone = nil
+        }
+
+        guard hoveredResizeZone != effectiveZone else { return }
+        hoveredResizeZone = effectiveZone
+        containerView.activeResizeCursorZone = effectiveZone
+        onHoveredResizeZoneChanged?(effectiveZone)
     }
 }

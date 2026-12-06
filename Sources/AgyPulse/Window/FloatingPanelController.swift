@@ -9,12 +9,14 @@ public final class FloatingPanelController: ObservableObject {
     static let hoverBridgePaddingPt: CGFloat = 10
 
     @Published public private(set) var stateMachine: OverlayStateMachine
-    @Published public private(set) var anchorPosition: DockAnchorPosition
+    @Published public internal(set) var anchorPosition: DockAnchorPosition
     @Published public internal(set) var currentLayout: SolvedDockLayout?
 
     public let panel: FloatingCompanionPanel
     public let containerView: PassthroughHostingContainerView
     public let anchorStore: DockAnchorStore
+    /// 多窗面板池模式下绑定的宿主窗口 ID（单窗兼容模式可为 nil）
+    public let fixedHostWindowID: Int?
     public var onStateOrAnchorChanged: ((OverlayStateMachine, DockAnchorPosition) -> Void)?
     public var onHideOverlay: (() -> Void)?
     public var currentContrastModeProvider: (() -> DropletContrastMode)?
@@ -47,6 +49,7 @@ public final class FloatingPanelController: ObservableObject {
     var elevationMode: CompanionWindowElevationMode = .attachedNormal
     var latestHostFrame: CGRect?
     var displayedHostFrame: CGRect?
+    var debouncedTransitionHostFrame: CGRect?
     var hasDeferredHostFrame = false
     var commitNextTrackedWindowUpdateImmediately = false
     var isHostWindowTransitioning = false
@@ -93,8 +96,10 @@ public final class FloatingPanelController: ObservableObject {
     public init<Content: View>(
         anchorStore: DockAnchorStore = DockAnchorStore(),
         initialState: OverlayStateMachine = OverlayStateMachine(),
+        fixedHostWindowID: Int? = nil,
         @ViewBuilder rootContent: () -> Content
     ) {
+        self.fixedHostWindowID = fixedHostWindowID
         let savedAnchor = anchorStore.load()
         let initialEnvelope = CGRect(origin: .zero, size: DockAnchorCalculator.defaultPanelEnvelopeSize)
         let container = PassthroughHostingContainerView(frameRect: initialEnvelope, rootView: rootContent())
@@ -343,49 +348,44 @@ extension FloatingPanelController {
         notifyStateChanged()
     }
 
-    /// 释放全局与本地 NSEvent 监听器并停止物理帧动画
+    /// 释放全局与本地 NSEvent 监听器、停止物理帧动画、打破 SwiftUI 视图树循环引用并销毁面板
     public func tearDownMonitors() {
         followAnimator.stop()
+        followAnimator.onFrameOrigin = nil
+        followAnimator.onSettled = nil
         hoverDelayTask?.cancel()
+        hoverDelayTask = nil
         hoverExitTask?.cancel()
+        hoverExitTask = nil
         windowFollowDebounceTask?.cancel()
+        windowFollowDebounceTask = nil
+        debouncedTransitionHostFrame = nil
         mouseUpRecheckTask?.cancel()
+        mouseUpRecheckTask = nil
+        resetTrackingStateAndHidePanel(reason: "tearDown")
         removeAllEventMonitors()
+        clearExternalCallbacksOnTearDown()
+        containerView.tearDown()
+        panel.contentView = nil
+        panel.close()
     }
+}
 
-    /// 按当前全局指针坐标同步大面板外角/自由边悬停热区与原生光标
-    func syncHoveredResizeZone(pointInPanel: CGPoint?, shouldCapture: Bool) {
-        let effectiveZone: HudResizeZone?
-        if isResizingHud {
-            effectiveZone = activeDragResizeZone
-        } else if let pointInPanel,
-                  panel.isVisible,
-                  shouldCapture,
-                  stateMachine.isExpanded,
-                  !followAnimator.isAnimating,
-                  !isMenuTrackingActive,
-                  !isPointerPressedOnAnchor,
-                  !stateMachine.isDragging,
-                  let layout = currentLayout {
-            let hudSize = DockAnchorCalculator.scaledHudSize(for: hudScale, baseHeight: hudHeight)
-            let hudRect = expandedCardRectInPanel(
-                cardSize: hudSize,
-                anchorRect: layout.anchorFrameInPanel,
-                direction: layout.expandDirection,
-                gap: 8
-            )
-            effectiveZone = FloatingPointerPassthroughPolicy.hitTestHudResizeZone(
-                pointInPanel: pointInPanel,
-                hudRectInPanel: hudRect,
-                direction: layout.expandDirection
-            )
-        } else {
-            effectiveZone = nil
+public extension FloatingPanelController {
+    /// 接受控制器自身引用的便捷构造器：待控制器完成 Phase 1 初始化后再注入 SwiftUI 根视图，杜绝闭包捕获 nil
+    convenience init<Content: View>(
+        anchorStore: DockAnchorStore = DockAnchorStore(),
+        initialState: OverlayStateMachine = OverlayStateMachine(),
+        fixedHostWindowID: Int? = nil,
+        @ViewBuilder rootContentBuilder: (FloatingPanelController) -> Content
+    ) {
+        self.init(
+            anchorStore: anchorStore,
+            initialState: initialState,
+            fixedHostWindowID: fixedHostWindowID
+        ) {
+            EmptyView()
         }
-
-        guard hoveredResizeZone != effectiveZone else { return }
-        hoveredResizeZone = effectiveZone
-        containerView.activeResizeCursorZone = effectiveZone
-        onHoveredResizeZoneChanged?(effectiveZone)
+        containerView.updateRootView(rootContentBuilder(self))
     }
 }

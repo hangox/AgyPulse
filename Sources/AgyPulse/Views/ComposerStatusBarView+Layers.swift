@@ -50,9 +50,11 @@ extension LiquidBridgeAnimatedBarView {
                 )
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .clipped()
         .padding(.horizontal, style.horizontalPadding)
         .padding(.vertical, displayModel.rows.count > 1 ? style.verticalPadding : 0)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
     }
 
     func migratingContentView(plan: ComposerStatusBarSplitPlan, effectiveProgress: CGFloat) -> some View {

@@ -30,14 +30,16 @@ extension AntigravityWindowTracker {
             return
         }
 
-        let snapshot = probeHostSnapshot(pid: pid, onScreenWindows: onScreenWindows, trusted: trusted)
-        let input = makeSpaceStabilityInput(snapshot: snapshot)
+        let batch = probeHostBatch(
+            pid: pid, onScreenWindows: onScreenWindows,
+            trusted: trusted, isFrontAntigravity: isFrontAntigravity
+        )
+        let input = makeSpaceStabilityInput(snapshot: batch.primarySnapshot)
         switch spaceTransitionGuard.evaluateSpaceDidChangeNotification(input) {
         case let .suppress(delayNs):
             publishSpaceTransitionSuppressedState(
-                hasVisibleSnapshot: snapshot?.windowID != nil && snapshot?.frameCocoa != nil,
-                isAntigravityActive: isFrontAntigravity,
-                trusted: trusted,
+                hasVisibleSnapshot: batch.primarySnapshot?.windowID != nil && batch.primarySnapshot?.frameCocoa != nil,
+                isAntigravityActive: isFrontAntigravity, trusted: trusted,
                 isSettingsPreviewActive: isSettingsPreviewActive
             )
             scheduleSpaceTransitionRecheck(afterNs: delayNs)
@@ -45,16 +47,11 @@ extension AntigravityWindowTracker {
             spaceTransitionRecheckTask?.cancel()
             spaceTransitionRecheckTask = nil
             performPreemptiveZOrderOrElevationIfNeeded(
-                isFrontAntigravity: isFrontAntigravity,
-                hostPID: pid,
-                windows: onScreenWindows
+                isFrontAntigravity: isFrontAntigravity, hostPID: pid, windows: onScreenWindows
             )
             publishSnapshotAndSyncZOrder(
-                snapshot: snapshot,
-                pid: pid,
-                onScreenWindows: onScreenWindows,
-                isFrontAntigravity: isFrontAntigravity,
-                isSettingsPreviewActive: isSettingsPreviewActive
+                batch: batch, pid: pid, onScreenWindows: onScreenWindows,
+                isFrontAntigravity: isFrontAntigravity, isSettingsPreviewActive: isSettingsPreviewActive
             )
         }
     }
@@ -127,6 +124,7 @@ extension AntigravityWindowTracker {
             suppressed.hostFrameCocoa = nil
             suppressed.windowTitle = nil
             suppressed.hostRouteSignal = nil
+            suppressed.visibleHostWindows = []
         }
         publishIfChanged(suppressed)
     }

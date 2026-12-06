@@ -310,7 +310,7 @@ extension ComposerStatusBarController {
             MainActor.assumeIsolated { self?.handleGlobalLeftMouseUp() }
             return event
         }
-        // 仅在宿主窗口处于前台打字时提速重采样，过滤系统修饰快捷键且不读取任何按键内容或键码
+        // 仅在当前窗口处于聚焦前台打字时提速重采样，过滤系统修饰快捷键且不读取任何按键内容或键码
         globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             guard !Self.shouldIgnoreKeyEventForComposerHotTracking(event) else { return }
             MainActor.assumeIsolated {
@@ -318,7 +318,7 @@ extension ComposerStatusBarController {
                     == AntigravityWindowTracker.targetBundleIdentifier else {
                     return
                 }
-                guard let self else { return }
+                guard let self, self.lastTrackedState.isAntigravityActive else { return }
                 self.pendingForcePopupCheck = true
                 self.pendingForceFloatingControlCheck = true
                 self.boostHotTracking(duration: Self.hotWindowDurationSec)
@@ -358,10 +358,10 @@ extension ComposerStatusBarController {
         let targetCadence: PollCadence
         if ProcessInfo.processInfo.systemUptime < hotTrackingUntilUptime {
             targetCadence = .fast
-        } else if lastTrackedState.isAntigravityActive {
-            targetCadence = .foregroundIdle
+        } else if !lastTrackedState.isAntigravityActive {
+            targetCadence = isHostWindowTransitioning ? .fast : .unfocusedIdle
         } else {
-            targetCadence = .backgroundIdle
+            targetCadence = .foregroundIdle
         }
         if pollTimer != nil && currentPollCadence == targetCadence { return }
         pollTimer?.invalidate()
@@ -374,6 +374,8 @@ extension ComposerStatusBarController {
             interval = Self.idlePollInterval
         case .backgroundIdle:
             interval = Self.backgroundIdlePollInterval
+        case .unfocusedIdle:
+            interval = Self.unfocusedIdlePollInterval
         }
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.handlePollTick() }

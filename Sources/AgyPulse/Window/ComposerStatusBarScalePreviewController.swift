@@ -128,6 +128,20 @@ final class ComposerStatusBarScalePreviewController {
         panel?.orderOut(nil)
     }
 
+    /// 彻底销毁缩放预览悬浮窗并释放引用（多窗实例退出时调用）
+    func tearDown() {
+        dismiss()
+        if let panel {
+            panel.isReleasedWhenClosed = false
+            panel.contentView = nil
+            panel.close()
+        }
+        panel = nil
+        hostingView = nil
+        glassState = nil
+        sliderView = nil
+    }
+
     private struct PanelBundle {
         let panel: NSPanel
         let sliderView: MenuScaleSliderBarView

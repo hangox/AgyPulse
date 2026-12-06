@@ -9,8 +9,20 @@ extension FloatingPanelController {
         !isManuallyHidden && (isDropletEnabled || stateMachine.isExpanded)
     }
 
+    /// 单周期合并同步水滴显隐开关与追踪状态，避免同一帧重复触发两次防抖重排
+    public func applyTrackedWindowState(
+        _ tracked: TrackedWindowState,
+        isManuallyHidden: Bool,
+        isDropletEnabled: Bool
+    ) {
+        self.isManuallyHidden = isManuallyHidden
+        self.isDropletEnabled = isDropletEnabled
+        applyTrackedWindowState(tracked)
+    }
+
     /// 根据窗口追踪器最新状态同步显隐、层级/Z-Order 贴附、延迟跟随/物理弹簧定位及内核穿透态
     public func applyTrackedWindowState(_ tracked: TrackedWindowState) {
+        let prevHostWindowID = trackedHostWindowID
         lastTrackedState = tracked
         latestHostFrame = tracked.hostFrameCocoa
         guard shouldPresentPanelForCurrentState, tracked.shouldShowOverlay, let hostFrame = tracked.hostFrameCocoa else {
@@ -22,6 +34,15 @@ extension FloatingPanelController {
             resetTrackingStateAndHidePanel(reason: reason)
             return
         }
+        let hostWindowChanged = prevHostWindowID != nil
+            && tracked.hostWindowID != nil
+            && prevHostWindowID != tracked.hostWindowID
+        if hostWindowChanged {
+            pointerOcclusionCache.reset()
+            if stateMachine.phase == .expandedTransient {
+                mutateState { $0.collapseTransientIfNeeded() }
+            }
+        }
         isFadingOutForCollapsedDroplet = false
         syncPanelPresentationMode(
             hostWindowID: tracked.hostWindowID,
@@ -29,20 +50,59 @@ extension FloatingPanelController {
         )
         let forceCommit = commitNextTrackedWindowUpdateImmediately
         commitNextTrackedWindowUpdateImmediately = false
-        applyWindowFollowUpdate(hostFrame: hostFrame, forceCommitDeferred: forceCommit)
+        applyWindowFollowUpdate(
+            hostFrame: hostFrame,
+            forceCommitDeferred: forceCommit,
+            hostWindowChanged: hostWindowChanged
+        )
+    }
+
+    /// 全池同步相对锚点位置（不触发回调广播与重复写盘，防止多窗循环同步）
+    public func syncAnchorPosition(_ nextAnchor: DockAnchorPosition) {
+        guard anchorPosition != nextAnchor, !isPointerPressedOnAnchor, !stateMachine.isDragging else {
+            return
+        }
+        anchorPosition = nextAnchor
+        if let hostFrame = hasDeferredHostFrame ? (displayedHostFrame ?? latestHostFrame) : latestHostFrame {
+            recalculateAndPositionPanel(in: hostFrame, animated: false)
+        }
+        syncMousePassthrough(at: NSEvent.mouseLocation)
+    }
+
+    /// 销毁实例时解除所有外部闭包引用，防止多窗增删造成内存泄漏
+    func clearExternalCallbacksOnTearDown() {
+        panel.onBeforeExternalGeometryCorrection = nil
+        containerView.onContextMenuRequested = nil
+        onStateOrAnchorChanged = nil
+        onHideOverlay = nil
+        currentContrastModeProvider = nil
+        onSelectContrastMode = nil
+        onOpenSettings = nil
+        onHostWindowRefreshRequested = nil
+        onFollowAnimationSettled = nil
+        onPointerActiveChanged = nil
+        onPointerNearTaskHintChanged = nil
+        onHoveredResizeZoneChanged = nil
+        isPointOccludedProvider = nil
+        shouldIgnoreOutsideClickAt = nil
+        currentShowComposerStatusBarProvider = nil
+        onToggleComposerStatusBar = nil
+        isAccessibilityTrustedProvider = nil
+        onRequestAccessibilityPermission = nil
+        onToggleDroplet = nil
+        onHostZOrderCheckRequested = nil
+        onHostInteractionDetected = nil
+        onPointerHoverElevationCheck = nil
     }
 
     /// 供菜单栏或设置页单独切换水滴悬浮球常驻显示开关
     public func setDropletEnabled(_ enabled: Bool, tracked: TrackedWindowState) {
-        isDropletEnabled = enabled
-        lastTrackedState = tracked
-        applyTrackedWindowState(tracked)
+        applyTrackedWindowState(tracked, isManuallyHidden: isManuallyHidden, isDropletEnabled: enabled)
     }
 
     /// 供菜单栏快速手动隐藏或恢复浮窗显示
     public func setManuallyHidden(_ hidden: Bool, tracked: TrackedWindowState) {
-        isManuallyHidden = hidden
-        applyTrackedWindowState(tracked)
+        applyTrackedWindowState(tracked, isManuallyHidden: hidden, isDropletEnabled: isDropletEnabled)
     }
 
     /// 状态收起后若当前不允许保持面板可见，执行即时隐藏或柔和淡出隐藏
@@ -121,5 +181,31 @@ extension FloatingPanelController {
                 self.mutateState { $0.onHoverChanged(false) }
             }
         }
+    }
+
+    func removeAllEventMonitors() {
+        let monitors: [Any?] = [
+            globalMouseMoveMonitor,
+            localMouseMoveMonitor,
+            globalMouseMonitor,
+            localMouseMonitor,
+            globalMouseUpMonitor,
+            localMouseUpMonitor,
+            globalKeyMonitor,
+            localKeyMonitor,
+        ]
+        monitors.compactMap { $0 }.forEach { NSEvent.removeMonitor($0) }
+        globalMouseMoveMonitor = nil
+        localMouseMoveMonitor = nil
+        globalMouseMonitor = nil
+        localMouseMonitor = nil
+        globalMouseUpMonitor = nil
+        localMouseUpMonitor = nil
+        globalKeyMonitor = nil
+        localKeyMonitor = nil
+
+        let center = NotificationCenter.default
+        menuTrackingObservers.forEach { center.removeObserver($0) }
+        menuTrackingObservers.removeAll()
     }
 }

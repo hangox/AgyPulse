@@ -19,14 +19,21 @@ extension OverlayViewModel {
     }
 
     func syncFromPanelController(
+        fromHostWindowID hostWindowID: Int,
         nextState: OverlayStateMachine,
         nextAnchor: DockAnchorPosition
     ) {
         let prevPhase = stateMachine.phase
         if anchorPosition != nextAnchor {
             anchorPosition = nextAnchor
+            broadcastAnchorPositionToPool(nextAnchor, excludingHostID: hostWindowID)
             scheduleTaskHintLayoutRefresh(immediate: false)
         }
+        if nextState.isExpanded {
+            activeInteractiveHostWindowID = hostWindowID
+            collapseOtherDropletPanels(exceptHostID: hostWindowID)
+        }
+        guard isInteractiveHost(forHostWindowID: hostWindowID) || nextState.isExpanded else { return }
         guard stateMachine != nextState else { return }
         let expansionChanged = stateMachine.isExpanded != nextState.isExpanded
         if nextState.isDragging {

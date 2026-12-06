@@ -216,12 +216,15 @@ extension ComposerStatusBarController {
         guard isHostWindowTransitioning,
               let hostWindowID = lastTrackedState.hostWindowID,
               let liveHostFrame = readLiveHostFrameCocoa(windowID: hostWindowID),
-              let stable = stableHostFrameCocoa,
-              hasSignificantChange(stable, liveHostFrame) else {
+              let stable = stableHostFrameCocoa else {
             return
         }
-        stableHostFrameCocoa = liveHostFrame
-        scheduleHostSettleReveal(delayNs: Self.hostSettleDelayNonMouseNs)
+        if hasSignificantChange(stable, liveHostFrame) {
+            stableHostFrameCocoa = liveHostFrame
+            scheduleHostSettleReveal(delayNs: Self.hostSettleDelayNonMouseNs)
+        } else if hostSettleTask == nil, !Self.isLeftMouseButtonCurrentlyPressed {
+            scheduleHostSettleReveal(delayNs: Self.hostSettleDelayNonMouseNs)
+        }
     }
 
     func attemptHostSettledReveal() {
@@ -254,6 +257,9 @@ extension ComposerStatusBarController {
             hostFrameOverride: liveHostFrame,
             forceFadeReveal: true
         )
+        if !lastTrackedState.isAntigravityActive {
+            scheduleUnfocusedPostResizeRecheck(delayNs: 240_000_000)
+        }
         ensurePollTimerRunning()
     }
 

@@ -101,14 +101,9 @@ public extension OverlayViewModel {
         refreshComposerStatusBarDisplayModel()
     }
 
-    /// 将当前追踪状态与开关统一同步给输入框状态条控制器
+    /// 将当前追踪状态与开关统一同步给全池输入框状态条控制器
     func syncComposerStatusBarState() {
-        composerStatusBarController?.applyTrackedWindowState(
-            trackedWindow,
-            hostPID: windowTracker.currentHostPID,
-            isEnabled: dropletPreferences.showComposerStatusBar,
-            isManuallyHidden: isManuallyHidden
-        )
+        syncComposerStatusBarPool(with: trackedWindow)
         refreshComposerStatusBarDisplayModel()
     }
 
@@ -118,7 +113,9 @@ public extension OverlayViewModel {
         guard abs(dropletPreferences.inactivePanelOpacity - clamped) > 0.001 else { return }
         dropletPreferences.inactivePanelOpacity = clamped
         preferencesStore.save(dropletPreferences)
-        panelController?.setInactivePanelOpacity(clamped, animated: false)
+        for controller in panelControllers.values {
+            controller.setInactivePanelOpacity(clamped, animated: false)
+        }
     }
 
     /// 将水滴与液态玻璃视觉偏好一键恢复为默认设置
@@ -126,14 +123,15 @@ public extension OverlayViewModel {
         dropletPreferences = preferencesStore.resetToDefault()
         applyActiveLanguageRefresh()
         recomputeResolvedBackdrop()
-        panelController?.setDropletEnabled(dropletPreferences.showDroplet, tracked: trackedWindow)
-        syncComposerStatusBarState()
+        syncCompanionPools(with: trackedWindow)
         syncTaskHintDisplay()
         syncTelemetryRunningState(forceRefreshIfStarted: true)
         notifyMenuBarIconIfNeeded()
-        panelController?.setInactivePanelOpacity(dropletPreferences.inactivePanelOpacity, animated: false)
-        panelController?.setHudScale(dropletPreferences.hudScale)
-        panelController?.setHudHeight(dropletPreferences.hudHeight)
+        for controller in panelControllers.values {
+            controller.setInactivePanelOpacity(dropletPreferences.inactivePanelOpacity, animated: false)
+            controller.setHudScale(dropletPreferences.hudScale)
+            controller.setHudHeight(dropletPreferences.hudHeight)
+        }
     }
 
     /// 从设置窗口触发实时预览：临时展开并常驻大面板，关闭设置窗后自动还原
@@ -164,16 +162,20 @@ public extension OverlayViewModel {
 
     // MARK: - 拖拽手势代理（基于全局屏幕坐标差值杜绝窗口移动回授抖动）
 
-    func beginDrag() {
-        panelController?.beginAnchorDrag()
+    func beginDrag(forHostWindowID hostWindowID: Int? = nil) {
+        if let hostWindowID { activeInteractiveHostWindowID = hostWindowID }
+        let target = hostWindowID.flatMap { panelControllers[$0] } ?? panelController
+        target?.beginAnchorDrag()
     }
 
-    func updateDrag(screenDelta: CGPoint) {
-        panelController?.updateAnchorDrag(screenDeltaX: screenDelta.x, screenDeltaY: screenDelta.y)
+    func updateDrag(screenDelta: CGPoint, forHostWindowID hostWindowID: Int? = nil) {
+        let target = hostWindowID.flatMap { panelControllers[$0] } ?? panelController
+        target?.updateAnchorDrag(screenDeltaX: screenDelta.x, screenDeltaY: screenDelta.y)
     }
 
-    func endDrag(screenDelta: CGPoint, clickCount: Int? = nil) {
-        panelController?.endAnchorDrag(screenDeltaX: screenDelta.x, screenDeltaY: screenDelta.y, clickCount: clickCount)
+    func endDrag(screenDelta: CGPoint, clickCount: Int? = nil, forHostWindowID hostWindowID: Int? = nil) {
+        let target = hostWindowID.flatMap { panelControllers[$0] } ?? panelController
+        target?.endAnchorDrag(screenDeltaX: screenDelta.x, screenDeltaY: screenDelta.y, clickCount: clickCount)
         scheduleBackdropLuminanceSample(force: true)
     }
 
@@ -207,27 +209,25 @@ public extension OverlayViewModel {
 
     /// 切换默认停靠角落并保存相对边距
     func setAnchorCorner(_ corner: AnchorCorner) {
-        if let panelController {
-            panelController.setAnchorCorner(corner)
-        } else {
-            let def = DockAnchorPosition.defaultPosition
-            let next = DockAnchorPosition(corner: corner, dx: def.dx, dy: def.dy)
-            anchorStore.save(next)
-            anchorPosition = next
+        let def = DockAnchorPosition.defaultPosition
+        let next = DockAnchorPosition(corner: corner, dx: def.dx, dy: def.dy)
+        anchorStore.save(next)
+        anchorPosition = next
+        if let primaryController = panelController {
+            primaryController.setAnchorCorner(corner)
+            broadcastAnchorPositionToPool(next, excludingHostID: primaryController.fixedHostWindowID)
         }
     }
 }
 
 extension OverlayViewModel {
-    func bindDropletMenuCallbacks(to controller: FloatingPanelController) {
-        bindDropletPanelCallbacks(to: controller)
-        bindWindowTrackerElevationCallbacks(to: controller)
+    func bindDropletMenuCallbacks(to controller: FloatingPanelController, hostWindowID: Int) {
+        bindDropletPanelCallbacks(to: controller, hostWindowID: hostWindowID)
         controller.setDropletEnabled(dropletPreferences.showDroplet, tracked: trackedWindow)
         controller.setInactivePanelOpacity(dropletPreferences.inactivePanelOpacity, animated: false)
         controller.setHudScale(dropletPreferences.hudScale)
         controller.setHudHeight(dropletPreferences.hudHeight)
         controller.setBackdropAppearance(isDark: resolvedDarkBackdrop)
-        composerStatusBarController?.setBackdropAppearance(isDark: resolvedComposerStatusBarDarkBackdrop)
     }
 
     func updatePointerActiveOnOverlay(_ active: Bool) {
@@ -270,8 +270,12 @@ extension OverlayViewModel {
             previousIsDark: resolvedComposerStatusBarDarkBackdrop
         )
 
-        panelController?.setBackdropAppearance(isDark: nextDroplet)
-        composerStatusBarController?.setBackdropAppearance(isDark: nextBar)
+        for controller in panelControllers.values {
+            controller.setBackdropAppearance(isDark: nextDroplet)
+        }
+        for controller in composerStatusBarControllers.values {
+            controller.setBackdropAppearance(isDark: nextBar)
+        }
 
         if nextDroplet != resolvedDarkBackdrop {
             withAnimation(.easeInOut(duration: 0.22)) { resolvedDarkBackdrop = nextDroplet }

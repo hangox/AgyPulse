@@ -43,6 +43,10 @@ public final class AntigravityWindowTracker: ObservableObject {
     public var anchorRectCocoaProvider: ((CGRect) -> CGRect)?
     public var selfCompanionWindowIDProvider: (() -> Int?)?
     public var additionalCompanionWindowIDsProvider: (() -> Set<Int>)?
+    /// 按宿主窗口 ID 查询对应的多窗萌宠面板窗口号（兼容单组件查询）
+    public var companionWindowIDForHostProvider: ((Int) -> Int?)?
+    /// 按宿主窗口 ID 查询其挂载的全部伴随窗口号（水滴、状态条、萌宠，用于同层 Z-Order 统一纠偏）
+    public var companionWindowIDsForHostProvider: ((Int) -> [Int])?
     public var isDraggingAnchorProvider: (() -> Bool)?
 
     public var currentHostPID: pid_t { trackedHostPID }
@@ -54,6 +58,7 @@ public final class AntigravityWindowTracker: ObservableObject {
     private var axObserver: AXObserver?
     var observedPID: pid_t = 0
     var trackedHostPID: pid_t = 0
+    var lastFocusedHostWindowID: Int?
     var cachedHostApp: NSRunningApplication?
     var isRunning = false
     var isSettingsWindowOpen = false
@@ -144,9 +149,14 @@ public final class AntigravityWindowTracker: ObservableObject {
             return
         }
 
-        let snapshot = probeHostSnapshot(pid: pid, onScreenWindows: onScreenWindows, trusted: trusted)
+        let batch = probeHostBatch(
+            pid: pid,
+            onScreenWindows: onScreenWindows,
+            trusted: trusted,
+            isFrontAntigravity: isFrontAntigravity
+        )
         if applySpaceTransitionGuardIfNeeded(
-            snapshot: snapshot,
+            snapshot: batch.primarySnapshot,
             isAntigravityActive: isFrontAntigravity,
             trusted: trusted,
             isSettingsPreviewActive: isSettingsPreviewActive
@@ -161,7 +171,7 @@ public final class AntigravityWindowTracker: ObservableObject {
             windows: onScreenWindows
         )
         publishSnapshotAndSyncZOrder(
-            snapshot: snapshot,
+            batch: batch,
             pid: pid,
             onScreenWindows: onScreenWindows,
             isFrontAntigravity: isFrontAntigravity,
@@ -215,45 +225,9 @@ extension AntigravityWindowTracker {
         cachedHostApp = resolved
         return resolved
     }
-
-    func probeHostSnapshot(
-        pid: pid_t,
-        onScreenWindows: [ScreenWindowEntry],
-        trusted: Bool
-    ) -> WindowGeometrySnapshot? {
-        if trusted {
-            ensureAXObserverAttached(for: pid)
-            stopFallbackPollingTimer()
-            syncOcclusionTimerState(shouldWatch: isRunning)
-            if let axSnapshot = probeAccessibilityWithThrottledRoute(pid: pid, onScreenWindows: onScreenWindows) {
-                return axSnapshot
-            }
-            if let cgSnapshot = WindowGeometryProbe.readViaCGWindowList(pid: pid, windows: onScreenWindows) {
-                let stabilizedRoute = applyStabilizedRouteSignal(
-                    probed: nil,
-                    nowNs: DispatchTime.now().uptimeNanoseconds
-                )
-                return WindowGeometrySnapshot(
-                    windowID: cgSnapshot.windowID,
-                    frameCocoa: cgSnapshot.frameCocoa,
-                    frameQuartz: cgSnapshot.frameQuartz,
-                    title: cgSnapshot.title,
-                    routeSignal: stabilizedRoute
-                )
-            }
-            resetRouteStabilizerAndRecheck()
-            return nil
-        }
-        resetRouteStabilizerAndRecheck()
-        lastRouteProbeUptimeNs = 0
-        detachAXObserver()
-        stopOcclusionPollingTimer()
-        ensureFallbackPollingTimerRunning()
-        return WindowGeometryProbe.readViaCGWindowList(pid: pid, windows: onScreenWindows)
-    }
 }
 
-private extension AntigravityWindowTracker {
+extension AntigravityWindowTracker {
     func syncTrackingChannelAndRefresh() {
         if permissionManager.isTrusted() {
             stopFallbackPollingTimer()
@@ -279,6 +253,8 @@ private extension AntigravityWindowTracker {
             NSWorkspace.didDeactivateApplicationNotification,
             NSWorkspace.didLaunchApplicationNotification,
             NSWorkspace.didTerminateApplicationNotification,
+            NSWorkspace.didHideApplicationNotification,
+            NSWorkspace.didUnhideApplicationNotification,
         ]
         for name in names {
             let token = wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -369,6 +345,9 @@ private extension AntigravityWindowTracker {
             kAXTitleChangedNotification as CFString,
             kAXFocusedWindowChangedNotification as CFString,
             kAXMainWindowChangedNotification as CFString,
+            kAXWindowCreatedNotification as CFString,
+            kAXWindowMiniaturizedNotification as CFString,
+            kAXWindowDeminiaturizedNotification as CFString,
         ]
         for name in notifications {
             AXObserverAddNotification(observer, appElement, name, refcon)

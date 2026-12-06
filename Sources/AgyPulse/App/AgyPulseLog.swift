@@ -24,13 +24,15 @@ enum AgyPulseLog {
             || previous.isSpaceTransitionActive != next.isSpaceTransitionActive
             || previous.isSystemDesktopOverviewActive != next.isSystemDesktopOverviewActive
             || previous.hostFrameCocoa != next.hostFrameCocoa
+            || previous.visibleHostWindows.map(\.windowID) != next.visibleHostWindows.map(\.windowID)
         guard shouldLog else { return }
 
         let winId = next.hostWindowID ?? -1
         let frame = rectSummary(next.hostFrameCocoa)
-        let summary = "winID=\(winId) show=\(next.shouldShowOverlay) active=\(next.isAntigravityActive) "
-            + "occ=\(next.isOccludedByFrontWindow) modal=\(next.isHostInternalModalActive) "
-            + "space=\(next.isSpaceTransitionActive) ov=\(next.isSystemDesktopOverviewActive) frame=\(frame)"
+        let summary = "winID=\(winId) hosts=\(next.visibleHostWindows.count) show=\(next.shouldShowOverlay) "
+            + "active=\(next.isAntigravityActive) occ=\(next.isOccludedByFrontWindow) "
+            + "modal=\(next.isHostInternalModalActive) space=\(next.isSpaceTransitionActive) "
+            + "ov=\(next.isSystemDesktopOverviewActive) frame=\(frame)"
         window.notice("宿主状态变更 \(summary, privacy: .public)")
     }
 

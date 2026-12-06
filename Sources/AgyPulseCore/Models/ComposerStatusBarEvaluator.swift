@@ -25,15 +25,17 @@ public enum ComposerStatusBarEvaluator {
         )
         let matchedQuotas = matchQuotaPair(forModelName: activeModel, quotas: snapshot.quotas)
         let uiScale = CGFloat(DropletDisplayPreferences.clampStatusBarScale(preferences.statusBarScale))
-        let effectiveWidth = availableWidth / uiScale
-        let segments = assembleSegments(
+        let scaledStyle = ComposerStatusBarStyleSpec.defaultStyle.scaled(by: uiScale)
+        let input = AssemblyInput(
             stats: stats,
             miniDisplay: miniDisplay,
             matchedQuotas: matchedQuotas,
-            availableWidth: effectiveWidth,
+            availableWidth: availableWidth,
+            style: scaledStyle,
             showQuotaDecimals: preferences.showQuotaDecimals,
             now: now
         )
+        let segments = assembleSegments(input)
         let tooltip = buildTooltipText(
             snapshot: snapshot,
             activeModel: activeModel,
@@ -45,60 +47,121 @@ public enum ComposerStatusBarEvaluator {
             segments: segments,
             tooltipText: tooltip,
             activityState: stats.liveActivity.state,
-            style: ComposerStatusBarStyleSpec.defaultStyle.scaled(by: uiScale)
+            style: scaledStyle
         )
     }
 }
 
 extension ComposerStatusBarEvaluator {
-    static func assembleSegments(
-        stats: ConversationStatsSnapshot,
-        miniDisplay: MiniDotRingDisplay,
-        matchedQuotas: MatchedQuotaPair,
-        availableWidth: CGFloat,
-        showQuotaDecimals: Bool = true,
-        now: Date
-    ) -> [ComposerStatusBarSegment] {
-        let hasCompact = stats.summary.compactCount > 0
-        let narrowThreshold: CGFloat = showQuotaDecimals ? 480 : 450
-        let includeCompact = hasCompact && availableWidth >= 560
-        let includeSession = availableWidth >= (includeCompact ? 730 : 680)
-        let includeContextDetail = availableWidth >= 560
-        let includeCache = availableWidth >= narrowThreshold
-        let includeQuotaDetail = availableWidth >= narrowThreshold
-        let quota5hLabel = availableWidth >= narrowThreshold ? "\(matchedQuotas.groupPrefix) 5h" : "5h"
+    private struct NarrowFitTier {
+        let includeSession: Bool
+        let includeCompact: Bool
+        let includeContextDetail: Bool
+        let includeQuotaDetail: Bool
+        let includeCache: Bool
+        let includeGroupPrefix: Bool
+        let includeWeeklyQuota: Bool
 
+        init(_ sess: Bool, _ cmp: Bool, _ ctxD: Bool, _ quotaD: Bool, _ cache: Bool, _ prefix: Bool, _ weekly: Bool) {
+            includeSession = sess; includeCompact = cmp; includeContextDetail = ctxD
+            includeQuotaDetail = quotaD; includeCache = cache; includeGroupPrefix = prefix; includeWeeklyQuota = weekly
+        }
+    }
+
+    private static let fitTiers: [NarrowFitTier] = [
+        NarrowFitTier(true, true, true, true, true, true, true),
+        NarrowFitTier(false, true, true, true, true, true, true),
+        NarrowFitTier(false, false, true, true, true, true, true),
+        NarrowFitTier(false, false, false, true, true, true, true),
+        NarrowFitTier(false, false, false, false, true, true, true),
+        NarrowFitTier(false, false, false, false, false, true, true),
+        NarrowFitTier(false, false, false, false, false, false, true),
+        NarrowFitTier(false, false, false, false, false, false, false),
+    ]
+
+    struct AssemblyInput {
+        let stats: ConversationStatsSnapshot
+        let miniDisplay: MiniDotRingDisplay
+        let matchedQuotas: MatchedQuotaPair
+        let availableWidth: CGFloat
+        let style: ComposerStatusBarStyleSpec
+        let showQuotaDecimals: Bool
+        let now: Date
+    }
+
+    static func assembleSegments(_ input: AssemblyInput) -> [ComposerStatusBarSegment] {
+        let budget = max(0, input.availableWidth)
+        for tier in fitTiers {
+            let candidate = buildCandidateSegments(input: input, tier: tier)
+            if estimateSingleRowRequiredWidth(segments: candidate, style: input.style) <= budget {
+                return candidate
+            }
+        }
+        return buildCandidateSegments(input: input, tier: fitTiers[fitTiers.count - 1])
+    }
+
+    static func estimateSingleRowRequiredWidth(
+        segments: [ComposerStatusBarSegment],
+        style: ComposerStatusBarStyleSpec
+    ) -> CGFloat {
+        guard !segments.isEmpty else { return 0 }
+        let s = style.uiScale
+        var total = style.horizontalPadding * 2
+        if style.showActivityDot {
+            total += 6.0 * s + style.itemSpacing
+        }
+        let leadingCount = max(0, segments.count - 1)
+        if leadingCount > 1 {
+            let dividerGap = style.showDividers ? (style.itemSpacing * 2 + 0.5) : style.itemSpacing
+            total += CGFloat(leadingCount - 1) * dividerGap
+        }
+        if leadingCount > 0 {
+            total += style.itemSpacing * 2 + 6.0
+        }
+        for seg in segments {
+            total += ComposerStatusBarSplitPlanner.estimateSegmentWidth(seg, style: style)
+        }
+        // 结合 estimateSegmentWidth 固有富余量再预留 6pt*scale，确保真实字体总宽绝不撑破左右圆角
+        return total + 6.0 * s
+    }
+
+    private static func buildCandidateSegments(
+        input: AssemblyInput,
+        tier: NarrowFitTier
+    ) -> [ComposerStatusBarSegment] {
         var segments: [ComposerStatusBarSegment] = [
-            buildContextSegment(stats: stats, miniDisplay: miniDisplay, includeDetail: includeContextDetail),
+            buildContextSegment(stats: input.stats, miniDisplay: input.miniDisplay, includeDetail: tier.includeContextDetail),
         ]
-        if let bucket5h = matchedQuotas.bucket5h {
+        if let bucket5h = input.matchedQuotas.bucket5h {
+            let label = tier.includeGroupPrefix ? "\(input.matchedQuotas.groupPrefix) 5h" : "5h"
             segments.append(
                 buildQuotaSegment(
-                    id: "quota_5h", label: quota5hLabel,
-                    bucket: bucket5h, includeDetail: includeQuotaDetail,
-                    showDecimals: showQuotaDecimals, now: now
+                    id: "quota_5h", label: label,
+                    bucket: bucket5h, includeDetail: tier.includeQuotaDetail,
+                    showDecimals: input.showQuotaDecimals, now: input.now
                 )
             )
         }
-        if let bucketWeekly = matchedQuotas.bucketWeekly {
+        if tier.includeWeeklyQuota, let bucketWeekly = input.matchedQuotas.bucketWeekly {
             segments.append(
                 buildQuotaSegment(
                     id: "quota_weekly", label: L10n.tr("周", en: "Wk"),
-                    bucket: bucketWeekly, includeDetail: includeQuotaDetail,
-                    showDecimals: showQuotaDecimals, now: now
+                    bucket: bucketWeekly, includeDetail: tier.includeQuotaDetail,
+                    showDecimals: input.showQuotaDecimals, now: input.now
                 )
             )
         }
-        if includeCache {
-            segments.append(buildCacheSegment(stats: stats))
+        if tier.includeCache {
+            segments.append(buildCacheSegment(stats: input.stats))
         }
-        if includeCompact, let compactSegment = buildCompactSegment(stats: stats) {
+        if tier.includeCompact, input.stats.summary.compactCount > 0,
+           let compactSegment = buildCompactSegment(stats: input.stats) {
             segments.append(compactSegment)
         }
-        if includeSession {
-            segments.append(buildSessionSegment(stats: stats))
+        if tier.includeSession {
+            segments.append(buildSessionSegment(stats: input.stats))
         }
-        segments.append(buildSpeedSegment(stats: stats, miniDisplay: miniDisplay))
+        segments.append(buildSpeedSegment(stats: input.stats, miniDisplay: input.miniDisplay))
         return segments
     }
 

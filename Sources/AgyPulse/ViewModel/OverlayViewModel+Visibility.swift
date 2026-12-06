@@ -23,7 +23,7 @@ public extension OverlayViewModel {
         if !enabled, stateMachine.isExpanded, !isTempPinnedForSettingsPreview {
             collapsePanel()
         }
-        panelController?.setDropletEnabled(enabled, tracked: trackedWindow)
+        syncDropletPanelPool(with: trackedWindow)
         syncTaskHintDisplay()
         syncTelemetryRunningState(forceRefreshIfStarted: enabled)
         notifyMenuBarIconIfNeeded()
@@ -68,7 +68,7 @@ extension OverlayViewModel {
         }
     }
 
-    func bindDropletPanelCallbacks(to controller: FloatingPanelController) {
+    func bindDropletPanelCallbacks(to controller: FloatingPanelController, hostWindowID: Int) {
         controller.onHideOverlay = { [weak self] in
             self?.setManuallyHidden(true)
         }
@@ -82,10 +82,10 @@ extension OverlayViewModel {
             self?.updatePointerActiveOnOverlay(active)
         }
         controller.isPointOccludedProvider = { [weak self] point in
-            self?.windowTracker.isScreenPointOccludedBeforeHost(point) ?? false
+            self?.windowTracker.isScreenPointOccludedBeforeHost(point, hostWindowID: hostWindowID) ?? false
         }
         controller.shouldIgnoreOutsideClickAt = { [weak self] point in
-            self?.composerStatusBarController?.containsInteractiveScreenPoint(point) ?? false
+            self?.composerStatusBarControllers[hostWindowID]?.containsInteractiveScreenPoint(point) ?? false
         }
         controller.currentShowComposerStatusBarProvider = { [weak self] in
             self?.dropletPreferences.showComposerStatusBar ?? true
@@ -99,9 +99,6 @@ extension OverlayViewModel {
         controller.onToggleDroplet = { [weak self] in
             self?.toggleShowDroplet()
         }
-    }
-
-    func bindWindowTrackerElevationCallbacks(to controller: FloatingPanelController) {
         controller.onHostZOrderCheckRequested = { [weak self] in
             self?.windowTracker.refreshWindowStateFromActiveChannel()
         }
@@ -115,13 +112,16 @@ extension OverlayViewModel {
                 isMouseDownEvent: isMouseDown
             )
         }
+    }
+
+    func bindWindowTrackerElevationCallbacks() {
         windowTracker.onPreemptiveElevationRequested = { [weak self] hostID, mode in
-            self?.panelController?.applyPreemptiveElevation(hostWindowID: hostID, mode: mode)
-            self?.composerStatusBarController?.applyPreemptiveElevation(hostWindowID: hostID, mode: mode)
+            self?.panelControllers[hostID]?.applyPreemptiveElevation(hostWindowID: hostID, mode: mode)
+            self?.composerStatusBarControllers[hostID]?.applyPreemptiveElevation(hostWindowID: hostID, mode: mode)
         }
         windowTracker.onHostZOrderNeedsReorder = { [weak self] hostID in
-            self?.panelController?.reassertOrderAboveHost(windowID: hostID)
-            self?.composerStatusBarController?.reassertOrderAboveHost(windowID: hostID)
+            self?.panelControllers[hostID]?.reassertOrderAboveHost(windowID: hostID)
+            self?.composerStatusBarControllers[hostID]?.reassertOrderAboveHost(windowID: hostID)
         }
     }
 }

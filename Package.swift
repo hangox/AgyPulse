@@ -45,5 +45,11 @@ let package = Package(
             dependencies: ["AgyPulseCore"],
             path: "Tests/AgyPulseCoreTests"
         ),
+        // 应用层面板与多窗控制器回归测试目标
+        .testTarget(
+            name: "AgyPulseAppTests",
+            dependencies: ["AgyPulse", "AgyPulseCore"],
+            path: "Tests/AgyPulseAppTests"
+        ),
     ]
 )

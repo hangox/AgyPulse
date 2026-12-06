@@ -6,6 +6,7 @@ import Foundation
 extension AntigravityWindowTracker {
     func resetTrackingToNoHost(trusted: Bool) {
         trackedHostPID = 0
+        lastFocusedHostWindowID = nil
         cachedHostApp = nil
         axCoalesceTask?.cancel()
         axCoalesceTask = nil
@@ -30,7 +31,8 @@ extension AntigravityWindowTracker {
                 hostRouteSignal: nil, isAccessibilityTrusted: trusted,
                 isOccludedByFrontWindow: false, isPointerHoveringExposedHost: false,
                 isSettingsPreviewActive: false, isSystemDesktopOverviewActive: false,
-                isSpaceTransitionActive: false, isHostInternalModalActive: false
+                isSpaceTransitionActive: false, isHostInternalModalActive: false,
+                visibleHostWindows: []
             )
         )
     }
@@ -326,8 +328,11 @@ extension AntigravityWindowTracker {
     }
 
     /// 检测给定 Cocoa 屏幕点在当前 Z-Order 中是否已被宿主/伴随窗之前的前层窗口遮挡（防遮挡态误触悬停）
-    public func isScreenPointOccludedBeforeHost(_ screenPointCocoa: CGPoint) -> Bool {
-        guard let hostWindowID = state.hostWindowID else {
+    public func isScreenPointOccludedBeforeHost(
+        _ screenPointCocoa: CGPoint,
+        hostWindowID overrideHostWindowID: Int? = nil
+    ) -> Bool {
+        guard let hostWindowID = overrideHostWindowID ?? state.hostWindowID else {
             return true
         }
         let topWin = NSWindow.windowNumber(at: screenPointCocoa, belowWindowWithWindowNumber: 0)
@@ -347,13 +352,15 @@ extension AntigravityWindowTracker {
         )
     }
 
-    /// 检测给定 Cocoa 屏幕矩形（如输入框顶部状态条）在当前 Z-Order 中是否已被宿主前方的外部窗口遮挡
+    /// 检测给定 Cocoa 屏幕矩形（如输入框顶部状态条或单个宿主萌宠）在当前 Z-Order 中是否已被宿主前方的外部窗口遮挡
     public func isScreenRectOccludedBeforeHost(
         _ screenRectCocoa: CGRect,
+        hostWindowID overrideHostWindowID: Int? = nil,
         minOverlapRatio: Double = 0.15,
-        safetyPaddingPt: CGFloat = 0
+        safetyPaddingPt: CGFloat = 0,
+        requireCenterHitShortcut: Bool = true
     ) -> Bool {
-        guard let hostWindowID = state.hostWindowID else {
+        guard let hostWindowID = overrideHostWindowID ?? state.hostWindowID else {
             return true
         }
         let targetCocoa = safetyPaddingPt > 0
@@ -369,7 +376,8 @@ extension AntigravityWindowTracker {
             anchorRectQuartz: rectQuartz,
             context: context,
             windowsFrontToBack: windows,
-            minOverlapRatio: minOverlapRatio
+            minOverlapRatio: minOverlapRatio,
+            requireCenterHitShortcut: requireCenterHitShortcut
         )
     }
 }

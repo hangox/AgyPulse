@@ -4,36 +4,6 @@ import SwiftUI
 
 /// OverlayViewModel 的 FSEvents 实时监听、切窗即时刷新、异步配额绑定与保底轮询扩展
 extension OverlayViewModel {
-    func makePanelController() -> FloatingPanelController {
-        let controller = FloatingPanelController(
-            anchorStore: anchorStore,
-            initialState: stateMachine
-        ) { [weak self] in
-            if let self {
-                OverlayRootView(viewModel: self)
-            } else {
-                EmptyView()
-            }
-        }
-        controller.onStateOrAnchorChanged = { [weak self] nextState, nextAnchor in
-            self?.syncFromPanelController(nextState: nextState, nextAnchor: nextAnchor)
-        }
-        controller.onHostWindowRefreshRequested = { [weak self] in
-            self?.windowTracker.refreshWindowStateFromActiveChannel()
-        }
-        controller.onFollowAnimationSettled = { [weak self] in
-            self?.scheduleBackdropLuminanceSample(force: true)
-        }
-        controller.onHoveredResizeZoneChanged = { [weak self] zone in
-            self?.hoveredResizeZone = zone
-        }
-        controller.onPointerNearTaskHintChanged = { [weak self] isNear in
-            guard let self, self.isPointerNearTaskHint != isNear else { return }
-            self.isPointerNearTaskHint = isNear
-        }
-        return controller
-    }
-
     /// 系统菜单栏当前应展示的 SF Symbol 图标名
     public var menuBarIconName: String {
         let allWidgetsOff = !dropletPreferences.showDroplet
@@ -113,9 +83,12 @@ extension OverlayViewModel {
         let prevHostFrame = trackedWindow.hostFrameCocoa
 
         trackedWindow = nextTracked
+        if let activeID = activeInteractiveHostWindowID,
+           !nextTracked.visibleHostWindows.contains(where: { $0.windowID == activeID }) {
+            activeInteractiveHostWindowID = nextTracked.hostWindowID
+        }
         handleHostWindowGeometryChangeForTaskHint(prevWindowID: prevWindowID, prevHostFrame: prevHostFrame)
-        panelController?.applyTrackedWindowState(nextTracked)
-        syncComposerStatusBarState()
+        syncCompanionPools(with: nextTracked)
         syncTelemetryRunningState()
 
         if shouldRunTelemetry {
@@ -126,6 +99,7 @@ extension OverlayViewModel {
                 let forceQuota = !wasRunningTelemetry || switchedToFront
                 Task { await self.refreshTelemetry(force: true, forceRefreshQuota: forceQuota) }
             }
+            refreshUnfocusedHostSnapshotsIfNeeded(for: nextTracked)
             refreshHostThemeIfNeeded()
             scheduleBackdropLuminanceSample(force: !wasRunningTelemetry || prevWindowID != nextTracked.hostWindowID)
         }
@@ -211,6 +185,9 @@ extension OverlayViewModel {
 
     func applyFetchedTelemetrySnapshot(_ fetched: TelemetrySnapshot, requestedLimit: Int) {
         let displayChanged = !snapshot.hasSameDisplayContent(as: fetched)
+        if let primaryID = trackedWindow.hostWindowID {
+            snapshotsByHostWindowID[primaryID] = fetched
+        }
         if displayChanged {
             snapshot = fetched
             notifyMenuBarIconIfNeeded()

@@ -55,59 +55,6 @@ extension OverlayViewModel {
         statusBarConfigCoordinator = nil
     }
 
-    func refreshComposerStatusBarDisplayModel() {
-        let nextState = evaluateStatusBarViewState()
-        if composerStatusBarState != nextState {
-            composerStatusBarState = nextState
-            composerStatusBarController?.refreshSplitInteractiveRectsIfNeeded()
-        }
-        let isPetEnabled = dropletPreferences.statusBarPetCompanion.isEnabled || activeCustomPet != nil
-        let effectivePetScale = DropletDisplayPreferences.resolvedEffectivePetScale(
-            statusBarScale: dropletPreferences.statusBarScale,
-            petScale: dropletPreferences.statusBarPetScale
-        )
-        let extraTop = isPetEnabled
-            ? ComposerStatusBarLayoutCalculator.petRoofExtraBleed(forScale: Double(effectivePetScale))
-            : 0
-        composerStatusBarController?.updatePreferredMetrics(
-            barHeight: nextState.displayModel.computedBarHeight,
-            maxBarWidth: nextState.displayModel.style.maxWidth,
-            extraTopBleed: extraTop
-        )
-    }
-
-    private func evaluateStatusBarViewState() -> ComposerStatusBarViewState {
-        if let coordinator = statusBarConfigCoordinator {
-            let model = coordinator.evaluate(
-                snapshot: snapshot,
-                preferences: dropletPreferences,
-                availableWidth: composerStatusBarAvailableWidth,
-                isDark: resolvedComposerStatusBarDarkBackdrop,
-                isActiveOnScreen: shouldRunTelemetry && dropletPreferences.showComposerStatusBar
-            )
-            let summary = coordinator.activeModeSummary
-            return ComposerStatusBarViewState(
-                displayModel: model,
-                modeTitle: summary.title,
-                isCustomized: summary.isCustomized,
-                errorHint: summary.errorHint,
-                configRevision: coordinator.configRevision
-            )
-        }
-        let model = ComposerStatusBarEvaluator.evaluate(
-            snapshot: snapshot,
-            preferences: dropletPreferences,
-            availableWidth: composerStatusBarAvailableWidth
-        )
-        return ComposerStatusBarViewState(
-            displayModel: model,
-            modeTitle: L10n.tr("内置默认", en: "Built-in Default"),
-            isCustomized: false,
-            errorHint: nil,
-            configRevision: 0
-        )
-    }
-
     func configureWindowTrackerCallbacks() {
         windowTracker.anchorRectCocoaProvider = { [weak self] hostFrame in
             guard let self else { return .zero }
@@ -128,36 +75,66 @@ extension OverlayViewModel {
             self?.panelController?.panel.windowNumber
         }
         windowTracker.additionalCompanionWindowIDsProvider = { [weak self] in
-            Set(self?.composerStatusBarController?.companionWindowNumbers ?? [])
+            guard let self else { return [] }
+            var ids: Set<Int> = []
+            for ctrl in self.panelControllers.values where ctrl.panel.windowNumber > 0 {
+                ids.insert(ctrl.panel.windowNumber)
+            }
+            for barCtrl in self.composerStatusBarControllers.values {
+                for num in barCtrl.companionWindowNumbers where num > 0 {
+                    ids.insert(num)
+                }
+            }
+            return ids
+        }
+        windowTracker.companionWindowIDsForHostProvider = { [weak self] hostID in
+            guard let self else { return [] }
+            var ids: [Int] = []
+            if let dropletNum = self.panelControllers[hostID]?.panel.windowNumber, dropletNum > 0 {
+                ids.append(dropletNum)
+            }
+            if let barCtrl = self.composerStatusBarControllers[hostID] {
+                ids.append(contentsOf: barCtrl.companionWindowNumbers)
+            }
+            return ids
         }
         windowTracker.isDraggingAnchorProvider = { [weak self] in
-            self?.stateMachine.isDragging ?? false
+            self?.panelControllers.values.contains(where: { $0.stateMachine.isDragging }) ?? false
         }
         windowTracker.onStateChange = { [weak self] nextWindowState in
             self?.handleTrackedWindowUpdate(nextWindowState)
         }
     }
 
-    func makeComposerStatusBarController() -> ComposerStatusBarController {
-        petInteractionBridge.onInteractionEvent = { [weak self] event in
+    func makeComposerStatusBarController(forHostWindowID hostWindowID: Int) -> ComposerStatusBarController {
+        let bridge = ComposerStatusBarPetInteractionBridge()
+        bridge.onInteractionEvent = { [weak self] event in
             self?.recordPetInteraction(event)
         }
-        let controller = ComposerStatusBarController(petInteractionBridge: petInteractionBridge) { [weak self] in
+        statusBarPetBridgesByHost[hostWindowID] = bridge
+
+        let controller = ComposerStatusBarController(
+            petInteractionBridge: bridge,
+            fixedHostWindowID: hostWindowID
+        ) { [weak self] in
             if let self {
-                ComposerStatusBarView(viewModel: self)
+                ComposerStatusBarView(viewModel: self, hostWindowID: hostWindowID)
             } else {
                 EmptyView()
             }
         }
-        bindStatusBarActionCallbacks(to: controller)
-        bindStatusBarGeometryCallbacks(to: controller)
+        bindStatusBarActionCallbacks(to: controller, hostWindowID: hostWindowID)
+        bindStatusBarGeometryCallbacks(to: controller, hostWindowID: hostWindowID)
         controller.setBackdropAppearance(isDark: resolvedComposerStatusBarDarkBackdrop)
         return controller
     }
 
-    private func bindStatusBarActionCallbacks(to controller: ComposerStatusBarController) {
+    private func bindStatusBarActionCallbacks(
+        to controller: ComposerStatusBarController,
+        hostWindowID: Int
+    ) {
         controller.onToggleDetailsPanel = { [weak self] in
-            self?.toggleDetailsFromStatusBar()
+            self?.toggleDetailsFromStatusBar(forHostWindowID: hostWindowID)
         }
         controller.onHideStatusBar = { [weak self] in
             self?.setShowComposerStatusBar(false)
@@ -229,27 +206,39 @@ extension OverlayViewModel {
         }
     }
 
-    private func bindStatusBarGeometryCallbacks(to controller: ComposerStatusBarController) {
+    private func bindStatusBarGeometryCallbacks(
+        to controller: ComposerStatusBarController,
+        hostWindowID: Int
+    ) {
         controller.onAvailableWidthChanged = { [weak self] width in
-            guard let self, abs(self.composerStatusBarAvailableWidth - width) > 1.0 else {
-                return
+            guard let self else { return }
+            let current = self.statusBarAvailableWidth(forHostWindowID: hostWindowID)
+            guard abs(current - width) > 1.0 else { return }
+            self.composerStatusBarAvailableWidthsByHost[hostWindowID] = width
+            if hostWindowID == self.trackedWindow.hostWindowID {
+                self.composerStatusBarAvailableWidth = width
             }
-            self.composerStatusBarAvailableWidth = width
-            self.refreshComposerStatusBarDisplayModel()
+            self.refreshComposerStatusBarDisplayModel(forHostWindowID: hostWindowID)
         }
         controller.onComposerFrameChanged = { [weak self] frame in
-            self?.handleComposerFrameChanged(frame)
+            guard let self, hostWindowID == self.trackedWindow.hostWindowID else { return }
+            self.handleComposerFrameChanged(frame)
         }
         controller.onSplitGapChanged = { [weak self] gap in
-            guard let self, self.composerStatusBarSplitGap != gap else { return }
-            self.composerStatusBarSplitGap = gap
+            guard let self else { return }
+            if self.composerStatusBarSplitGapsByHost[hostWindowID] != gap {
+                self.composerStatusBarSplitGapsByHost[hostWindowID] = gap
+            }
+            if hostWindowID == self.trackedWindow.hostWindowID, self.composerStatusBarSplitGap != gap {
+                self.composerStatusBarSplitGap = gap
+            }
         }
         controller.splitWingWidthsProvider = { [weak self] totalWidth, gap in
             guard let self else {
                 return (gap.leftWingMaxWidth, gap.rightWingMaxWidth(totalBarWidth: totalWidth))
             }
             let plan = ComposerStatusBarSplitPlanner.planSplit(
-                displayModel: self.composerStatusBarState.displayModel,
+                displayModel: self.statusBarViewState(forHostWindowID: hostWindowID).displayModel,
                 barWidth: totalWidth,
                 gap: gap
             )
@@ -262,16 +251,35 @@ extension OverlayViewModel {
             self?.scheduleBackdropLuminanceSample(force: true)
         }
         controller.isPointOccludedProvider = { [weak self] point in
-            self?.windowTracker.isScreenPointOccludedBeforeHost(point) ?? false
+            self?.windowTracker.isScreenPointOccludedBeforeHost(point, hostWindowID: hostWindowID) ?? false
         }
         controller.isRectOccludedBeforeHostProvider = { [weak self] rect, minRatio, safetyPadding in
-            self?.windowTracker.isScreenRectOccludedBeforeHost(rect, minOverlapRatio: minRatio, safetyPaddingPt: safetyPadding) ?? false
+            self?.windowTracker.isScreenRectOccludedBeforeHost(
+                rect, hostWindowID: hostWindowID, minOverlapRatio: minRatio, safetyPaddingPt: safetyPadding
+            ) ?? false
         }
     }
 
-    /// 单击输入框顶部状态条快捷切换详情大面板展开/收起（水滴关闭时展开，移入后移出自动收起）
-    public func toggleDetailsFromStatusBar() {
+    /// 单击输入框顶部状态条快捷切换对应宿主窗口的详情大面板展开/收起
+    public func toggleDetailsFromStatusBar(forHostWindowID hostWindowID: Int? = nil) {
         setManuallyHidden(false)
+        let targetHostID = hostWindowID ?? activeInteractiveHostWindowID ?? trackedWindow.hostWindowID
+        if let targetHostID {
+            activeInteractiveHostWindowID = targetHostID
+            collapseOtherDropletPanels(exceptHostID: targetHostID)
+        }
+        let targetController = targetHostID.flatMap { panelControllers[$0] } ?? panelController
+        if let targetController {
+            let expandOnHoverExit = !dropletPreferences.showDroplet
+            targetController.mutateState { machine in
+                if machine.isExpanded {
+                    machine.collapse()
+                } else {
+                    machine.expandDetails(collapseOnHoverExit: expandOnHoverExit)
+                }
+            }
+            return
+        }
         if stateMachine.isExpanded {
             collapsePanel()
         } else {
@@ -374,6 +382,7 @@ extension OverlayViewModel {
             guard rect.width > 0, rect.height > 0 else { return nil }
             return ScreenCoordinateConverter.swiftUIToAppKitRect(rect, containerHeight: containerHeight)
         }
-        panelController?.setTaskHintFrameInPanel(converted)
+        let targetController = panelController
+        targetController?.setTaskHintFrameInPanel(converted)
     }
 }

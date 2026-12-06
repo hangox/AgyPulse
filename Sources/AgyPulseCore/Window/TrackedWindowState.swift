@@ -55,6 +55,34 @@ public struct HostRouteSignalStabilizer: Equatable, Sendable {
     }
 }
 
+/// 单个在屏可见的 Antigravity 宿主常规主窗口描述
+public struct TrackedHostWindow: Equatable, Sendable, Identifiable {
+    public let windowID: Int
+    public let frameCocoa: CGRect
+    public let frameQuartz: CGRect
+    public let title: String?
+    public let isFocused: Bool
+    public let isOccludedByFrontWindow: Bool
+
+    public var id: Int { windowID }
+
+    public init(
+        windowID: Int,
+        frameCocoa: CGRect,
+        frameQuartz: CGRect,
+        title: String? = nil,
+        isFocused: Bool = false,
+        isOccludedByFrontWindow: Bool = false
+    ) {
+        self.windowID = windowID
+        self.frameCocoa = frameCocoa
+        self.frameQuartz = frameQuartz
+        self.title = title
+        self.isFocused = isFocused
+        self.isOccludedByFrontWindow = isOccludedByFrontWindow
+    }
+}
+
 /// Antigravity 宿主窗口实时追踪快照
 public struct TrackedWindowState: Equatable, Sendable {
     public var isAntigravityActive: Bool
@@ -74,6 +102,8 @@ public struct TrackedWindowState: Equatable, Sendable {
     public var isSpaceTransitionActive: Bool
     /// 宿主窗口内部当前是否打开了应用级模态弹窗或全屏遮罩（如图片灯箱预览、居中 Dialog、原生 Sheet）
     public var isHostInternalModalActive: Bool
+    /// 当前屏幕上可见的 Antigravity 常规主窗口列表（按 Z-Order 从前到后排列）
+    public var visibleHostWindows: [TrackedHostWindow]
 
     public static let initial = TrackedWindowState(
         isAntigravityActive: false,
@@ -87,7 +117,8 @@ public struct TrackedWindowState: Equatable, Sendable {
         isSettingsPreviewActive: false,
         isSystemDesktopOverviewActive: false,
         isSpaceTransitionActive: false,
-        isHostInternalModalActive: false
+        isHostInternalModalActive: false,
+        visibleHostWindows: []
     )
 
     public init(
@@ -102,7 +133,8 @@ public struct TrackedWindowState: Equatable, Sendable {
         isSettingsPreviewActive: Bool = false,
         isSystemDesktopOverviewActive: Bool = false,
         isSpaceTransitionActive: Bool = false,
-        isHostInternalModalActive: Bool = false
+        isHostInternalModalActive: Bool = false,
+        visibleHostWindows: [TrackedHostWindow] = []
     ) {
         self.isAntigravityActive = isAntigravityActive
         self.hostWindowID = hostWindowID
@@ -116,6 +148,7 @@ public struct TrackedWindowState: Equatable, Sendable {
         self.isSystemDesktopOverviewActive = isSystemDesktopOverviewActive
         self.isSpaceTransitionActive = isSpaceTransitionActive
         self.isHostInternalModalActive = isHostInternalModalActive
+        self.visibleHostWindows = visibleHostWindows
     }
 
     /// 宿主主窗口当前是否位于任意屏幕当前活跃 Space 内可见

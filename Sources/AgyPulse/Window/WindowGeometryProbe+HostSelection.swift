@@ -28,49 +28,100 @@ extension WindowGeometryProbe {
         onScreenWindows: [ScreenWindowEntry] = [],
         pid: pid_t = 0
     ) -> [AXUIElement] {
+        collectOrderedHostEntries(
+            from: appElement,
+            onScreenWindows: onScreenWindows,
+            pid: pid,
+            requireOnScreenMatch: false
+        ).map(\.element)
+    }
+
+    /// 共享的有序宿主窗口收集与过滤核心（复用单窗与多窗两条路径）
+    static func collectOrderedHostEntries(
+        from appElement: AXUIElement,
+        onScreenWindows: [ScreenWindowEntry],
+        pid: pid_t,
+        requireOnScreenMatch: Bool
+    ) -> [ResolvedHostAXWindow] {
         let focusedWin = readAXElementAttribute(appElement, attribute: kAXFocusedWindowAttribute)
         let mainWin = readAXElementAttribute(appElement, attribute: kAXMainWindowAttribute)
         let rawWindows = collectUniqueAXWindows(from: appElement, focused: focusedWin, mainWin: mainWin)
         guard !rawWindows.isEmpty else { return [] }
 
-        let context = AXWindowDescriptorContext(
-            pid: pid,
-            focusedElement: focusedWin,
-            mainElement: mainWin,
-            onScreenWindows: onScreenWindows
+        let basePairs = buildBaseWindowPairs(
+            rawWindows: rawWindows,
+            context: AXWindowDescriptorContext(
+                pid: pid,
+                focusedElement: focusedWin,
+                mainElement: mainWin,
+                onScreenWindows: onScreenWindows
+            ),
+            deduplicateWindowIDs: requireOnScreenMatch
         )
-        let basePairs: [(element: AXUIElement, desc: HostAXWindowDescriptor)] = rawWindows.enumerated()
-            .compactMap { index, element in
-                guard let desc = buildAXWindowDescriptor(
-                    element,
-                    index: index,
-                    context: context,
-                    probeWebArea: false
-                ) else {
-                    return nil
-                }
-                return (element, desc)
-            }
         guard !basePairs.isEmpty else { return [] }
 
         if canUseSingleMainWindowFastPath(pairs: basePairs, focusedWin: focusedWin, mainWin: mainWin) {
-            return [basePairs[0].element]
+            let only = basePairs[0]
+            let zIdx = only.desc.windowID.flatMap { wid in onScreenWindows.firstIndex { $0.windowID == wid } }
+            if requireOnScreenMatch && (only.desc.windowID == nil || zIdx == nil) {
+                return []
+            }
+            return [ResolvedHostAXWindow(element: only.element, descriptor: only.desc, windowID: only.desc.windowID, zOrderIndex: zIdx)]
         }
 
-        var enrichedDescriptors: [HostAXWindowDescriptor] = []
-        enrichedDescriptors.reserveCapacity(basePairs.count)
-        for pair in basePairs {
+        let enriched = enrichEligibleDescriptors(from: basePairs, requireOnScreenMatch: requireOnScreenMatch)
+        let orderedIndices = HostWindowCandidateEvaluator.orderedHostCandidateIndices(from: enriched)
+        return orderedIndices.compactMap { idx in
+            let pair = basePairs[idx]
+            let desc = enriched.first(where: { $0.index == idx }) ?? pair.desc
+            let zIdx = desc.windowID.flatMap { wid in onScreenWindows.firstIndex { $0.windowID == wid } }
+            if requireOnScreenMatch && (desc.windowID == nil || zIdx == nil) {
+                return nil
+            }
+            return ResolvedHostAXWindow(element: pair.element, descriptor: desc, windowID: desc.windowID, zOrderIndex: zIdx)
+        }
+    }
+
+    private static func buildBaseWindowPairs(
+        rawWindows: [AXUIElement],
+        context: AXWindowDescriptorContext,
+        deduplicateWindowIDs: Bool
+    ) -> [(element: AXUIElement, desc: HostAXWindowDescriptor)] {
+        var usedWindowIDs: Set<Int> = []
+        return rawWindows.enumerated().compactMap { index, element in
+            guard let desc = buildAXWindowDescriptor(
+                element,
+                index: index,
+                context: context,
+                probeWebArea: false,
+                excludingWindowIDs: deduplicateWindowIDs ? usedWindowIDs : []
+            ) else {
+                return nil
+            }
+            if deduplicateWindowIDs, let wid = desc.windowID {
+                usedWindowIDs.insert(wid)
+            }
+            return (element, desc)
+        }
+    }
+
+    private static func enrichEligibleDescriptors(
+        from pairs: [(element: AXUIElement, desc: HostAXWindowDescriptor)],
+        requireOnScreenMatch: Bool
+    ) -> [HostAXWindowDescriptor] {
+        var result: [HostAXWindowDescriptor] = []
+        result.reserveCapacity(pairs.count)
+        for pair in pairs {
             let desc = pair.desc
             guard HostWindowCandidateEvaluator.isEligibleHostAXWindow(desc),
+                  !requireOnScreenMatch || desc.windowID != nil,
                   desc.frameQuartz.width >= minMainWindowWidth,
                   desc.frameQuartz.height >= minMainWindowHeight else {
                 continue
             }
-            enrichedDescriptors.append(desc.withWebAreaMatch(probeHostWebAreaMatch(in: pair.element)))
+            result.append(desc.withWebAreaMatch(probeHostWebAreaMatch(in: pair.element)))
         }
-
-        let orderedIndices = HostWindowCandidateEvaluator.orderedHostCandidateIndices(from: enrichedDescriptors)
-        return orderedIndices.map { basePairs[$0].element }
+        return result
     }
 
     /// 构造共享的 `HostAXWindowDescriptor`，供主窗口筛选与原生模态弹窗探针共用（消除重复 AX 读取）
@@ -78,7 +129,8 @@ extension WindowGeometryProbe {
         _ element: AXUIElement,
         index: Int,
         context: AXWindowDescriptorContext,
-        probeWebArea: Bool
+        probeWebArea: Bool,
+        excludingWindowIDs: Set<Int> = []
     ) -> HostAXWindowDescriptor? {
         guard let bounds = readAXFrameQuartz(element) else {
             return nil
@@ -92,7 +144,12 @@ extension WindowGeometryProbe {
         let isFocused = context.focusedElement.map { CFEqual($0, element) } ?? false
         let isMain = context.mainElement.map { CFEqual($0, element) } ?? false
         let windowID = context.pid > 0
-            ? resolveHostWindowID(pid: context.pid, preferredQuartzRect: bounds, in: context.onScreenWindows)
+            ? resolveHostWindowID(
+                pid: context.pid,
+                preferredQuartzRect: bounds,
+                in: context.onScreenWindows,
+                excludingWindowIDs: excludingWindowIDs
+            )
             : nil
         let webAreaMatch: HostWebAreaMatch? = probeWebArea ? probeHostWebAreaMatch(in: element) : nil
         let hasWebArea = webAreaMatch.map { $0 != .absent }

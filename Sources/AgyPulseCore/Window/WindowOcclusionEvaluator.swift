@@ -69,7 +69,8 @@ public enum WindowOcclusionEvaluator {
         anchorRectQuartz: CGRect,
         context: WindowOcclusionContext,
         windowsFrontToBack: [ScreenWindowEntry],
-        minOverlapRatio: Double = Self.minOverlapRatio
+        minOverlapRatio: Double = Self.minOverlapRatio,
+        requireCenterHitShortcut: Bool = true
     ) -> Bool {
         guard anchorRectQuartz.width > 0, anchorRectQuartz.height > 0 else {
             return false
@@ -90,7 +91,8 @@ public enum WindowOcclusionEvaluator {
             if doesOverlapAnchor(
                 entry.boundsQuartz,
                 anchorRectQuartz: anchorRectQuartz,
-                minOverlapRatio: minOverlapRatio
+                minOverlapRatio: minOverlapRatio,
+                requireCenterHitShortcut: requireCenterHitShortcut
             ) {
                 return true
             }
@@ -221,11 +223,14 @@ public enum WindowOcclusionEvaluator {
     private static func doesOverlapAnchor(
         _ occluderRect: CGRect,
         anchorRectQuartz: CGRect,
-        minOverlapRatio: Double
+        minOverlapRatio: Double,
+        requireCenterHitShortcut: Bool
     ) -> Bool {
-        let anchorCenter = CGPoint(x: anchorRectQuartz.midX, y: anchorRectQuartz.midY)
-        if occluderRect.contains(anchorCenter) {
-            return true
+        if requireCenterHitShortcut {
+            let anchorCenter = CGPoint(x: anchorRectQuartz.midX, y: anchorRectQuartz.midY)
+            if occluderRect.contains(anchorCenter) {
+                return true
+            }
         }
         let overlap = occluderRect.intersection(anchorRectQuartz)
         guard !overlap.isNull, overlap.width > 0, overlap.height > 0 else {

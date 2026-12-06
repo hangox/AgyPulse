@@ -118,13 +118,15 @@ enum WindowGeometryProbe {
     static func resolveHostWindowID(
         pid: pid_t,
         preferredQuartzRect: CGRect?,
-        in windows: [ScreenWindowEntry]
+        in windows: [ScreenWindowEntry],
+        excludingWindowIDs: Set<Int> = []
     ) -> Int? {
         let candidates = windows.filter { entry in
             entry.ownerPID == Int32(pid)
                 && entry.layer == 0
                 && entry.boundsQuartz.width >= minMainWindowWidth
                 && entry.boundsQuartz.height >= minMainWindowHeight
+                && !excludingWindowIDs.contains(entry.windowID)
         }
         guard let preferred = preferredQuartzRect else {
             return candidates.first?.windowID
@@ -219,7 +221,7 @@ enum WindowGeometryProbe {
         )
     }
 
-    private static func readCGWindowTitle(windowID: Int) -> String? {
+    static func readCGWindowTitle(windowID: Int) -> String? {
         guard let list = CGWindowListCopyWindowInfo(
             [.optionIncludingWindow],
             CGWindowID(windowID)

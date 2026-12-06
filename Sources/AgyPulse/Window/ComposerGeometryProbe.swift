@@ -143,6 +143,7 @@ private struct FallbackComposerNodes {
 
 private extension ComposerGeometryProbe {
     func clearCachedNodes() {
+        lastFailedColdProbeNs = 0
         cachedWebArea = nil
         cachedComposerElement = nil
         cachedStackWrapperElement = nil
@@ -305,6 +306,9 @@ private extension ComposerGeometryProbe {
                 bestWin = win
             }
         }
-        return bestWin ?? windows.first
+        if let bestWin {
+            return bestWin
+        }
+        return windows.count == 1 ? windows.first : nil
     }
 }

@@ -174,6 +174,42 @@ final class WindowOcclusionEvaluatorTests: XCTestCase {
             )
         )
     }
+
+    func testDisabledCenterShortcutRespectsHighOverlapThreshold() {
+        let context = WindowOcclusionContext(
+            hostWindowID: hostWindowID,
+            hostPID: hostPID,
+            selfPID: selfPID,
+            selfCompanionWindowID: companionWindowID
+        )
+        let smallCenterOccluder = makeEntry(
+            id: 7001,
+            bounds: CGRect(
+                x: anchorRect.midX - 12,
+                y: anchorRect.midY - 12,
+                width: 24,
+                height: 24
+            )
+        )
+        XCTAssertTrue(
+            WindowOcclusionEvaluator.isTargetOccluded(
+                anchorRectQuartz: anchorRect,
+                context: context,
+                windowsFrontToBack: [smallCenterOccluder, hostEntry],
+                minOverlapRatio: 0.72,
+                requireCenterHitShortcut: true
+            )
+        )
+        XCTAssertFalse(
+            WindowOcclusionEvaluator.isTargetOccluded(
+                anchorRectQuartz: anchorRect,
+                context: context,
+                windowsFrontToBack: [smallCenterOccluder, hostEntry],
+                minOverlapRatio: 0.72,
+                requireCenterHitShortcut: false
+            )
+        )
+    }
 }
 
 private extension WindowOcclusionEvaluatorTests {

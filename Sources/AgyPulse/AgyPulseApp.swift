@@ -146,16 +146,18 @@ final class AppCoordinator {
     private func startOverlayIfNeeded() {
         guard !hasStartedOverlay else { return }
         hasStartedOverlay = true
+        viewModel.configureNavigationCallbacks(
+            onOpenSettings: { [weak self] in
+                self?.openSettings()
+            },
+            onRequestAccessibilityPermission: { [weak self] in
+                guard let self else { return }
+                self.viewModel.setManuallyHidden(false)
+                self.viewModel.setShowComposerStatusBar(true)
+                self.openAccessibilityGuide()
+            }
+        )
         viewModel.start()
-        viewModel.panelController?.onOpenSettings = { [weak self] in
-            self?.openSettings()
-        }
-        viewModel.panelController?.onRequestAccessibilityPermission = { [weak self] in
-            guard let self else { return }
-            self.viewModel.setManuallyHidden(false)
-            self.viewModel.setShowComposerStatusBar(true)
-            self.openAccessibilityGuide()
-        }
         updateManager.markOnboardingCompletedAndScheduleStart()
     }
 

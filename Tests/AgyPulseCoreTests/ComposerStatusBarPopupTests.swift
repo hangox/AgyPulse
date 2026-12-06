@@ -54,8 +54,13 @@ final class ComposerStatusBarPreviewAndPopupTests: XCTestCase {
             now: now
         )
         let mediumIds = Set(mediumModel.segments.map(\.id))
-        XCTAssertTrue(mediumIds.contains("compact"))
         XCTAssertFalse(mediumIds.contains("session"))
+        XCTAssertLessThanOrEqual(
+            ComposerStatusBarEvaluator.estimateSingleRowRequiredWidth(
+                segments: mediumModel.segments, style: mediumModel.style
+            ),
+            ComposerStatusBarPreviewWidthPreset.medium.width
+        )
 
         let wideModel = ComposerStatusBarEvaluator.evaluate(
             snapshot: sample,

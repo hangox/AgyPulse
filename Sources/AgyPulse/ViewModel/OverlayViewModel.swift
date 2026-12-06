@@ -60,6 +60,14 @@ public final class OverlayViewModel {
     /// 输入框顶部状态条遇底部居中圆球时激活的透明裂口区间（nil 表示完整单条态）
     public internal(set) var composerStatusBarSplitGap: ComposerStatusBarSplitGap?
     public internal(set) var composerStatusBarState: ComposerStatusBarViewState = .initial
+    /// 当前主动展开大面板或最近交互的宿主窗口 ID（防止多窗同时炸开大面板）
+    public internal(set) var activeInteractiveHostWindowID: Int?
+    /// 各在屏宿主窗口独立关联的遥测快照缓存（未命中时兜底主 `snapshot`）
+    public internal(set) var snapshotsByHostWindowID: [Int: TelemetrySnapshot] = [:]
+    /// 各宿主窗口独立的状态条展示状态、可用宽度与裂开区间
+    public internal(set) var composerStatusBarStatesByHost: [Int: ComposerStatusBarViewState] = [:]
+    public internal(set) var composerStatusBarAvailableWidthsByHost: [Int: CGFloat] = [:]
+    public internal(set) var composerStatusBarSplitGapsByHost: [Int: ComposerStatusBarSplitGap] = [:]
     /// 当前会话的后台安检消耗预警汇总
     public internal(set) var auditSummary: BackgroundAuditSessionSummary = .empty
     /// 设置页手动触发的警示卡预览快照（nil 表示使用真实日志数据）
@@ -83,14 +91,32 @@ public final class OverlayViewModel {
     @ObservationIgnored public let preferencesStore: DropletPreferencesStore
     @ObservationIgnored public let petStatsStore = ComposerStatusBarPetStatsStore()
     @ObservationIgnored let petInteractionBridge = ComposerStatusBarPetInteractionBridge()
+    @ObservationIgnored var statusBarPetBridgesByHost: [Int: ComposerStatusBarPetInteractionBridge] = [:]
     @ObservationIgnored var customPetCoordinator: CustomPetCatalogCoordinator?
     @ObservationIgnored public let recapPreferencesStore: SessionRecapPreferencesStore
     @ObservationIgnored public let recapCacheStore: SessionRecapCacheStore
     @ObservationIgnored public let recapSecretStore: SessionRecapSecretStore
     @ObservationIgnored public let recapModelCacheStore = SessionRecapModelCacheStore()
-    @ObservationIgnored public private(set) var panelController: FloatingPanelController?
-    @ObservationIgnored public private(set) var composerStatusBarController: ComposerStatusBarController?
+    @ObservationIgnored public internal(set) var panelControllers: [Int: FloatingPanelController] = [:]
+    @ObservationIgnored public internal(set) var composerStatusBarControllers: [Int: ComposerStatusBarController] = [:]
     @ObservationIgnored var statusBarConfigCoordinator: ComposerStatusBarConfigCoordinator?
+    @ObservationIgnored var onOpenSettingsRequested: (() -> Void)?
+    @ObservationIgnored var onAccessibilityGuideRequested: (() -> Void)?
+    @ObservationIgnored var lastUnfocusedSnapshotRefreshNs: UInt64 = 0
+    @ObservationIgnored var lastStatusBarHostFramesByHost: [Int: CGRect] = [:]
+
+    /// 兼容属性：返回当前交互或主目标宿主窗口对应的水滴悬浮面板控制器
+    public var panelController: FloatingPanelController? {
+        (activeInteractiveHostWindowID ?? trackedWindow.hostWindowID).flatMap { panelControllers[$0] }
+            ?? trackedWindow.hostWindowID.flatMap { panelControllers[$0] }
+            ?? panelControllers.keys.sorted().first.flatMap { panelControllers[$0] }
+    }
+
+    /// 兼容属性：返回当前主目标宿主窗口对应的输入框状态条控制器
+    public var composerStatusBarController: ComposerStatusBarController? {
+        trackedWindow.hostWindowID.flatMap { composerStatusBarControllers[$0] }
+            ?? composerStatusBarControllers.keys.sorted().first.flatMap { composerStatusBarControllers[$0] }
+    }
 
     @ObservationIgnored var pollingTask: Task<Void, Never>?
     @ObservationIgnored var activeRefreshTask: Task<Void, Never>?
@@ -205,19 +231,15 @@ public final class OverlayViewModel {
         anchorPosition.preferredExpandDirection
     }
 
-    /// 挂载无焦点 NSPanel、启动窗口跟踪并按需开启智能轮询
+    /// 挂载多窗无焦点伴随池、启动窗口跟踪并按需开启智能轮询
     public func start() {
         guard !hasStarted else { return }
         hasStarted = true
 
-        let controller = makePanelController()
-        let statusBarController = makeComposerStatusBarController()
-        composerStatusBarController = statusBarController
-        bindDropletMenuCallbacks(to: controller)
-        panelController = controller
         installThemeObserver()
         installBackgroundQuotaHandler()
         configureWindowTrackerCallbacks()
+        bindWindowTrackerElevationCallbacks()
         startComposerStatusBarConfigCoordinator()
         startCustomPetCatalogCoordinator()
         windowTracker.startTracking()
@@ -225,7 +247,7 @@ public final class OverlayViewModel {
         notifyMenuBarIconIfNeeded()
     }
 
-    /// 停止轮询定时器、窗口监听、主题监听与面板事件监视器
+    /// 停止轮询定时器、窗口监听、主题监听与全部多窗面板监视器
     public func stop() {
         hasStarted = false
         stopPollingLoop()
@@ -243,16 +265,17 @@ public final class OverlayViewModel {
             self.themeObserver = nil
         }
         windowTracker.stopTracking()
-        panelController?.tearDownMonitors()
-        composerStatusBarController?.tearDown()
+        tearDownCompanionPoolsOnStop()
         stopComposerStatusBarConfigCoordinator()
         stopCustomPetCatalogCoordinator()
     }
+}
 
-    // MARK: - 界面交互动作接口
+// MARK: - 界面交互动作接口
 
+public extension OverlayViewModel {
     /// 切换会话下拉选项（传入 `"auto"` 或具体会话 ID）
-    public func selectConversation(_ id: String) {
+    func selectConversation(_ id: String) {
         guard !id.isEmpty else { return }
         selectedConversationId = id
         stepLimit = ConversationSQLiteReader.defaultStepLimit
@@ -261,88 +284,65 @@ public final class OverlayViewModel {
     }
 
     /// 点击预览卡「展开详情」按钮，或从状态条按需临时呼出详情大面板
-    public func expandDetails(collapseOnHoverExit: Bool = false) {
+    func expandDetails(collapseOnHoverExit: Bool = false) {
         applyStateMutation { $0.expandDetails(collapseOnHoverExit: collapseOnHoverExit) }
     }
 
     /// 点击右上角收起按钮 `⌄` 或底部折叠手柄
-    public func collapsePanel() {
+    func collapsePanel() {
         applyStateMutation { $0.collapse() }
     }
 
     /// 切换常驻盯屏开关 `📌`
-    public func togglePinned() {
+    func togglePinned() {
         isTempPinnedForSettingsPreview = false
         applyStateMutation { $0.togglePinned() }
     }
 
+    /// 注册全局导航回调（供动态创建的多窗水滴打开设置页或权限引导）
+    func configureNavigationCallbacks(
+        onOpenSettings: @escaping () -> Void,
+        onRequestAccessibilityPermission: @escaping () -> Void
+    ) {
+        onOpenSettingsRequested = onOpenSettings
+        onAccessibilityGuideRequested = onRequestAccessibilityPermission
+        for controller in panelControllers.values {
+            controller.onOpenSettings = onOpenSettings
+            controller.onRequestAccessibilityPermission = onRequestAccessibilityPermission
+        }
+    }
+
     /// 手动显示或隐藏伴随浮窗（隐藏时同步暂停 1.5s 轮询）
-    public func setManuallyHidden(_ hidden: Bool) {
+    func setManuallyHidden(_ hidden: Bool) {
         guard isManuallyHidden != hidden else { return }
         isManuallyHidden = hidden
         notifyMenuBarIconIfNeeded()
-        panelController?.setManuallyHidden(hidden, tracked: trackedWindow)
-        syncComposerStatusBarState()
+        syncCompanionPools(with: trackedWindow)
         syncTelemetryRunningState()
     }
 
     /// 同步菜单栏控制中心弹窗可见状态，防止开关交互与外部点击收起产生时序冲突
-    public func setControlCenterPopoverVisible(_ visible: Bool) {
-        panelController?.setControlCenterPopoverVisible(visible)
-    }
-}
-
-// MARK: - 快捷交互与辅助属性
-
-public extension OverlayViewModel {
-    /// 在 Finder 中打开本地 `~/.gemini/antigravity` 数据目录
-    func openAntigravityDataDirectory() {
-        let dirURL = telemetryService.sqliteReader.antigravityDir
-        NSWorkspace.shared.open(dirURL)
-    }
-
-    /// 重置停靠锚点回默认右下角 (20, 20)
-    func resetAnchorToDefault() {
-        if let panelController {
-            panelController.resetAnchorToDefault()
-        } else {
-            anchorPosition = anchorStore.resetToDefault()
+    func setControlCenterPopoverVisible(_ visible: Bool) {
+        for controller in panelControllers.values {
+            controller.setControlCenterPopoverVisible(visible)
         }
     }
 
-    /// 一键复制当前会话统计摘要并弹出 1.6s Toast
-    func copySessionSummaryToPasteboard() {
-        let text = TelemetryCopyFormatter.formatClipboardSummary(from: snapshot)
-        copyStringToPasteboard(text, toastLabel: "Toast · Copied")
-    }
-
-    /// 复制任意文本（如步骤命令行或文件路径）至系统剪贴板
-    func copyStringToPasteboard(_ text: String, toastLabel: String? = nil) {
-        guard !text.isEmpty else { return }
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
-        if let toastLabel {
-            presentToast(toastLabel)
+    /// 停用伴随浮窗全部池实例与清理状态字典（从 stop() 提取以保持主类精简）
+    internal func tearDownCompanionPoolsOnStop() {
+        for controller in panelControllers.values {
+            controller.tearDownMonitors()
         }
-    }
-}
-
-// MARK: - SwiftUI 坐标转换与内部状态同步
-
-public extension OverlayViewModel {
-    /// 将 SwiftUI 命名空间内测得的左上角矩形转换为 AppKit 左下角矩形并同步给穿透容器
-    func updateMeasuredSwiftUIHitRects(
-        interactiveSwiftUIRects: [CGRect],
-        anchorSwiftUIRect: CGRect?,
-        containerHeight: CGFloat
-    ) {
-        let convertedRects = interactiveSwiftUIRects
-            .filter { $0.width > 0 && $0.height > 0 }
-            .map { ScreenCoordinateConverter.swiftUIToAppKitRect($0, containerHeight: containerHeight) }
-        let convertedAnchor = anchorSwiftUIRect.map {
-            ScreenCoordinateConverter.swiftUIToAppKitRect($0, containerHeight: containerHeight)
+        panelControllers.removeAll()
+        for controller in composerStatusBarControllers.values {
+            controller.tearDown(destroyPanel: true)
         }
-        panelController?.setCustomInteractiveRects(convertedRects, anchorRect: convertedAnchor)
+        composerStatusBarControllers.removeAll()
+        statusBarPetBridgesByHost.removeAll()
+        composerStatusBarStatesByHost.removeAll()
+        composerStatusBarAvailableWidthsByHost.removeAll()
+        composerStatusBarSplitGapsByHost.removeAll()
+        snapshotsByHostWindowID.removeAll()
+        activeInteractiveHostWindowID = nil
     }
 }

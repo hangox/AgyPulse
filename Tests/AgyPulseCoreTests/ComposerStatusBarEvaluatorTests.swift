@@ -67,7 +67,7 @@ final class ComposerStatusBarEvaluatorTests: XCTestCase {
         )
 
         let mid = ComposerStatusBarEvaluator.evaluate(
-            snapshot: snapshot, preferences: prefs, availableWidth: 600, now: fixedNow
+            snapshot: snapshot, preferences: prefs, availableWidth: 660, now: fixedNow
         )
         XCTAssertEqual(
             mid.segments.map(\.id),
@@ -157,28 +157,26 @@ final class ComposerStatusBarEvaluatorTests: XCTestCase {
         XCTAssertEqual(TelemetryCopyFormatter.formatQuotaPercent(99.96, showDecimals: false), "100%")
     }
 
-    func testNarrowWidth480ThresholdForQuotaDetailAndCache() {
+    func testNarrowWidthBudgetDropsQuotaDetailBeforeCache() {
         let snapshot = makeSnapshot(model: "Gemini 2.5 Pro (XHigh)", compactCount: 0)
         let prefs = DropletDisplayPreferences(contextCapMode: .practical500k)
 
-        let belowThreshold = ComposerStatusBarEvaluator.evaluate(
-            snapshot: snapshot, preferences: prefs, availableWidth: 470, now: fixedNow
-        )
-        XCTAssertEqual(belowThreshold.segments.map(\.id), ["context", "quota_5h", "quota_weekly", "speed"])
-        XCTAssertEqual(belowThreshold.segments[1].label, "5h")
-        XCTAssertNil(belowThreshold.segments[1].detail)
-        XCTAssertNil(belowThreshold.segments[2].detail)
-
-        let atThreshold = ComposerStatusBarEvaluator.evaluate(
+        let narrow480 = ComposerStatusBarEvaluator.evaluate(
             snapshot: snapshot, preferences: prefs, availableWidth: 480, now: fixedNow
         )
-        XCTAssertEqual(atThreshold.segments.map(\.id), ["context", "quota_5h", "quota_weekly", "cache", "speed"])
-        XCTAssertEqual(atThreshold.segments[1].label, "Gemini 5h")
-        XCTAssertNotNil(atThreshold.segments[1].detail)
-        XCTAssertNotNil(atThreshold.segments[2].detail)
+        XCTAssertEqual(narrow480.segments.map(\.id), ["context", "quota_5h", "quota_weekly", "cache", "speed"])
+        XCTAssertEqual(narrow480.segments[1].label, "Gemini 5h")
+        XCTAssertNil(narrow480.segments[1].detail)
+
+        let mid510 = ComposerStatusBarEvaluator.evaluate(
+            snapshot: snapshot, preferences: prefs, availableWidth: 510, now: fixedNow
+        )
+        XCTAssertEqual(mid510.segments.map(\.id), ["context", "quota_5h", "quota_weekly", "cache", "speed"])
+        XCTAssertNotNil(mid510.segments[1].detail)
+        XCTAssertNotNil(mid510.segments[2].detail)
     }
 
-    func testQuotaDecimalsDisabledOutputsIntegersAndUses450Threshold() throws {
+    func testQuotaDecimalsDisabledOutputsIntegersAndFitsBudget() throws {
         let snapshot = makeSnapshot(model: "Gemini 2.5 Pro (XHigh)", compactCount: 0)
         let prefs = DropletDisplayPreferences(contextCapMode: .practical500k, showQuotaDecimals: false)
 
@@ -188,7 +186,6 @@ final class ComposerStatusBarEvaluatorTests: XCTestCase {
         XCTAssertEqual(at460.segments.map(\.id), ["context", "quota_5h", "quota_weekly", "cache", "speed"])
         XCTAssertEqual(at460.segments[1].label, "Gemini 5h")
         XCTAssertEqual(at460.segments[1].value, "剩97%")
-        XCTAssertNotNil(at460.segments[1].detail)
         XCTAssertEqual(at460.segments[2].value, "剩42%")
         XCTAssertTrue(at460.tooltipText.contains("剩 97%"))
         XCTAssertTrue(at460.tooltipText.contains("剩 42%"))

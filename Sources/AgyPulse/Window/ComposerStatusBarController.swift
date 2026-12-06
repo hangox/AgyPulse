@@ -11,11 +11,13 @@ public final class ComposerStatusBarController {
         case fast
         case foregroundIdle
         case backgroundIdle
+        case unfocusedIdle
     }
 
     static let fastPollInterval: TimeInterval = 1.0 / 30.0
     static let idlePollInterval: TimeInterval = 1.20
     static let backgroundIdlePollInterval: TimeInterval = 2.00
+    static let unfocusedIdlePollInterval: TimeInterval = 5.00
     static let hotWindowDurationSec: TimeInterval = 0.8
     static let composerChangeBoostSec: TimeInterval = 0.6
     static let hostSettleDelayAfterMouseUpNs: UInt64 = 120_000_000
@@ -29,6 +31,8 @@ public final class ComposerStatusBarController {
     }
 
     public let panel: FloatingCompanionPanel
+    /// 多窗面板池模式下绑定的宿主窗口 ID（单窗兼容模式可为 nil）
+    public let fixedHostWindowID: Int?
     public var onToggleDetailsPanel: (() -> Void)?
     public var onHideStatusBar: (() -> Void)?
     public var currentShowDropletProvider: (() -> Bool)?
@@ -101,6 +105,7 @@ public final class ComposerStatusBarController {
     var revealTargetFrame: CGRect?
     var fadeTransitionGeneration: UInt64 = 0
     var hostSettleTask: Task<Void, Never>?
+    var unfocusedPostResizeRecheckTask: Task<Void, Never>?
     var popupRecheckTask: Task<Void, Never>?
     var floatingControlClearDebounceTask: Task<Void, Never>?
 
@@ -128,8 +133,10 @@ public final class ComposerStatusBarController {
 
     init<Content: View>(
         petInteractionBridge: ComposerStatusBarPetInteractionBridge = ComposerStatusBarPetInteractionBridge(),
+        fixedHostWindowID: Int? = nil,
         @ViewBuilder rootContent: () -> Content
     ) {
+        self.fixedHostWindowID = fixedHostWindowID
         let initialSize = CGSize(
             width: 700 + ComposerStatusBarLayoutCalculator.panelShadowBleed * 2,
             height: ComposerStatusBarLayoutCalculator.barHeight + ComposerStatusBarLayoutCalculator.panelShadowBleed * 2
@@ -213,6 +220,8 @@ public final class ComposerStatusBarController {
         isEnabled: Bool,
         isManuallyHidden: Bool
     ) {
+        let prevFocused = lastTrackedState.isAntigravityActive
+        let prevOccluded = lastTrackedState.isOccludedByFrontWindow
         let prevWindowID = lastTrackedState.hostWindowID
         lastTrackedState = tracked
         self.isEnabled = isEnabled
@@ -226,44 +235,50 @@ public final class ComposerStatusBarController {
         }
 
         let hostChanged = trackedHostPID != hostPID || prevWindowID != hostWindowID
+        let focusChanged = prevFocused != tracked.isAntigravityActive
+        let occludedChanged = prevOccluded != tracked.isOccludedByFrontWindow
         trackedHostPID = hostPID
         if hostChanged {
             currentLayout = nil
-        }
-        let targetMode = resolveTargetElevationMode(for: tracked, ignoreCachedLayout: hostChanged)
-        syncPanelPresentationMode(hostWindowID: hostWindowID, elevationMode: targetMode)
-        ensureAXObserverAttached(for: hostPID)
-        installMonitorsIfNeeded()
-
-        if hostChanged {
+            trackedHostWindowID = hostWindowID
+            elevationMode = resolveTargetElevationMode(for: tracked, ignoreCachedLayout: true)
+            syncAXObserverForFocusState(isFocused: tracked.isAntigravityActive, hostPID: hostPID)
+            installMonitorsIfNeeded()
             resetTransitionForNewHost(hostFrameCocoa: hostFrameCocoa)
             refreshComposerPlacement(forceRebind: true, hostFrameOverride: hostFrameCocoa)
+            if panel.isVisible && !isHostWindowTransitioning && !isHiddenByPopup { orderPanelForCurrentMode() }
             ensurePollTimerRunning()
             return
         }
 
+        let targetMode = resolveTargetElevationMode(for: tracked, ignoreCachedLayout: false)
+        syncPanelPresentationMode(hostWindowID: hostWindowID, elevationMode: targetMode)
+        syncAXObserverForFocusState(isFocused: tracked.isAntigravityActive, hostPID: hostPID)
+        installMonitorsIfNeeded()
+
         let hostFrameChanged = stableHostFrameCocoa.map { hasSignificantChange($0, hostFrameCocoa) } ?? false
-        let action = ComposerStatusBarMotionPolicy.decide(
-            isHostFrameChanged: hostFrameChanged,
-            isInHostTransition: isHostWindowTransitioning,
-            isHostSettledReveal: false
-        )
-        switch action {
-        case .hideDuringHostTransition:
-            if hostFrameChanged {
-                stableHostFrameCocoa = hostFrameCocoa
-                beginHostWindowTransition(isMousePressed: Self.isLeftMouseButtonCurrentlyPressed)
-            }
-        case .revealAfterHostSettled, .trackRealtimeImmediately:
-            stableHostFrameCocoa = hostFrameCocoa
-            refreshComposerPlacement(forceRebind: false, hostFrameOverride: hostFrameCocoa)
+        let shouldSkipSteady = !tracked.isAntigravityActive
+            && !focusChanged && !occludedChanged && !hostFrameChanged
+            && !isHostWindowTransitioning && currentLayout != nil
+        if !shouldSkipSteady {
+            applyHostMotionDecision(hostFrameCocoa: hostFrameCocoa, hostFrameChanged: hostFrameChanged)
         }
         ensurePollTimerRunning()
     }
 
-    /// 停止全部定时器、监听器与 AXObserver 并隐藏状态条面板
-    public func tearDown() {
+    /// 停止全部定时器、监听器与 AXObserver 并隐藏或彻底销毁状态条面板
+    public func tearDown(destroyPanel: Bool = false) {
         tearDownActiveTrackingAndHide()
+        if destroyPanel {
+            revealAnimator.stop()
+            revealAnimator.onFrameOrigin = nil
+            revealAnimator.onSettled = nil
+            scalePreviewController.tearDown()
+            clearExternalCallbacksOnTearDown()
+            containerView.tearDown()
+            panel.contentView = nil
+            panel.close()
+        }
     }
 }
 
