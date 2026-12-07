@@ -167,8 +167,13 @@ extension FloatingPanelController {
             reportPointerNearTaskHintIfChanged(false)
             return
         }
-        let proximityRect = rect.insetBy(dx: -14, dy: -14)
-        reportPointerNearTaskHintIfChanged(proximityRect.contains(pointInPanel))
+        let shouldGhost = FloatingPointerPassthroughPolicy.shouldGhostTaskHint(
+            pointInPanel: pointInPanel,
+            taskHintRect: rect,
+            interactiveRects: containerView.interactiveRects,
+            anchorHitRect: containerView.anchorHitRect
+        )
+        reportPointerNearTaskHintIfChanged(shouldGhost)
     }
 
     /// 按当前全局指针坐标同步大面板外角/自由边悬停热区与原生光标

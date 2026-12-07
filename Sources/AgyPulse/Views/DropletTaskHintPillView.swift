@@ -12,6 +12,7 @@ struct DropletTaskHintPillView: View {
     let isDarkBackdrop: Bool
     var layoutSpec: DropletTaskHintLayoutSpec = .defaultFull
     var isGhosted: Bool = false
+    var onDismissRecap: (() -> Void)?
 
     @Environment(\.liquidGlassIntensity) private var intensity
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -53,7 +54,7 @@ struct DropletTaskHintPillView: View {
         .animation(reduceMotion ? nil : Self.widthAnimation, value: layoutSpec)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isGhosted)
         .environment(\.colorScheme, isDarkBackdrop ? .dark : .light)
-        .allowsHitTesting(false)
+        .allowsHitTesting(onDismissRecap != nil && hint.recapPayload != nil)
     }
 
     private var slideTransition: AnyTransition {
@@ -76,7 +77,8 @@ struct DropletTaskHintPillView: View {
                 stackedHeader: layoutSpec.stackedHeader,
                 narrativeLineLimit: layoutSpec.narrativeLineLimit,
                 qaLineLimit: layoutSpec.qaLineLimit,
-                headerAndFooterLineLimit: layoutSpec.headerAndFooterLineLimit
+                headerAndFooterLineLimit: layoutSpec.headerAndFooterLineLimit,
+                onDismiss: onDismissRecap
             )
         } else if isCompactSingleLine {
             compactSingleLineRow(for: item)

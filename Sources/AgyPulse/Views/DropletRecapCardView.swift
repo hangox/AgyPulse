@@ -10,6 +10,9 @@ struct DropletRecapCardView: View {
     var narrativeLineLimit: Int = DropletTaskHintLayoutPlanner.defaultNarrativeLineLimit
     var qaLineLimit: Int = 1
     var headerAndFooterLineLimit: Int = 1
+    var onDismiss: (() -> Void)?
+
+    @State private var isHoveringDismiss = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4.5) {
@@ -45,8 +48,7 @@ private extension DropletRecapCardView {
                 HStack(alignment: .center, spacing: 5.5) {
                     badgePill
                     Spacer(minLength: 8)
-                    rightStatusView
-                        .fixedSize(horizontal: true, vertical: false)
+                    trailingHeaderCluster
                 }
                 Text(payload.title)
                     .font(.system(size: 11.5, weight: .semibold))
@@ -66,11 +68,51 @@ private extension DropletRecapCardView {
                     .truncationMode(.tail)
                     .layoutPriority(0)
                 Spacer(minLength: 8)
-                rightStatusView
-                    .fixedSize(horizontal: true, vertical: false)
+                trailingHeaderCluster
                     .layoutPriority(2)
             }
         }
+    }
+
+    var trailingHeaderCluster: some View {
+        HStack(alignment: .center, spacing: 6.5) {
+            rightStatusView
+            if let onDismiss {
+                dismissButton(action: onDismiss)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    func dismissButton(action: @escaping () -> Void) -> some View {
+        let iconOpacity = isHoveringDismiss ? 0.92 : 0.48
+        let hoverFill = isDarkBackdrop
+            ? Color.white.opacity(isHoveringDismiss ? 0.16 : 0.0)
+            : Color.black.opacity(isHoveringDismiss ? 0.09 : 0.0)
+
+        return Button(action: action) {
+            ZStack {
+                Circle()
+                    .fill(hoverFill)
+                    .frame(width: 16, height: 16)
+                Image(systemName: "xmark")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(secondaryTextColor.opacity(iconOpacity))
+            }
+            .frame(width: 22, height: 22)
+            .contentShape(Circle())
+            .reportInteractiveHitZone(role: .overlay)
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .focusEffectDisabled(true)
+        .frame(width: 16, height: 16)
+        .onHover { hovering in
+            withAnimation(.easeInOut(duration: 0.14)) {
+                isHoveringDismiss = hovering
+            }
+        }
+        .accessibilityLabel(L10n.tr("关闭回顾", en: "Dismiss Recap"))
     }
 
     var badgePill: some View {

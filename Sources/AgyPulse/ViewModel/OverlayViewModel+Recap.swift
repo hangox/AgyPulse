@@ -102,6 +102,12 @@ public extension OverlayViewModel {
         recapCachedCount = recapCacheStore.entryCount()
     }
 
+    /// 主动关闭当前水滴头顶会话回顾卡（仅关闭本次展示，底层异步缓存可继续落盘且下次切会话仍正常触发）
+    func dismissDisplayedRecapHint() {
+        taskHintFeed.dismissSessionSwitchHint()
+        syncTaskHintDisplay()
+    }
+
     /// 在设置页测试当前 Recap 推理引擎连通性
     func testRecapConnection() {
         guard !isTestingRecapConnection else { return }

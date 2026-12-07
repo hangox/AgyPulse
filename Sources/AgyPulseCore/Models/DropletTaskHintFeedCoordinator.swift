@@ -136,6 +136,11 @@ public struct DropletTaskHintFeedCoordinator: Sendable {
         )
     }
 
+    /// 用户主动关闭当前会话切换微胶囊/回顾卡，清理全部关联匹配状态以防异步总结完成后复活
+    public mutating func dismissSessionSwitchHint() {
+        clearSessionSwitchHint()
+    }
+
     /// 结合当前时间戳、正在运行的活动与 UI 可见状态，决策头顶微条展示内容与下次唤醒间隔
     public mutating func resolve(
         activity: LiveActivity,

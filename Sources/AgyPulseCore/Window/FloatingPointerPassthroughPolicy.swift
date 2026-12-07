@@ -161,4 +161,22 @@ public enum FloatingPointerPassthroughPolicy {
         }
         return nil
     }
+
+    /// 判定收起态下指针靠近水滴头顶卡片时是否应触发半透明避让（指针落在/靠近卡片自身的 `×` 关闭热区时暂停虚化，防止“幽灵躲鼠标”）
+    public static func shouldGhostTaskHint(
+        pointInPanel: CGPoint,
+        taskHintRect: CGRect,
+        interactiveRects: [CGRect],
+        anchorHitRect: CGRect
+    ) -> Bool {
+        let isNearDismissControl = interactiveRects.contains { zone in
+            zone != anchorHitRect
+                && taskHintRect.insetBy(dx: -8, dy: -8).intersects(zone)
+                && zone.insetBy(dx: -6, dy: -6).contains(pointInPanel)
+        }
+        guard !isNearDismissControl else {
+            return false
+        }
+        return taskHintRect.insetBy(dx: -14, dy: -14).contains(pointInPanel)
+    }
 }

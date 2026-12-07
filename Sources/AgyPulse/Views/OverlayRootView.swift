@@ -33,7 +33,7 @@ private struct TaskHintFramePreferenceKey: PreferenceKey {
     }
 }
 
-private extension View {
+extension View {
     /// 采集当前视图在 `"OverlayRoot"` 坐标系（左上角原点）下的矩形并上报给穿透层
     func reportInteractiveHitZone(role: MeasuredHitZone.Role) -> some View {
         background(
@@ -50,6 +50,9 @@ private extension View {
             }
         )
     }
+}
+
+private extension View {
     /// 为支持的系统绑定原生 Liquid Glass 同容器形变 ID
     @ViewBuilder
     func applyMorphGlassID(_ id: String, in namespace: Namespace.ID) -> some View {
@@ -103,6 +106,7 @@ public struct OverlayRootView: View {
         }
         .environment(\.liquidGlassIntensity, viewModel.dropletPreferences.glassIntensity)
         .environment(\.colorScheme, viewModel.resolvedDarkBackdrop ? .dark : .light)
+        .focusEffectDisabled(true)
         .frame(width: envelopeSize.width, height: envelopeSize.height)
         .coordinateSpace(name: Self.coordinateSpaceName)
         .onPreferenceChange(InteractiveHitZonesPreferenceKey.self) { zones in
@@ -165,11 +169,14 @@ public struct OverlayRootView: View {
             let bleed = DockAnchorCalculator.panelShadowBleed
             let verticalOffset = bleed + DockAnchorCalculator.miniDotSize.height + 6
 
+            let hasRecapPayload = hint.recapPayload != nil
+
             DropletTaskHintPillView(
                 hint: hint,
                 isDarkBackdrop: viewModel.resolvedDarkBackdrop,
                 layoutSpec: viewModel.taskHintLayoutSpec,
-                isGhosted: viewModel.shouldGhostTaskHint
+                isGhosted: viewModel.shouldGhostTaskHint,
+                onDismissRecap: hasRecapPayload ? { viewModel.dismissDisplayedRecapHint() } : nil
             )
             .background(
                 GeometryReader { proxy in
@@ -184,7 +191,7 @@ public struct OverlayRootView: View {
             .padding(.top, upward ? 0 : verticalOffset)
             .padding(.bottom, upward ? verticalOffset : 0)
             .transition(.opacity.combined(with: .offset(y: upward ? 3 : -3)))
-            .allowsHitTesting(false)
+            .allowsHitTesting(hasRecapPayload)
         }
     }
 

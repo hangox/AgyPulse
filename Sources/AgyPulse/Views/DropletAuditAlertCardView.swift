@@ -187,6 +187,8 @@ private extension DropletAuditAlertCardView {
                     )
             }
             .buttonStyle(.plain)
+            .focusable(false)
+            .focusEffectDisabled(true)
 
             Button(action: onMuteSession) {
                 Text(L10n.tr("本会话不再提醒", en: "Mute Session"))
@@ -200,6 +202,8 @@ private extension DropletAuditAlertCardView {
                     )
             }
             .buttonStyle(.plain)
+            .focusable(false)
+            .focusEffectDisabled(true)
         }
     }
 }
