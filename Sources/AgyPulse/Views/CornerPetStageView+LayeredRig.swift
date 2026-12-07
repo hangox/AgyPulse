@@ -276,7 +276,7 @@ extension CornerPetStageView {
 
         layerRig.leftEye.containerLayer.isHidden = false
         layerRig.rightEye.containerLayer.isHidden = false
-        let isCorgi = CornerPetKind(rawValue: visual.spec.id)?.isCorgiStyle ?? false
+        let isCorgi = visual.spec.usesCanineEyeStyle
         let eyeStageSize = currentSpriteFrame.width > 1 ? currentSpriteFrame.size : unrotatedStageSize
         layerRig.leftEye.updateFrame(
             offsetNormalized: snapshot.leftPupilOffsetNormalized,

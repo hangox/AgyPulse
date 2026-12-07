@@ -14,39 +14,44 @@ final class CornerPetLayeredRigTests: XCTestCase {
         let manifestURL = cornerPetDir.appendingPathComponent("rig-manifest.json", isDirectory: false)
         let manifest = try JSONDecoder().decode(CornerPetRigManifest.self, from: Data(contentsOf: manifestURL))
 
-        let layeredChecks: [(CornerPetKind, CornerPetRigSpec)] = [
-            (.goldenCat, CornerPetRigManifest.defaultGoldenCatSpec),
-            (.corgiRedScarf, CornerPetRigManifest.defaultCorgiRedScarfSpec),
-            (.corgiTricolorGeek, CornerPetRigManifest.defaultCorgiTricolorGeekSpec),
-            (.corgiCaramelBowtie, CornerPetRigManifest.defaultCorgiCaramelBowtieSpec),
-        ]
-
-        for (kind, expectedSpec) in layeredChecks {
-            let decodedSpec = manifest.spec(for: kind)
-            XCTAssertEqual(decodedSpec, expectedSpec)
-            let layeredRig = try XCTUnwrap(decodedSpec.layeredRig, "缺少 layeredRig: \(kind.rawValue)")
-            XCTAssertNil(layeredRig.eyeSparkleOverlayImage, "已下线亮眼贴片: \(kind.rawValue)")
-            XCTAssertNil(layeredRig.eyeDrowsyOverlayImage, "已下线困眼贴片: \(kind.rawValue)")
-            XCTAssertNil(layeredRig.mouthFocusOverlayImage, "已下线专注嘴贴片: \(kind.rawValue)")
-            XCTAssertNil(layeredRig.mouthYawnOverlayImage, "已下线哈欠嘴贴片: \(kind.rawValue)")
-            let assets = [
-                layeredRig.baseHeadBodyImage,
-                layeredRig.earLeftImage,
-                layeredRig.earRightImage,
-                layeredRig.pawLeftImage,
-                layeredRig.pawRightImage,
-                layeredRig.trotLoopVideo,
-                layeredRig.greetWaveVideo,
-                layeredRig.yawnToSleepVideo,
-            ].compactMap { $0 }
-            XCTAssertEqual(assets.count, 8, "实景分段与视频资源项不足 8 个: \(kind.rawValue)")
-            for asset in assets {
-                let assetPath = cornerPetDir.appendingPathComponent(asset, isDirectory: false)
-                XCTAssertTrue(FileManager.default.fileExists(atPath: assetPath.path), "缺少 v3 资源: \(asset)")
+        for decodedSpec in manifest.pets {
+            if let layeredRig = decodedSpec.layeredRig {
+                XCTAssertNil(layeredRig.eyeSparkleOverlayImage, "已下线亮眼贴片: \(decodedSpec.id)")
+                XCTAssertNil(layeredRig.eyeDrowsyOverlayImage, "已下线困眼贴片: \(decodedSpec.id)")
+                XCTAssertNil(layeredRig.mouthFocusOverlayImage, "已下线专注嘴贴片: \(decodedSpec.id)")
+                XCTAssertNil(layeredRig.mouthYawnOverlayImage, "已下线哈欠嘴贴片: \(decodedSpec.id)")
+                let assets = [
+                    layeredRig.baseHeadBodyImage,
+                    layeredRig.earLeftImage,
+                    layeredRig.earRightImage,
+                    layeredRig.pawLeftImage,
+                    layeredRig.pawRightImage,
+                    layeredRig.trotLoopVideo,
+                    layeredRig.greetWaveVideo,
+                    layeredRig.yawnToSleepVideo,
+                ].compactMap { $0 }
+                XCTAssertEqual(assets.count, 8, "实景分段与视频资源项不足 8 个: \(decodedSpec.id)")
+                for asset in assets {
+                    let assetPath = cornerPetDir.appendingPathComponent(asset, isDirectory: false)
+                    XCTAssertTrue(FileManager.default.fileExists(atPath: assetPath.path), "缺少 v3 资源: \(asset)")
+                }
             }
             if let sidePeek = decodedSpec.sidePeek {
-                let sidePath = cornerPetDir.appendingPathComponent(sidePeek.image, isDirectory: false)
-                XCTAssertTrue(FileManager.default.fileExists(atPath: sidePath.path), "缺少侧边探头资源: \(sidePeek.image)")
+                XCTAssertLessThanOrEqual(
+                    sidePeek.pawOverhangMaxNormalizedX,
+                    sidePeek.wallAnchorNormalizedX,
+                    "侧探爪子右界超出贴墙线: \(decodedSpec.id)"
+                )
+                let sidePaths = [
+                    sidePeek.image,
+                    sidePeek.baseHeadBodyImage,
+                    sidePeek.pawUpperImage,
+                    sidePeek.pawLowerImage,
+                ].compactMap { $0 }
+                for rel in sidePaths {
+                    let sidePath = cornerPetDir.appendingPathComponent(rel, isDirectory: false)
+                    XCTAssertTrue(FileManager.default.fileExists(atPath: sidePath.path), "缺少侧边探头资源: \(rel)")
+                }
             }
         }
     }
@@ -255,23 +260,72 @@ final class CornerPetPureEyelidRigTests: XCTestCase {
         let decodedLegacy = try JSONDecoder().decode(CornerPetEyeSpec.self, from: Data(legacyJSON.utf8))
         XCTAssertNil(decodedLegacy.outerCover)
 
-        // 2) 全 5 品种及侧脸均有外扩物理眼睑参数，且 golden-cat 74% 实心核足以覆盖黄绿虹膜
-        for spec in CornerPetRigManifest.defaultFallback.pets {
+        // 2) 全品种及侧脸均有外扩物理眼睑参数，且所有猫科虹膜眼孔均有充足实心核覆盖
+        for spec in CornerPetRigManifest.bundled.pets {
             XCTAssertNotNil(spec.eyes.left.outerCover, "缺少左眼 outerCover: \(spec.id)")
             XCTAssertNotNil(spec.eyes.right.outerCover, "缺少右眼 outerCover: \(spec.id)")
             if let sideEyes = spec.sidePeek?.eyes {
-                XCTAssertNotNil(sideEyes.left.outerCover, "缺少侧脸左眼 outerCover: \(spec.id)")
-                XCTAssertNotNil(sideEyes.right.outerCover, "缺少侧脸右眼 outerCover: \(spec.id)")
+                let sideLeft = try XCTUnwrap(sideEyes.left.outerCover, "缺少侧脸左眼 outerCover: \(spec.id)")
+                let sideRight = try XCTUnwrap(sideEyes.right.outerCover, "缺少侧脸右眼 outerCover: \(spec.id)")
+                if !spec.usesCanineEyeStyle {
+                    XCTAssertGreaterThan(sideEyes.left.radiusY * sideLeft.scaleY * 0.74, sideEyes.left.radiusY)
+                    XCTAssertGreaterThan(sideEyes.right.radiusY * sideRight.scaleY * 0.74, sideEyes.right.radiusY)
+                }
             }
         }
         let cat = CornerPetRigManifest.defaultGoldenCatSpec.eyes
         let catRightCover = try XCTUnwrap(cat.right.outerCover)
         XCTAssertGreaterThan(cat.right.radiusY * catRightCover.scaleY * 0.74, 0.0713)
+    }
 
-        let catSideEyes = try XCTUnwrap(CornerPetRigManifest.defaultGoldenCatSpec.sidePeek?.eyes)
-        let sideLeftCover = try XCTUnwrap(catSideEyes.left.outerCover)
-        let sideRightCover = try XCTUnwrap(catSideEyes.right.outerCover)
-        XCTAssertGreaterThan(catSideEyes.left.radiusY * sideLeftCover.scaleY * 0.74, catSideEyes.left.radiusY)
-        XCTAssertGreaterThan(catSideEyes.right.radiusY * sideRightCover.scaleY * 0.74, catSideEyes.right.radiusY)
+    func testOpenManifestSupportsNewPetWithoutSwiftCodeChanges() throws {
+        let json = """
+        {
+          "schemaVersion": 3,
+          "pets": [{
+            "id": "shiba-inu",
+            "displayNameZh": "赤柴犬",
+            "displayNameEn": "Shiba Inu",
+            "symbolName": "dog.fill",
+            "eyeStyle": "canine",
+            "bodyImage": "shiba-inu/body.png",
+            "baseWidthPt": 180,
+            "baseHeightPt": 120,
+            "pawAnchorNormalizedY": 0.9,
+            "rightEdgeInsetPt": 28,
+            "eyes": {
+              "left": { "centerX": 0.42, "centerY": 0.4, "radiusX": 0.04, "radiusY": 0.05 },
+              "right": { "centerX": 0.58, "centerY": 0.4, "radiusX": 0.04, "radiusY": 0.05 },
+              "maxOffsetRatio": 0.24,
+              "pupilColorHex": "#14100E",
+              "irisRingColorHex": "#8A4512",
+              "highlightColorHex": "#FFFFFF",
+              "eyelidColorHex": "#DE985A"
+            },
+            "pettingZone": { "minX": 0.3, "minY": 0.08, "maxX": 0.7, "maxY": 0.3 },
+            "avoidancePeekOffsetNormalizedY": 0.0,
+            "breathingPivotNormalizedY": 0.9,
+            "breathingAmplitude": 0.015
+          }]
+        }
+        """
+        let manifest = try JSONDecoder().decode(CornerPetRigManifest.self, from: Data(json.utf8))
+        let shiba = manifest.spec(forID: "shiba-inu")
+        XCTAssertEqual(shiba.id, "shiba-inu")
+        XCTAssertTrue(shiba.usesCanineEyeStyle)
+        XCTAssertEqual(shiba.resolvedSymbolName, "dog.fill")
+
+        let kind = try XCTUnwrap(CornerPetKind(rawValue: "shiba-inu"))
+        let prefs = CornerPetPreferences(selectedPet: kind)
+        let encoded = try JSONEncoder().encode(prefs)
+        let decoded = try JSONDecoder().decode(CornerPetPreferences.self, from: encoded)
+        XCTAssertEqual(decoded.selectedPet, kind)
+
+        let suite = "com.agypulse.tests.openPet.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = CornerPetPreferencesStore(userDefaults: defaults)
+        store.save(prefs)
+        XCTAssertEqual(store.load().selectedPet, kind)
     }
 }

@@ -1,10 +1,12 @@
 import Foundation
 
-/// 单个萌宠角色的完整骨骼与纹理描述（兼容 rig-manifest.json v1 与 v2 多动作规范）
+/// 单个萌宠角色的完整骨骼与纹理描述（纯数据驱动，以 rig-manifest.json 为唯一真源）
 public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var displayNameZh: String
     public var displayNameEn: String
+    public var symbolName: String?
+    public var eyeStyle: CornerPetEyeStyle?
     public var bodyImage: String
     public var happyOverlayImage: String?
     public var sleepOverlayImage: String?
@@ -21,7 +23,7 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
     public var layeredRig: CornerPetLayeredRigSpec?
     public var sidePeek: CornerPetSidePeekSpec?
 
-    /// 解析对应的内置萌宠品种（若为外部扩展 ID 返回 nil）
+    /// 解析对应的开放萌宠标识
     public var petKind: CornerPetKind? {
         CornerPetKind(rawValue: id)
     }
@@ -29,6 +31,22 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
     /// 返回当前应用语言下的角色名称
     public var localizedDisplayName: String {
         L10n.isEnglish ? displayNameEn : displayNameZh
+    }
+
+    /// 是否使用犬科眼白+虹膜绘制（未显式配置时根据 ID 语义回退，兼容旧版 JSON）
+    public var usesCanineEyeStyle: Bool {
+        if let eyeStyle {
+            return eyeStyle == .canine
+        }
+        return !id.lowercased().contains("cat")
+    }
+
+    /// 菜单与选择器使用的 SF Symbol 图标名（未显式配置时按猫/犬默认回退）
+    public var resolvedSymbolName: String {
+        if let symbolName, !symbolName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return symbolName
+        }
+        return usesCanineEyeStyle ? "dog.fill" : "cat.fill"
     }
 
     /// 返回当前停靠方位下实际生效的眼睛几何规格（存在专属 sidePeek 时优先使用侧边斜探眼眶参数）
@@ -51,6 +69,8 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
         id: String,
         displayNameZh: String,
         displayNameEn: String,
+        symbolName: String? = nil,
+        eyeStyle: CornerPetEyeStyle? = nil,
         bodyImage: String,
         happyOverlayImage: String? = nil,
         sleepOverlayImage: String? = nil,
@@ -70,6 +90,8 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
         self.id = id
         self.displayNameZh = displayNameZh
         self.displayNameEn = displayNameEn
+        self.symbolName = symbolName
+        self.eyeStyle = eyeStyle
         self.bodyImage = bodyImage
         self.happyOverlayImage = happyOverlayImage
         self.sleepOverlayImage = sleepOverlayImage
@@ -91,6 +113,8 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
         case id
         case displayNameZh
         case displayNameEn
+        case symbolName
+        case eyeStyle
         case bodyImage
         case happyOverlayImage
         case sleepOverlayImage
@@ -113,6 +137,8 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
         id = try container.decode(String.self, forKey: .id)
         displayNameZh = try container.decode(String.self, forKey: .displayNameZh)
         displayNameEn = try container.decode(String.self, forKey: .displayNameEn)
+        symbolName = try container.decodeIfPresent(String.self, forKey: .symbolName)
+        eyeStyle = try container.decodeIfPresent(CornerPetEyeStyle.self, forKey: .eyeStyle)
         bodyImage = try container.decode(String.self, forKey: .bodyImage)
         happyOverlayImage = try container.decodeIfPresent(String.self, forKey: .happyOverlayImage)
         sleepOverlayImage = try container.decodeIfPresent(String.self, forKey: .sleepOverlayImage)
@@ -136,131 +162,57 @@ public struct CornerPetRigManifest: Codable, Equatable, Sendable {
     public var schemaVersion: Int
     public var pets: [CornerPetRigSpec]
 
-    public init(schemaVersion: Int = 2, pets: [CornerPetRigSpec]) {
+    public init(schemaVersion: Int = 3, pets: [CornerPetRigSpec]) {
         self.schemaVersion = schemaVersion
         self.pets = pets
     }
 
-    /// 查找指定品种的骨骼配置，缺失时自动回退内建默认值
+    /// 按字符 ID 查找骨骼配置，缺失时回退内建真实清单或极简占位，绝不崩溃
+    public func spec(forID id: String) -> CornerPetRigSpec {
+        if let matched = pets.first(where: { $0.id == id }) {
+            return matched
+        }
+        if let diskMatched = Self.bundledFromDisk?.pets.first(where: { $0.id == id }) {
+            return diskMatched
+        }
+        return pets.first ?? Self.minimalEmergencySpec
+    }
+
+    /// 查找指定品种标识的骨骼配置
     public func spec(for kind: CornerPetKind) -> CornerPetRigSpec {
-        pets.first { $0.id == kind.rawValue }
-            ?? Self.defaultFallback.pets.first { $0.id == kind.rawValue }
-            ?? Self.defaultGoldenCatSpec
+        spec(forID: kind.rawValue)
     }
 }
 
 public extension CornerPetRigManifest {
-    /// 内建「金渐层大猫」v2 多动作规格（与 rig-manifest.json 实测标定严格一致）
-    static let defaultGoldenCatMultiState = CornerPetMultiStateSpec(
-        envelopeWidthScale: 1.24,
-        bottomOverhangReserveNormalizedY: 0.15,
-        idleSleepAfterSec: 180.0,
-        frames: [
-            .peekIdle: CornerPetSpriteFrameSpec(
-                image: "golden-cat/peek-idle.png",
-                ledgeAnchorNormalizedY: 0.9219,
-                displayWidthScale: 1.0
-            ),
-            .peekThinking: CornerPetSpriteFrameSpec(
-                image: "golden-cat/peek-thinking.png",
-                ledgeAnchorNormalizedY: 0.9219,
-                displayWidthScale: 1.0
-            ),
-            .peekCodingTap: CornerPetSpriteFrameSpec(
-                image: "golden-cat/peek-coding-tap.png",
-                ledgeAnchorNormalizedY: 0.9219,
-                displayWidthScale: 1.0
-            ),
-            .peekAlertEars: CornerPetSpriteFrameSpec(
-                image: "golden-cat/peek-alert-ears.png",
-                ledgeAnchorNormalizedY: 0.9219,
-                displayWidthScale: 1.0
-            ),
-            .peekSleep: CornerPetSpriteFrameSpec(
-                image: "golden-cat/peek-sleep.png",
-                ledgeAnchorNormalizedY: 0.9219,
-                displayWidthScale: 1.0
-            ),
-            .leapOut: CornerPetSpriteFrameSpec(
-                image: "golden-cat/leap-out.png",
-                ledgeAnchorNormalizedY: 0.9219,
-                displayWidthScale: 1.09
-            ),
-            .trotStep1: CornerPetSpriteFrameSpec(
-                image: "golden-cat/trot-step-1.png",
-                ledgeAnchorNormalizedY: 0.9219,
-                displayWidthScale: 1.24
-            ),
-            .trotStep2: CornerPetSpriteFrameSpec(
-                image: "golden-cat/trot-step-2.png",
-                ledgeAnchorNormalizedY: 0.9219,
-                displayWidthScale: 1.24
-            ),
-            .trotStep3: CornerPetSpriteFrameSpec(
-                image: "golden-cat/trot-step-3.png",
-                ledgeAnchorNormalizedY: 0.9219,
-                displayWidthScale: 1.24
-            ),
-            .greetPeekDown: CornerPetSpriteFrameSpec(
-                image: "golden-cat/greet-peek-down.png",
-                ledgeAnchorNormalizedY: 0.8047,
-                displayWidthScale: 1.18
-            ),
-        ],
-        completedSequence: CornerPetCompletedSequenceSpec(
-            leapOutDurationSec: 0.26,
-            greetDwellDurationSec: 2.8
-        )
+    /// 内建单一真源清单（优先读取 Bundle/开发目录 rig-manifest.json，彻底零重复硬编码）
+    static let bundled: CornerPetRigManifest = bundledFromDisk ?? CornerPetRigManifest(
+        schemaVersion: 3,
+        pets: [minimalEmergencySpec]
     )
 
-    /// 内建「金渐层大猫」v3 方案 3 拆层微表情与 24fps 透明动画规格
-    static let defaultGoldenCatLayeredRig = CornerPetLayeredRigSpec(
-        baseHeadBodyImage: "golden-cat/rig-layers/base-head-body.png",
-        earLeftImage: "golden-cat/rig-layers/ear-left.png",
-        earRightImage: "golden-cat/rig-layers/ear-right.png",
-        earLeftPivot: CornerPetNormalizedPoint(x: 0.3802, y: 0.2305),
-        earRightPivot: CornerPetNormalizedPoint(x: 0.6458, y: 0.2305),
-        pawLeftImage: "golden-cat/rig-layers/paw-left.png",
-        pawRightImage: "golden-cat/rig-layers/paw-right.png",
-        pawLeftPivot: CornerPetNormalizedPoint(x: 0.3724, y: 0.8594),
-        pawRightPivot: CornerPetNormalizedPoint(x: 0.6432, y: 0.8594),
-        eyeSparkleOverlayImage: nil,
-        eyeDrowsyOverlayImage: nil,
-        mouthFocusOverlayImage: nil,
-        mouthYawnOverlayImage: nil,
-        trotLoopVideo: "golden-cat/alpha-clips/trot-loop.mov",
-        greetWaveVideo: "golden-cat/alpha-clips/greet-wave.mov",
-        yawnToSleepVideo: "golden-cat/alpha-clips/yawn-to-sleep.mov",
-        videoCanvasScaleMultiplier: 1.25
-    )
+    static var defaultFallback: CornerPetRigManifest { bundled }
+    static var defaultGoldenCatSpec: CornerPetRigSpec { bundled.spec(forID: "golden-cat") }
+    static var defaultCorgiDogSpec: CornerPetRigSpec { bundled.spec(forID: "corgi-dog") }
+    static var defaultCorgiRedScarfSpec: CornerPetRigSpec { bundled.spec(forID: "corgi-red-scarf") }
+    static var defaultCorgiTricolorGeekSpec: CornerPetRigSpec { bundled.spec(forID: "corgi-tricolor-geek") }
+    static var defaultCorgiCaramelBowtieSpec: CornerPetRigSpec { bundled.spec(forID: "corgi-caramel-bowtie") }
 
-    /// 内建「金渐层大猫」默认规格（与 rig-manifest.json 实测标定严格一致）
-    static let defaultGoldenCatSpec = CornerPetRigSpec(
-        id: CornerPetKind.goldenCat.rawValue,
+    /// 极端情况缺少全部资源包时使用的唯一安全占位（防止纯离线测试或空包崩溃）
+    static let minimalEmergencySpec = CornerPetRigSpec(
+        id: "golden-cat",
         displayNameZh: "金渐层大猫",
         displayNameEn: "Golden Cat",
+        symbolName: "cat.fill",
+        eyeStyle: .feline,
         bodyImage: "golden-cat/peek-idle.png",
-        happyOverlayImage: nil,
-        sleepOverlayImage: nil,
         baseWidthPt: 180,
         baseHeightPt: 120,
         pawAnchorNormalizedY: 0.9219,
         rightEdgeInsetPt: 28,
         eyes: CornerPetEyesSpec(
-            left: CornerPetEyeSpec(
-                centerX: 0.4349,
-                centerY: 0.3340,
-                radiusX: 0.0430,
-                radiusY: 0.0508,
-                outerCover: CornerPetOuterEyelidCoverSpec(scaleX: 1.62, scaleY: 1.78, offsetX: 0.0, offsetY: 0.004)
-            ),
-            right: CornerPetEyeSpec(
-                centerX: 0.5911,
-                centerY: 0.3340,
-                radiusX: 0.0430,
-                radiusY: 0.0508,
-                outerCover: CornerPetOuterEyelidCoverSpec(scaleX: 1.82, scaleY: 1.98, offsetX: -0.0045, offsetY: 0.0135)
-            ),
+            left: CornerPetEyeSpec(centerX: 0.4349, centerY: 0.3340, radiusX: 0.0430, radiusY: 0.0508),
+            right: CornerPetEyeSpec(centerX: 0.5911, centerY: 0.3340, radiusX: 0.0430, radiusY: 0.0508),
             maxOffsetRatio: 0.24,
             pupilColorHex: "#14100E",
             irisRingColorHex: "#7A6505",
@@ -270,61 +222,47 @@ public extension CornerPetRigManifest {
         pettingZone: CornerPetNormalizedRect(minX: 0.305, minY: 0.065, maxX: 0.705, maxY: 0.285),
         avoidancePeekOffsetNormalizedY: 0.0,
         breathingPivotNormalizedY: 0.9219,
-        breathingAmplitude: 0.015,
-        multiState: defaultGoldenCatMultiState,
-        layeredRig: defaultGoldenCatLayeredRig,
-        sidePeek: defaultGoldenCatSidePeek
+        breathingAmplitude: 0.015
     )
 
-    /// 内建「胖柯基萌犬」默认规格（与 rig-manifest.json 实测标定严格一致）
-    static let defaultCorgiDogSpec = CornerPetRigSpec(
-        id: CornerPetKind.corgiDog.rawValue,
-        displayNameZh: "胖柯基萌犬",
-        displayNameEn: "Pembroke Corgi",
-        bodyImage: "corgi-dog/body.png",
-        happyOverlayImage: nil,
-        sleepOverlayImage: nil,
-        baseWidthPt: 168,
-        baseHeightPt: 165.08,
-        pawAnchorNormalizedY: 0.9697,
-        rightEdgeInsetPt: 28,
-        eyes: CornerPetEyesSpec(
-            left: CornerPetEyeSpec(
-                centerX: 0.317,
-                centerY: 0.405,
-                radiusX: 0.079,
-                radiusY: 0.068,
-                outerCover: CornerPetOuterEyelidCoverSpec(scaleX: 1.28, scaleY: 1.32, offsetX: 0.0, offsetY: 0.002)
-            ),
-            right: CornerPetEyeSpec(
-                centerX: 0.486,
-                centerY: 0.401,
-                radiusX: 0.075,
-                radiusY: 0.071,
-                outerCover: CornerPetOuterEyelidCoverSpec(scaleX: 1.28, scaleY: 1.32, offsetX: 0.0, offsetY: 0.002)
-            ),
-            maxOffsetRatio: 0.34,
-            pupilColorHex: "#14100E",
-            irisRingColorHex: "#412008",
-            highlightColorHex: "#FFFFFF",
-            eyelidColorHex: "#DF9A5D"
-        ),
-        pettingZone: CornerPetNormalizedRect(minX: 0.1608, minY: 0.1273, maxX: 0.6503, maxY: 0.3277),
-        avoidancePeekOffsetNormalizedY: 0.56,
-        breathingPivotNormalizedY: 0.9,
-        breathingAmplitude: 0.018,
-        multiState: nil
-    )
+    private static let bundledFromDisk: CornerPetRigManifest? = loadBundledFromDisk()
 
-    /// 内建默认清单（确保打包资产尚未放入时安全运行与测试）
-    static let defaultFallback = CornerPetRigManifest(
-        schemaVersion: 3,
-        pets: [
-            defaultGoldenCatSpec,
-            defaultCorgiDogSpec,
-            defaultCorgiRedScarfSpec,
-            defaultCorgiTricolorGeekSpec,
-            defaultCorgiCaramelBowtieSpec,
-        ]
-    )
+    private static func loadBundledFromDisk() -> CornerPetRigManifest? {
+        let fm = FileManager.default
+        var candidateDirs: [URL] = []
+        if let bundleCornerPet = Bundle.main.resourceURL?.appendingPathComponent("CornerPet", isDirectory: true) {
+            candidateDirs.append(bundleCornerPet)
+        }
+        // 编译期源码路径向上查找 Resources/CornerPet/rig-manifest.json（保证 swift test 零环境变量命中）
+        let sourceRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        candidateDirs.append(
+            sourceRoot.appendingPathComponent("Resources", isDirectory: true).appendingPathComponent("CornerPet", isDirectory: true)
+        )
+        var cursor = URL(fileURLWithPath: fm.currentDirectoryPath, isDirectory: true)
+        for _ in 0..<6 {
+            candidateDirs.append(
+                cursor.appendingPathComponent("Resources", isDirectory: true).appendingPathComponent("CornerPet", isDirectory: true)
+            )
+            let parent = cursor.deletingLastPathComponent()
+            if parent.path == cursor.path { break }
+            cursor = parent
+        }
+        let decoder = JSONDecoder()
+        for dir in candidateDirs {
+            let url = dir.appendingPathComponent("rig-manifest.json", isDirectory: false)
+            guard fm.fileExists(atPath: url.path),
+                  let data = try? Data(contentsOf: url),
+                  let decoded = try? decoder.decode(CornerPetRigManifest.self, from: data),
+                  decoded.schemaVersion >= 1,
+                  !decoded.pets.isEmpty else {
+                continue
+            }
+            return decoded
+        }
+        return nil
+    }
 }

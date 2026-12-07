@@ -104,49 +104,51 @@ final class CornerPetEdgeTransitionTests: XCTestCase {
     }
 }
 
-/// 柯基外侧专用侧向歪头扶框探头（side-peek）及无资产退化 3D 旋转视线与洁净度测试
+/// 外侧专用侧向歪头扶框探头（side-peek）全角色数据驱动合同与无资产退化 3D 旋转视线测试
 final class CornerPetSideRigInteractionTests: XCTestCase {
-    func testRedScarfCorgiUsesOuterDedicatedSidePeekAndFourWayGaze() throws {
-        let spec = CornerPetRigManifest.defaultCorgiRedScarfSpec
-        let sideSpec = try XCTUnwrap(spec.sidePeek)
+    func testAllSidePeekPetsUseOuterDedicatedRigZeroOcclusionAndFourWayGaze() throws {
+        let sideSpecs = CornerPetRigManifest.bundled.pets.filter { $0.sidePeek != nil }
+        XCTAssertFalse(sideSpecs.isEmpty)
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 949)
         let rightHost = CGRect(x: 120, y: 40, width: 1180, height: 909)
         let leftHost = CGRect(x: 240, y: 40, width: 1272, height: 909)
 
-        XCTAssertEqual(spec.activeEyes(isSideEdgeDock: true), sideSpec.eyes)
-        XCTAssertEqual(spec.activePettingZone(isSideEdgeDock: true), sideSpec.pettingZone)
+        for spec in sideSpecs {
+            let sideSpec = try XCTUnwrap(spec.sidePeek)
+            XCTAssertEqual(spec.activeEyes(isSideEdgeDock: true), sideSpec.eyes, "\(spec.id) 侧边眼科参数未生效")
+            XCTAssertEqual(spec.activePettingZone(isSideEdgeDock: true), sideSpec.pettingZone, "\(spec.id) 侧边热区未生效")
 
-        let rightLayout = CornerPetGeometryPlanner.solveLayout(
-            hostFrameCocoa: rightHost, spec: spec, scale: 1.0,
-            dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, sideEdgeNormalizedY: 0.42),
-            visibleScreenFrame: screen
-        )
-        XCTAssertEqual(rightLayout.resolvedEdge, .rightEdge)
-        XCTAssertTrue(rightLayout.usesDedicatedSidePeek)
-        XCTAssertEqual(rightLayout.petFrameCocoa.minX, rightHost.maxX, accuracy: 0.5)
-        XCTAssertEqual(rightLayout.sideWallLineLocalX ?? -1, 0, accuracy: 0.5)
-        verifyDedicatedOuterSideGaze(spec: spec, sideSpec: sideSpec, layout: rightLayout)
+            let rightLayout = CornerPetGeometryPlanner.solveLayout(
+                hostFrameCocoa: rightHost, spec: spec, scale: 1.0,
+                dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, sideEdgeNormalizedY: 0.42),
+                visibleScreenFrame: screen
+            )
+            XCTAssertEqual(rightLayout.resolvedEdge, .rightEdge)
+            XCTAssertTrue(rightLayout.usesDedicatedSidePeek)
+            XCTAssertEqual(rightLayout.petFrameCocoa.minX, rightHost.maxX, accuracy: 0.5)
+            XCTAssertEqual(rightLayout.sideWallLineLocalX ?? -1, 0, accuracy: 0.5)
+            verifyDedicatedOuterSideGaze(spec: spec, sideSpec: sideSpec, layout: rightLayout)
 
-        let leftLayout = CornerPetGeometryPlanner.solveLayout(
-            hostFrameCocoa: leftHost, spec: spec, scale: 1.0,
-            dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, sideEdgeNormalizedY: 0.42),
-            visibleScreenFrame: screen
-        )
-        XCTAssertEqual(leftLayout.resolvedEdge, .leftEdge)
-        XCTAssertTrue(leftLayout.usesDedicatedSidePeek)
-        XCTAssertEqual(leftLayout.petFrameCocoa.maxX, leftHost.minX, accuracy: 0.5)
-        XCTAssertEqual(leftLayout.sideWallLineLocalX ?? -1, leftLayout.stageSize.width, accuracy: 0.5)
-        verifyDedicatedOuterSideGaze(spec: spec, sideSpec: sideSpec, layout: leftLayout)
+            let leftLayout = CornerPetGeometryPlanner.solveLayout(
+                hostFrameCocoa: leftHost, spec: spec, scale: 1.0,
+                dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, sideEdgeNormalizedY: 0.42),
+                visibleScreenFrame: screen
+            )
+            XCTAssertEqual(leftLayout.resolvedEdge, .leftEdge)
+            XCTAssertTrue(leftLayout.usesDedicatedSidePeek)
+            XCTAssertEqual(leftLayout.petFrameCocoa.maxX, leftHost.minX, accuracy: 0.5)
+            XCTAssertEqual(leftLayout.sideWallLineLocalX ?? -1, leftLayout.stageSize.width, accuracy: 0.5)
+            verifyDedicatedOuterSideGaze(spec: spec, sideSpec: sideSpec, layout: leftLayout)
+        }
     }
 
-    func testNonSidePeekCorgisFallbackToOuterRotated3DRig() {
+    func testNonSidePeekPetsFallbackToOuterRotated3DRig() {
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 949)
         let rightHost = CGRect(x: 120, y: 40, width: 1180, height: 909)
         let leftHost = CGRect(x: 240, y: 40, width: 1272, height: 909)
-        let specs = [
-            CornerPetRigManifest.defaultCorgiTricolorGeekSpec,
-            CornerPetRigManifest.defaultCorgiCaramelBowtieSpec,
-        ]
+        var rotatedFallback = CornerPetRigManifest.defaultGoldenCatSpec
+        rotatedFallback.sidePeek = nil
+        let specs = CornerPetRigManifest.bundled.pets.filter { $0.sidePeek == nil } + [rotatedFallback]
         for spec in specs {
             XCTAssertNil(spec.sidePeek)
             let rightLayout = CornerPetGeometryPlanner.solveLayout(
@@ -169,37 +171,40 @@ final class CornerPetSideRigInteractionTests: XCTestCase {
         }
     }
 
-    func testRedScarfSidePeekLayeredPawsStayInsideScreenAndHaveZeroGreenSpill() throws {
-        let spec = CornerPetRigManifest.defaultCorgiRedScarfSpec
-        let sideSpec = try XCTUnwrap(spec.sidePeek)
-        let basePath = try XCTUnwrap(sideSpec.baseHeadBodyImage)
-        let upperPath = try XCTUnwrap(sideSpec.pawUpperImage)
-        let lowerPath = try XCTUnwrap(sideSpec.pawLowerImage)
+    func testAllSidePeekLayeredPawsStayInsideScreenAndHaveZeroGreenSpill() throws {
         let root = cornerPetResourcesURL()
+        let sideSpecs = CornerPetRigManifest.bundled.pets.filter { $0.sidePeek != nil }
+        XCTAssertFalse(sideSpecs.isEmpty)
 
-        for rel in [basePath, upperPath, lowerPath] {
-            let url = root.appendingPathComponent(rel)
-            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "缺少斜侧边分层资源: \(rel)")
-            let greenCount = try countGreenSpillPixels(at: url)
-            XCTAssertEqual(greenCount, 0, "\(rel) 存在绿溢像素: \(greenCount)")
+        for spec in sideSpecs {
+            let sideSpec = try XCTUnwrap(spec.sidePeek)
+            let basePath = try XCTUnwrap(sideSpec.baseHeadBodyImage)
+            let upperPath = try XCTUnwrap(sideSpec.pawUpperImage)
+            let lowerPath = try XCTUnwrap(sideSpec.pawLowerImage)
+
+            for rel in [basePath, upperPath, lowerPath] {
+                let url = root.appendingPathComponent(rel)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "缺少斜侧边分层资源: \(rel)")
+                let greenCount = try countGreenSpillPixels(at: url)
+                XCTAssertEqual(greenCount, 0, "\(rel) 存在绿溢像素: \(greenCount)")
+            }
+
+            var engine = CornerPetRigEngine()
+            engine.recordTypingKeystroke(isReturnKey: false)
+            let snap1 = engine.step(input: CornerPetTickInput(
+                dt: 1.0 / 60.0, spec: spec, typingReactionEnabled: true, isSideEdgeDock: true
+            ))
+            XCTAssertLessThan(snap1.pawLeftLiftNormalizedY, -0.002, "\(spec.id) 左侧斜爪打字脉冲异常")
+
+            engine.recordTypingKeystroke(isReturnKey: true)
+            let snap2 = engine.step(input: CornerPetTickInput(
+                dt: 1.0 / 60.0, spec: spec, typingReactionEnabled: true, isSideEdgeDock: true
+            ))
+            XCTAssertLessThan(snap2.pawRightLiftNormalizedY, -0.002, "\(spec.id) 右侧斜爪打字脉冲异常")
+            XCTAssertEqual(snap2.eyeSparkleOpacity, 0.0, accuracy: 1e-6)
+            XCTAssertGreaterThan(snap2.headTiltRadians, 0.001)
+            XCTAssertGreaterThan(snap2.earLeftTiltRadians, 0.005)
         }
-
-        // 校验专用 sidePeek 下打字双斜爪拍打脉冲正常触发
-        var engine = CornerPetRigEngine()
-        engine.recordTypingKeystroke(isReturnKey: false)
-        let snap1 = engine.step(input: CornerPetTickInput(
-            dt: 1.0 / 60.0, spec: spec, typingReactionEnabled: true, isSideEdgeDock: true
-        ))
-        XCTAssertLessThan(snap1.pawLeftLiftNormalizedY, -0.002)
-
-        engine.recordTypingKeystroke(isReturnKey: true)
-        let snap2 = engine.step(input: CornerPetTickInput(
-            dt: 1.0 / 60.0, spec: spec, typingReactionEnabled: true, isSideEdgeDock: true
-        ))
-        XCTAssertLessThan(snap2.pawRightLiftNormalizedY, -0.002)
-        XCTAssertEqual(snap2.eyeSparkleOpacity, 0.0, accuracy: 1e-6)
-        XCTAssertGreaterThan(snap2.headTiltRadians, 0.001)
-        XCTAssertGreaterThan(snap2.earLeftTiltRadians, 0.005)
     }
 
     func testOuterSideLayoutProtectsHostBoundsWithZeroOcclusion() {

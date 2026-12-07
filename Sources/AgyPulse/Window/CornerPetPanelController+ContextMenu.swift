@@ -12,14 +12,14 @@ extension CornerPetPanelController {
     }
 
     private func appendPetAndSizeItems(to menu: NSMenu) {
-        for kind in CornerPetKind.allCases {
+        for spec in CornerPetAssetLoader.shared.loadManifest().pets {
             let item = makeMenuItem(
-                title: kind.displayTitle,
-                symbolName: kind.symbolName,
+                title: spec.localizedDisplayName,
+                symbolName: spec.resolvedSymbolName,
                 action: #selector(onMenuSelectPet(_:)),
-                state: preferences.selectedPet == kind ? .on : .off
+                state: preferences.selectedPet.rawValue == spec.id ? .on : .off
             )
-            item.representedObject = kind.rawValue
+            item.representedObject = spec.id
             menu.addItem(item)
         }
 

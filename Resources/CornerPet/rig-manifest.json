@@ -5,6 +5,8 @@
       "id": "golden-cat",
       "displayNameZh": "金渐层大猫",
       "displayNameEn": "Golden Cat",
+      "symbolName": "cat.fill",
+      "eyeStyle": "feline",
       "bodyImage": "golden-cat/peek-idle.png",
       "happyOverlayImage": null,
       "sleepOverlayImage": null,
@@ -167,24 +169,24 @@
         "pawUpperImage": "golden-cat/side-peek/paw-upper.png",
         "pawLowerImage": "golden-cat/side-peek/paw-lower.png",
         "pawUpperPivot": {
-          "x": 0.8594,
-          "y": 0.4424
+          "x": 0.8696,
+          "y": 0.4521
         },
         "pawLowerPivot": {
-          "x": 0.8501,
-          "y": 0.7744
+          "x": 0.8618,
+          "y": 0.7383
         },
         "baseWidthPt": 144.0,
         "baseHeightPt": 144.0,
         "wallAnchorNormalizedX": 0.9375,
-        "contentStartNormalizedX": 0.3359,
+        "contentStartNormalizedX": 0.4199,
         "pawOverhangMaxNormalizedX": 0.9375,
         "eyes": {
           "left": {
-            "centerX": 0.5832,
-            "centerY": 0.4563,
-            "radiusX": 0.0432,
-            "radiusY": 0.039,
+            "centerX": 0.6315,
+            "centerY": 0.4639,
+            "radiusX": 0.0372,
+            "radiusY": 0.0336,
             "outerCover": {
               "scaleX": 1.4,
               "scaleY": 1.48,
@@ -193,10 +195,10 @@
             }
           },
           "right": {
-            "centerX": 0.7228,
-            "centerY": 0.3672,
-            "radiusX": 0.0408,
-            "radiusY": 0.0373,
+            "centerX": 0.7517,
+            "centerY": 0.3872,
+            "radiusX": 0.0351,
+            "radiusY": 0.0321,
             "outerCover": {
               "scaleX": 1.4,
               "scaleY": 1.48,
@@ -223,6 +225,8 @@
       "id": "corgi-dog",
       "displayNameZh": "胖柯基萌犬",
       "displayNameEn": "Pembroke Corgi",
+      "symbolName": "dog.fill",
+      "eyeStyle": "canine",
       "bodyImage": "corgi-dog/body.png",
       "happyOverlayImage": null,
       "sleepOverlayImage": null,
@@ -275,6 +279,8 @@
       "id": "corgi-red-scarf",
       "displayNameZh": "红围巾柯基",
       "displayNameEn": "Red Scarf Corgi",
+      "symbolName": "dog.fill",
+      "eyeStyle": "canine",
       "bodyImage": "corgi-red-scarf/body.png",
       "happyOverlayImage": null,
       "sleepOverlayImage": null,
@@ -493,6 +499,8 @@
       "id": "corgi-tricolor-geek",
       "displayNameZh": "极客三色柯基",
       "displayNameEn": "Tricolor Geek Corgi",
+      "symbolName": "eyeglasses",
+      "eyeStyle": "canine",
       "bodyImage": "corgi-tricolor-geek/body.png",
       "happyOverlayImage": null,
       "sleepOverlayImage": null,
@@ -654,6 +662,8 @@
       "id": "corgi-caramel-bowtie",
       "displayNameZh": "焦糖领结柯基",
       "displayNameEn": "Caramel Bowtie Corgi",
+      "symbolName": "dog.fill",
+      "eyeStyle": "canine",
       "bodyImage": "corgi-caramel-bowtie/body.png",
       "happyOverlayImage": null,
       "sleepOverlayImage": null,

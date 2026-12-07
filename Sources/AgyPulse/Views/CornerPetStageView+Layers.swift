@@ -107,7 +107,7 @@ extension CornerPetStageView {
         applyLayeredRigVisuals(visual.layeredRig)
 
         let hideLiveEyes = visual.spec.multiState != nil && visual.layeredRig == nil
-        let isCorgi = CornerPetKind(rawValue: visual.spec.id)?.isCorgiStyle ?? false
+        let isCorgi = visual.spec.usesCanineEyeStyle
         for eye in [layerRig.leftEye, layerRig.rightEye] {
             eye.containerLayer.isHidden = hideLiveEyes
             eye.containerLayer.opacity = 1.0
@@ -360,7 +360,7 @@ private extension CornerPetStageView {
 
         layerRig.bodyImageLayer.isHidden = false
         layerRig.alphaVideoPlayer.update(clip: .none, token: snapshot.videoPlaybackToken, suspended: isRenderingSuspended)
-        let isCorgi = CornerPetKind(rawValue: spec.id)?.isCorgiStyle ?? false
+        let isCorgi = spec.usesCanineEyeStyle
         if isMultiState {
             // v2 电影级多动作模式：100% 展示原画自带绿金圆眼；仅 peekIdle 在眨眼或轻抚时落羽化眼睑
             let allowEyelid = snapshot.activeSpriteKey == .peekIdle && snapshot.eyelidClosure > 0.02

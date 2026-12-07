@@ -40,11 +40,10 @@ enum CornerPetFallbackArtwork {
         ctx.scaleBy(x: scale, y: -scale)
 
         let stageSize = CGSize(width: spec.baseWidthPt, height: spec.baseHeightPt)
-        switch kind {
-        case .goldenCat:
-            drawGoldenCat(in: ctx, size: stageSize, spec: spec)
-        case .corgiDog, .corgiRedScarf, .corgiTricolorGeek, .corgiCaramelBowtie:
+        if spec.usesCanineEyeStyle {
             drawCorgiDog(in: ctx, size: stageSize, spec: spec)
+        } else {
+            drawGoldenCat(in: ctx, size: stageSize, spec: spec)
         }
 
         let cgImage = ctx.makeImage()!

@@ -79,7 +79,7 @@ extension CornerPetStageView {
         layerRig.bodyTransformLayer.position = CGPoint(x: size.width + 1.0, y: size.height * 0.5)
 
         let eyeSpec = sideSpec.eyes
-        let isCorgi = CornerPetKind(rawValue: visual.spec.id)?.isCorgiStyle ?? false
+        let isCorgi = visual.spec.usesCanineEyeStyle
         let hasCutoutBase = visual.sidePeekBaseImage != nil
         layerRig.leftEye.applyAppearance(eyes: eyeSpec, isCorgi: isCorgi)
         layerRig.rightEye.applyAppearance(eyes: eyeSpec, isCorgi: isCorgi)
@@ -243,7 +243,7 @@ extension CornerPetStageView {
         bodyTiltAngle: Double
     ) {
         let hasCutoutBase = visual.sidePeekBaseImage != nil
-        let isCorgi = CornerPetKind(rawValue: visual.spec.id)?.isCorgiStyle ?? false
+        let isCorgi = visual.spec.usesCanineEyeStyle
         guard hasCutoutBase else {
             layerRig.leftEye.containerLayer.isHidden = true
             layerRig.rightEye.containerLayer.isHidden = true

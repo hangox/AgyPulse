@@ -1,47 +1,67 @@
 import CoreGraphics
 import Foundation
 
-/// 窗口右上角 2.5D 交互萌宠品种标识
-public enum CornerPetKind: String, Codable, CaseIterable, Identifiable, Sendable {
-    case goldenCat = "golden-cat"
-    case corgiDog = "corgi-dog"
-    case corgiRedScarf = "corgi-red-scarf"
-    case corgiTricolorGeek = "corgi-tricolor-geek"
-    case corgiCaramelBowtie = "corgi-caramel-bowtie"
+/// 萌宠眼球渲染风格（猫科虹膜全覆盖 vs 犬科眼白+虹膜）
+public enum CornerPetEyeStyle: String, Codable, Equatable, Sendable {
+    case feline
+    case canine
+}
+
+/// 窗口右上角 2.5D 交互萌宠开放品种标识（由 rig-manifest.json 动态驱动，新增宠物无需改代码）
+public struct CornerPetKind: RawRepresentable, Hashable, Codable, Identifiable, Sendable {
+    public let rawValue: String
 
     public var id: String { rawValue }
 
-    /// 是否属于柯基犬风格系（用于眼白/虹膜色调等统一适配）
+    public init?(rawValue: String) {
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        self.rawValue = trimmed
+    }
+
+    private init(unchecked rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let parsed = Self(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "CornerPetKind 不能为空")
+        }
+        self = parsed
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    // 保留常用静态常量，向后兼容既有调用方与测试
+    public static let goldenCat = CornerPetKind(unchecked: "golden-cat")
+    public static let corgiDog = CornerPetKind(unchecked: "corgi-dog")
+    public static let corgiRedScarf = CornerPetKind(unchecked: "corgi-red-scarf")
+    public static let corgiTricolorGeek = CornerPetKind(unchecked: "corgi-tricolor-geek")
+    public static let corgiCaramelBowtie = CornerPetKind(unchecked: "corgi-caramel-bowtie")
+
+    /// 动态返回当前清单中全部可用萌宠品种
+    public static var allCases: [CornerPetKind] {
+        CornerPetRigManifest.bundled.pets.map { CornerPetKind(unchecked: $0.id) }
+    }
+
+    /// 是否属于犬科风格系（决定眼白/虹膜等渲染适配）
     public var isCorgiStyle: Bool {
-        self != .goldenCat
+        CornerPetRigManifest.bundled.spec(forID: rawValue).usesCanineEyeStyle
     }
 
     /// 面向界面的本地化名称
     public var displayTitle: String {
-        switch self {
-        case .goldenCat:
-            return L10n.tr("金渐层大猫", en: "Golden Cat")
-        case .corgiDog:
-            return L10n.tr("经典胖柯基", en: "Classic Corgi")
-        case .corgiRedScarf:
-            return L10n.tr("红围巾柯基", en: "Red Scarf Corgi")
-        case .corgiTricolorGeek:
-            return L10n.tr("极客三色柯基", en: "Tricolor Geek Corgi")
-        case .corgiCaramelBowtie:
-            return L10n.tr("焦糖领结柯基", en: "Caramel Bowtie Corgi")
-        }
+        CornerPetRigManifest.bundled.spec(forID: rawValue).localizedDisplayName
     }
 
     /// 对应的 SF Symbol 图标名
     public var symbolName: String {
-        switch self {
-        case .goldenCat:
-            return "cat.fill"
-        case .corgiTricolorGeek:
-            return "eyeglasses"
-        case .corgiDog, .corgiRedScarf, .corgiCaramelBowtie:
-            return "dog.fill"
-        }
+        CornerPetRigManifest.bundled.spec(forID: rawValue).resolvedSymbolName
     }
 }
 

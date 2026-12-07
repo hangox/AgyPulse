@@ -44,9 +44,10 @@ private extension SettingsCornerPetPaneView {
             }
 
             if prefs.isEnabled {
+                let pets = CornerPetAssetLoader.shared.loadManifest().pets
                 LazyVGrid(columns: Self.cardColumns, spacing: 10) {
-                    ForEach(CornerPetKind.allCases) { kind in
-                        petGalleryCard(for: kind, isSelected: prefs.selectedPet == kind)
+                    ForEach(pets) { spec in
+                        petGalleryCard(for: spec, isSelected: prefs.selectedPet.rawValue == spec.id)
                     }
                 }
                 .padding(.vertical, 4)
@@ -63,7 +64,8 @@ private extension SettingsCornerPetPaneView {
         }
     }
 
-    func petGalleryCard(for kind: CornerPetKind, isSelected: Bool) -> some View {
+    func petGalleryCard(for spec: CornerPetRigSpec, isSelected: Bool) -> some View {
+        let kind = CornerPetKind(rawValue: spec.id) ?? .goldenCat
         let visual = CornerPetAssetLoader.shared.loadVisual(for: kind)
 
         return Button {
@@ -86,7 +88,7 @@ private extension SettingsCornerPetPaneView {
                     }
                 }
 
-                Text(kind.displayTitle)
+                Text(spec.localizedDisplayName)
                     .font(.callout.weight(isSelected ? .semibold : .regular))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
