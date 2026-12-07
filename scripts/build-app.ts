@@ -600,6 +600,21 @@ function copyLocalizationResources(resourcesDir: string): void {
   }
 }
 
+/** 若存在 Resources/CornerPet，将其完整拷贝至应用包 Contents/Resources/CornerPet */
+function copyCornerPetResources(resourcesDir: string): void {
+  const cornerPetSrcDir = join(ROOT_DIR, "Resources", "CornerPet");
+  if (!existsSync(cornerPetSrcDir) || !statSync(cornerPetSrcDir).isDirectory()) {
+    return;
+  }
+  const cornerPetDstDir = join(resourcesDir, "CornerPet");
+  runStep("拷贝窗口边缘萌宠纹理与骨骼资源 (CornerPet)", [
+    "/usr/bin/ditto",
+    "--norsrc",
+    cornerPetSrcDir,
+    cornerPetDstDir,
+  ]);
+}
+
 /** 校验已签名应用包的完整性与 Designated Requirement 稳定性 */
 function verifySignedBundle(
   bundlePath: string,
@@ -1081,6 +1096,7 @@ function main(): void {
   writeFileSync(join(CONTENTS_DIR, "PkgInfo"), "APPL????", "utf-8");
   compileAppIcon(RESOURCES_DIR);
   copyLocalizationResources(RESOURCES_DIR);
+  copyCornerPetResources(RESOURCES_DIR);
   embedSparkleFramework(binDir, FRAMEWORKS_DIR);
 
   // 3. 由内向外逐层签名与校验，按需公证装订与生成 appcast.xml

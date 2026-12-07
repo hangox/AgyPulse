@@ -193,7 +193,7 @@ final class ComposerStatusBarWidthAndScaleTests: XCTestCase {
         XCTAssertEqual(clampedEdge.minY, visible.minY + 8, accuracy: 0.5)
     }
 
-    func testFloatingScaleBleedAndCardBody() {
+    func testFloatingScaleBleedCardBodyAndCornerPetRange() {
         let visible = CGRect(x: 0, y: 30, width: 1440, height: 870)
         let bleed = ComposerStatusBarScaleSliderMath.floatingShadowBleed
         XCTAssertEqual(bleed, 14)
@@ -219,6 +219,10 @@ final class ComposerStatusBarWidthAndScaleTests: XCTestCase {
         let clampedBody = ComposerStatusBarScaleSliderMath.cardBodyFrame(inPanelFrame: clampedWithBleed)
         XCTAssertEqual(clampedBody.maxX, visible.maxX - 8, accuracy: 0.5)
         XCTAssertEqual(clampedBody.minY, visible.minY + 8, accuracy: 0.5)
+
+        XCTAssertEqual(ComposerStatusBarScaleSliderRange.cornerPet.min, 0.60, accuracy: 0.001)
+        XCTAssertEqual(ComposerStatusBarScaleSliderRange.cornerPet.max, 1.60, accuracy: 0.001)
+        XCTAssertEqual(ComposerStatusBarScaleSliderRange.cornerPet.defaultValue, 1.00, accuracy: 0.001)
     }
 
     func testMaxPetScaleRoofEnvelopeSafetyAndZeroBarShift() throws {

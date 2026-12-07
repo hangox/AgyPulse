@@ -1,0 +1,758 @@
+{
+  "schemaVersion": 3,
+  "pets": [
+    {
+      "id": "golden-cat",
+      "displayNameZh": "金渐层大猫",
+      "displayNameEn": "Golden Cat",
+      "bodyImage": "golden-cat/peek-idle.png",
+      "happyOverlayImage": null,
+      "sleepOverlayImage": null,
+      "baseWidthPt": 180,
+      "baseHeightPt": 120,
+      "pawAnchorNormalizedY": 0.9219,
+      "rightEdgeInsetPt": 28,
+      "eyes": {
+        "left": {
+          "centerX": 0.4349,
+          "centerY": 0.334,
+          "radiusX": 0.043,
+          "radiusY": 0.0508,
+          "outerCover": {
+            "scaleX": 1.62,
+            "scaleY": 1.78,
+            "offsetX": 0.0,
+            "offsetY": 0.004
+          }
+        },
+        "right": {
+          "centerX": 0.5911,
+          "centerY": 0.334,
+          "radiusX": 0.043,
+          "radiusY": 0.0508,
+          "outerCover": {
+            "scaleX": 1.82,
+            "scaleY": 1.98,
+            "offsetX": -0.0045,
+            "offsetY": 0.0135
+          }
+        },
+        "maxOffsetRatio": 0.24,
+        "pupilColorHex": "#14100E",
+        "irisRingColorHex": "#7A6505",
+        "highlightColorHex": "#FFFFFF",
+        "eyelidColorHex": "#E8A463"
+      },
+      "pettingZone": {
+        "minX": 0.305,
+        "minY": 0.065,
+        "maxX": 0.705,
+        "maxY": 0.285
+      },
+      "avoidancePeekOffsetNormalizedY": 0.0,
+      "breathingPivotNormalizedY": 0.9219,
+      "breathingAmplitude": 0.015,
+      "multiState": {
+        "envelopeWidthScale": 1.24,
+        "bottomOverhangReserveNormalizedY": 0.15,
+        "idleSleepAfterSec": 180.0,
+        "frames": {
+          "peek-idle": {
+            "image": "golden-cat/peek-idle.png",
+            "ledgeAnchorNormalizedY": 0.9219,
+            "displayWidthScale": 1.0
+          },
+          "peek-thinking": {
+            "image": "golden-cat/peek-thinking.png",
+            "ledgeAnchorNormalizedY": 0.9219,
+            "displayWidthScale": 1.0
+          },
+          "peek-coding-tap": {
+            "image": "golden-cat/peek-coding-tap.png",
+            "ledgeAnchorNormalizedY": 0.9219,
+            "displayWidthScale": 1.0
+          },
+          "peek-alert-ears": {
+            "image": "golden-cat/peek-alert-ears.png",
+            "ledgeAnchorNormalizedY": 0.9219,
+            "displayWidthScale": 1.0
+          },
+          "peek-sleep": {
+            "image": "golden-cat/peek-sleep.png",
+            "ledgeAnchorNormalizedY": 0.9219,
+            "displayWidthScale": 1.0
+          },
+          "leap-out": {
+            "image": "golden-cat/leap-out.png",
+            "ledgeAnchorNormalizedY": 0.9219,
+            "displayWidthScale": 1.09
+          },
+          "trot-step-1": {
+            "image": "golden-cat/trot-step-1.png",
+            "ledgeAnchorNormalizedY": 0.9219,
+            "displayWidthScale": 1.24
+          },
+          "trot-step-2": {
+            "image": "golden-cat/trot-step-2.png",
+            "ledgeAnchorNormalizedY": 0.9219,
+            "displayWidthScale": 1.24
+          },
+          "trot-step-3": {
+            "image": "golden-cat/trot-step-3.png",
+            "ledgeAnchorNormalizedY": 0.9219,
+            "displayWidthScale": 1.24
+          },
+          "greet-peek-down": {
+            "image": "golden-cat/greet-peek-down.png",
+            "ledgeAnchorNormalizedY": 0.8047,
+            "displayWidthScale": 1.18
+          }
+        },
+        "completedSequence": {
+          "leapOutDurationSec": 0.26,
+          "trotFrames": [
+            "trot-step-1",
+            "trot-step-2",
+            "trot-step-3"
+          ],
+          "trotCycleOrder": [
+            0,
+            1,
+            2,
+            1
+          ],
+          "trotFrameDurationSec": 0.135,
+          "trotOutDurationSec": 1.35,
+          "greetStopNormalizedX": 0.36,
+          "greetDwellDurationSec": 2.8,
+          "roofPetEchoDelaySec": 0.22,
+          "returnTrotDurationSec": 0.95,
+          "interruptRetractDurationSec": 0.38
+        }
+      },
+      "layeredRig": {
+        "baseHeadBodyImage": "golden-cat/rig-layers/base-head-body.png",
+        "earLeftImage": "golden-cat/rig-layers/ear-left.png",
+        "earRightImage": "golden-cat/rig-layers/ear-right.png",
+        "earLeftPivot": {
+          "x": 0.3802,
+          "y": 0.2305
+        },
+        "earRightPivot": {
+          "x": 0.6458,
+          "y": 0.2305
+        },
+        "pawLeftImage": "golden-cat/rig-layers/paw-left.png",
+        "pawRightImage": "golden-cat/rig-layers/paw-right.png",
+        "pawLeftPivot": {
+          "x": 0.3724,
+          "y": 0.8594
+        },
+        "pawRightPivot": {
+          "x": 0.6432,
+          "y": 0.8594
+        },
+        "eyeSparkleOverlayImage": null,
+        "eyeDrowsyOverlayImage": null,
+        "mouthFocusOverlayImage": null,
+        "mouthYawnOverlayImage": null,
+        "trotLoopVideo": "golden-cat/alpha-clips/trot-loop.mov",
+        "greetWaveVideo": "golden-cat/alpha-clips/greet-wave.mov",
+        "yawnToSleepVideo": "golden-cat/alpha-clips/yawn-to-sleep.mov",
+        "videoCanvasScaleMultiplier": 1.25
+      }
+    },
+    {
+      "id": "corgi-dog",
+      "displayNameZh": "胖柯基萌犬",
+      "displayNameEn": "Pembroke Corgi",
+      "bodyImage": "corgi-dog/body.png",
+      "happyOverlayImage": null,
+      "sleepOverlayImage": null,
+      "baseWidthPt": 168,
+      "baseHeightPt": 165.08,
+      "pawAnchorNormalizedY": 0.9697,
+      "rightEdgeInsetPt": 28,
+      "eyes": {
+        "left": {
+          "centerX": 0.317,
+          "centerY": 0.405,
+          "radiusX": 0.079,
+          "radiusY": 0.068,
+          "outerCover": {
+            "scaleX": 1.28,
+            "scaleY": 1.32,
+            "offsetX": 0.0,
+            "offsetY": 0.002
+          }
+        },
+        "right": {
+          "centerX": 0.486,
+          "centerY": 0.401,
+          "radiusX": 0.075,
+          "radiusY": 0.071,
+          "outerCover": {
+            "scaleX": 1.28,
+            "scaleY": 1.32,
+            "offsetX": 0.0,
+            "offsetY": 0.002
+          }
+        },
+        "maxOffsetRatio": 0.34,
+        "pupilColorHex": "#14100E",
+        "irisRingColorHex": "#412008",
+        "highlightColorHex": "#FFFFFF",
+        "eyelidColorHex": "#DF9A5D"
+      },
+      "pettingZone": {
+        "minX": 0.1608,
+        "minY": 0.1273,
+        "maxX": 0.6503,
+        "maxY": 0.3277
+      },
+      "avoidancePeekOffsetNormalizedY": 0.56,
+      "breathingPivotNormalizedY": 0.9,
+      "breathingAmplitude": 0.018
+    },
+    {
+      "id": "corgi-red-scarf",
+      "displayNameZh": "红围巾柯基",
+      "displayNameEn": "Red Scarf Corgi",
+      "bodyImage": "corgi-red-scarf/body.png",
+      "happyOverlayImage": null,
+      "sleepOverlayImage": null,
+      "baseWidthPt": 180,
+      "baseHeightPt": 120,
+      "pawAnchorNormalizedY": 0.892,
+      "rightEdgeInsetPt": 28,
+      "eyes": {
+        "left": {
+          "centerX": 0.431,
+          "centerY": 0.415,
+          "radiusX": 0.043,
+          "radiusY": 0.056,
+          "outerCover": {
+            "scaleX": 1.24,
+            "scaleY": 1.24,
+            "offsetX": 0.0,
+            "offsetY": 0.0
+          }
+        },
+        "right": {
+          "centerX": 0.573,
+          "centerY": 0.415,
+          "radiusX": 0.043,
+          "radiusY": 0.056,
+          "outerCover": {
+            "scaleX": 1.24,
+            "scaleY": 1.24,
+            "offsetX": 0.0,
+            "offsetY": 0.0
+          }
+        },
+        "maxOffsetRatio": 0.24,
+        "pupilColorHex": "#14100E",
+        "irisRingColorHex": "#8A4512",
+        "highlightColorHex": "#FFFFFF",
+        "eyelidColorHex": "#DE985A"
+      },
+      "pettingZone": {
+        "minX": 0.3,
+        "minY": 0.08,
+        "maxX": 0.7,
+        "maxY": 0.3
+      },
+      "avoidancePeekOffsetNormalizedY": 0.0,
+      "breathingPivotNormalizedY": 0.892,
+      "breathingAmplitude": 0.015,
+      "multiState": {
+        "envelopeWidthScale": 1.24,
+        "bottomOverhangReserveNormalizedY": 0.15,
+        "idleSleepAfterSec": 180.0,
+        "frames": {
+          "peek-idle": {
+            "image": "corgi-red-scarf/body.png",
+            "ledgeAnchorNormalizedY": 0.892,
+            "displayWidthScale": 1.0
+          },
+          "peek-thinking": {
+            "image": "corgi-red-scarf/body.png",
+            "ledgeAnchorNormalizedY": 0.892,
+            "displayWidthScale": 1.0
+          },
+          "peek-coding-tap": {
+            "image": "corgi-red-scarf/body.png",
+            "ledgeAnchorNormalizedY": 0.892,
+            "displayWidthScale": 1.0
+          },
+          "peek-alert-ears": {
+            "image": "corgi-red-scarf/body.png",
+            "ledgeAnchorNormalizedY": 0.892,
+            "displayWidthScale": 1.0
+          },
+          "peek-sleep": {
+            "image": "corgi-red-scarf/body.png",
+            "ledgeAnchorNormalizedY": 0.892,
+            "displayWidthScale": 1.0
+          },
+          "leap-out": {
+            "image": "corgi-red-scarf/body.png",
+            "ledgeAnchorNormalizedY": 0.892,
+            "displayWidthScale": 1.0
+          },
+          "trot-step-1": {
+            "image": "corgi-red-scarf/body.png",
+            "ledgeAnchorNormalizedY": 0.892,
+            "displayWidthScale": 1.0
+          },
+          "trot-step-2": {
+            "image": "corgi-red-scarf/body.png",
+            "ledgeAnchorNormalizedY": 0.892,
+            "displayWidthScale": 1.0
+          },
+          "trot-step-3": {
+            "image": "corgi-red-scarf/body.png",
+            "ledgeAnchorNormalizedY": 0.892,
+            "displayWidthScale": 1.0
+          },
+          "greet-peek-down": {
+            "image": "corgi-red-scarf/body.png",
+            "ledgeAnchorNormalizedY": 0.892,
+            "displayWidthScale": 1.0
+          }
+        },
+        "completedSequence": {
+          "leapOutDurationSec": 0.24,
+          "trotFrames": [
+            "trot-step-1",
+            "trot-step-2",
+            "trot-step-3"
+          ],
+          "trotCycleOrder": [
+            0,
+            1,
+            2,
+            1
+          ],
+          "trotFrameDurationSec": 0.135,
+          "trotOutDurationSec": 1.35,
+          "greetStopNormalizedX": 0.36,
+          "greetDwellDurationSec": 2.8,
+          "roofPetEchoDelaySec": 0.22,
+          "returnTrotDurationSec": 0.95,
+          "interruptRetractDurationSec": 0.38
+        }
+      },
+      "layeredRig": {
+        "baseHeadBodyImage": "corgi-red-scarf/rig-layers/base-head-body.png",
+        "earLeftImage": "corgi-red-scarf/rig-layers/ear-left.png",
+        "earRightImage": "corgi-red-scarf/rig-layers/ear-right.png",
+        "earLeftPivot": {
+          "x": 0.355,
+          "y": 0.255
+        },
+        "earRightPivot": {
+          "x": 0.645,
+          "y": 0.255
+        },
+        "pawLeftImage": "corgi-red-scarf/rig-layers/paw-left.png",
+        "pawRightImage": "corgi-red-scarf/rig-layers/paw-right.png",
+        "pawLeftPivot": {
+          "x": 0.33,
+          "y": 0.855
+        },
+        "pawRightPivot": {
+          "x": 0.67,
+          "y": 0.855
+        },
+        "eyeSparkleOverlayImage": null,
+        "eyeDrowsyOverlayImage": null,
+        "mouthFocusOverlayImage": null,
+        "mouthYawnOverlayImage": null,
+        "trotLoopVideo": "corgi-red-scarf/alpha-clips/trot-loop.mov",
+        "greetWaveVideo": "corgi-red-scarf/alpha-clips/greet-wave.mov",
+        "yawnToSleepVideo": "corgi-red-scarf/alpha-clips/yawn-to-sleep.mov",
+        "videoCanvasScaleMultiplier": 1.25
+      },
+      "sidePeek": {
+        "image": "corgi-red-scarf/side-peek/body.png",
+        "baseHeadBodyImage": "corgi-red-scarf/side-peek/base-head-body.png",
+        "pawUpperImage": "corgi-red-scarf/side-peek/paw-upper.png",
+        "pawLowerImage": "corgi-red-scarf/side-peek/paw-lower.png",
+        "pawUpperPivot": {
+          "x": 0.8975,
+          "y": 0.4414
+        },
+        "pawLowerPivot": {
+          "x": 0.8901,
+          "y": 0.7159
+        },
+        "baseWidthPt": 144.0,
+        "baseHeightPt": 144.0,
+        "wallAnchorNormalizedX": 0.9375,
+        "contentStartNormalizedX": 0.4258,
+        "pawOverhangMaxNormalizedX": 0.9355,
+        "eyes": {
+          "left": {
+            "centerX": 0.6784,
+            "centerY": 0.486,
+            "radiusX": 0.031,
+            "radiusY": 0.033,
+            "outerCover": {
+              "scaleX": 1.28,
+              "scaleY": 1.28,
+              "offsetX": 0.0,
+              "offsetY": 0.0
+            }
+          },
+          "right": {
+            "centerX": 0.7838,
+            "centerY": 0.3879,
+            "radiusX": 0.033,
+            "radiusY": 0.031,
+            "outerCover": {
+              "scaleX": 1.28,
+              "scaleY": 1.28,
+              "offsetX": 0.0,
+              "offsetY": 0.0
+            }
+          },
+          "maxOffsetRatio": 0.24,
+          "pupilColorHex": "#14100E",
+          "irisRingColorHex": "#8A4512",
+          "highlightColorHex": "#FFFFFF",
+          "eyelidColorHex": "#DC965B"
+        },
+        "headBaseTiltRadians": -0.724,
+        "pettingZone": {
+          "minX": 0.44,
+          "minY": 0.14,
+          "maxX": 0.86,
+          "maxY": 0.44
+        }
+      }
+    },
+    {
+      "id": "corgi-tricolor-geek",
+      "displayNameZh": "极客三色柯基",
+      "displayNameEn": "Tricolor Geek Corgi",
+      "bodyImage": "corgi-tricolor-geek/body.png",
+      "happyOverlayImage": null,
+      "sleepOverlayImage": null,
+      "baseWidthPt": 180,
+      "baseHeightPt": 120,
+      "pawAnchorNormalizedY": 0.9277,
+      "rightEdgeInsetPt": 28,
+      "eyes": {
+        "left": {
+          "centerX": 0.422,
+          "centerY": 0.436,
+          "radiusX": 0.038,
+          "radiusY": 0.049,
+          "outerCover": {
+            "scaleX": 1.12,
+            "scaleY": 1.14,
+            "offsetX": 0.0,
+            "offsetY": 0.0
+          }
+        },
+        "right": {
+          "centerX": 0.578,
+          "centerY": 0.436,
+          "radiusX": 0.038,
+          "radiusY": 0.049,
+          "outerCover": {
+            "scaleX": 1.12,
+            "scaleY": 1.14,
+            "offsetX": 0.0,
+            "offsetY": 0.0
+          }
+        },
+        "maxOffsetRatio": 0.24,
+        "pupilColorHex": "#14100E",
+        "irisRingColorHex": "#8A4512",
+        "highlightColorHex": "#FFFFFF",
+        "eyelidColorHex": "#3F342E"
+      },
+      "pettingZone": {
+        "minX": 0.29,
+        "minY": 0.08,
+        "maxX": 0.71,
+        "maxY": 0.3
+      },
+      "avoidancePeekOffsetNormalizedY": 0.0,
+      "breathingPivotNormalizedY": 0.9277,
+      "breathingAmplitude": 0.015,
+      "multiState": {
+        "envelopeWidthScale": 1.24,
+        "bottomOverhangReserveNormalizedY": 0.15,
+        "idleSleepAfterSec": 180.0,
+        "frames": {
+          "peek-idle": {
+            "image": "corgi-tricolor-geek/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "peek-thinking": {
+            "image": "corgi-tricolor-geek/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "peek-coding-tap": {
+            "image": "corgi-tricolor-geek/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "peek-alert-ears": {
+            "image": "corgi-tricolor-geek/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "peek-sleep": {
+            "image": "corgi-tricolor-geek/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "leap-out": {
+            "image": "corgi-tricolor-geek/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "trot-step-1": {
+            "image": "corgi-tricolor-geek/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "trot-step-2": {
+            "image": "corgi-tricolor-geek/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "trot-step-3": {
+            "image": "corgi-tricolor-geek/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "greet-peek-down": {
+            "image": "corgi-tricolor-geek/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          }
+        },
+        "completedSequence": {
+          "leapOutDurationSec": 0.24,
+          "trotFrames": [
+            "trot-step-1",
+            "trot-step-2",
+            "trot-step-3"
+          ],
+          "trotCycleOrder": [
+            0,
+            1,
+            2,
+            1
+          ],
+          "trotFrameDurationSec": 0.135,
+          "trotOutDurationSec": 1.35,
+          "greetStopNormalizedX": 0.36,
+          "greetDwellDurationSec": 2.8,
+          "roofPetEchoDelaySec": 0.22,
+          "returnTrotDurationSec": 0.95,
+          "interruptRetractDurationSec": 0.38
+        }
+      },
+      "layeredRig": {
+        "baseHeadBodyImage": "corgi-tricolor-geek/rig-layers/base-head-body.png",
+        "earLeftImage": "corgi-tricolor-geek/rig-layers/ear-left.png",
+        "earRightImage": "corgi-tricolor-geek/rig-layers/ear-right.png",
+        "earLeftPivot": {
+          "x": 0.35,
+          "y": 0.25
+        },
+        "earRightPivot": {
+          "x": 0.65,
+          "y": 0.25
+        },
+        "pawLeftImage": "corgi-tricolor-geek/rig-layers/paw-left.png",
+        "pawRightImage": "corgi-tricolor-geek/rig-layers/paw-right.png",
+        "pawLeftPivot": {
+          "x": 0.345,
+          "y": 0.86
+        },
+        "pawRightPivot": {
+          "x": 0.655,
+          "y": 0.86
+        },
+        "eyeSparkleOverlayImage": null,
+        "eyeDrowsyOverlayImage": null,
+        "mouthFocusOverlayImage": null,
+        "mouthYawnOverlayImage": null,
+        "trotLoopVideo": "corgi-tricolor-geek/alpha-clips/trot-loop.mov",
+        "greetWaveVideo": "corgi-tricolor-geek/alpha-clips/greet-wave.mov",
+        "yawnToSleepVideo": "corgi-tricolor-geek/alpha-clips/yawn-to-sleep.mov",
+        "videoCanvasScaleMultiplier": 1.25
+      }
+    },
+    {
+      "id": "corgi-caramel-bowtie",
+      "displayNameZh": "焦糖领结柯基",
+      "displayNameEn": "Caramel Bowtie Corgi",
+      "bodyImage": "corgi-caramel-bowtie/body.png",
+      "happyOverlayImage": null,
+      "sleepOverlayImage": null,
+      "baseWidthPt": 180,
+      "baseHeightPt": 120,
+      "pawAnchorNormalizedY": 0.9277,
+      "rightEdgeInsetPt": 28,
+      "eyes": {
+        "left": {
+          "centerX": 0.427,
+          "centerY": 0.371,
+          "radiusX": 0.042,
+          "radiusY": 0.054,
+          "outerCover": {
+            "scaleX": 1.24,
+            "scaleY": 1.24,
+            "offsetX": 0.0,
+            "offsetY": 0.0
+          }
+        },
+        "right": {
+          "centerX": 0.574,
+          "centerY": 0.369,
+          "radiusX": 0.042,
+          "radiusY": 0.054,
+          "outerCover": {
+            "scaleX": 1.24,
+            "scaleY": 1.24,
+            "offsetX": 0.0,
+            "offsetY": 0.0
+          }
+        },
+        "maxOffsetRatio": 0.24,
+        "pupilColorHex": "#14100E",
+        "irisRingColorHex": "#925216",
+        "highlightColorHex": "#FFFFFF",
+        "eyelidColorHex": "#DFB17E"
+      },
+      "pettingZone": {
+        "minX": 0.29,
+        "minY": 0.07,
+        "maxX": 0.71,
+        "maxY": 0.28
+      },
+      "avoidancePeekOffsetNormalizedY": 0.0,
+      "breathingPivotNormalizedY": 0.9277,
+      "breathingAmplitude": 0.015,
+      "multiState": {
+        "envelopeWidthScale": 1.24,
+        "bottomOverhangReserveNormalizedY": 0.15,
+        "idleSleepAfterSec": 180.0,
+        "frames": {
+          "peek-idle": {
+            "image": "corgi-caramel-bowtie/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "peek-thinking": {
+            "image": "corgi-caramel-bowtie/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "peek-coding-tap": {
+            "image": "corgi-caramel-bowtie/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "peek-alert-ears": {
+            "image": "corgi-caramel-bowtie/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "peek-sleep": {
+            "image": "corgi-caramel-bowtie/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "leap-out": {
+            "image": "corgi-caramel-bowtie/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "trot-step-1": {
+            "image": "corgi-caramel-bowtie/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "trot-step-2": {
+            "image": "corgi-caramel-bowtie/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "trot-step-3": {
+            "image": "corgi-caramel-bowtie/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          },
+          "greet-peek-down": {
+            "image": "corgi-caramel-bowtie/body.png",
+            "ledgeAnchorNormalizedY": 0.9277,
+            "displayWidthScale": 1.0
+          }
+        },
+        "completedSequence": {
+          "leapOutDurationSec": 0.24,
+          "trotFrames": [
+            "trot-step-1",
+            "trot-step-2",
+            "trot-step-3"
+          ],
+          "trotCycleOrder": [
+            0,
+            1,
+            2,
+            1
+          ],
+          "trotFrameDurationSec": 0.135,
+          "trotOutDurationSec": 1.35,
+          "greetStopNormalizedX": 0.36,
+          "greetDwellDurationSec": 2.8,
+          "roofPetEchoDelaySec": 0.22,
+          "returnTrotDurationSec": 0.95,
+          "interruptRetractDurationSec": 0.38
+        }
+      },
+      "layeredRig": {
+        "baseHeadBodyImage": "corgi-caramel-bowtie/rig-layers/base-head-body.png",
+        "earLeftImage": "corgi-caramel-bowtie/rig-layers/ear-left.png",
+        "earRightImage": "corgi-caramel-bowtie/rig-layers/ear-right.png",
+        "earLeftPivot": {
+          "x": 0.34,
+          "y": 0.25
+        },
+        "earRightPivot": {
+          "x": 0.66,
+          "y": 0.25
+        },
+        "pawLeftImage": "corgi-caramel-bowtie/rig-layers/paw-left.png",
+        "pawRightImage": "corgi-caramel-bowtie/rig-layers/paw-right.png",
+        "pawLeftPivot": {
+          "x": 0.33,
+          "y": 0.865
+        },
+        "pawRightPivot": {
+          "x": 0.67,
+          "y": 0.865
+        },
+        "eyeSparkleOverlayImage": null,
+        "eyeDrowsyOverlayImage": null,
+        "mouthFocusOverlayImage": null,
+        "mouthYawnOverlayImage": null,
+        "trotLoopVideo": "corgi-caramel-bowtie/alpha-clips/trot-loop.mov",
+        "greetWaveVideo": "corgi-caramel-bowtie/alpha-clips/greet-wave.mov",
+        "yawnToSleepVideo": "corgi-caramel-bowtie/alpha-clips/yawn-to-sleep.mov",
+        "videoCanvasScaleMultiplier": 1.25
+      }
+    }
+  ]
+}

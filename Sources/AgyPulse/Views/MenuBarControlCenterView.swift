@@ -161,6 +161,20 @@ private extension MenuBarControlCenterView {
             }
 
             composerStatusBarToggleRow
+            cornerPetToggleRow
+        }
+    }
+
+    var cornerPetToggleRow: some View {
+        let petEnabled = CornerPetCoordinator.shared.preferences.isEnabled
+        return ControlCenterToggleRow(
+            title: L10n.tr("窗口边缘萌宠", en: "Corner Pet"),
+            stateText: petEnabled ? CornerPetCoordinator.shared.preferences.selectedPet.displayTitle : L10n.tr("关闭", en: "Off"),
+            symbolName: CornerPetCoordinator.shared.preferences.selectedPet.symbolName,
+            isActive: petEnabled
+        ) {
+            if !petEnabled { viewModel.setManuallyHidden(false) }
+            CornerPetCoordinator.shared.toggleEnabled()
         }
     }
 

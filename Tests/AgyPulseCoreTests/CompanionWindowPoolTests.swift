@@ -130,16 +130,16 @@ final class CompanionWindowPoolTests: XCTestCase {
         XCTAssertTrue(leftSpacePlan.items.isEmpty)
     }
 
-    func testTwoCompanionsMutualOcclusionImmunityAcrossConcurrentHosts() {
+    func testThreeCompanionsMutualOcclusionImmunityAcrossConcurrentHosts() {
         let hostOrig = makeEntry(id: 40628, isHost: true, layer: 0, rect: CGRect(x: 40, y: 100, width: 900, height: 700))
         let hostTest = makeEntry(id: 41466, isHost: true, layer: 0, rect: CGRect(x: 500, y: 100, width: 900, height: 700))
         let dropletOrig = makeEntry(id: 9101, isHost: false, layer: 3, rect: CGRect(x: 780, y: 120, width: 120, height: 120))
         let barOrig = makeEntry(id: 9102, isHost: false, layer: 3, rect: CGRect(x: 200, y: 640, width: 540, height: 130))
-        let dropletTest = makeEntry(id: 9201, isHost: false, layer: 3, rect: CGRect(x: 1200, y: 120, width: 120, height: 120))
+        let petOrig = makeEntry(id: 9103, isHost: false, layer: 3, rect: CGRect(x: 720, y: 80, width: 128, height: 128))
         let barTest = makeEntry(id: 9202, isHost: false, layer: 3, rect: CGRect(x: 680, y: 640, width: 540, height: 130))
-        let allCompanions: Set<Int> = [9101, 9102, 9201, 9202]
+        let allCompanions: Set<Int> = [9101, 9102, 9103, 9202]
         // 另一组伴随窗位于当前状态栏正上方同层前序位置，均应相互豁免
-        let windowsFrontToBack = [dropletOrig, dropletTest, barTest, hostTest, barOrig, hostOrig]
+        let windowsFrontToBack = [dropletOrig, petOrig, barTest, hostTest, barOrig, hostOrig]
 
         let barOrigContext = WindowOcclusionContext(
             hostWindowID: 40628,

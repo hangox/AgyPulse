@@ -96,6 +96,8 @@ private extension SettingsView {
             SettingsPanelPaneView(viewModel: viewModel)
         case .statusBar:
             SettingsStatusBarPaneView(viewModel: viewModel)
+        case .cornerPet:
+            SettingsCornerPetPaneView()
         case .permissions:
             SettingsPermissionsPaneView(
                 viewModel: viewModel,
@@ -126,6 +128,8 @@ private extension SettingsView {
             return .indigo
         case .statusBar:
             return Color(red: 0.08, green: 0.62, blue: 0.68)
+        case .cornerPet:
+            return Color(red: 0.92, green: 0.50, blue: 0.16)
         case .permissions:
             return SemanticTokens.successSpec.light.color
         }
