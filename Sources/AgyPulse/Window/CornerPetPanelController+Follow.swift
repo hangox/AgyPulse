@@ -82,7 +82,7 @@ extension CornerPetPanelController {
         let prevOrigin = panel.frame.origin
         currentLayout = layout
         stageView.setResolvedDockEdge(layout.resolvedEdge)
-        stageView.setLayoutLedgeLineY(layout.ledgeLineLocalY)
+        stageView.setLayoutLedgeLineY(layout.usesDedicatedSidePeek ? nil : layout.ledgeLineLocalY)
         panel.applyManagedFrame(CGRect(origin: prevOrigin, size: layout.stageSize), display: true)
         stageView.frame = CGRect(origin: .zero, size: layout.stageSize)
         panel.alphaValue = 1.0
@@ -102,7 +102,7 @@ extension CornerPetPanelController {
         displayedHostFrame = hostFrame
         currentLayout = layout
         stageView.setResolvedDockEdge(layout.resolvedEdge)
-        stageView.setLayoutLedgeLineY(layout.ledgeLineLocalY)
+        stageView.setLayoutLedgeLineY(layout.usesDedicatedSidePeek ? nil : layout.ledgeLineLocalY)
         followAnimator.snap(to: layout.panelOriginCocoa)
         if panel.frame != layout.petFrameCocoa {
             panel.applyManagedFrame(layout.petFrameCocoa, display: true)
@@ -172,7 +172,7 @@ extension CornerPetPanelController {
             isActive: edgeTransitionStateMachine.isActive
         )
         stageView.setResolvedDockEdge(targetLayout.resolvedEdge)
-        stageView.setLayoutLedgeLineY(targetLayout.ledgeLineLocalY)
+        stageView.setLayoutLedgeLineY(targetLayout.usesDedicatedSidePeek ? nil : targetLayout.ledgeLineLocalY)
         panel.applyManagedFrame(targetLayout.petFrameCocoa, display: true)
         stageView.frame = CGRect(origin: .zero, size: targetLayout.stageSize)
         panel.alphaValue = 1.0

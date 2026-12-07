@@ -147,9 +147,11 @@ public extension CornerPetGeometryPlanner {
                 visibleScreenFrame: visibleScreenFrame
             ))
         case .leftEdge, .rightEdge:
-            return solveRotatedSideEdgeLayout(RotatedSideLayoutRequest(
+            return solveSideEdgeLayout(SideEdgeLayoutRequest(
                 hostFrameCocoa: hostFrameCocoa,
+                spec: spec,
                 baseSize: baseSize,
+                scale: scale,
                 metrics: metrics,
                 hotzone: hotzone,
                 dockOptions: dockOptions,
@@ -159,19 +161,22 @@ public extension CornerPetGeometryPlanner {
         }
     }
 
-    /// 将 Cocoa 全局鼠标坐标逆旋转映射到未旋转舞台局部顶左上归一化坐标
+    /// 将 Cocoa 全局鼠标坐标逆旋转或逆镜像映射到未旋转舞台局部顶左上归一化坐标
     static func normalizedPointInStage(
         screenPointCocoa: CGPoint,
         petFrameCocoa: CGRect,
         resolvedEdge: CornerPetResolvedDockEdge,
         usesDedicatedSidePeek: Bool = false
     ) -> CGPoint? {
-        _ = usesDedicatedSidePeek
         guard petFrameCocoa.width > 1, petFrameCocoa.height > 1 else {
             return nil
         }
         let px = (screenPointCocoa.x - petFrameCocoa.minX) / petFrameCocoa.width
         let py = (petFrameCocoa.maxY - screenPointCocoa.y) / petFrameCocoa.height
+        if usesDedicatedSidePeek {
+            // 右外侧对原生侧向正立图做水平镜像，故由右侧反转 X；左外侧直接朝左正立无需反转
+            return resolvedEdge == .rightEdge ? CGPoint(x: 1.0 - px, y: py) : CGPoint(x: px, y: py)
+        }
         switch resolvedEdge {
         case .topRight, .bottomLeft:
             return CGPoint(x: px, y: py)
@@ -223,6 +228,18 @@ public extension CornerPetGeometryPlanner {
         let visibleScreenFrame: CGRect?
     }
 
+    private struct SideEdgeLayoutRequest {
+        let hostFrameCocoa: CGRect
+        let spec: CornerPetRigSpec
+        let baseSize: CGSize
+        let scale: Double
+        let metrics: TopLayoutMetrics
+        let hotzone: CGRect
+        let dockOptions: CornerPetDockLayoutOptions
+        let resolvedEdge: CornerPetResolvedDockEdge
+        let visibleScreenFrame: CGRect?
+    }
+
     private struct RotatedSideLayoutRequest {
         let hostFrameCocoa: CGRect
         let baseSize: CGSize
@@ -231,6 +248,39 @@ public extension CornerPetGeometryPlanner {
         let dockOptions: CornerPetDockLayoutOptions
         let resolvedEdge: CornerPetResolvedDockEdge
         let visibleScreenFrame: CGRect?
+    }
+
+    private struct DedicatedSideLayoutRequest {
+        let hostFrameCocoa: CGRect
+        let sideSpec: CornerPetSidePeekSpec
+        let scale: Double
+        let hotzone: CGRect
+        let dockOptions: CornerPetDockLayoutOptions
+        let resolvedEdge: CornerPetResolvedDockEdge
+        let visibleScreenFrame: CGRect?
+    }
+
+    private static func solveSideEdgeLayout(_ req: SideEdgeLayoutRequest) -> CornerPetSolvedLayout {
+        if let sideSpec = req.spec.sidePeek {
+            return solveDedicatedSidePeekLayout(DedicatedSideLayoutRequest(
+                hostFrameCocoa: req.hostFrameCocoa,
+                sideSpec: sideSpec,
+                scale: req.scale,
+                hotzone: req.hotzone,
+                dockOptions: req.dockOptions,
+                resolvedEdge: req.resolvedEdge,
+                visibleScreenFrame: req.visibleScreenFrame
+            ))
+        }
+        return solveRotatedSideEdgeLayout(RotatedSideLayoutRequest(
+            hostFrameCocoa: req.hostFrameCocoa,
+            baseSize: req.baseSize,
+            metrics: req.metrics,
+            hotzone: req.hotzone,
+            dockOptions: req.dockOptions,
+            resolvedEdge: req.resolvedEdge,
+            visibleScreenFrame: req.visibleScreenFrame
+        ))
     }
 
     private static func solveBottomLeftLayout(_ req: BottomLeftLayoutRequest) -> CornerPetSolvedLayout {
@@ -259,6 +309,32 @@ public extension CornerPetGeometryPlanner {
             baseStageSize: req.baseSize,
             ledgeLineLocalY: finalLedgeLocalY,
             resolvedEdge: .bottomLeft
+        )
+    }
+
+    private static func solveDedicatedSidePeekLayout(_ req: DedicatedSideLayoutRequest) -> CornerPetSolvedLayout {
+        let cal = CornerPetEdgeCalibration.goldenDefault
+        let clampedScale = CGFloat(CornerPetPreferences.clampScale(req.scale)) * CGFloat(cal.sideScaleMultiplier)
+        let panelW = max(64, (CGFloat(req.sideSpec.baseWidthPt) * clampedScale).rounded())
+        let panelH = max(64, (CGFloat(req.sideSpec.baseHeightPt) * clampedScale).rounded())
+        let isRight = req.resolvedEdge == .rightEdge
+        // 外侧水平原点：右外侧紧贴 host.maxX 向右探出（镜像后墙线在局部左侧 0），左外侧紧贴 host.minX - panelW 向左探出
+        let rawX: CGFloat = isRight ? req.hostFrameCocoa.maxX : req.hostFrameCocoa.minX - panelW
+        let wallLineLocalX: CGFloat = isRight ? 0 : panelW
+
+        let track = sideEdgeVerticalTrack(hostFrameCocoa: req.hostFrameCocoa, edge: req.resolvedEdge)
+        let normY = req.dockOptions.effectiveNormalizedY(for: req.resolvedEdge)
+        let rawY = track.centerY(forNormalizedY: normY) - panelH * 0.5
+        let clampedY = clampSideVerticalOriginY(rawY, panelHeight: panelH, visibleScreenFrame: req.visibleScreenFrame)
+
+        return CornerPetSolvedLayout(
+            petFrameCocoa: CGRect(x: rawX.rounded(), y: clampedY.rounded(), width: panelW, height: panelH),
+            cornerControlsHotzoneCocoa: req.hotzone,
+            baseStageSize: CGSize(width: panelW, height: panelH),
+            ledgeLineLocalY: panelH,
+            resolvedEdge: req.resolvedEdge,
+            usesDedicatedSidePeek: true,
+            sideWallLineLocalX: wallLineLocalX
         )
     }
 

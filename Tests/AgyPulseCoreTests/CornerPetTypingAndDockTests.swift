@@ -91,20 +91,31 @@ final class CornerPetTypingAndDockTests: XCTestCase {
     func testOuterRotatedNormalizedPointMapping() {
         let rect = CGRect(x: 1000, y: 300, width: 160, height: 220)
         let mappedRight = CornerPetGeometryPlanner.normalizedPointInStage(
-            screenPointCocoa: CGPoint(x: rect.minX + 144, y: rect.minY + 22),
-            petFrameCocoa: rect,
-            resolvedEdge: .rightEdge
+            screenPointCocoa: CGPoint(x: rect.minX + 144, y: rect.minY + 22), petFrameCocoa: rect, resolvedEdge: .rightEdge
         )
         XCTAssertEqual(mappedRight?.x ?? -1, 0.9, accuracy: 0.01)
         XCTAssertEqual(mappedRight?.y ?? -1, 0.1, accuracy: 0.01)
 
         let mappedLeft = CornerPetGeometryPlanner.normalizedPointInStage(
-            screenPointCocoa: CGPoint(x: rect.minX + 16, y: rect.maxY - 22),
-            petFrameCocoa: rect,
-            resolvedEdge: .leftEdge
+            screenPointCocoa: CGPoint(x: rect.minX + 16, y: rect.maxY - 22), petFrameCocoa: rect, resolvedEdge: .leftEdge
         )
         XCTAssertEqual(mappedLeft?.x ?? -1, 0.9, accuracy: 0.01)
         XCTAssertEqual(mappedLeft?.y ?? -1, 0.1, accuracy: 0.01)
+
+        // 专属侧向正立图：右外侧镜像 X（1 - px），左外侧保持 X（px）
+        let dedRight = CornerPetGeometryPlanner.normalizedPointInStage(
+            screenPointCocoa: CGPoint(x: rect.minX + 144, y: rect.maxY - 44),
+            petFrameCocoa: rect, resolvedEdge: .rightEdge, usesDedicatedSidePeek: true
+        )
+        XCTAssertEqual(dedRight?.x ?? -1, 0.1, accuracy: 0.01)
+        XCTAssertEqual(dedRight?.y ?? -1, 0.2, accuracy: 0.01)
+
+        let dedLeft = CornerPetGeometryPlanner.normalizedPointInStage(
+            screenPointCocoa: CGPoint(x: rect.minX + 16, y: rect.maxY - 44),
+            petFrameCocoa: rect, resolvedEdge: .leftEdge, usesDedicatedSidePeek: true
+        )
+        XCTAssertEqual(dedLeft?.x ?? -1, 0.1, accuracy: 0.01)
+        XCTAssertEqual(dedLeft?.y ?? -1, 0.2, accuracy: 0.01)
     }
 
     func testNewCorgiPreferencesPersistenceAndLegacyCompatibility() throws {

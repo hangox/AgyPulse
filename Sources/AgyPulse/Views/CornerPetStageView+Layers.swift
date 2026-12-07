@@ -129,6 +129,10 @@ extension CornerPetStageView {
     func unrotatedStagePoint(fromLocalPoint localPoint: CGPoint) -> CGPoint {
         let stageSize = unrotatedStageSize
         guard bounds.width > 1, bounds.height > 1 else { return localPoint }
+        if isUsingDedicatedSidePeek {
+            // 右外侧做了水平镜像以头朝右探出，点击与悬停坐标需同步反转 X
+            return resolvedDockEdge == .rightEdge ? CGPoint(x: bounds.width - localPoint.x, y: localPoint.y) : localPoint
+        }
         let px = localPoint.x / bounds.width
         let py = localPoint.y / bounds.height
         switch resolvedDockEdge {
@@ -147,6 +151,12 @@ extension CornerPetStageView {
         layerRig.clipStageLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         layerRig.clipStageLayer.bounds = CGRect(origin: .zero, size: stageSize)
         layerRig.clipStageLayer.position = CGPoint(x: bounds.width * 0.5, y: bounds.height * 0.5)
+        if isUsingDedicatedSidePeek {
+            // 右外侧对原生侧向正立图水平镜像，使头部向右探出右边框；左外侧直接朝左探出
+            let mirror = CATransform3DMakeScale(-1.0, 1.0, 1.0)
+            layerRig.clipStageLayer.transform = resolvedDockEdge == .rightEdge ? mirror : CATransform3DIdentity
+            return
+        }
         switch resolvedDockEdge {
         case .topRight, .bottomLeft:
             layerRig.clipStageLayer.transform = CATransform3DIdentity

@@ -30,8 +30,12 @@ public final class CornerPetStageView: NSView {
     public private(set) var edgeTransitionOpacity: CGFloat = 1
     public private(set) var isEdgeTransitionActive: Bool = false
 
-    /// 当前是否正处于侧边专属「斜放歪头双斜爪扶沿」探头渲染模式（Plan A 统一走 3D 旋转分层骨骼）
-    public var isUsingDedicatedSidePeek: Bool { false }
+    /// 当前是否正处于侧边专属「正立歪头双斜爪扶框」探头渲染模式
+    public var isUsingDedicatedSidePeek: Bool {
+        resolvedDockEdge.isSideEdge
+            && (visual.sidePeekBaseImage != nil || visual.sidePeekImage != nil)
+            && visual.spec.sidePeek != nil
+    }
 
     /// 未旋转舞台的逻辑尺寸（顶沿等于 bounds.size，侧边交换宽高）
     public var unrotatedStageBoundsSize: CGSize {

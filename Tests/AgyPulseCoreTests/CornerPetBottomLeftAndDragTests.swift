@@ -131,50 +131,52 @@ final class CornerPetBottomLeftAndDragTests: XCTestCase {
         XCTAssertEqual(CornerPetDragPolicy.snappedSideNormalizedY(forRaw: 0.34), 0.34, accuracy: 0.001)
     }
 
-    func testFourTierAutoEdgePriorityHysteresisAndUnclampedOuterLedge() {
+    func testFourTierAutoEdgePriorityAndOuterEdgeRouting() {
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 949)
-        let spec = CornerPetRigManifest.defaultCorgiRedScarfSpec
+        let redScarf = CornerPetRigManifest.defaultCorgiRedScarfSpec
+        let tricolor = CornerPetRigManifest.defaultCorgiTricolorGeekSpec
         let topLayout = CornerPetGeometryPlanner.solveLayout(
             hostFrameCocoa: CGRect(x: 160, y: 120, width: 1000, height: 700),
-            spec: spec,
+            spec: tricolor,
             scale: 1.0,
             dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto),
             visibleScreenFrame: screen
         )
         XCTAssertEqual(topLayout.resolvedEdge, .topRight)
 
-        // 1. 顶沿空间不足，右外侧充足 -> .rightEdge；左右外侧各自独立记忆高度
-        let tightTopRightRoomHost = CGRect(x: 120, y: 40, width: 1200, height: 909)
-        let rightLayout = CornerPetGeometryPlanner.solveLayout(
-            hostFrameCocoa: tightTopRightRoomHost,
-            spec: spec,
-            scale: 1.0,
+        // 1. 顶沿空间不足，右外侧充足 -> .rightEdge：有 sidePeek 时贴右外沿 (minX == host.maxX)
+        let rightHost = CGRect(x: 120, y: 40, width: 1200, height: 909)
+        let redRight = CornerPetGeometryPlanner.solveLayout(
+            hostFrameCocoa: rightHost, spec: redScarf, scale: 1.0,
             dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, sideEdgeNormalizedY: 0.45),
             visibleScreenFrame: screen
         )
-        XCTAssertEqual(rightLayout.resolvedEdge, .rightEdge)
-        XCTAssertFalse(rightLayout.usesDedicatedSidePeek)
-        XCTAssertEqual(rightLayout.stageSize.width, topLayout.stageSize.height, accuracy: 0.5)
-        XCTAssertEqual(rightLayout.stageSize.height, topLayout.stageSize.width, accuracy: 0.5)
-        // 右外侧：主体向右探出宿主右沿外，仅爪部挂靠右沿内侧，且 ledgeLineLocalY 不受顶沿钳位污染
-        XCTAssertGreaterThan(rightLayout.petFrameCocoa.maxX, tightTopRightRoomHost.maxX)
-        XCTAssertLessThanOrEqual(rightLayout.petFrameCocoa.minX, tightTopRightRoomHost.maxX)
-        XCTAssertEqual(rightLayout.ledgeLineLocalY, topLayout.ledgeLineLocalY, accuracy: 0.5)
+        XCTAssertEqual(redRight.resolvedEdge, .rightEdge)
+        XCTAssertTrue(redRight.usesDedicatedSidePeek)
+        XCTAssertEqual(redRight.petFrameCocoa.minX, rightHost.maxX, accuracy: 0.5)
+        XCTAssertEqual(redRight.sideWallLineLocalX ?? -1, 0, accuracy: 0.5)
 
-        // 2. 顶沿和右外侧均不足，左外侧充足 -> .leftEdge
-        let tightTopLeftRoomHost = CGRect(x: 240, y: 40, width: 1260, height: 909)
-        let leftLayout = CornerPetGeometryPlanner.solveLayout(
-            hostFrameCocoa: tightTopLeftRoomHost,
-            spec: spec,
-            scale: 1.0,
+        // 无 sidePeek 资产平滑退化为外侧旋转方案，且 ledgeLineLocalY 不受顶沿钳位污染
+        let triRight = CornerPetGeometryPlanner.solveLayout(
+            hostFrameCocoa: rightHost, spec: tricolor, scale: 1.0,
             dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, sideEdgeNormalizedY: 0.45),
             visibleScreenFrame: screen
         )
-        XCTAssertEqual(leftLayout.resolvedEdge, .leftEdge)
-        XCTAssertFalse(leftLayout.usesDedicatedSidePeek)
-        XCTAssertLessThan(leftLayout.petFrameCocoa.minX, tightTopLeftRoomHost.minX)
-        XCTAssertGreaterThanOrEqual(leftLayout.petFrameCocoa.maxX, tightTopLeftRoomHost.minX)
-        XCTAssertEqual(leftLayout.ledgeLineLocalY, topLayout.ledgeLineLocalY, accuracy: 0.5)
+        XCTAssertFalse(triRight.usesDedicatedSidePeek)
+        XCTAssertGreaterThan(triRight.petFrameCocoa.maxX, rightHost.maxX)
+        XCTAssertEqual(triRight.ledgeLineLocalY, topLayout.ledgeLineLocalY, accuracy: 0.5)
+
+        // 2. 顶沿和右外侧均不足，左外侧充足 -> .leftEdge：有 sidePeek 时贴左外沿 (maxX == host.minX)
+        let leftHost = CGRect(x: 240, y: 40, width: 1260, height: 909)
+        let redLeft = CornerPetGeometryPlanner.solveLayout(
+            hostFrameCocoa: leftHost, spec: redScarf, scale: 1.0,
+            dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, sideEdgeNormalizedY: 0.45),
+            visibleScreenFrame: screen
+        )
+        XCTAssertEqual(redLeft.resolvedEdge, .leftEdge)
+        XCTAssertTrue(redLeft.usesDedicatedSidePeek)
+        XCTAssertEqual(redLeft.petFrameCocoa.maxX, leftHost.minX, accuracy: 0.5)
+        XCTAssertEqual(redLeft.sideWallLineLocalX ?? -1, redLeft.stageSize.width, accuracy: 0.5)
     }
 
     func testFourTierAutoEdgeHysteresisAndBottomLeftLock() {
