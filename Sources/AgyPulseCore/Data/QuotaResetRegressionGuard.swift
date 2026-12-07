@@ -6,8 +6,15 @@ public struct QuotaResetRegressionGuard: Sendable {
     public static let resetRegressionToleranceSec: TimeInterval = 60.0
     /// 覆盖本地 Language Server 约 5 分钟上游缓存周期；超过 6 分钟仍返回较早周期则放行，避免永久锁死
     public static let regressionHoldTimeoutSec: TimeInterval = 360.0
+    /// 5h 短期配额池允许的合理重置跨度上限（5.5 小时，用于识别并自动解除被长周期模型污染的 5h 缓存）
+    public static let maxReasonable5hHorizonSec: TimeInterval = 5.5 * 3600.0
 
     private var regressionFirstSeenByBucketId: [String: Date] = [:]
+
+    /// 当前仍处于 6 分钟防回退拦截窗口内的配额桶 ID 列表
+    public var activeHeldBucketIDs: [String] {
+        regressionFirstSeenByBucketId.keys.sorted()
+    }
 
     public init() {}
 
@@ -73,6 +80,12 @@ private extension QuotaResetRegressionGuard {
         guard let prevDate = parsedResetDate(previous.resetTime),
               prevDate > now,
               let nextDate = parsedResetDate(incoming.resetTime) else {
+            return false
+        }
+        // 若 5h 旧缓存已被长周期异常数据（如 > 5.5h）污染，而新数据处于合法 5h 窗口内，则立即放行自愈纠偏
+        if previous.window.lowercased() == "5h",
+           prevDate.timeIntervalSince(now) > maxReasonable5hHorizonSec,
+           nextDate.timeIntervalSince(now) <= maxReasonable5hHorizonSec {
             return false
         }
         return nextDate.timeIntervalSince1970 < (prevDate.timeIntervalSince1970 - resetRegressionToleranceSec)

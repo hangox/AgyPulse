@@ -185,15 +185,54 @@ private extension LanguageServerQuotaClient {
         if detectedAccountChange {
             return workingBuckets
         }
-        let patched = latestUserStatus.map {
-            Self.patchRegressedQuotasWithUserStatus(
-                previous: cachedQuotas,
-                incoming: workingBuckets,
-                userStatusJSON: $0,
-                now: now
-            )
-        } ?? workingBuckets
-        return regressionGuard.reconcile(previous: cachedQuotas, incoming: patched, now: now)
+        // 先用未经篡改的原始响应推进 6 分钟兜底计时器，杜绝 GetUserStatus 修补反过来清零计时器造成永久锁死
+        let guarded = regressionGuard.reconcile(previous: cachedQuotas, incoming: workingBuckets, now: now)
+        let heldBucketIDs = Set(regressionGuard.activeHeldBucketIDs)
+        guard !heldBucketIDs.isEmpty, let latestUserStatus else {
+            return guarded
+        }
+        return Self.patchHeldRegressed5hBucketsWithUserStatus(
+            previous: cachedQuotas,
+            guarded: guarded,
+            heldBucketIDs: heldBucketIDs,
+            userStatusJSON: latestUserStatus,
+            now: now
+        )
+    }
+
+    static func patchHeldRegressed5hBucketsWithUserStatus(
+        previous: [QuotaBucket],
+        guarded: [QuotaBucket],
+        heldBucketIDs: Set<String>,
+        userStatusJSON: Data,
+        now: Date
+    ) -> [QuotaBucket] {
+        guard !previous.isEmpty, !guarded.isEmpty, !heldBucketIDs.isEmpty,
+              let decoded = try? JSONDecoder().decode(QuotaUserStatusEnvelope.self, from: userStatusJSON) else {
+            return guarded
+        }
+        let candidates = extractNewestPoolCandidates(
+            from: decoded.userStatus?.cascadeModelConfigData?.clientModelConfigs ?? [],
+            now: now
+        )
+        guard candidates.gemini != nil || candidates.thirdParty != nil else {
+            return guarded
+        }
+        let tolerance = QuotaResetRegressionGuard.resetRegressionToleranceSec
+        let previousById = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        return guarded.map { bucket in
+            guard heldBucketIDs.contains(bucket.id),
+                  bucket.window.lowercased() == "5h",
+                  let prevBucket = previousById[bucket.id],
+                  let prevReset = prevBucket.resetTime.flatMap({ TelemetryCopyFormatter.parseISO8601Date($0) }),
+                  prevReset > now,
+                  prevReset.timeIntervalSince(now) <= QuotaResetRegressionGuard.maxReasonable5hHorizonSec,
+                  let candidate = matchedPoolCandidate(for: bucket, candidates: candidates),
+                  candidate.resetDate.timeIntervalSince1970 >= (prevReset.timeIntervalSince1970 - tolerance) else {
+                return bucket
+            }
+            return makeUpdatedBucket(bucket, from: candidate)
+        }
     }
 
     static func extractNewestPoolCandidates(
@@ -207,8 +246,12 @@ private extension LanguageServerQuotaClient {
                   let fraction = quotaInfo.remainingFraction,
                   let rawReset = quotaInfo.resetTime?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !rawReset.isEmpty,
-                  let resetDate = TelemetryCopyFormatter.parseISO8601Date(rawReset),
-                  resetDate > now else {
+                  let resetDate = TelemetryCopyFormatter.parseISO8601Date(rawReset) else {
+                continue
+            }
+            let horizonSec = resetDate.timeIntervalSince(now)
+            guard horizonSec > 0,
+                  horizonSec <= QuotaResetRegressionGuard.maxReasonable5hHorizonSec else {
                 continue
             }
             let candidate = UserStatusQuotaCandidate(
@@ -262,6 +305,7 @@ private extension LanguageServerQuotaClient {
               let prevBucket = previousById[bucket.id],
               let prevResetDate = prevBucket.resetTime.flatMap({ TelemetryCopyFormatter.parseISO8601Date($0) }),
               prevResetDate > now,
+              prevResetDate.timeIntervalSince(now) <= QuotaResetRegressionGuard.maxReasonable5hHorizonSec,
               let incomingResetDate = bucket.resetTime.flatMap({ TelemetryCopyFormatter.parseISO8601Date($0) }),
               incomingResetDate.timeIntervalSince1970 < (prevResetDate.timeIntervalSince1970 - tolerance),
               let candidate = matchedPoolCandidate(for: bucket, candidates: candidates),

@@ -58,7 +58,7 @@ public actor LanguageServerQuotaClient {
     public static let probeTimeoutSec: TimeInterval = 1.5
     public static let rpcTimeoutSec: TimeInterval = 3.0
 
-    private static let quotaRPCPath =
+    static let quotaRPCPath =
         "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary"
     static let userStatusRPCPath =
         "/exa.language_server_pb.LanguageServerService/GetUserStatus"
@@ -242,6 +242,14 @@ extension LanguageServerQuotaClient {
         return nil
     }
 
+    func resolveEndpointForDiagnostics() async -> LanguageServerEndpoint? {
+        invalidateCachedEndpointIfDaemonChanged()
+        if let existing = cachedEndpoint { return existing }
+        guard let discovered = await discoverEndpoint() else { return nil }
+        cachedEndpoint = discovered.endpoint
+        return discovered.endpoint
+    }
+
     private func discoverEndpoint() async -> DiscoveryResult? {
         if let envResult = await probeEnvironmentEndpoint() {
             return envResult
@@ -336,7 +344,7 @@ extension LanguageServerQuotaClient {
         )
     }
 
-    private func postRPC(endpoint: LanguageServerEndpoint, path: String, timeout: TimeInterval) async -> Data? {
+    func postRPC(endpoint: LanguageServerEndpoint, path: String, timeout: TimeInterval) async -> Data? {
         guard let url = URL(string: "\(endpoint.baseURL)\(path)") else { return nil }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"

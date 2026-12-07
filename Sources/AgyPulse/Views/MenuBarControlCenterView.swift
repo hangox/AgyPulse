@@ -11,6 +11,7 @@ struct MenuBarControlCenterView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @State private var permissionManager = AccessibilityPermissionManager.shared
+    @State private var diagnosticCopyBadge: String?
 
     var body: some View {
         let consoleSummary = MenuBarConsoleSummary.evaluate(
@@ -240,6 +241,19 @@ private extension MenuBarControlCenterView {
             ControlCenterFooterRow(title: L10n.tr("重置浮窗位置", en: "Reset Floating Position"), shortcutText: nil) {
                 viewModel.resetAnchorToDefault()
                 dismissPopover()
+            }
+
+            ControlCenterFooterRow(
+                title: L10n.tr("复制 AI 诊断包（提 PR）", en: "Copy AI Diagnostic (PR)"),
+                shortcutText: diagnosticCopyBadge ?? "AI"
+            ) {
+                diagnosticCopyBadge = L10n.tr("采集中", en: "...")
+                Task { @MainActor in
+                    _ = await viewModel.copyAIDiagnosticPrompt()
+                    diagnosticCopyBadge = L10n.tr("已复制", en: "Copied")
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    diagnosticCopyBadge = nil
+                }
             }
 
             ControlCenterFooterRow(title: updateTitle, shortcutText: updateTrailingHint) {

@@ -317,6 +317,8 @@ struct SettingsPermissionsPaneView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+
+            SettingsDiagnosticsSectionView(viewModel: viewModel)
         }
         .formStyle(.grouped)
         .onAppear {

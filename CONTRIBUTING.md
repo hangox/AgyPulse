@@ -1,51 +1,27 @@
-# 贡献指南（Contributing）
+# 参与贡献与快速排障提 PR（Contributing to AgyPulse）
 
-欢迎向 **AgyPulse** 提交 Issue、功能建议与 Pull Request！
+欢迎为 AgyPulse 贡献代码、反馈问题或提交 Pull Request！
 
----
+## 1. 一键采集脱敏现场
 
-## 开发环境准备
+若遇到配额数值、倒计时或窗口跟随与官方客户端不一致的问题：
 
-- macOS 14.0+（推荐 macOS 26+ 以体验与调试原生 `.clear` Liquid Glass 效果）
-- Xcode 16+ / Swift 6.0+
-- [SwiftLint](https://github.com/realm/SwiftLint)（`brew install swiftlint`）
-- 可选：[Bun](https://bun.sh/)（用于执行 `scripts/build-app.ts` 打包 `.app`）
+1. 在菜单栏点击 **AgyPulse → 复制 AI 诊断包（提 PR）**，或打开 **设置 → 权限与数据 → 问题诊断、AI 修复与提 PR**。
+2. AgyPulse 会仅读取白名单字段并自动剥离：
+   - `csrfToken` 等本地鉴权凭据
+   - 账号邮箱 / 用户名 / User ID
+   - 聊天对话内容与 `/Users/<username>` 本机绝对路径
+3. **如果你使用 AI 编程助手**（Antigravity / Claude Code / Codex）：点击 **「复制 AI 排障提 PR 提示词」** 或 **「去 Antigravity 排查」** 后粘贴，AI 会自动对比 `summaryBuckets`、`userStatusModelQuotas` 与 `cachedQuotas` 定位问题。
+4. **如果你不使用 AI**：可在设置页直接填写现象描述，点击 **「直接提 GitHub Issue」** 或 **「直接提 PR…」**（软件会自动复制含脱敏快照的正文模板并打开对应页面）。
 
----
-
-## 本地开发与验证命令
+## 2. 本地开发与门禁
 
 ```bash
-# 调试构建（验证 Swift 6 严格并发安全）
-swift build
-
-# 运行无 UI 核心层单元测试（提交前必须 100% 通过）
+swiftlint --strict --quiet
 swift test
-
-# 执行严格静态代码检查（遵守 .swiftlint.yml，必须 0 违规）
-swiftlint --strict
-
-# 打包本地自用 .app（无需付费证书）
-bun scripts/build-app.ts --adhoc --no-install
 ```
 
----
-
-## 核心架构红线
-
-提交代码前请确认遵守以下架构约束（更多细节见 [AGENTS.md](AGENTS.md) 与 [docs/architecture.md](docs/architecture.md)）：
-
-1. **核心算法与 UI 解耦**：所有解析、状态机、几何布局、物理弹簧、格式化与策略判定逻辑必须放入 `Sources/AgyPulseCore/` 并配套单元测试，确保脱离桌面环境跑通 `swift test`。
-2. **恒定包络 `NSPanel` 与内核级穿透**：禁止通过调整 `NSWindow` 宽高做展开动画；空白透明区域通过 `FloatingPointerPassthroughPolicy` 动态切换 `ignoresMouseEvents` 透传给下层宿主窗口。
-3. **macOS 26+ Liquid Glass 规范**：主大面板与 3D 水滴统一使用 `.glassEffect(.clear, ...)`，禁止对主面板使用 `.regular` 导致大面积白雾糊屏；禁止在 `.clear` 容器内嵌套第二层 `.glassEffect`；外部阴影必须使用 Even-Odd 挖空遮罩。
-4. **双外观域严格分离**：宿主伴随层（水滴、任务微条、展开大面板）跟随 `resolvedDarkBackdrop`；系统原生层（菜单栏控台、设置窗口外壳）跟随 macOS 系统外观。
-5. **SQLite 只读与内存防爆**：只读打开 Antigravity 对话库并设置 `busy_timeout`，大文本 Payload 仅解码摘要进入有界 LRU 缓存。
-6. **避免硬编码内部/未公开模型代号**：模型映射由运行时 Language Server `GetUserStatus` 与 `agy models` 动态获取，源码及单测中统一使用通用/公开模型名称。
-
----
-
-## Pull Request 规范
-
-1. 从 `main` 分支拉出语义化特性分支（如 `feat/...`、`fix/...`）。
-2. 确保 `swift test` 全量通过、`swiftlint --strict` 为 0 违规。
-3. PR 描述中说明改动背景、测试方式；若涉及 UI/材质调整，建议附上浅色与深色背景对比截图。
+提交 PR 前请务必确认：
+- 已在 `Tests/AgyPulseCoreTests/` 或 `Tests/AgyPulseAppTests/` 补充最小复现或回归测试；
+- 上述 `swiftlint` 与 `swift test` 均 0 错误通过；
+- Diff 中不包含任何个人邮箱、内网 IP、密钥 Token、本机绝对路径或未公开的内部模型代号。

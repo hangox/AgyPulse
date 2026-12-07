@@ -1,0 +1,27 @@
+name: 配额/显示异常反馈（含脱敏诊断）
+description: 使用 AgyPulse 内置脱敏诊断包反馈配额比例、倒计时或状态条显示差异
+title: "[Quota] "
+labels: ["bug", "quota"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: AgyPulse 版本与 macOS 版本
+      placeholder: "例如：v0.9.2 (Build 17) / macOS 26.x"
+    validations:
+      required: true
+  - type: textarea
+    id: observation
+    attributes:
+      label: 实际现象 vs 官方客户端显示差异
+      placeholder: "例如：官方显示 Gemini 5h 剩 85%，AgyPulse 显示 6.3% / 18h39m"
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostic_json
+    attributes:
+      label: 脱敏诊断快照 JSON（从「设置 → 权限与数据 → 导出脱敏 JSON / 直接提 Issue」获取）
+      render: json
+      placeholder: "请粘贴脱敏 JSON（已自动剔除 csrfToken、邮箱与用户名路径）"
+    validations:
+      required: false
