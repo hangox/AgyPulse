@@ -28,28 +28,21 @@ extension CornerPetStageView {
 
     /// 计算侧边斜探画布在未旋转舞台中的水平位移 X
     ///
-    /// - 常态待机（`wallRetractProgress ≈ 0.34`）时，身子右切平线 `wallAnchorNormalizedX` 精准贴紧面板右边缘，
-    ///   保证斜伸双爪（`<= 0.840`）100% 完整露在屏幕内不被全屏右沿裁切。
-    /// - 敲代码/打字/摸头（`wallRetractProgress < 0.34`）时微微向左再探出；害羞躲藏与两段式切边时向右平滑缩入窗沿。
+    /// - 恒定保留 `1.0pt` 窗框咬边余量（`seamBitePt = 1.0`），并将活跃/摸头态 `retractDelta` 下界钳位至 `0.0`，
+    ///   确保身子垂直切平线全程咬进窗框不漏任何蓝天缝隙；害羞躲藏与两段式切边时向右平滑缩入窗沿。
     func dedicatedSidePeekSlideX(for snapshot: CornerPetRenderSnapshot, width: CGFloat) -> CGFloat {
         guard let sideSpec = visual.spec.sidePeek else { return 0 }
         let wallR = CGFloat(min(max(sideSpec.wallAnchorNormalizedX, 0.5), 0.98))
         let baseSlideX = width * (1.0 - wallR)
+        let seamBitePt: CGFloat = 1.0
         let baseRetract = 1.0 - CornerPetEdgeCalibration.goldenDefault.sideExposedHeadRatio
-        let retractDelta = snapshot.wallRetractProgress - baseRetract
+        let retractDelta = max(0.0, snapshot.wallRetractProgress - baseRetract)
 
-        let interactiveShiftX: CGFloat
-        if retractDelta >= 0 {
-            let startR = CGFloat(sideSpec.contentStartNormalizedX)
-            let contentSpan = width * max(0.1, wallR - startR)
-            interactiveShiftX = contentSpan * CGFloat(min(1.0, retractDelta / max(0.2, 1.0 - baseRetract)))
-        } else {
-            // 编码/打字/摸头时向前（向左）小幅热情探出，同时限制绝不碰撞左耳边界
-            interactiveShiftX = CGFloat(retractDelta) * width * 0.14
-        }
-
+        let startR = CGFloat(sideSpec.contentStartNormalizedX)
+        let contentSpan = width * max(0.1, wallR - startR)
+        let interactiveShiftX = contentSpan * CGFloat(min(1.0, retractDelta / max(0.2, 1.0 - baseRetract)))
         let transitionPushX = edgeTransitionRetractProgress * width * 0.86
-        return baseSlideX + interactiveShiftX + transitionPushX
+        return baseSlideX + seamBitePt + interactiveShiftX + transitionPushX
     }
 
     func layoutDedicatedSidePeekRig(size: CGSize) {
@@ -77,12 +70,13 @@ extension CornerPetStageView {
 
         layoutDedicatedSidePeekPaws(sideSpec: sideSpec, stageBounds: stageBounds)
 
+        let wallR = CGFloat(min(max(sideSpec.wallAnchorNormalizedX, 0.5), 0.98))
         currentSpriteFrame = stageBounds
         currentLedgeLineY = size.height
         layerRig.bodyTransformLayer.transform = CATransform3DIdentity
-        layerRig.bodyTransformLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        layerRig.bodyTransformLayer.anchorPoint = CGPoint(x: wallR, y: 0.5)
         layerRig.bodyTransformLayer.bounds = stageBounds
-        layerRig.bodyTransformLayer.position = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+        layerRig.bodyTransformLayer.position = CGPoint(x: size.width + 1.0, y: size.height * 0.5)
 
         let eyeSpec = sideSpec.eyes
         let isCorgi = CornerPetKind(rawValue: visual.spec.id)?.isCorgiStyle ?? false
@@ -124,35 +118,33 @@ extension CornerPetStageView {
         layerRig.alphaVideoPlayer.update(clip: .none, token: snapshot.videoPlaybackToken, suspended: true)
         layerRig.sidePeekImageLayer.isHidden = false
 
-        let pawPulse = max(abs(snapshot.pawLeftLiftNormalizedY), abs(snapshot.pawRightLiftNormalizedY))
-        let typingForwardPeek = -CGFloat(pawPulse) * size.width * 0.18
-        let slideX = dedicatedSidePeekSlideX(for: snapshot, width: size.width) + typingForwardPeek
+        let wallR = CGFloat(min(max(sideSpec.wallAnchorNormalizedX, 0.5), 0.98))
+        let baseSlideX = size.width * (1.0 - wallR)
+        let slideX = dedicatedSidePeekSlideX(for: snapshot, width: size.width)
+        let wallPushX = slideX - baseSlideX
         let lookY = CGFloat(snapshot.headLookOffsetNormalized.y) * size.height * 0.45
+        layerRig.bodyTransformLayer.anchorPoint = CGPoint(x: wallR, y: 0.5)
         layerRig.bodyTransformLayer.position = CGPoint(
-            x: size.width * 0.5 + slideX,
+            x: size.width + wallPushX,
             y: size.height * 0.5 + lookY
         )
 
-        let swayBounce = snapshot.behaviorState == .petted ? 0.032 : 0.0
-        let sleepSway = snapshot.behaviorState == .sleeping ? (snapshot.earLeftTiltRadians + 0.14) * 0.14 : 0.0
-        let typingBeatTilt = (snapshot.pawLeftLiftNormalizedY - snapshot.pawRightLiftNormalizedY) * 0.55
-        let tiltAngle = CornerPetEdgeCalibration.goldenDefault.sideTiltOffsetRadians
-            + snapshot.headTiltRadians * 0.65
-            + swayBounce
-            + sleepSway
-            + typingBeatTilt
-        var transform = CATransform3DIdentity
-        transform = CATransform3DRotate(transform, CGFloat(tiltAngle), 0, 0, 1)
-        transform = CATransform3DScale(
-            transform,
-            CGFloat(snapshot.breathingScaleX) * dragLiftScale,
+        // 切边锚定墙线并禁用刚体旋转，改以水平前伸表现摸头与打字互动，彻底消除斜缝漏蓝天
+        let baseRetract = 1.0 - CornerPetEdgeCalibration.goldenDefault.sideExposedHeadRatio
+        let engageRatio = max(0.0, baseRetract - snapshot.wallRetractProgress)
+        let pawPulse = max(abs(snapshot.pawLeftLiftNormalizedY), abs(snapshot.pawRightLiftNormalizedY))
+        let forwardStretchX = min(
+            1.08,
+            1.0 + CGFloat(engageRatio) * 0.22 + CGFloat(pawPulse) * 0.45 + (snapshot.behaviorState == .petted ? 0.035 : 0.0)
+        )
+        layerRig.bodyTransformLayer.transform = CATransform3DMakeScale(
+            CGFloat(snapshot.breathingScaleX) * forwardStretchX * dragLiftScale,
             CGFloat(snapshot.breathingScaleY) * dragLiftScale,
             1.0
         )
-        layerRig.bodyTransformLayer.transform = transform
 
         updateDedicatedSidePeekPaws(with: snapshot, size: size)
-        updateDedicatedSidePeekEyes(with: snapshot, sideSpec: sideSpec, size: size, bodyTiltAngle: tiltAngle)
+        updateDedicatedSidePeekEyes(with: snapshot, sideSpec: sideSpec, size: size, bodyTiltAngle: 0.0)
     }
 
     func resetSidePeekLayerForTopEdge() {

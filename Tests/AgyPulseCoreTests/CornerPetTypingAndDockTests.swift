@@ -198,6 +198,7 @@ final class CornerPetTypingAndDockTests: XCTestCase {
         XCTAssertEqual(cal.sideExposedHeadRatio, 0.66, accuracy: 0.001)
         XCTAssertEqual(cal.sideScaleMultiplier, 0.95, accuracy: 0.001)
         XCTAssertEqual(cal.sideDefaultNormalizedY, 0.38, accuracy: 0.001)
+        XCTAssertEqual(cal.sideTiltOffsetRadians, 0.0, accuracy: 1e-6)
         XCTAssertEqual(cal.sideShyHideRatio, 0.68, accuracy: 0.001)
 
         let spec = CornerPetRigManifest.defaultCorgiRedScarfSpec

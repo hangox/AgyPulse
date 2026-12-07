@@ -148,7 +148,7 @@ public struct CornerPetEdgeCalibration: Codable, Equatable, Sendable {
         sidePettedExtraRatio: 0.14,
         sideScaleMultiplier: 0.95,
         sideDefaultNormalizedY: 0.38,
-        sideTiltOffsetRadians: 3.0 * .pi / 180.0,
+        sideTiltOffsetRadians: 0.0,
         sideShyHideRatio: 0.68
     )
 
@@ -164,7 +164,7 @@ public struct CornerPetEdgeCalibration: Codable, Equatable, Sendable {
         sidePettedExtraRatio: Double = 0.14,
         sideScaleMultiplier: Double = 0.95,
         sideDefaultNormalizedY: Double = 0.38,
-        sideTiltOffsetRadians: Double = 3.0 * .pi / 180.0,
+        sideTiltOffsetRadians: Double = 0.0,
         sideShyHideRatio: Double = 0.68
     ) {
         self.topExposedHeadRatio = topExposedHeadRatio

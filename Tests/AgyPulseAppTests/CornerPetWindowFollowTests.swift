@@ -75,6 +75,44 @@ final class CornerPetWindowFollowTests: XCTestCase {
         XCTAssertTrue(controller.panel.isVisible)
     }
 
+    func testDedicatedSidePeekAnchorsWallSeamWithZeroRotationAcrossPettedState() throws {
+        let controller = makeTestController()
+        defer { controller.tearDown() }
+
+        let visual = controller.assetLoader.loadVisual(for: .corgiRedScarf)
+        let sideSpec = try XCTUnwrap(visual.spec.sidePeek)
+        let width: CGFloat = 137
+        let wallR = CGFloat(min(max(sideSpec.wallAnchorNormalizedX, 0.5), 0.98))
+        let baseSlideX = width * (1.0 - wallR)
+
+        let stageView = CornerPetStageView(frame: CGRect(x: 0, y: 0, width: width, height: width), visual: visual)
+        stageView.setResolvedDockEdge(.rightEdge)
+        stageView.layoutSubtreeIfNeeded()
+        XCTAssertTrue(stageView.isUsingDedicatedSidePeek)
+
+        var idleSnap = CornerPetRenderSnapshot.initial
+        idleSnap.wallRetractProgress = 0.34
+        XCTAssertGreaterThanOrEqual(stageView.dedicatedSidePeekSlideX(for: idleSnap, width: width), baseSlideX + 1.0)
+        stageView.applyRenderSnapshot(idleSnap)
+        XCTAssertEqual(stageView.layerRig.bodyTransformLayer.anchorPoint.x, wallR, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(stageView.layerRig.bodyTransformLayer.position.x, width + 1.0)
+        XCTAssertEqual(stageView.layerRig.bodyTransformLayer.transform.m12, 0.0, accuracy: 1e-6)
+        XCTAssertEqual(stageView.layerRig.bodyTransformLayer.transform.m21, 0.0, accuracy: 1e-6)
+
+        var pettedSnap = CornerPetRenderSnapshot.initial
+        pettedSnap.behaviorState = .petted
+        pettedSnap.wallRetractProgress = 0.20
+        pettedSnap.headTiltRadians = 0.14
+        pettedSnap.pawLeftLiftNormalizedY = -0.03
+        XCTAssertGreaterThanOrEqual(stageView.dedicatedSidePeekSlideX(for: pettedSnap, width: width), baseSlideX + 1.0)
+        stageView.applyRenderSnapshot(pettedSnap)
+        XCTAssertEqual(stageView.layerRig.bodyTransformLayer.anchorPoint.x, wallR, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(stageView.layerRig.bodyTransformLayer.position.x, width + 1.0)
+        XCTAssertEqual(stageView.layerRig.bodyTransformLayer.transform.m12, 0.0, accuracy: 1e-6)
+        XCTAssertEqual(stageView.layerRig.bodyTransformLayer.transform.m21, 0.0, accuracy: 1e-6)
+        XCTAssertGreaterThan(stageView.layerRig.bodyTransformLayer.transform.m11, 1.03)
+    }
+
     private func makeTestController() -> CornerPetPanelController {
         let prefs = CornerPetPreferences(
             isEnabled: true,
