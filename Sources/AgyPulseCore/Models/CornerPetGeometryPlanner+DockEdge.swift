@@ -287,6 +287,14 @@ public extension CornerPetGeometryPlanner {
         )
     }
 
+    /// 仅在非左右外侧（`.topRight` / `.bottomLeft`）且开启偏好时启用害羞躲避；窗口外侧不遮挡控件，始终禁用避让
+    static func shouldAllowShyAvoidance(
+        avoidPreference: Bool,
+        resolvedEdge: CornerPetResolvedDockEdge
+    ) -> Bool {
+        avoidPreference && !resolvedEdge.isSideEdge
+    }
+
     private static func clampSideVerticalOriginY(
         _ originY: CGFloat,
         panelHeight: CGFloat,

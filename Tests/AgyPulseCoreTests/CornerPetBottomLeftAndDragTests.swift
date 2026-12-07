@@ -317,6 +317,34 @@ final class CornerPetPureVerticalSideDragTests: XCTestCase {
         XCTAssertEqual(solvedRight.resolvedEdge, .rightEdge)
         XCTAssertEqual(solvedRight.petFrameCocoa.midY, rightTrack.centerY(forNormalizedY: 0.80), accuracy: 1.5)
     }
+
+    func testOuterSideEdgesDisableShyAvoidanceEvenWhenPreferenceEnabled() {
+        XCTAssertFalse(CornerPetGeometryPlanner.shouldAllowShyAvoidance(avoidPreference: true, resolvedEdge: .rightEdge))
+        XCTAssertFalse(CornerPetGeometryPlanner.shouldAllowShyAvoidance(avoidPreference: true, resolvedEdge: .leftEdge))
+        XCTAssertTrue(CornerPetGeometryPlanner.shouldAllowShyAvoidance(avoidPreference: true, resolvedEdge: .topRight))
+        XCTAssertTrue(CornerPetGeometryPlanner.shouldAllowShyAvoidance(avoidPreference: true, resolvedEdge: .bottomLeft))
+        XCTAssertFalse(CornerPetGeometryPlanner.shouldAllowShyAvoidance(avoidPreference: false, resolvedEdge: .topRight))
+
+        let spec = CornerPetRigManifest.defaultCorgiRedScarfSpec
+        let faceCenter = CGPoint(x: 0.50, y: 0.56)
+        for edge in [CornerPetResolvedDockEdge.rightEdge, .leftEdge] {
+            var engine = CornerPetRigEngine()
+            let allowAvoid = CornerPetGeometryPlanner.shouldAllowShyAvoidance(avoidPreference: true, resolvedEdge: edge)
+            for _ in 0..<70 {
+                let snap = engine.step(input: CornerPetTickInput(
+                    dt: 1.0 / 60.0,
+                    spec: spec,
+                    pointerNormalizedInStage: faceCenter,
+                    staticPointerNormalizedInStage: faceCenter,
+                    eyeTrackingEnabled: true,
+                    avoidWindowCornerControls: allowAvoid,
+                    isSideEdgeDock: false,
+                    canPatrolHorizontally: false
+                ))
+                XCTAssertNotEqual(snap.behaviorState, .peeking)
+            }
+        }
+    }
 }
 
 final class CornerPetTypingWakeupTests: XCTestCase {

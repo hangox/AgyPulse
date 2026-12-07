@@ -229,7 +229,7 @@ extension CornerPetPanelController {
         let insideAlphaBody = stageView.isHitAtLocalPoint(stagePoint(fromScreenPoint: screenPoint))
         let allowEyeTracking = isFocusedHost && preferences.eyeTrackingEnabled
         let nearCornerControls = isFocusedHost
-            && preferences.avoidWindowCornerControls
+            && allowShyAvoidanceOnCurrentEdge
             && stageView.resolvedDockEdge == .topRight
             && (currentLayout?.cornerControlsHotzoneCocoa.contains(screenPoint) ?? false)
 
@@ -241,7 +241,7 @@ extension CornerPetPanelController {
             isPointerInsideAlphaBody: insideAlphaBody,
             isPointerNearWindowCornerControls: nearCornerControls,
             eyeTrackingEnabled: allowEyeTracking,
-            avoidWindowCornerControls: preferences.avoidWindowCornerControls,
+            avoidWindowCornerControls: allowShyAvoidanceOnCurrentEdge,
             aiState: aiState,
             typingReactionEnabled: isTypingInteractive && preferences.typingReactionEnabled,
             isSideEdgeDock: stageView.isUsingDedicatedSidePeek,
@@ -264,9 +264,16 @@ extension CornerPetPanelController {
         return snapshot
     }
 
+    private var allowShyAvoidanceOnCurrentEdge: Bool {
+        CornerPetGeometryPlanner.shouldAllowShyAvoidance(
+            avoidPreference: preferences.avoidWindowCornerControls,
+            resolvedEdge: stageView.resolvedDockEdge
+        )
+    }
+
     private func resolveStaticAvoidancePointer(at screenPoint: CGPoint) -> CGPoint? {
         guard isFocusedHost,
-              preferences.avoidWindowCornerControls,
+              allowShyAvoidanceOnCurrentEdge,
               !isMenuTrackingActive,
               !stageView.isSideDragging else {
             return nil
