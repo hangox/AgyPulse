@@ -160,6 +160,63 @@
         "greetWaveVideo": "golden-cat/alpha-clips/greet-wave.mov",
         "yawnToSleepVideo": "golden-cat/alpha-clips/yawn-to-sleep.mov",
         "videoCanvasScaleMultiplier": 1.25
+      },
+      "sidePeek": {
+        "image": "golden-cat/side-peek/body.png",
+        "baseHeadBodyImage": "golden-cat/side-peek/base-head-body.png",
+        "pawUpperImage": "golden-cat/side-peek/paw-upper.png",
+        "pawLowerImage": "golden-cat/side-peek/paw-lower.png",
+        "pawUpperPivot": {
+          "x": 0.8594,
+          "y": 0.4424
+        },
+        "pawLowerPivot": {
+          "x": 0.8501,
+          "y": 0.7744
+        },
+        "baseWidthPt": 144.0,
+        "baseHeightPt": 144.0,
+        "wallAnchorNormalizedX": 0.9375,
+        "contentStartNormalizedX": 0.3359,
+        "pawOverhangMaxNormalizedX": 0.9375,
+        "eyes": {
+          "left": {
+            "centerX": 0.5832,
+            "centerY": 0.4563,
+            "radiusX": 0.0432,
+            "radiusY": 0.039,
+            "outerCover": {
+              "scaleX": 1.4,
+              "scaleY": 1.48,
+              "offsetX": 0.0,
+              "offsetY": 0.002
+            }
+          },
+          "right": {
+            "centerX": 0.7228,
+            "centerY": 0.3672,
+            "radiusX": 0.0408,
+            "radiusY": 0.0373,
+            "outerCover": {
+              "scaleX": 1.4,
+              "scaleY": 1.48,
+              "offsetX": 0.0,
+              "offsetY": 0.002
+            }
+          },
+          "maxOffsetRatio": 0.24,
+          "pupilColorHex": "#14100E",
+          "irisRingColorHex": "#7A6505",
+          "highlightColorHex": "#FFFFFF",
+          "eyelidColorHex": "#F0A964"
+        },
+        "headBaseTiltRadians": -0.5683,
+        "pettingZone": {
+          "minX": 0.44,
+          "minY": 0.14,
+          "maxX": 0.88,
+          "maxY": 0.46
+        }
       }
     },
     {

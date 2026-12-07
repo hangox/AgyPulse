@@ -272,7 +272,8 @@ public extension CornerPetRigManifest {
         breathingPivotNormalizedY: 0.9219,
         breathingAmplitude: 0.015,
         multiState: defaultGoldenCatMultiState,
-        layeredRig: defaultGoldenCatLayeredRig
+        layeredRig: defaultGoldenCatLayeredRig,
+        sidePeek: defaultGoldenCatSidePeek
     )
 
     /// 内建「胖柯基萌犬」默认规格（与 rig-manifest.json 实测标定严格一致）

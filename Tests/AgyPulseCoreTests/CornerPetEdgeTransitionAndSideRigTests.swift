@@ -146,7 +146,6 @@ final class CornerPetSideRigInteractionTests: XCTestCase {
         let specs = [
             CornerPetRigManifest.defaultCorgiTricolorGeekSpec,
             CornerPetRigManifest.defaultCorgiCaramelBowtieSpec,
-            CornerPetRigManifest.defaultGoldenCatSpec,
         ]
         for spec in specs {
             XCTAssertNil(spec.sidePeek)

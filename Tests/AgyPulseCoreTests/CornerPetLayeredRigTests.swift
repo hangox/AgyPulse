@@ -267,5 +267,11 @@ final class CornerPetPureEyelidRigTests: XCTestCase {
         let cat = CornerPetRigManifest.defaultGoldenCatSpec.eyes
         let catRightCover = try XCTUnwrap(cat.right.outerCover)
         XCTAssertGreaterThan(cat.right.radiusY * catRightCover.scaleY * 0.74, 0.0713)
+
+        let catSideEyes = try XCTUnwrap(CornerPetRigManifest.defaultGoldenCatSpec.sidePeek?.eyes)
+        let sideLeftCover = try XCTUnwrap(catSideEyes.left.outerCover)
+        let sideRightCover = try XCTUnwrap(catSideEyes.right.outerCover)
+        XCTAssertGreaterThan(catSideEyes.left.radiusY * sideLeftCover.scaleY * 0.74, catSideEyes.left.radiusY)
+        XCTAssertGreaterThan(catSideEyes.right.radiusY * sideRightCover.scaleY * 0.74, catSideEyes.right.radiusY)
     }
 }
