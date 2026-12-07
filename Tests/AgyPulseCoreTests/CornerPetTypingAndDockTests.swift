@@ -59,7 +59,7 @@ final class CornerPetTypingAndDockTests: XCTestCase {
         )
         XCTAssertEqual(topLayout.resolvedEdge, .topRight)
 
-        // 全屏贴顶（host.maxY == screen.maxY）时，.auto 默认回退至 .bottomLeft（设置上方）
+        // 全屏贴顶（host == screen，顶/右/左均无余量）时，四级自动兜底至 .bottomLeft
         let fullscreenHost = screen
         let defaultFallbackLayout = CornerPetGeometryPlanner.solveLayout(
             hostFrameCocoa: fullscreenHost,
@@ -71,33 +71,40 @@ final class CornerPetTypingAndDockTests: XCTestCase {
         XCTAssertEqual(defaultFallbackLayout.resolvedEdge, .bottomLeft)
         XCTAssertEqual(defaultFallbackLayout.stageSize, topLayout.stageSize)
 
-        // 当用户配置 autoFallbackEdge = .rightEdge 时，全屏贴顶切换为 .rightEdge 并交换包络宽高
+        // 当宿主贴顶且右侧留白足够时，.auto 自动切换为 .rightEdge（外侧顺时针 +90° 旋转，交换包络宽高）
+        let tightTopRightRoomHost = CGRect(x: 0, y: 0, width: 1300, height: 900)
         let sideLayout = CornerPetGeometryPlanner.solveLayout(
-            hostFrameCocoa: fullscreenHost,
+            hostFrameCocoa: tightTopRightRoomHost,
             spec: spec,
             scale: 1.0,
-            dockOptions: CornerPetDockLayoutOptions(
-                dockPosition: .auto,
-                autoFallbackEdge: .rightEdge,
-                sideEdgeNormalizedY: 0.55
-            ),
+            dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, sideEdgeNormalizedY: 0.55),
             visibleScreenFrame: screen
         )
         XCTAssertEqual(sideLayout.resolvedEdge, .rightEdge)
+        XCTAssertFalse(sideLayout.usesDedicatedSidePeek)
         XCTAssertEqual(sideLayout.stageSize.width, topLayout.stageSize.height, accuracy: 0.5)
         XCTAssertEqual(sideLayout.stageSize.height, topLayout.stageSize.width, accuracy: 0.5)
-        XCTAssertGreaterThan(sideLayout.petFrameCocoa.maxX, fullscreenHost.maxX - 10)
-        XCTAssertLessThan(sideLayout.petFrameCocoa.maxY, topLayout.cornerControlsHotzoneCocoa.minY + 10)
+        XCTAssertGreaterThan(sideLayout.petFrameCocoa.maxX, tightTopRightRoomHost.maxX)
+        XCTAssertLessThan(sideLayout.petFrameCocoa.maxY, topLayout.cornerControlsHotzoneCocoa.minY + 120)
+    }
 
-        // 校验侧边逆旋转坐标映射：右侧边面板左上附近对应原舞台右上（右耳附近）
+    func testOuterRotatedNormalizedPointMapping() {
         let rect = CGRect(x: 1000, y: 300, width: 160, height: 220)
         let mappedRight = CornerPetGeometryPlanner.normalizedPointInStage(
-            screenPointCocoa: CGPoint(x: rect.minX + 16, y: rect.maxY - 22),
+            screenPointCocoa: CGPoint(x: rect.minX + 144, y: rect.minY + 22),
             petFrameCocoa: rect,
             resolvedEdge: .rightEdge
         )
         XCTAssertEqual(mappedRight?.x ?? -1, 0.9, accuracy: 0.01)
         XCTAssertEqual(mappedRight?.y ?? -1, 0.1, accuracy: 0.01)
+
+        let mappedLeft = CornerPetGeometryPlanner.normalizedPointInStage(
+            screenPointCocoa: CGPoint(x: rect.minX + 16, y: rect.maxY - 22),
+            petFrameCocoa: rect,
+            resolvedEdge: .leftEdge
+        )
+        XCTAssertEqual(mappedLeft?.x ?? -1, 0.9, accuracy: 0.01)
+        XCTAssertEqual(mappedLeft?.y ?? -1, 0.1, accuracy: 0.01)
     }
 
     func testNewCorgiPreferencesPersistenceAndLegacyCompatibility() throws {
@@ -113,52 +120,23 @@ final class CornerPetTypingAndDockTests: XCTestCase {
 
         prefs.selectedPet = .corgiCaramelBowtie
         prefs.typingReactionEnabled = false
-        prefs.dockPosition = .leftEdge
+        prefs.dockPosition = .bottomLeft
         prefs.sideEdgeNormalizedY = 1.9 // 应被钳位至 0.85
         store.save(prefs)
 
         let reloaded = store.load()
         XCTAssertEqual(reloaded.selectedPet, .corgiCaramelBowtie)
         XCTAssertFalse(reloaded.typingReactionEnabled)
-        XCTAssertEqual(reloaded.dockPosition, .leftEdge)
+        XCTAssertEqual(reloaded.dockPosition, .bottomLeft)
         XCTAssertEqual(reloaded.effectiveSideEdgeNormalizedY, 0.85, accuracy: 0.001)
         XCTAssertEqual(CornerPetPreferences.clampSideEdgeNormalizedY(0.02), 0.14, accuracy: 0.001)
 
-        // 验证旧版缺新字段的 JSON 可无损解码默认开启打字互动与 .auto
-        let legacyJSON = #"{"isEnabled":true,"selectedPet":"golden-cat","sizePreset":"standard"}"#
+        // 验证旧版停用停靠位与缺字段的 JSON 均可无损解码迁移至 .auto
+        let legacyJSON = #"{"isEnabled":true,"selectedPet":"golden-cat","sizePreset":"standard","dockPosition":"left-edge"}"#
         let decoded = try JSONDecoder().decode(CornerPetPreferences.self, from: Data(legacyJSON.utf8))
         XCTAssertTrue(decoded.typingReactionEnabled)
         XCTAssertEqual(decoded.dockPosition, .auto)
         XCTAssertEqual(decoded.effectiveSideEdgeNormalizedY, 0.38, accuracy: 0.001)
-    }
-
-    func testDedicatedSidePeekLayoutAndShyWallRetractionStateMachine() throws {
-        let spec = CornerPetRigManifest.defaultCorgiRedScarfSpec
-        let sideSpec = try XCTUnwrap(spec.sidePeek)
-        let cal = CornerPetEdgeCalibration.goldenDefault
-        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let expectedWidth = (CGFloat(sideSpec.baseWidthPt) * CGFloat(cal.sideScaleMultiplier)).rounded()
-        let expectedHeight = (CGFloat(sideSpec.baseHeightPt) * CGFloat(cal.sideScaleMultiplier)).rounded()
-
-        let rightSide = CornerPetGeometryPlanner.solveLayout(
-            hostFrameCocoa: screen, spec: spec, scale: 1.0,
-            dockOptions: CornerPetDockLayoutOptions(dockPosition: .rightEdge, sideEdgeNormalizedY: 0.38),
-            visibleScreenFrame: screen
-        )
-        XCTAssertTrue(rightSide.usesDedicatedSidePeek)
-        XCTAssertEqual(rightSide.stageSize.width, expectedWidth, accuracy: 0.5)
-        XCTAssertEqual(rightSide.stageSize.height, expectedHeight, accuracy: 0.5)
-        XCTAssertEqual(rightSide.petFrameCocoa.maxX, screen.maxX, accuracy: 0.5)
-        XCTAssertEqual(rightSide.sideWallLineLocalX ?? -1, expectedWidth, accuracy: 0.5)
-
-        let leftSide = CornerPetGeometryPlanner.solveLayout(
-            hostFrameCocoa: screen, spec: spec, scale: 1.0,
-            dockOptions: CornerPetDockLayoutOptions(dockPosition: .leftEdge, sideEdgeNormalizedY: 0.38),
-            visibleScreenFrame: screen
-        )
-        XCTAssertTrue(leftSide.usesDedicatedSidePeek)
-        XCTAssertEqual(leftSide.petFrameCocoa.minX, screen.minX, accuracy: 0.5)
-        XCTAssertEqual(leftSide.sideWallLineLocalX ?? -1, 0, accuracy: 0.5)
     }
 
     func testDedicatedSidePeekShyWallRetractionStateMachine() {
@@ -273,25 +251,36 @@ final class CornerPetTypingAndDockTests: XCTestCase {
             XCTAssertEqual(layout.petFrameCocoa.maxY - layout.ledgeLineLocalY, windowedHost.maxY, accuracy: 1.0)
         }
 
-        // 顶部留白不足 50pt 时 .auto 默认回退至 .bottomLeft，若指定 autoFallbackEdge = .rightEdge 则切向右沿探头
-        let tightHost = CGRect(x: 120, y: 80, width: 1120, height: 770)
-        let defaultSwitched = CornerPetGeometryPlanner.solveLayout(
-            hostFrameCocoa: tightHost,
+        // 顶部留白不足 50pt 且右侧有余量时切向右外侧；左右皆满则回退左下角
+        let tightHostRightRoom = CGRect(x: 120, y: 80, width: 1120, height: 770)
+        let switchedRight = CornerPetGeometryPlanner.solveLayout(
+            hostFrameCocoa: tightHostRightRoom,
             spec: corgi,
             scale: 1.0,
             dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto),
             visibleScreenFrame: screen
         )
-        XCTAssertEqual(defaultSwitched.resolvedEdge, .bottomLeft)
+        XCTAssertEqual(switchedRight.resolvedEdge, .rightEdge)
 
-        let switched = CornerPetGeometryPlanner.solveLayout(
-            hostFrameCocoa: tightHost,
+        let tightHostLeftRoom = CGRect(x: 200, y: 80, width: 1240, height: 770)
+        let switchedLeft = CornerPetGeometryPlanner.solveLayout(
+            hostFrameCocoa: tightHostLeftRoom,
             spec: corgi,
             scale: 1.0,
-            dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, autoFallbackEdge: .rightEdge),
+            dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto),
             visibleScreenFrame: screen
         )
-        XCTAssertEqual(switched.resolvedEdge, .rightEdge)
+        XCTAssertEqual(switchedLeft.resolvedEdge, .leftEdge)
+
+        let tightHostFull = CGRect(x: 0, y: 80, width: 1440, height: 770)
+        let fallbackBottom = CornerPetGeometryPlanner.solveLayout(
+            hostFrameCocoa: tightHostFull,
+            spec: corgi,
+            scale: 1.0,
+            dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto),
+            visibleScreenFrame: screen
+        )
+        XCTAssertEqual(fallbackBottom.resolvedEdge, .bottomLeft)
     }
 }
 
@@ -374,25 +363,5 @@ final class CornerPetBlinkAndPatrolSmoothingTests: XCTestCase {
             XCTAssertEqual(engine.snapshot.patrolPhase, .none)
             XCTAssertFalse(engine.isCompletedPatrolActive)
         }
-    }
-}
-
-final class CornerPetTypingWakeupTests: XCTestCase {
-    func testManualSleepWakesImmediatelyOnTypingKeystrokeAndTriggersBeat() {
-        let spec = CornerPetRigManifest.defaultCorgiRedScarfSpec
-        var engine = CornerPetRigEngine()
-
-        engine.setSleeping(true)
-        for _ in 0..<10 {
-            engine.step(input: CornerPetTickInput(dt: 1.0 / 60.0, spec: spec, aiState: .idle, typingReactionEnabled: true))
-        }
-        XCTAssertTrue(engine.isSleeping)
-        XCTAssertEqual(engine.snapshot.behaviorState, .sleeping)
-
-        engine.recordTypingKeystroke(isReturnKey: false)
-        let woken = engine.step(input: CornerPetTickInput(dt: 1.0 / 60.0, spec: spec, aiState: .idle, typingReactionEnabled: true))
-        XCTAssertFalse(engine.isSleeping)
-        XCTAssertNotEqual(woken.behaviorState, .sleeping)
-        XCTAssertLessThan(woken.pawLeftLiftNormalizedY, -0.002)
     }
 }

@@ -20,25 +20,12 @@ extension CornerPetStageView {
             return 0
         }
         let cal = CornerPetEdgeCalibration.goldenDefault
-        let baseExpose = resolvedDockEdge.isSideEdge ? cal.sideExposedHeadRatio : cal.topExposedHeadRatio
-        let effectiveExpose: Double
-        if resolvedDockEdge.isSideEdge {
-            let rawExpose = max(0.16, 1.0 - snapshot.wallRetractProgress)
-            if rawExpose > cal.sideExposedHeadRatio {
-                // 侧边前探与抚摸柔顺压缩至 0.66...0.72，确保三只柯基下巴/围巾自然露出且绝不露底部补丁
-                let extra = (rawExpose - cal.sideExposedHeadRatio) * (0.06 / 0.14)
-                effectiveExpose = min(0.72, cal.sideExposedHeadRatio + extra)
-            } else {
-                effectiveExpose = rawExpose
-            }
-        } else {
-            effectiveExpose = max(
-                0.22,
-                (cal.topExposedHeadRatio + snapshot.topEdgeExtraPeekRatio) * (1.0 - snapshot.peekSinkNormalizedY)
-            )
-        }
+        let effectiveExpose = max(
+            0.22,
+            (cal.topExposedHeadRatio + snapshot.topEdgeExtraPeekRatio) * (1.0 - snapshot.peekSinkNormalizedY)
+        )
         let transitionShift = edgeTransitionRetractProgress * currentSpriteFrame.height * 0.78
-        return CGFloat(baseExpose - effectiveExpose) * currentSpriteFrame.height + transitionShift
+        return CGFloat(cal.topExposedHeadRatio - effectiveExpose) * currentSpriteFrame.height + transitionShift
     }
 
     func multiStateVerticalShiftY(
@@ -88,16 +75,11 @@ extension CornerPetStageView {
     }
 
     func resolveMultiStateLedgeY(size: CGSize, spec: CornerPetRigSpec, multi: CornerPetMultiStateSpec) -> CGFloat {
-        let envScale = CGFloat(max(1.0, multi.envelopeWidthScale))
-        let baseW = size.width / envScale
-        if resolvedDockEdge.isSideEdge {
-            let reserveBase: CGFloat = visual.layeredRig != nil ? 4.0 : 18.0
-            let pawReservePt = (reserveBase * (baseW / max(1.0, CGFloat(spec.baseWidthPt)))).rounded()
-            return max(24.0, size.height - pawReservePt)
-        }
         if let overrideY = layoutLedgeLineOverrideY, overrideY > 1 {
             return overrideY
         }
+        let envScale = CGFloat(max(1.0, multi.envelopeWidthScale))
+        let baseW = size.width / envScale
         let baseH = baseW * CGFloat(spec.baseHeightPt / max(1.0, spec.baseWidthPt))
         let bottomReserve = (baseH * CGFloat(max(0, multi.bottomOverhangReserveNormalizedY))).rounded()
         let basePawFromBottom = (1.0 - CGFloat(min(max(spec.pawAnchorNormalizedY, 0.1), 1.0))) * baseH
@@ -106,15 +88,6 @@ extension CornerPetStageView {
 
     func foregroundPawMetrics(for headFrame: CGRect, ledgeY: CGFloat) -> (baseFrame: CGRect, spreadX: CGFloat) {
         let cal = CornerPetEdgeCalibration.goldenDefault
-        if resolvedDockEdge.isSideEdge {
-            // 侧边贴紧垂直窗沿：让双爪指尖精准抵在窗沿内侧 1.5pt，整只圆润爪掌完整清晰露出并留足向内拍打行程
-            let pawInset = headFrame.height * (1.5 / 120.0)
-            let pawSpriteY = (ledgeY - headFrame.height * 0.938 - pawInset).rounded()
-            let pawSpread = headFrame.width * (6.5 / 180.0)
-            lastForegroundPawDropPt = 0
-            let base = CGRect(x: headFrame.minX, y: pawSpriteY, width: headFrame.width, height: headFrame.height)
-            return (base, pawSpread)
-        }
         let pawDrop = headFrame.height * CGFloat(cal.topForegroundPawDropPt / 120.0)
         let pawSpriteY = (ledgeY - headFrame.height * 0.935 + pawDrop).rounded()
         let pawSpread = headFrame.width * CGFloat(cal.topForegroundPawSpreadPt / 180.0)
@@ -278,17 +251,13 @@ extension CornerPetStageView {
         layerRig.earRightLayer.transform = CATransform3DMakeRotation(CGFloat(snapshot.earRightTiltRadians), 0, 0, 1)
 
         let frameHeight = max(1.0, currentSpriteFrame.height)
-        let cal = CornerPetEdgeCalibration.goldenDefault
-        let shyRetractFactor: Double = resolvedDockEdge.isSideEdge
-            ? max(0.0, (snapshot.wallRetractProgress - (1.0 - cal.sideExposedHeadRatio)) / 0.45)
-            : snapshot.peekSinkNormalizedY
-        let retractFactor = min(1.0, shyRetractFactor + Double(edgeTransitionRetractProgress))
+        let retractFactor = min(1.0, snapshot.peekSinkNormalizedY + Double(edgeTransitionRetractProgress))
         let hideDuringPeeking = snapshot.behaviorState == .peeking && retractFactor > 0.12
         layerRig.foregroundPawsLayer.opacity = hideDuringPeeking
             ? 0.0
             : Float(max(0.0, 1.0 - retractFactor * 2.2))
-        let pawDownShift = CGFloat(retractFactor) * (resolvedDockEdge.isSideEdge ? 12.0 : 28.0) * (frameHeight / 120.0)
-        let sideTapScale: CGFloat = resolvedDockEdge.isSideEdge ? 1.25 : 1.0
+        let pawDownShift = CGFloat(retractFactor) * 28.0 * (frameHeight / 120.0)
+        let sideTapScale: CGFloat = 1.0
 
         layerRig.pawLeftLayer.transform = makePawTapTransform(
             liftNormalizedY: CGFloat(snapshot.pawLeftLiftNormalizedY) * sideTapScale,

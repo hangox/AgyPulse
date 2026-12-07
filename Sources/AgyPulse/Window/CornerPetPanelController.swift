@@ -54,8 +54,6 @@ public final class CornerPetPanelController {
     var edgeTransitionTargetLayout: CornerPetSolvedLayout?
     var edgeTransitionTargetHostFrame: CGRect?
     var dragRawSideNormalizedY: Double?
-    var dragSourceEdge: CornerPetResolvedDockEdge?
-    var dragOriginSideNormalizedY: Double?
 
     let followAnimator: PanelSpringFollowAnimator
     var followDebounceTask: Task<Void, Never>?
@@ -157,7 +155,6 @@ public final class CornerPetPanelController {
         let sizeChanged = abs(preferences.effectiveScale - next.effectiveScale) > 0.0005
             || preferences.sizePreset != next.sizePreset
         let dockChanged = preferences.dockPosition != next.dockPosition
-            || preferences.autoFallbackEdge != next.autoFallbackEdge
             || abs(preferences.effectiveNormalizedY(for: .leftEdge) - next.effectiveNormalizedY(for: .leftEdge)) > 0.0005
             || abs(preferences.effectiveNormalizedY(for: .rightEdge) - next.effectiveNormalizedY(for: .rightEdge)) > 0.0005
             || abs(preferences.effectiveSideEdgeNormalizedY - next.effectiveSideEdgeNormalizedY) > 0.0005

@@ -40,26 +40,6 @@ extension CornerPetPanelController {
             item.representedObject = pos.rawValue
             dockSubmenu.addItem(item)
         }
-        if preferences.dockPosition == .auto {
-            dockSubmenu.addItem(.separator())
-            let header = NSMenuItem(
-                title: L10n.tr("顶沿无空间时回退：", en: "Fallback When Top Tight:"),
-                action: nil,
-                keyEquivalent: ""
-            )
-            header.isEnabled = false
-            dockSubmenu.addItem(header)
-            for fallback in CornerPetAutoFallbackEdge.allCases {
-                let item = makeMenuItem(
-                    title: fallback.displayTitle,
-                    symbolName: fallback.symbolName,
-                    action: #selector(onMenuSelectAutoFallbackEdge(_:)),
-                    state: preferences.autoFallbackEdge == fallback ? .on : .off
-                )
-                item.representedObject = fallback.rawValue
-                dockSubmenu.addItem(item)
-            }
-        }
         let dockRoot = NSMenuItem(
             title: L10n.tr("停靠：\(preferences.dockPosition.displayTitle)", en: "Dock: \(preferences.dockPosition.displayTitle)"),
             action: nil,
@@ -241,15 +221,6 @@ extension CornerPetPanelController {
               let position = CornerPetDockPosition(rawValue: raw) else { return }
         var next = preferences
         next.dockPosition = position
-        updatePreferences(next)
-        onPreferencesChanged?(next)
-    }
-
-    @objc func onMenuSelectAutoFallbackEdge(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let fallback = CornerPetAutoFallbackEdge(rawValue: raw) else { return }
-        var next = preferences
-        next.autoFallbackEdge = fallback
         updatePreferences(next)
         onPreferencesChanged?(next)
     }

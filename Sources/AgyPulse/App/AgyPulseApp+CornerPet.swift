@@ -172,13 +172,6 @@ public final class CornerPetCoordinator {
         applyPreferences(next)
     }
 
-    public func setAutoFallbackEdge(_ fallbackEdge: CornerPetAutoFallbackEdge) {
-        guard preferences.autoFallbackEdge != fallbackEdge else { return }
-        var next = preferences
-        next.autoFallbackEdge = fallbackEdge
-        applyPreferences(next)
-    }
-
     public func patHead() {
         activePrimaryController?.engine.triggerPetting()
         isSleeping = activePrimaryController?.engine.isSleeping ?? false

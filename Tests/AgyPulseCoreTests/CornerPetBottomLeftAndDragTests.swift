@@ -19,7 +19,7 @@ final class CornerPetBottomLeftAndDragTests: XCTestCase {
                 hostFrameCocoa: host,
                 spec: spec,
                 scale: 1.0,
-                dockOptions: CornerPetDockLayoutOptions(dockPosition: .topRight),
+                dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto),
                 visibleScreenFrame: screen
             )
             let bottomLeft = CornerPetGeometryPlanner.solveLayout(
@@ -62,35 +62,47 @@ final class CornerPetBottomLeftAndDragTests: XCTestCase {
         XCTAssertTrue(sawGreetDown)
     }
 
-    func testAutoFallbackDefaultIndependentLeftRightMemoryAndLegacyCompatibility() throws {
+    func testSimplifiedDockPositionLegacyMigrationAndIndependentLeftRightMemory() throws {
         let suiteName = "com.agypulse.tests.cornerPet.bottomLeft.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        XCTAssertEqual(CornerPetDockPosition.allCases, [.auto, .bottomLeft])
+        XCTAssertEqual(CornerPetDockPosition.fromStoredRawValue("top-right"), .auto)
+        XCTAssertEqual(CornerPetDockPosition.fromStoredRawValue("right-edge"), .auto)
+        XCTAssertEqual(CornerPetDockPosition.fromStoredRawValue("left-edge"), .auto)
+        XCTAssertEqual(CornerPetDockPosition.fromStoredRawValue("auto"), .auto)
+        XCTAssertEqual(CornerPetDockPosition.fromStoredRawValue("bottom-left"), .bottomLeft)
+        XCTAssertEqual(CornerPetDockPosition.fromStoredRawValue("unexpected"), .auto)
 
         // 旧版仅存 sideEdgeNormalizedY 时，读取后左右初始高度自动兼容同步
         defaults.set(0.62, forKey: CornerPetPreferencesStore.sideEdgeNormalizedYKey)
         let store = CornerPetPreferencesStore(userDefaults: defaults)
         var loaded = store.load()
-        XCTAssertEqual(loaded.autoFallbackEdge, .bottomLeft)
+        XCTAssertEqual(loaded.dockPosition, .auto)
         XCTAssertEqual(loaded.effectiveNormalizedY(for: .leftEdge), 0.62, accuracy: 0.001)
         XCTAssertEqual(loaded.effectiveNormalizedY(for: .rightEdge), 0.62, accuracy: 0.001)
 
-        // 分别修改左右侧边高度与回退位，互不覆盖
-        loaded.autoFallbackEdge = .leftEdge
+        // 分别修改左右侧边高度与固定底部开关，互不覆盖
+        loaded.dockPosition = .bottomLeft
         loaded.setNormalizedY(0.24, for: .leftEdge)
         loaded.setNormalizedY(0.76, for: .rightEdge)
         store.save(loaded)
 
         let reloaded = store.load()
-        XCTAssertEqual(reloaded.autoFallbackEdge, .leftEdge)
+        XCTAssertEqual(reloaded.dockPosition, .bottomLeft)
         XCTAssertEqual(reloaded.effectiveNormalizedY(for: .leftEdge), 0.24, accuracy: 0.001)
         XCTAssertEqual(reloaded.effectiveNormalizedY(for: .rightEdge), 0.76, accuracy: 0.001)
 
-        // 旧版缺字段 JSON 解码默认回退 .bottomLeft
-        let legacyJSON = #"{"isEnabled":true,"selectedPet":"corgi-red-scarf"}"#
-        let decoded = try JSONDecoder().decode(CornerPetPreferences.self, from: Data(legacyJSON.utf8))
-        XCTAssertEqual(decoded.autoFallbackEdge, .bottomLeft)
-        XCTAssertEqual(CornerPetDockPosition.allCases.count, 5)
+        // 旧版含停用 rawValue 或缺字段 JSON 解码无损迁移
+        for legacyRaw in ["top-right", "right-edge", "left-edge"] {
+            let json = #"{"isEnabled":true,"selectedPet":"corgi-red-scarf","dockPosition":"\#(legacyRaw)"}"#
+            let decoded = try JSONDecoder().decode(CornerPetPreferences.self, from: Data(json.utf8))
+            XCTAssertEqual(decoded.dockPosition, .auto)
+        }
+        let missingFieldJSON = #"{"isEnabled":true,"selectedPet":"corgi-red-scarf"}"#
+        let missingDecoded = try JSONDecoder().decode(CornerPetPreferences.self, from: Data(missingFieldJSON.utf8))
+        XCTAssertEqual(missingDecoded.dockPosition, .auto)
     }
 
     func testVerticalTrackDragFollowAndSoftSnapAnchors() {
@@ -119,44 +131,104 @@ final class CornerPetBottomLeftAndDragTests: XCTestCase {
         XCTAssertEqual(CornerPetDragPolicy.snappedSideNormalizedY(forRaw: 0.34), 0.34, accuracy: 0.001)
     }
 
-    func testCrossEdgeDropTargetResolution() {
-        struct DropCase {
-            let point: CGPoint
-            let current: CornerPetResolvedDockEdge
-            let topOK: Bool
-            let expected: CornerPetResolvedDockEdge
-        }
-        let host = CGRect(x: 0, y: 0, width: 1400, height: 900)
-        let cases = [
-            DropCase(point: CGPoint(x: 900, y: 450), current: .leftEdge, topOK: true, expected: .rightEdge),
-            DropCase(point: CGPoint(x: 500, y: 450), current: .rightEdge, topOK: true, expected: .leftEdge),
-            DropCase(point: CGPoint(x: 1100, y: 870), current: .rightEdge, topOK: true, expected: .topRight),
-            DropCase(point: CGPoint(x: 1100, y: 870), current: .rightEdge, topOK: false, expected: .rightEdge),
-            DropCase(point: CGPoint(x: 120, y: 50), current: .leftEdge, topOK: false, expected: .bottomLeft),
-            DropCase(point: CGPoint(x: 120, y: 320), current: .bottomLeft, topOK: false, expected: .leftEdge),
-        ]
-        for item in cases {
-            let actual = CornerPetDragPolicy.resolveDropTarget(CornerPetDragDropContext(
-                dropPointCocoa: item.point,
-                hostFrameCocoa: host,
-                currentEdge: item.current,
-                topEdgeAvailable: item.topOK
-            ))
-            XCTAssertEqual(actual, item.expected)
-        }
+    func testFourTierAutoEdgePriorityHysteresisAndUnclampedOuterLedge() {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 949)
+        let spec = CornerPetRigManifest.defaultCorgiRedScarfSpec
+        let topLayout = CornerPetGeometryPlanner.solveLayout(
+            hostFrameCocoa: CGRect(x: 160, y: 120, width: 1000, height: 700),
+            spec: spec,
+            scale: 1.0,
+            dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto),
+            visibleScreenFrame: screen
+        )
+        XCTAssertEqual(topLayout.resolvedEdge, .topRight)
+
+        // 1. 顶沿空间不足，右外侧充足 -> .rightEdge；左右外侧各自独立记忆高度
+        let tightTopRightRoomHost = CGRect(x: 120, y: 40, width: 1200, height: 909)
+        let rightLayout = CornerPetGeometryPlanner.solveLayout(
+            hostFrameCocoa: tightTopRightRoomHost,
+            spec: spec,
+            scale: 1.0,
+            dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, sideEdgeNormalizedY: 0.45),
+            visibleScreenFrame: screen
+        )
+        XCTAssertEqual(rightLayout.resolvedEdge, .rightEdge)
+        XCTAssertFalse(rightLayout.usesDedicatedSidePeek)
+        XCTAssertEqual(rightLayout.stageSize.width, topLayout.stageSize.height, accuracy: 0.5)
+        XCTAssertEqual(rightLayout.stageSize.height, topLayout.stageSize.width, accuracy: 0.5)
+        // 右外侧：主体向右探出宿主右沿外，仅爪部挂靠右沿内侧，且 ledgeLineLocalY 不受顶沿钳位污染
+        XCTAssertGreaterThan(rightLayout.petFrameCocoa.maxX, tightTopRightRoomHost.maxX)
+        XCTAssertLessThanOrEqual(rightLayout.petFrameCocoa.minX, tightTopRightRoomHost.maxX)
+        XCTAssertEqual(rightLayout.ledgeLineLocalY, topLayout.ledgeLineLocalY, accuracy: 0.5)
+
+        // 2. 顶沿和右外侧均不足，左外侧充足 -> .leftEdge
+        let tightTopLeftRoomHost = CGRect(x: 240, y: 40, width: 1260, height: 909)
+        let leftLayout = CornerPetGeometryPlanner.solveLayout(
+            hostFrameCocoa: tightTopLeftRoomHost,
+            spec: spec,
+            scale: 1.0,
+            dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, sideEdgeNormalizedY: 0.45),
+            visibleScreenFrame: screen
+        )
+        XCTAssertEqual(leftLayout.resolvedEdge, .leftEdge)
+        XCTAssertFalse(leftLayout.usesDedicatedSidePeek)
+        XCTAssertLessThan(leftLayout.petFrameCocoa.minX, tightTopLeftRoomHost.minX)
+        XCTAssertGreaterThanOrEqual(leftLayout.petFrameCocoa.maxX, tightTopLeftRoomHost.minX)
+        XCTAssertEqual(leftLayout.ledgeLineLocalY, topLayout.ledgeLineLocalY, accuracy: 0.5)
     }
 
-    func testDropPreferencesAndTwoStageEdgeTransitions() {
-        let autoPrefs = CornerPetPreferences(dockPosition: .auto, autoFallbackEdge: .bottomLeft)
-        let afterDrop = CornerPetDragPolicy.preferencesAfterDrop(
-            current: autoPrefs,
-            fromEdge: .bottomLeft,
-            targetEdge: .rightEdge,
-            snappedSideNormalizedY: nil,
-            topEdgeAvailable: false
+    func testFourTierAutoEdgeHysteresisAndBottomLeftLock() {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 949)
+        // 顶、右、左全满 -> .bottomLeft；锁定 .bottomLeft 时即使有四向空间也始终停留左下角
+        let fullEdge = CornerPetGeometryPlanner.resolveDockEdge(
+            hostFrameCocoa: screen,
+            baseHeightPt: 120,
+            dockPosition: .auto,
+            visibleScreenFrame: screen
         )
-        XCTAssertEqual(afterDrop.dockPosition, .auto)
-        XCTAssertEqual(afterDrop.autoFallbackEdge, .rightEdge)
+        XCTAssertEqual(fullEdge, .bottomLeft)
+        let lockedBottom = CornerPetGeometryPlanner.resolveDockEdge(
+            hostFrameCocoa: CGRect(x: 200, y: 120, width: 1000, height: 700),
+            baseHeightPt: 120,
+            dockPosition: .bottomLeft,
+            visibleScreenFrame: screen
+        )
+        XCTAssertEqual(lockedBottom, .bottomLeft)
+
+        // 0.80 迟滞：顶沿在 0.85x 阈值区间时，新判定回退右侧，但此前已在顶沿则稳住不抖动
+        let topHysteresisHost = CGRect(x: 120, y: 40, width: 1100, height: 856) // topMargin = 53pt (0.85 * 62.4)
+        XCTAssertEqual(
+            CornerPetGeometryPlanner.resolveDockEdge(
+                hostFrameCocoa: topHysteresisHost,
+                baseHeightPt: 120,
+                dockPosition: .auto,
+                visibleScreenFrame: screen,
+                previousResolvedEdge: nil
+            ),
+            .rightEdge
+        )
+        XCTAssertEqual(
+            CornerPetGeometryPlanner.resolveDockEdge(
+                hostFrameCocoa: topHysteresisHost,
+                baseHeightPt: 120,
+                dockPosition: .auto,
+                visibleScreenFrame: screen,
+                previousResolvedEdge: .topRight
+            ),
+            .topRight
+        )
+    }
+
+    func testSideDragMemoryAndTwoStageEdgeTransitions() {
+        let basePrefs = CornerPetPreferences(dockPosition: .auto, leftEdgeNormalizedY: 0.22, rightEdgeNormalizedY: 0.50)
+        let afterRightDrag = CornerPetDragPolicy.preferencesAfterSideDrag(
+            current: basePrefs,
+            edge: .rightEdge,
+            snappedNormalizedY: 0.80
+        )
+        XCTAssertEqual(afterRightDrag.dockPosition, .auto)
+        XCTAssertEqual(afterRightDrag.effectiveNormalizedY(for: .rightEdge), 0.80, accuracy: 0.001)
+        XCTAssertEqual(afterRightDrag.effectiveNormalizedY(for: .leftEdge), 0.22, accuracy: 0.001)
 
         var machine = CornerPetEdgeTransitionStateMachine()
         _ = machine.beginTransition(from: .topRight, to: .bottomLeft)
@@ -215,76 +287,54 @@ final class CornerPetBottomLeftAndDragTests: XCTestCase {
     }
 }
 
-final class CornerPetCrossEdgeDragTests: XCTestCase {
-    func testCrossEdgeDropBetweenLeftAndRightEdgesPreservesOriginHeight() {
-        let host = CGRect(x: 200, y: 120, width: 1000, height: 700)
-        let screen = CGRect(x: 0, y: 0, width: 1600, height: 1000)
+final class CornerPetPureVerticalSideDragTests: XCTestCase {
+    func testPureVerticalSideDragPreservesOppositeEdgeHeight() {
+        let host = CGRect(x: 120, y: 40, width: 1180, height: 909)
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 949)
 
-        // 1. .leftEdge (0.22) -> .rightEdge (~0.80)，途中模拟垂直移动污染 leftEdgeNormalizedY
-        var pollutedLeft = CornerPetPreferences(dockPosition: .leftEdge, leftEdgeNormalizedY: 0.22, rightEdgeNormalizedY: 0.50)
-        let originLeftY = pollutedLeft.effectiveNormalizedY(for: .leftEdge)
-        pollutedLeft.setNormalizedY(0.80, for: .leftEdge)
-
-        let rightTrack = CornerPetGeometryPlanner.sideEdgeVerticalTrack(hostFrameCocoa: host, edge: .rightEdge)
-        let dropRightY = rightTrack.centerY(forNormalizedY: 0.80)
-        let targetRight = CornerPetDragPolicy.resolveDropTarget(CornerPetDragDropContext(
-            dropPointCocoa: CGPoint(x: host.maxX - 40, y: dropRightY),
-            hostFrameCocoa: host,
-            currentEdge: .leftEdge,
-            topEdgeAvailable: true
-        ))
-        XCTAssertEqual(targetRight, .rightEdge)
-        let snappedRightY = CornerPetDragPolicy.snappedNormalizedY(forScreenPointY: dropRightY, track: rightTrack)
-        let afterLeftToRight = CornerPetDragPolicy.preferencesAfterDrop(
-            current: pollutedLeft,
-            origin: CornerPetDragOriginState(edge: .leftEdge, sideNormalizedY: originLeftY),
-            target: CornerPetDragDropTargetState(edge: targetRight, sideNormalizedY: snappedRightY, topEdgeAvailable: true)
-        )
-        XCTAssertEqual(afterLeftToRight.dockPosition, .rightEdge)
-        XCTAssertEqual(afterLeftToRight.effectiveNormalizedY(for: .rightEdge), 0.80, accuracy: 0.001)
-        XCTAssertEqual(afterLeftToRight.effectiveNormalizedY(for: .leftEdge), 0.22, accuracy: 0.001)
-        let solvedRight = CornerPetGeometryPlanner.solveLayout(
-            hostFrameCocoa: host,
-            spec: CornerPetRigManifest.defaultCorgiRedScarfSpec,
-            scale: 1.0,
-            dockOptions: CornerPetDockLayoutOptions(preferences: afterLeftToRight),
-            visibleScreenFrame: screen
-        )
-        XCTAssertEqual(solvedRight.resolvedEdge, .rightEdge)
-        XCTAssertEqual(solvedRight.petFrameCocoa.midY, dropRightY, accuracy: 1.0)
-
-        // 2. .rightEdge (0.80) -> .leftEdge (~0.22)，途中模拟污染 rightEdgeNormalizedY，松手后右沿还原 0.80 且左沿落于 0.22
-        var pollutedRight = afterLeftToRight
-        let originRightY = pollutedRight.effectiveNormalizedY(for: .rightEdge)
-        pollutedRight.setNormalizedY(0.22, for: .rightEdge)
-        let leftTrack = CornerPetGeometryPlanner.sideEdgeVerticalTrack(hostFrameCocoa: host, edge: .leftEdge)
-        let dropLeftY = leftTrack.centerY(forNormalizedY: 0.22)
-        let snappedLeftY = CornerPetDragPolicy.snappedNormalizedY(forScreenPointY: dropLeftY, track: leftTrack)
-        let afterRightToLeft = CornerPetDragPolicy.preferencesAfterDrop(
-            current: pollutedRight,
-            origin: CornerPetDragOriginState(edge: .rightEdge, sideNormalizedY: originRightY),
-            target: CornerPetDragDropTargetState(edge: .leftEdge, sideNormalizedY: snappedLeftY, topEdgeAvailable: true)
-        )
-        XCTAssertEqual(afterRightToLeft.dockPosition, .leftEdge)
-        XCTAssertEqual(afterRightToLeft.effectiveNormalizedY(for: .leftEdge), 0.22, accuracy: 0.001)
-        XCTAssertEqual(afterRightToLeft.effectiveNormalizedY(for: .rightEdge), 0.80, accuracy: 0.001)
-    }
-
-    func testBottomLeftDropToRightEdgeUpdatesRightHeightWithoutPollutingLeft() {
-        let host = CGRect(x: 200, y: 120, width: 1000, height: 700)
+        let basePrefs = CornerPetPreferences(dockPosition: .auto, leftEdgeNormalizedY: 0.22, rightEdgeNormalizedY: 0.35)
         let rightTrack = CornerPetGeometryPlanner.sideEdgeVerticalTrack(hostFrameCocoa: host, edge: .rightEdge)
         let snappedRightY = CornerPetDragPolicy.snappedNormalizedY(
             forScreenPointY: rightTrack.centerY(forNormalizedY: 0.80),
             track: rightTrack
         )
-        let bottomPrefs = CornerPetPreferences(dockPosition: .bottomLeft, leftEdgeNormalizedY: 0.22, rightEdgeNormalizedY: 0.35)
-        let afterBottomToRight = CornerPetDragPolicy.preferencesAfterDrop(
-            current: bottomPrefs,
-            origin: CornerPetDragOriginState(edge: .bottomLeft, sideNormalizedY: nil),
-            target: CornerPetDragDropTargetState(edge: .rightEdge, sideNormalizedY: snappedRightY, topEdgeAvailable: true)
+        let afterRightDrag = CornerPetDragPolicy.preferencesAfterSideDrag(
+            current: basePrefs,
+            edge: .rightEdge,
+            snappedNormalizedY: snappedRightY
         )
-        XCTAssertEqual(afterBottomToRight.dockPosition, .rightEdge)
-        XCTAssertEqual(afterBottomToRight.effectiveNormalizedY(for: .rightEdge), 0.80, accuracy: 0.001)
-        XCTAssertEqual(afterBottomToRight.effectiveNormalizedY(for: .leftEdge), 0.22, accuracy: 0.001)
+        XCTAssertEqual(afterRightDrag.dockPosition, .auto)
+        XCTAssertEqual(afterRightDrag.effectiveNormalizedY(for: .rightEdge), 0.80, accuracy: 0.001)
+        XCTAssertEqual(afterRightDrag.effectiveNormalizedY(for: .leftEdge), 0.22, accuracy: 0.001)
+
+        let solvedRight = CornerPetGeometryPlanner.solveLayout(
+            hostFrameCocoa: host,
+            spec: CornerPetRigManifest.defaultCorgiRedScarfSpec,
+            scale: 1.0,
+            dockOptions: CornerPetDockLayoutOptions(preferences: afterRightDrag),
+            visibleScreenFrame: screen
+        )
+        XCTAssertEqual(solvedRight.resolvedEdge, .rightEdge)
+        XCTAssertEqual(solvedRight.petFrameCocoa.midY, rightTrack.centerY(forNormalizedY: 0.80), accuracy: 1.5)
+    }
+}
+
+final class CornerPetTypingWakeupTests: XCTestCase {
+    func testManualSleepWakesImmediatelyOnTypingKeystrokeAndTriggersBeat() {
+        let spec = CornerPetRigManifest.defaultCorgiRedScarfSpec
+        var engine = CornerPetRigEngine()
+
+        engine.setSleeping(true)
+        for _ in 0..<10 {
+            engine.step(input: CornerPetTickInput(dt: 1.0 / 60.0, spec: spec, aiState: .idle, typingReactionEnabled: true))
+        }
+        XCTAssertTrue(engine.isSleeping)
+        XCTAssertEqual(engine.snapshot.behaviorState, .sleeping)
+
+        engine.recordTypingKeystroke(isReturnKey: false)
+        let woken = engine.step(input: CornerPetTickInput(dt: 1.0 / 60.0, spec: spec, aiState: .idle, typingReactionEnabled: true))
+        XCTAssertFalse(engine.isSleeping)
+        XCTAssertNotEqual(woken.behaviorState, .sleeping)
+        XCTAssertLessThan(woken.pawLeftLiftNormalizedY, -0.002)
     }
 }

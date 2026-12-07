@@ -18,7 +18,6 @@ public struct CornerPetPreferences: Codable, Equatable, Sendable {
     public var eyeTrackingEnabled: Bool
     public var typingReactionEnabled: Bool
     public var dockPosition: CornerPetDockPosition
-    public var autoFallbackEdge: CornerPetAutoFallbackEdge
     public var sideEdgeNormalizedY: Double
     public var leftEdgeNormalizedY: Double
     public var rightEdgeNormalizedY: Double
@@ -88,7 +87,6 @@ public struct CornerPetPreferences: Codable, Equatable, Sendable {
         eyeTrackingEnabled: Bool = true,
         typingReactionEnabled: Bool = true,
         dockPosition: CornerPetDockPosition = .auto,
-        autoFallbackEdge: CornerPetAutoFallbackEdge = .bottomLeft,
         sideEdgeNormalizedY: Double = defaultSideEdgeNormalizedY,
         leftEdgeNormalizedY: Double? = nil,
         rightEdgeNormalizedY: Double? = nil
@@ -101,7 +99,6 @@ public struct CornerPetPreferences: Codable, Equatable, Sendable {
         self.eyeTrackingEnabled = eyeTrackingEnabled
         self.typingReactionEnabled = typingReactionEnabled
         self.dockPosition = dockPosition
-        self.autoFallbackEdge = autoFallbackEdge
         let clampedSideY = Self.clampSideEdgeNormalizedY(sideEdgeNormalizedY)
         self.sideEdgeNormalizedY = clampedSideY
         self.leftEdgeNormalizedY = Self.clampSideEdgeNormalizedY(leftEdgeNormalizedY ?? clampedSideY)
@@ -118,10 +115,6 @@ public struct CornerPetPreferences: Codable, Equatable, Sendable {
         let eyeTracking = try container.decodeIfPresent(Bool.self, forKey: .eyeTrackingEnabled) ?? true
         let typingReaction = try container.decodeIfPresent(Bool.self, forKey: .typingReactionEnabled) ?? true
         let dockPosition = try container.decodeIfPresent(CornerPetDockPosition.self, forKey: .dockPosition) ?? .auto
-        let autoFallback = try container.decodeIfPresent(
-            CornerPetAutoFallbackEdge.self,
-            forKey: .autoFallbackEdge
-        ) ?? .bottomLeft
         let sideY = try container.decodeIfPresent(Double.self, forKey: .sideEdgeNormalizedY)
             ?? Self.defaultSideEdgeNormalizedY
         let leftY = try container.decodeIfPresent(Double.self, forKey: .leftEdgeNormalizedY)
@@ -135,7 +128,6 @@ public struct CornerPetPreferences: Codable, Equatable, Sendable {
             eyeTrackingEnabled: eyeTracking,
             typingReactionEnabled: typingReaction,
             dockPosition: dockPosition,
-            autoFallbackEdge: autoFallback,
             sideEdgeNormalizedY: sideY,
             leftEdgeNormalizedY: leftY,
             rightEdgeNormalizedY: rightY
@@ -154,7 +146,6 @@ public final class CornerPetPreferencesStore: Sendable {
     public static let eyeTrackingEnabledKey = "\(keyPrefix)eyeTrackingEnabled"
     public static let typingReactionEnabledKey = "\(keyPrefix)typingReactionEnabled"
     public static let dockPositionKey = "\(keyPrefix)dockPosition"
-    public static let autoFallbackEdgeKey = "\(keyPrefix)autoFallbackEdge"
     public static let sideEdgeNormalizedYKey = "\(keyPrefix)sideEdgeNormalizedY"
     public static let leftEdgeNormalizedYKey = "\(keyPrefix)leftEdgeNormalizedY"
     public static let rightEdgeNormalizedYKey = "\(keyPrefix)rightEdgeNormalizedY"
@@ -183,10 +174,9 @@ public final class CornerPetPreferencesStore: Sendable {
         let avoidControls = readBool(suffix: "avoidWindowCornerControls", fallback: defaults.avoidWindowCornerControls)
         let eyeTracking = readBool(suffix: "eyeTrackingEnabled", fallback: defaults.eyeTrackingEnabled)
         let typingReaction = readBool(suffix: "typingReactionEnabled", fallback: defaults.typingReactionEnabled)
-        let dockPosition = userDefaults.string(forKey: storageKey("dockPosition"))
-            .flatMap(CornerPetDockPosition.init(rawValue:)) ?? defaults.dockPosition
-        let autoFallback = userDefaults.string(forKey: storageKey("autoFallbackEdge"))
-            .flatMap(CornerPetAutoFallbackEdge.init(rawValue:)) ?? defaults.autoFallbackEdge
+        let dockPosition = CornerPetDockPosition.fromStoredRawValue(
+            userDefaults.string(forKey: storageKey("dockPosition"))
+        )
         let sideY = readDouble(
             suffix: "sideEdgeNormalizedY",
             clamp: CornerPetPreferences.clampSideEdgeNormalizedY,
@@ -212,7 +202,6 @@ public final class CornerPetPreferencesStore: Sendable {
             eyeTrackingEnabled: eyeTracking,
             typingReactionEnabled: typingReaction,
             dockPosition: dockPosition,
-            autoFallbackEdge: autoFallback,
             sideEdgeNormalizedY: sideY,
             leftEdgeNormalizedY: leftY,
             rightEdgeNormalizedY: rightY
@@ -229,7 +218,6 @@ public final class CornerPetPreferencesStore: Sendable {
         userDefaults.set(preferences.eyeTrackingEnabled, forKey: storageKey("eyeTrackingEnabled"))
         userDefaults.set(preferences.typingReactionEnabled, forKey: storageKey("typingReactionEnabled"))
         userDefaults.set(preferences.dockPosition.rawValue, forKey: storageKey("dockPosition"))
-        userDefaults.set(preferences.autoFallbackEdge.rawValue, forKey: storageKey("autoFallbackEdge"))
         userDefaults.set(preferences.effectiveSideEdgeNormalizedY, forKey: storageKey("sideEdgeNormalizedY"))
         userDefaults.set(preferences.effectiveNormalizedY(for: .leftEdge), forKey: storageKey("leftEdgeNormalizedY"))
         userDefaults.set(preferences.effectiveNormalizedY(for: .rightEdge), forKey: storageKey("rightEdgeNormalizedY"))

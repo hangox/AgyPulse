@@ -83,7 +83,7 @@ final class CornerPetWindowFollowTests: XCTestCase {
             avoidWindowCornerControls: true,
             eyeTrackingEnabled: true,
             typingReactionEnabled: true,
-            dockPosition: .rightEdge
+            dockPosition: .auto
         )
         return CornerPetPanelController(preferences: prefs, fixedHostWindowID: nil)
     }

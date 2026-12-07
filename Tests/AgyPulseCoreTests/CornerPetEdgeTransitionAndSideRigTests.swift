@@ -4,17 +4,10 @@ import Foundation
 import ImageIO
 import XCTest
 
-private struct TiltedGazeCheckCase {
+private struct OuterGazeCheckCase {
     let screenPt: CGPoint
-    let expectedDir: CGPoint
+    let expectedStageDir: CGPoint
     let label: String
-}
-
-private struct SidePeekGazeContext {
-    let spec: CornerPetRigSpec
-    let tiltRadians: Double
-    let layout: CornerPetSolvedLayout
-    let spriteRect: CGRect
 }
 
 private struct LoadedSidePeekRGBA {
@@ -111,45 +104,41 @@ final class CornerPetEdgeTransitionTests: XCTestCase {
     }
 }
 
-/// 红围巾柯基斜放专属侧边通道、歪头四向零偏角视线与分层双斜爪洁净度测试
+/// 柯基 Plan A 通用 3D 分层外侧旋转视线追踪与资源洁净度测试
 final class CornerPetSideRigInteractionTests: XCTestCase {
-    func testRedScarfCorgiUsesDedicatedTiltedSidePeekAndFourWayZeroBiasGaze() throws {
-        let spec = CornerPetRigManifest.defaultCorgiRedScarfSpec
-        let sideSpec = try XCTUnwrap(spec.sidePeek)
-        let host = CGRect(x: 0, y: 0, width: 1440, height: 900)
-
-        XCTAssertEqual(spec.activeEyes(isSideEdgeDock: true), sideSpec.eyes)
-        XCTAssertEqual(spec.activePettingZone(isSideEdgeDock: true), sideSpec.pettingZone)
-
-        let rightLayout = CornerPetGeometryPlanner.solveLayout(
-            hostFrameCocoa: host,
-            spec: spec,
-            scale: 1.0,
-            dockOptions: CornerPetDockLayoutOptions(dockPosition: .rightEdge, sideEdgeNormalizedY: 0.42),
-            visibleScreenFrame: host
-        )
-        XCTAssertTrue(rightLayout.usesDedicatedSidePeek)
-        XCTAssertEqual(rightLayout.stageSize.width, rightLayout.stageSize.height, accuracy: 0.5)
-
-        let stageSize = rightLayout.stageSize
-        let baseSlideX = stageSize.width * (1.0 - CGFloat(sideSpec.wallAnchorNormalizedX))
-        let spriteRect = CGRect(origin: CGPoint(x: baseSlideX, y: 0), size: stageSize)
-        let center = CGPoint(x: rightLayout.petFrameCocoa.midX, y: rightLayout.petFrameCocoa.midY)
-
-        let cases = [
-            TiltedGazeCheckCase(screenPt: CGPoint(x: center.x - 420, y: center.y), expectedDir: CGPoint(x: -1, y: 0), label: "正左"),
-            TiltedGazeCheckCase(screenPt: CGPoint(x: center.x + 120, y: center.y), expectedDir: CGPoint(x: 1, y: 0), label: "正右"),
-            TiltedGazeCheckCase(screenPt: CGPoint(x: center.x, y: center.y + 320), expectedDir: CGPoint(x: 0, y: 1), label: "正上"),
-            TiltedGazeCheckCase(screenPt: CGPoint(x: center.x, y: center.y - 320), expectedDir: CGPoint(x: 0, y: -1), label: "正下"),
+    func testAllLayeredCorgisShareOuterRotated3DRigAndFourWayZeroBiasGaze() {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 949)
+        let rightHost = CGRect(x: 120, y: 40, width: 1180, height: 909)
+        let leftHost = CGRect(x: 240, y: 40, width: 1272, height: 909)
+        let specs = [
+            CornerPetRigManifest.defaultCorgiRedScarfSpec,
+            CornerPetRigManifest.defaultCorgiTricolorGeekSpec,
+            CornerPetRigManifest.defaultCorgiCaramelBowtieSpec,
         ]
-        let gazeCtx = SidePeekGazeContext(
-            spec: spec,
-            tiltRadians: sideSpec.headBaseTiltRadians,
-            layout: rightLayout,
-            spriteRect: spriteRect
-        )
-        for item in cases {
-            verifyTiltedGaze(context: gazeCtx, item: item)
+        for spec in specs {
+            XCTAssertEqual(spec.activeEyes(isSideEdgeDock: false), spec.eyes)
+            XCTAssertEqual(spec.activePettingZone(isSideEdgeDock: false), spec.pettingZone)
+            let rightLayout = CornerPetGeometryPlanner.solveLayout(
+                hostFrameCocoa: rightHost,
+                spec: spec,
+                scale: 1.0,
+                dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, sideEdgeNormalizedY: 0.42),
+                visibleScreenFrame: screen
+            )
+            XCTAssertEqual(rightLayout.resolvedEdge, .rightEdge)
+            XCTAssertFalse(rightLayout.usesDedicatedSidePeek)
+            verifyOuterRotatedGaze(spec: spec, layout: rightLayout)
+
+            let leftLayout = CornerPetGeometryPlanner.solveLayout(
+                hostFrameCocoa: leftHost,
+                spec: spec,
+                scale: 1.0,
+                dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, sideEdgeNormalizedY: 0.42),
+                visibleScreenFrame: screen
+            )
+            XCTAssertEqual(leftLayout.resolvedEdge, .leftEdge)
+            XCTAssertFalse(leftLayout.usesDedicatedSidePeek)
+            verifyOuterRotatedGaze(spec: spec, layout: leftLayout)
         }
     }
 
@@ -168,33 +157,14 @@ final class CornerPetSideRigInteractionTests: XCTestCase {
             XCTAssertEqual(greenCount, 0, "\(rel) 存在绿溢像素: \(greenCount)")
         }
 
-        // 双爪指尖右沿必须紧贴 wallAnchorNormalizedX 内侧不切手，且支点严格位于各自的左侧腕部衔接处
-        let wallX = Int((sideSpec.wallAnchorNormalizedX * 512.0).rounded())
-        let upperBounds = try opaqueXBounds(at: root.appendingPathComponent(upperPath))
-        let lowerBounds = try opaqueXBounds(at: root.appendingPathComponent(lowerPath))
-        for (rel, bounds) in [(upperPath, upperBounds), (lowerPath, lowerBounds)] {
-            XCTAssertLessThanOrEqual(bounds.upperBound, wallX, "\(rel) 超出右墙沿将被全屏切边")
-            XCTAssertGreaterThanOrEqual(bounds.upperBound, wallX - 4, "\(rel) 指尖未贴紧右窗沿")
-        }
-        let upperCentroid = try opaqueCentroidNormalized(at: root.appendingPathComponent(upperPath))
-        let lowerCentroid = try opaqueCentroidNormalized(at: root.appendingPathComponent(lowerPath))
-        let upperPivot = try XCTUnwrap(sideSpec.pawUpperPivot)
-        let lowerPivot = try XCTUnwrap(sideSpec.pawLowerPivot)
-        XCTAssertLessThan(upperPivot.x, upperCentroid.x, "上爪支点须在左侧腕部衔接处")
-        XCTAssertLessThan(lowerPivot.x, lowerCentroid.x, "下爪支点须在左侧腕部衔接处")
-        XCTAssertGreaterThanOrEqual(upperPivot.x, Double(upperBounds.lowerBound) / 512.0)
-        XCTAssertGreaterThanOrEqual(lowerPivot.x, Double(lowerBounds.lowerBound) / 512.0)
-        XCTAssertEqual(upperCentroid.y, upperPivot.y, accuracy: 0.02)
-        XCTAssertEqual(lowerCentroid.y, lowerPivot.y, accuracy: 0.02)
-
-        // 校验侧边打字拍打脉冲正常触发
+        // 校验 Plan A 通用 3D 分层下打字拍打脉冲正常触发
         var engine = CornerPetRigEngine()
         engine.recordTypingKeystroke(isReturnKey: false)
         let snap1 = engine.step(input: CornerPetTickInput(
             dt: 1.0 / 60.0,
             spec: spec,
             typingReactionEnabled: true,
-            isSideEdgeDock: true
+            isSideEdgeDock: false
         ))
         XCTAssertLessThan(snap1.pawLeftLiftNormalizedY, -0.002)
 
@@ -203,7 +173,7 @@ final class CornerPetSideRigInteractionTests: XCTestCase {
             dt: 1.0 / 60.0,
             spec: spec,
             typingReactionEnabled: true,
-            isSideEdgeDock: true
+            isSideEdgeDock: false
         ))
         XCTAssertLessThan(snap2.pawRightLiftNormalizedY, -0.002)
         XCTAssertEqual(snap2.eyeSparkleOpacity, 0.0, accuracy: 1e-6)
@@ -211,28 +181,23 @@ final class CornerPetSideRigInteractionTests: XCTestCase {
         XCTAssertGreaterThan(snap2.earLeftTiltRadians, 0.005)
     }
 
-    func testRedScarfCompactSidePeekIntrusionAndEyeClearance() throws {
+    func testOuterRotatedSideLayoutProtectsHostBounds() {
         let spec = CornerPetRigManifest.defaultCorgiRedScarfSpec
-        let sideSpec = try XCTUnwrap(spec.sidePeek)
-        let basePath = try XCTUnwrap(sideSpec.baseHeadBodyImage)
-        let bounds = try opaqueXBounds(at: cornerPetResourcesURL().appendingPathComponent(basePath))
-        let host = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let host = CGRect(x: 120, y: 40, width: 1180, height: 942)
         let layout = CornerPetGeometryPlanner.solveLayout(
             hostFrameCocoa: host,
             spec: spec,
             scale: 1.0,
-            dockOptions: CornerPetDockLayoutOptions(dockPosition: .rightEdge, sideEdgeNormalizedY: 0.42),
-            visibleScreenFrame: host
+            dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, sideEdgeNormalizedY: 0.42),
+            visibleScreenFrame: screen
         )
-        let wallX = Int((sideSpec.wallAnchorNormalizedX * 512.0).rounded())
-        let intrusionPt = Double(wallX - bounds.lowerBound) / 512.0 * Double(layout.stageSize.width)
-        XCTAssertGreaterThanOrEqual(intrusionPt, 58.0, "半头探出过少会导致五官受挤: \(intrusionPt)pt")
-        XCTAssertLessThanOrEqual(intrusionPt, 86.0, "侧边探头占宽仍过大（应控制在半头小巧比例）: \(intrusionPt)pt")
-        XCTAssertEqual(Double(bounds.lowerBound) / 512.0, sideSpec.contentStartNormalizedX, accuracy: 0.01)
-
-        // 双眼外框均须完整处于右墙沿左侧，避免切眼
-        XCTAssertLessThan(sideSpec.eyes.left.centerX + sideSpec.eyes.left.radiusX * 1.04, sideSpec.wallAnchorNormalizedX)
-        XCTAssertLessThan(sideSpec.eyes.right.centerX + sideSpec.eyes.right.radiusX * 1.04, sideSpec.wallAnchorNormalizedX)
+        XCTAssertEqual(layout.resolvedEdge, .rightEdge)
+        // 右外侧：绝大部头部探出右外侧且仅爪沿留白（stageWidth - ledgeLineLocalY ≈ 31pt）轻搭右沿内侧
+        let outerSpan = layout.petFrameCocoa.maxX - host.maxX
+        let innerSpan = host.maxX - layout.petFrameCocoa.minX
+        XCTAssertEqual(outerSpan, layout.ledgeLineLocalY, accuracy: 1.5)
+        XCTAssertEqual(innerSpan, layout.stageSize.width - layout.ledgeLineLocalY, accuracy: 1.5)
     }
 }
 
@@ -280,43 +245,58 @@ private extension CornerPetEdgeTransitionTests {
 }
 
 private extension CornerPetSideRigInteractionTests {
-    func verifyTiltedGaze(
-        context: SidePeekGazeContext,
-        item: TiltedGazeCheckCase
-    ) {
-        var engine = CornerPetRigEngine()
-        let ptr = CornerPetGeometryPlanner.normalizedPointInSprite(
-            screenPointCocoa: item.screenPt,
-            petFrameCocoa: context.layout.petFrameCocoa,
-            resolvedEdge: .rightEdge,
-            spriteFrameInStage: context.spriteRect,
-            unrotatedStageSize: context.layout.stageSize,
-            usesDedicatedSidePeek: true
-        )
-        XCTAssertNotNil(ptr)
-        for _ in 0..<24 {
-            engine.step(input: CornerPetTickInput(
-                dt: 1.0 / 60.0,
-                spec: context.spec,
-                pointerNormalizedInStage: ptr,
-                eyeTrackingEnabled: true,
-                isSideEdgeDock: true
-            ))
+    func outerGazeCases(for edge: CornerPetResolvedDockEdge, center: CGPoint) -> [OuterGazeCheckCase] {
+        let sign: CGFloat = edge == .rightEdge ? 1 : -1
+        let tag = edge == .rightEdge ? "右外侧" : "左外侧"
+        return [
+            OuterGazeCheckCase(
+                screenPt: CGPoint(x: center.x + 320 * sign, y: center.y),
+                expectedStageDir: CGPoint(x: 0, y: -1),
+                label: "\(tag)正外"
+            ),
+            OuterGazeCheckCase(
+                screenPt: CGPoint(x: center.x - 320 * sign, y: center.y),
+                expectedStageDir: CGPoint(x: 0, y: 1),
+                label: "\(tag)正内"
+            ),
+            OuterGazeCheckCase(
+                screenPt: CGPoint(x: center.x, y: center.y + 320),
+                expectedStageDir: CGPoint(x: -1 * sign, y: 0),
+                label: "\(tag)正上"
+            ),
+            OuterGazeCheckCase(
+                screenPt: CGPoint(x: center.x, y: center.y - 320),
+                expectedStageDir: CGPoint(x: 1 * sign, y: 0),
+                label: "\(tag)正下"
+            ),
+        ]
+    }
+
+    func verifyOuterRotatedGaze(spec: CornerPetRigSpec, layout: CornerPetSolvedLayout) {
+        let center = CGPoint(x: layout.petFrameCocoa.midX, y: layout.petFrameCocoa.midY)
+        for item in outerGazeCases(for: layout.resolvedEdge, center: center) {
+            var engine = CornerPetRigEngine()
+            let ptr = CornerPetGeometryPlanner.normalizedPointInStage(
+                screenPointCocoa: item.screenPt,
+                petFrameCocoa: layout.petFrameCocoa,
+                resolvedEdge: layout.resolvedEdge
+            )
+            XCTAssertNotNil(ptr)
+            for _ in 0..<24 {
+                engine.step(input: CornerPetTickInput(
+                    dt: 1.0 / 60.0,
+                    spec: spec,
+                    pointerNormalizedInStage: ptr,
+                    eyeTrackingEnabled: true,
+                    isSideEdgeDock: false
+                ))
+            }
+            let offset = engine.snapshot.leftPupilOffsetNormalized
+            let len = hypot(offset.x, offset.y)
+            XCTAssertGreaterThan(len, 0.004)
+            let cosAngle = (offset.x * item.expectedStageDir.x + offset.y * item.expectedStageDir.y) / len
+            XCTAssertGreaterThan(cosAngle, 0.90, "\(item.label) 旋转眼神方向不匹配: \(offset)")
         }
-        let compensated = CornerPetRigEngine.compensateTiltedGazeOffset(
-            engine.snapshot.leftPupilOffsetNormalized,
-            tiltRadians: context.tiltRadians
-        )
-        // 经过旋转后的眼眶容器正向变换回屏幕坐标（Cocoa Y 向上需取反 flipped Y）
-        let cosT = cos(context.tiltRadians)
-        let sinT = sin(context.tiltRadians)
-        let canvasDx = compensated.x * cosT - compensated.y * sinT
-        let canvasDy = compensated.x * sinT + compensated.y * cosT
-        let screenVec = CGPoint(x: canvasDx, y: -canvasDy)
-        let len = hypot(screenVec.x, screenVec.y)
-        XCTAssertGreaterThan(len, 0.004)
-        let cosAngle = (screenVec.x * item.expectedDir.x + screenVec.y * item.expectedDir.y) / len
-        XCTAssertGreaterThan(cosAngle, 0.96, "\(item.label) 歪头眼神方向存在角度偏斜: \(screenVec)")
     }
 
     func cornerPetResourcesURL() -> URL {

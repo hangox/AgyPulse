@@ -1,28 +1,33 @@
 import Foundation
 
-/// 萌宠停靠位置用户偏好（支持自动在全屏/贴顶时切至默认或指定回退方位）
+/// 萌宠停靠位置用户偏好（仅保留「四级自动外侧选边」与「固定左下角」两项极简选项）
 public enum CornerPetDockPosition: String, Codable, CaseIterable, Identifiable, Sendable {
     case auto
     case bottomLeft = "bottom-left"
-    case leftEdge = "left-edge"
-    case rightEdge = "right-edge"
-    case topRight = "top-right"
 
     public var id: String { rawValue }
+
+    /// 向后兼容解码：保留 `"bottom-left"`，其余历史方位（`"top-right"`/`"right-edge"`/`"left-edge"`/`"auto"`）平滑迁移为 `.auto`
+    public static func fromStoredRawValue(_ rawValue: String?) -> CornerPetDockPosition {
+        if rawValue == Self.bottomLeft.rawValue {
+            return .bottomLeft
+        }
+        return .auto
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try? container.decode(String.self)
+        self = Self.fromStoredRawValue(raw)
+    }
 
     /// 面向界面的本地化停靠名称
     public var displayTitle: String {
         switch self {
         case .auto:
-            return L10n.tr("自动（顶沿无空间时回退）", en: "Auto (Fallback When Top Tight)")
+            return L10n.tr("自动（顶沿 → 右侧 → 左侧 → 左下）", en: "Auto (Top → Right → Left → Bottom)")
         case .bottomLeft:
-            return L10n.tr("左下角（设置上方）", en: "Bottom Left (Above Settings)")
-        case .leftEdge:
-            return L10n.tr("左侧边探头", en: "Left Edge")
-        case .rightEdge:
-            return L10n.tr("右侧边探头", en: "Right Edge")
-        case .topRight:
-            return L10n.tr("窗口顶沿", en: "Top Edge")
+            return L10n.tr("固定在底部（左下角）", en: "Fixed Bottom-Left")
         }
     }
 
@@ -33,69 +38,6 @@ public enum CornerPetDockPosition: String, Codable, CaseIterable, Identifiable, 
             return "sparkles.rectangle.stack"
         case .bottomLeft:
             return "rectangle.inset.bottomleft.filled"
-        case .leftEdge:
-            return "sidebar.left"
-        case .rightEdge:
-            return "sidebar.right"
-        case .topRight:
-            return "dock.rectangle"
-        }
-    }
-}
-
-/// 顶沿空间不足（全屏或贴顶）时 `.auto` 模式自动回退的目标停靠位
-public enum CornerPetAutoFallbackEdge: String, Codable, CaseIterable, Identifiable, Sendable {
-    case bottomLeft = "bottom-left"
-    case leftEdge = "left-edge"
-    case rightEdge = "right-edge"
-
-    public var id: String { rawValue }
-
-    /// 面向设置的本地化显示文案
-    public var displayTitle: String {
-        switch self {
-        case .bottomLeft:
-            return L10n.tr("左下角（设置上方）[默认]", en: "Bottom Left (Above Settings) [Default]")
-        case .leftEdge:
-            return L10n.tr("左侧边", en: "Left Edge")
-        case .rightEdge:
-            return L10n.tr("右侧边", en: "Right Edge")
-        }
-    }
-
-    /// 对应菜单图标
-    public var symbolName: String {
-        switch self {
-        case .bottomLeft:
-            return "rectangle.inset.bottomleft.filled"
-        case .leftEdge:
-            return "sidebar.left"
-        case .rightEdge:
-            return "sidebar.right"
-        }
-    }
-
-    /// 映射为实际解析出的贴边方位
-    public var resolvedDockEdge: CornerPetResolvedDockEdge {
-        switch self {
-        case .bottomLeft:
-            return .bottomLeft
-        case .leftEdge:
-            return .leftEdge
-        case .rightEdge:
-            return .rightEdge
-        }
-    }
-
-    /// 映射为等价的显式停靠位偏好
-    public var dockPosition: CornerPetDockPosition {
-        switch self {
-        case .bottomLeft:
-            return .bottomLeft
-        case .leftEdge:
-            return .leftEdge
-        case .rightEdge:
-            return .rightEdge
         }
     }
 }
@@ -107,7 +49,7 @@ public enum CornerPetResolvedDockEdge: String, Codable, Equatable, Sendable {
     case rightEdge = "right-edge"
     case leftEdge = "left-edge"
 
-    /// 是否贴靠在左右侧边垂直窗沿
+    /// 是否贴靠在左右侧边垂直外窗沿
     public var isSideEdge: Bool {
         self == .leftEdge || self == .rightEdge
     }
@@ -117,52 +59,31 @@ public enum CornerPetResolvedDockEdge: String, Codable, Equatable, Sendable {
         self == .topRight || self == .bottomLeft
     }
 
-    /// 映射为等价的显式停靠位选项
+    /// 映射为对应停靠策略选项（仅 `.bottomLeft` 为固定底部，其余方位均归属 `.auto` 四级选边）
     public var dockPosition: CornerPetDockPosition {
         switch self {
-        case .topRight:
-            return .topRight
         case .bottomLeft:
             return .bottomLeft
-        case .rightEdge:
-            return .rightEdge
-        case .leftEdge:
-            return .leftEdge
-        }
-    }
-
-    /// 若属于自动回退候选位则返回对应枚举，`.topRight` 返回 nil
-    public var autoFallbackEdge: CornerPetAutoFallbackEdge? {
-        switch self {
-        case .bottomLeft:
-            return .bottomLeft
-        case .leftEdge:
-            return .leftEdge
-        case .rightEdge:
-            return .rightEdge
-        case .topRight:
-            return nil
+        case .topRight, .rightEdge, .leftEdge:
+            return .auto
         }
     }
 }
 
-/// 窗口停靠方位与侧边垂直位置配置参数（支持自动回退默认左下角与左右边独立高度记忆）
+/// 窗口停靠方位与侧边垂直位置配置参数（支持左右边独立高度记忆）
 public struct CornerPetDockLayoutOptions: Equatable, Sendable {
     public var dockPosition: CornerPetDockPosition
-    public var autoFallbackEdge: CornerPetAutoFallbackEdge
     public var sideEdgeNormalizedY: Double
     public var leftEdgeNormalizedY: Double
     public var rightEdgeNormalizedY: Double
 
     public init(
         dockPosition: CornerPetDockPosition = .auto,
-        autoFallbackEdge: CornerPetAutoFallbackEdge = .bottomLeft,
         sideEdgeNormalizedY: Double = CornerPetPreferences.defaultSideEdgeNormalizedY,
         leftEdgeNormalizedY: Double? = nil,
         rightEdgeNormalizedY: Double? = nil
     ) {
         self.dockPosition = dockPosition
-        self.autoFallbackEdge = autoFallbackEdge
         let clampedSideY = CornerPetPreferences.clampSideEdgeNormalizedY(sideEdgeNormalizedY)
         self.sideEdgeNormalizedY = clampedSideY
         self.leftEdgeNormalizedY = CornerPetPreferences.clampSideEdgeNormalizedY(leftEdgeNormalizedY ?? clampedSideY)
@@ -172,7 +93,6 @@ public struct CornerPetDockLayoutOptions: Equatable, Sendable {
     public init(preferences: CornerPetPreferences) {
         self.init(
             dockPosition: preferences.dockPosition,
-            autoFallbackEdge: preferences.autoFallbackEdge,
             sideEdgeNormalizedY: preferences.effectiveSideEdgeNormalizedY,
             leftEdgeNormalizedY: preferences.effectiveNormalizedY(for: .leftEdge),
             rightEdgeNormalizedY: preferences.effectiveNormalizedY(for: .rightEdge)

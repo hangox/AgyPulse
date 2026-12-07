@@ -75,6 +75,7 @@ extension CornerPetPanelController {
         let localInStage = stagePoint(fromScreenPoint: screenPointCocoa)
         let hitsAlphaBody = stageView.isHitAtLocalPoint(localInStage)
         let isNearHotzone = preferences.avoidWindowCornerControls
+            && stageView.resolvedDockEdge == .topRight
             && (currentLayout?.cornerControlsHotzoneCocoa.contains(screenPointCocoa) ?? false)
         let occluded = hitsAlphaBody && (isPointOccludedProvider?(screenPointCocoa) ?? false)
         let shouldCapture = hitsAlphaBody && !isNearHotzone && !occluded
@@ -229,6 +230,7 @@ extension CornerPetPanelController {
         let allowEyeTracking = isFocusedHost && preferences.eyeTrackingEnabled
         let nearCornerControls = isFocusedHost
             && preferences.avoidWindowCornerControls
+            && stageView.resolvedDockEdge == .topRight
             && (currentLayout?.cornerControlsHotzoneCocoa.contains(screenPoint) ?? false)
 
         let input = CornerPetTickInput(
@@ -242,7 +244,7 @@ extension CornerPetPanelController {
             avoidWindowCornerControls: preferences.avoidWindowCornerControls,
             aiState: aiState,
             typingReactionEnabled: isTypingInteractive && preferences.typingReactionEnabled,
-            isSideEdgeDock: stageView.resolvedDockEdge.isSideEdge,
+            isSideEdgeDock: stageView.isUsingDedicatedSidePeek,
             canPatrolHorizontally: stageView.resolvedDockEdge == .topRight,
             isPointerNearPetAvoidanceZone: false,
             isPointerRecentlyMoved: isPointerRecentlyMoved

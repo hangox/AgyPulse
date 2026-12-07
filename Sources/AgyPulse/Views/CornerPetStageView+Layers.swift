@@ -129,20 +129,17 @@ extension CornerPetStageView {
     func unrotatedStagePoint(fromLocalPoint localPoint: CGPoint) -> CGPoint {
         let stageSize = unrotatedStageSize
         guard bounds.width > 1, bounds.height > 1 else { return localPoint }
-        if isUsingDedicatedSidePeek {
-            return resolvedDockEdge == .leftEdge
-                ? CGPoint(x: bounds.width - localPoint.x, y: localPoint.y)
-                : localPoint
-        }
         let px = localPoint.x / bounds.width
         let py = localPoint.y / bounds.height
         switch resolvedDockEdge {
         case .topRight, .bottomLeft:
             return localPoint
         case .rightEdge:
-            return CGPoint(x: (1.0 - py) * stageSize.width, y: px * stageSize.height)
-        case .leftEdge:
+            // 外沿右探头顺时针旋转 +90°（isFlipped=true 下头朝右外侧），逆映射还原为正立舞台坐标
             return CGPoint(x: py * stageSize.width, y: (1.0 - px) * stageSize.height)
+        case .leftEdge:
+            // 外沿左探头逆时针旋转 -90°（isFlipped=true 下头朝左外侧），逆映射还原为正立舞台坐标
+            return CGPoint(x: (1.0 - py) * stageSize.width, y: px * stageSize.height)
         }
     }
 
@@ -150,19 +147,15 @@ extension CornerPetStageView {
         layerRig.clipStageLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         layerRig.clipStageLayer.bounds = CGRect(origin: .zero, size: stageSize)
         layerRig.clipStageLayer.position = CGPoint(x: bounds.width * 0.5, y: bounds.height * 0.5)
-        if isUsingDedicatedSidePeek {
-            layerRig.clipStageLayer.transform = resolvedDockEdge == .leftEdge
-                ? CATransform3DMakeScale(-1.0, 1.0, 1.0)
-                : CATransform3DIdentity
-            return
-        }
         switch resolvedDockEdge {
         case .topRight, .bottomLeft:
             layerRig.clipStageLayer.transform = CATransform3DIdentity
         case .rightEdge:
-            layerRig.clipStageLayer.transform = CATransform3DMakeRotation(-.pi / 2.0, 0, 0, 1)
-        case .leftEdge:
+            // 顺时针旋转 +90°，让原本朝上的头朝向右侧窗口外沿
             layerRig.clipStageLayer.transform = CATransform3DMakeRotation(.pi / 2.0, 0, 0, 1)
+        case .leftEdge:
+            // 逆时针旋转 -90°，让原本朝上的头朝向左侧窗口外沿
+            layerRig.clipStageLayer.transform = CATransform3DMakeRotation(-.pi / 2.0, 0, 0, 1)
         }
     }
 
@@ -316,12 +309,7 @@ private extension CornerPetStageView {
         let cal = CornerPetEdgeCalibration.goldenDefault
         let spriteY: CGFloat
         if isHalfHead {
-            let baseExpose = resolvedDockEdge.isSideEdge ? cal.sideExposedHeadRatio : cal.topExposedHeadRatio
-            spriteY = (ledgeY - spriteH * CGFloat(baseExpose)).rounded()
-        } else if resolvedDockEdge.isSideEdge {
-            let anchorY = CGFloat(min(max(snapshot.activeLedgeAnchorNormalizedY, 0.2), 1.0))
-            let rawY = (ledgeY - spriteH * anchorY).rounded()
-            spriteY = min(rawY, (envelopeSize.height - spriteH).rounded())
+            spriteY = (ledgeY - spriteH * CGFloat(cal.topExposedHeadRatio)).rounded()
         } else {
             let anchorY = CGFloat(min(max(snapshot.activeLedgeAnchorNormalizedY, 0.2), 1.0))
             spriteY = (ledgeY - spriteH * anchorY).rounded()

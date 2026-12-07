@@ -65,7 +65,6 @@ private extension SettingsCornerPetPaneView {
 
     func petGalleryCard(for kind: CornerPetKind, isSelected: Bool) -> some View {
         let visual = CornerPetAssetLoader.shared.loadVisual(for: kind)
-        let supportsSideWall = visual.spec.sidePeek != nil
 
         return Button {
             coordinator.setSelectedPet(kind)
@@ -91,19 +90,6 @@ private extension SettingsCornerPetPaneView {
                     .font(.callout.weight(isSelected ? .semibold : .regular))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-
-                if supportsSideWall {
-                    Text(L10n.tr("侧边扶墙版", en: "Side Wall Peek"))
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(SemanticTokens.accent)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(SemanticTokens.accent.opacity(0.12), in: Capsule())
-                } else {
-                    Text(" ")
-                        .font(.caption2)
-                        .padding(.vertical, 1.5)
-                }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 8)
@@ -137,27 +123,15 @@ private extension SettingsCornerPetPaneView {
             }
             .pickerStyle(.menu)
 
-            if prefs.dockPosition == .auto {
-                Picker(
-                    L10n.tr("顶沿无空间时回退位置", en: "Auto Fallback When Top Tight"),
-                    selection: autoFallbackEdgeBinding
-                ) {
-                    ForEach(CornerPetAutoFallbackEdge.allCases) { fallback in
-                        Label(fallback.displayTitle, systemImage: fallback.symbolName).tag(fallback)
-                    }
-                }
-                .pickerStyle(.menu)
-            }
-
             petScaleSliderRow(for: prefs)
         } header: {
             Text(L10n.tr("停靠与大小", en: "Placement & Size"))
         } footer: {
             Text(
                 L10n.tr(
-                    "处于左右侧边或左下角时，按住大宠物可上下拖动调高，横向拖过窗口中线或拖向顶沿/左下角可快捷换边。",
-                    en: "Drag along left or right edges to adjust height, "
-                        + "or drag across center, top edge, or bottom-left to switch docks."
+                    "自动按 顶沿 → 右外侧 → 左外侧 → 左下角 选位；左右外侧支持上下拖动调节高度",
+                    en: "Auto selects Top → Right Outer → Left Outer → Bottom-Left; "
+                        + "drag vertically on left or right edges to adjust height."
                 )
             )
         }
@@ -301,10 +275,6 @@ private extension SettingsCornerPetPaneView {
 
     var dockPositionBinding: Binding<CornerPetDockPosition> {
         Binding(get: { coordinator.preferences.dockPosition }, set: { coordinator.setDockPosition($0) })
-    }
-
-    var autoFallbackEdgeBinding: Binding<CornerPetAutoFallbackEdge> {
-        Binding(get: { coordinator.preferences.autoFallbackEdge }, set: { coordinator.setAutoFallbackEdge($0) })
     }
 
     var scaleBinding: Binding<Double> {
