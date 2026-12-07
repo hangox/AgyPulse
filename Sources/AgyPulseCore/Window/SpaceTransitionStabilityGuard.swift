@@ -163,8 +163,18 @@ public struct SpaceTransitionStabilityGuard: Equatable, Sendable {
         let isPartiallyOffScreen = coverage < Self.minInScreenCoverageRatio
 
         if !isSuppressing {
+            let isSameSettledWindow: Bool = {
+                guard input.wasOverlayShowingHost,
+                      windowID == lastAllowedWindowID,
+                      let allowedFrame = lastAllowedFrameCocoa else {
+                    return false
+                }
+                return !hasMovedOrResized(allowedFrame, frame)
+            }()
             let reappeared = !input.wasOverlayShowingHost
-            let nonDragSuddenOffScreen = !input.isLeftMouseButtonPressed && isPartiallyOffScreen
+            let nonDragSuddenOffScreen = !input.isLeftMouseButtonPressed
+                && isPartiallyOffScreen
+                && !isSameSettledWindow
             guard reappeared || nonDragSuddenOffScreen else {
                 recordAllowedSnapshot(windowID: windowID, frame: frame)
                 return .allow

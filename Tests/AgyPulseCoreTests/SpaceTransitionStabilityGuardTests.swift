@@ -239,6 +239,52 @@ final class SpaceTransitionStabilityGuardTests: XCTestCase {
         guard case .suppress = switchedWindow else { return XCTFail("切换到另一个宿主窗口应立刻抑制") }
     }
 
+    func testSettledPartiallyOffScreenWindowDoesNotReEnterSuppressionLoop() {
+        var guardState = SpaceTransitionStabilityGuard()
+        let t0: UInt64 = 70_000_000_000, ms: UInt64 = 1_000_000
+        let offScreen = CGRect(x: -196, y: -255, width: 1920, height: 1003)
+
+        let cov = SpaceTransitionStabilityGuard.bestSingleScreenCoverageRatio(
+            windowFrame: offScreen, screenFrames: multiScreens
+        )
+        XCTAssertLessThan(cov, SpaceTransitionStabilityGuard.minInScreenCoverageRatio)
+        let d0 = guardState.evaluate(makeInput(frame: offScreen, screens: multiScreens, wasShowing: false, nowNs: t0))
+        guard case .suppress = d0 else { return XCTFail("首次重现应进入抑制") }
+        let d1 = guardState.evaluate(makeInput(frame: offScreen, screens: multiScreens, wasShowing: false, nowNs: t0 + 260 * ms))
+        XCTAssertEqual(d1, .allow)
+        XCTAssertFalse(guardState.isSuppressing)
+
+        for step in 1...5 {
+            let now = t0 + (260 + UInt64(step) * 500) * ms
+            XCTAssertEqual(guardState.evaluate(makeInput(frame: offScreen, screens: multiScreens, wasShowing: true, nowNs: now)), .allow)
+            XCTAssertFalse(guardState.isSuppressing)
+        }
+
+        let moved = CGRect(x: -900, y: -255, width: 1920, height: 1003)
+        let slideAway = guardState.evaluate(makeInput(frame: moved, screens: multiScreens, wasShowing: true, nowNs: t0 + 3_500 * ms))
+        guard case .suppress = slideAway else { return XCTFail("未拖窗却大幅滑走时仍须立刻抑制") }
+        XCTAssertTrue(guardState.isSuppressing)
+    }
+
+    func testMouseDragReleaseAtPartiallyOffScreenPositionDoesNotFlicker() {
+        var guardState = SpaceTransitionStabilityGuard()
+        let t0: UInt64 = 80_000_000_000, ms: UInt64 = 1_000_000
+        let offScreen = CGRect(x: -196, y: -255, width: 1920, height: 1003)
+
+        let drag = guardState.evaluate(makeInput(frame: offScreen, screens: multiScreens, wasShowing: true, isMouseDown: true, nowNs: t0))
+        XCTAssertEqual(drag, .allow)
+        XCTAssertFalse(guardState.isSuppressing)
+
+        let releaseFrames = [
+            offScreen, CGRect(x: -195.5, y: -255, width: 1920, height: 1003), CGRect(x: -196, y: -254.5, width: 1920, height: 1003),
+        ]
+        for (idx, frame) in releaseFrames.enumerated() {
+            let now = t0 + UInt64(idx + 1) * 500 * ms
+            XCTAssertEqual(guardState.evaluate(makeInput(frame: frame, screens: multiScreens, wasShowing: true, nowNs: now)), .allow)
+            XCTAssertFalse(guardState.isSuppressing)
+        }
+    }
+
     private func makeInput(
         windowID: Int? = 121_122,
         frame: CGRect?,

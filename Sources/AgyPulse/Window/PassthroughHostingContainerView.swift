@@ -23,6 +23,8 @@ public final class FloatingCompanionPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
+        // 伴随浮窗的显隐过渡全部由 AgyPulse 自控，禁用系统默认 orderOut 模糊淡出动画
+        animationBehavior = .none
         isMovable = false
         isMovableByWindowBackground = false
         hidesOnDeactivate = false
