@@ -9,7 +9,7 @@ final class CornerPetRigEngineTests: XCTestCase {
         let v1Manifest = try JSONDecoder().decode(CornerPetRigManifest.self, from: v1Data)
         XCTAssertEqual(v1Manifest.schemaVersion, 1)
         XCTAssertNil(v1Manifest.spec(for: .goldenCat).multiState)
-        XCTAssertEqual(v1Manifest.spec(for: .corgiDog), CornerPetRigManifest.defaultCorgiDogSpec)
+        XCTAssertEqual(v1Manifest.spec(for: .corgiRedScarf), CornerPetRigManifest.defaultCorgiRedScarfSpec)
 
         let cornerPetDir = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -82,7 +82,7 @@ final class CornerPetRigEngineTests: XCTestCase {
 
         let updated = CornerPetPreferences(
             isEnabled: false,
-            selectedPet: .corgiDog,
+            selectedPet: .corgiRedScarf,
             sizePreset: .large,
             avoidWindowCornerControls: true,
             eyeTrackingEnabled: false
@@ -90,11 +90,17 @@ final class CornerPetRigEngineTests: XCTestCase {
         store.save(updated)
 
         XCTAssertEqual(defaults.object(forKey: "cornerPet.isEnabled") as? Bool, false)
-        XCTAssertEqual(defaults.string(forKey: "cornerPet.selectedPet"), "corgi-dog")
+        XCTAssertEqual(defaults.string(forKey: "cornerPet.selectedPet"), "corgi-red-scarf")
         XCTAssertEqual(defaults.string(forKey: "cornerPet.sizePreset"), "large")
         XCTAssertEqual(defaults.object(forKey: "cornerPet.avoidWindowCornerControls") as? Bool, true)
         XCTAssertEqual(defaults.object(forKey: "cornerPet.eyeTrackingEnabled") as? Bool, false)
         XCTAssertEqual(store.load(), updated)
+
+        // 已下线旧品种自动平滑回退到有效默认品种
+        for retiredID in ["corgi-dog", "corgi-tricolor-geek"] {
+            defaults.set(retiredID, forKey: "cornerPet.selectedPet")
+            XCTAssertEqual(store.load().selectedPet, CornerPetPreferences.defaultPreferences.selectedPet)
+        }
 
         let reset = store.resetToDefault()
         XCTAssertEqual(reset, CornerPetPreferences.defaultPreferences)
@@ -208,7 +214,7 @@ final class CornerPetRigEngineTests: XCTestCase {
 
 final class CornerPetGeometryAndScaleTests: XCTestCase {
     func testEyeTrackingSpringClampsInsideEyeEllipseMaxOffsetRatio() {
-        let spec = CornerPetRigManifest.defaultCorgiDogSpec
+        let spec = CornerPetRigManifest.defaultGoldenCatSpec
         let maxRx = spec.eyes.left.radiusX * spec.eyes.maxOffsetRatio
         let maxRy = spec.eyes.left.radiusY * spec.eyes.maxOffsetRatio
 
@@ -235,7 +241,9 @@ final class CornerPetGeometryAndScaleTests: XCTestCase {
     }
 
     func testLegacyCorgiHuntingAndAvoidanceStillWork() {
-        let spec = CornerPetRigManifest.defaultCorgiDogSpec
+        var spec = CornerPetRigManifest.defaultCorgiRedScarfSpec
+        spec.avoidancePeekOffsetNormalizedY = 0.54
+        spec.multiState = nil
         var engine = CornerPetRigEngine()
 
         for _ in 0..<45 {

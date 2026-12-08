@@ -166,8 +166,10 @@ public final class CornerPetPreferencesStore: Sendable {
     public func load() -> CornerPetPreferences {
         let defaults = CornerPetPreferences.defaultPreferences
         let enabled = readBool(suffix: "isEnabled", fallback: defaults.isEnabled)
-        let selectedPet = userDefaults.string(forKey: storageKey("selectedPet"))
-            .flatMap(CornerPetKind.init(rawValue:)) ?? defaults.selectedPet
+        let storedPet = userDefaults.string(forKey: storageKey("selectedPet"))
+            .flatMap(CornerPetKind.init(rawValue:))
+        let retiredIDs: Set<String> = ["corgi-dog", "corgi-tricolor-geek"]
+        let selectedPet = storedPet.flatMap { retiredIDs.contains($0.rawValue) ? nil : $0 } ?? defaults.selectedPet
         let sizePreset = userDefaults.string(forKey: storageKey("sizePreset"))
             .flatMap(CornerPetSizePreset.init(rawValue:)) ?? defaults.sizePreset
         let scale = readDouble(suffix: "scale", clamp: CornerPetPreferences.clampScale, fallback: sizePreset.scaleFactor)

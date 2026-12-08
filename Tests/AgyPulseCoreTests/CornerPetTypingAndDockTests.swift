@@ -45,7 +45,8 @@ final class CornerPetTypingAndDockTests: XCTestCase {
     }
 
     func testAutoDockSwitchesToRightEdgeWhenFullscreenOrFlushTop() {
-        let spec = CornerPetRigManifest.defaultCorgiTricolorGeekSpec
+        var spec = CornerPetRigManifest.defaultCorgiRedScarfSpec
+        spec.sidePeek = nil
         let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
 
         // 非全屏、顶部余白充足时，.auto 解析为 .topRight

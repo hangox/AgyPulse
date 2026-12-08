@@ -9,10 +9,10 @@ final class CornerPetBottomLeftAndDragTests: XCTestCase {
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 949)
         let allSpecs: [CornerPetRigSpec] = [
             CornerPetRigManifest.defaultGoldenCatSpec,
-            CornerPetRigManifest.defaultCorgiDogSpec,
             CornerPetRigManifest.defaultCorgiRedScarfSpec,
-            CornerPetRigManifest.defaultCorgiTricolorGeekSpec,
             CornerPetRigManifest.defaultCorgiCaramelBowtieSpec,
+            CornerPetRigManifest.defaultHuskyHeterochromiaSpec,
+            CornerPetRigManifest.defaultSamoyedSmileSpec,
         ]
         for spec in allSpecs {
             let topLayout = CornerPetGeometryPlanner.solveLayout(
@@ -134,10 +134,11 @@ final class CornerPetBottomLeftAndDragTests: XCTestCase {
     func testFourTierAutoEdgePriorityAndOuterEdgeRouting() {
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 949)
         let redScarf = CornerPetRigManifest.defaultCorgiRedScarfSpec
-        let tricolor = CornerPetRigManifest.defaultCorgiTricolorGeekSpec
+        var legacyNoSide = CornerPetRigManifest.defaultCorgiRedScarfSpec
+        legacyNoSide.sidePeek = nil
         let topLayout = CornerPetGeometryPlanner.solveLayout(
             hostFrameCocoa: CGRect(x: 160, y: 120, width: 1000, height: 700),
-            spec: tricolor,
+            spec: legacyNoSide,
             scale: 1.0,
             dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto),
             visibleScreenFrame: screen
@@ -158,7 +159,7 @@ final class CornerPetBottomLeftAndDragTests: XCTestCase {
 
         // 无 sidePeek 资产平滑退化为外侧旋转方案，且 ledgeLineLocalY 不受顶沿钳位污染
         let triRight = CornerPetGeometryPlanner.solveLayout(
-            hostFrameCocoa: rightHost, spec: tricolor, scale: 1.0,
+            hostFrameCocoa: rightHost, spec: legacyNoSide, scale: 1.0,
             dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, sideEdgeNormalizedY: 0.45),
             visibleScreenFrame: screen
         )

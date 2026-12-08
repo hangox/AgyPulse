@@ -193,10 +193,10 @@ public extension CornerPetRigManifest {
 
     static var defaultFallback: CornerPetRigManifest { bundled }
     static var defaultGoldenCatSpec: CornerPetRigSpec { bundled.spec(forID: "golden-cat") }
-    static var defaultCorgiDogSpec: CornerPetRigSpec { bundled.spec(forID: "corgi-dog") }
     static var defaultCorgiRedScarfSpec: CornerPetRigSpec { bundled.spec(forID: "corgi-red-scarf") }
-    static var defaultCorgiTricolorGeekSpec: CornerPetRigSpec { bundled.spec(forID: "corgi-tricolor-geek") }
     static var defaultCorgiCaramelBowtieSpec: CornerPetRigSpec { bundled.spec(forID: "corgi-caramel-bowtie") }
+    static var defaultHuskyHeterochromiaSpec: CornerPetRigSpec { bundled.spec(forID: "husky-heterochromia") }
+    static var defaultSamoyedSmileSpec: CornerPetRigSpec { bundled.spec(forID: "samoyed-smile") }
 
     /// 极端情况缺少全部资源包时使用的唯一安全占位（防止纯离线测试或空包崩溃）
     static let minimalEmergencySpec = CornerPetRigSpec(

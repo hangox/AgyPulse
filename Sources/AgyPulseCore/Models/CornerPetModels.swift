@@ -39,10 +39,10 @@ public struct CornerPetKind: RawRepresentable, Hashable, Codable, Identifiable, 
 
     // 保留常用静态常量，向后兼容既有调用方与测试
     public static let goldenCat = CornerPetKind(unchecked: "golden-cat")
-    public static let corgiDog = CornerPetKind(unchecked: "corgi-dog")
     public static let corgiRedScarf = CornerPetKind(unchecked: "corgi-red-scarf")
-    public static let corgiTricolorGeek = CornerPetKind(unchecked: "corgi-tricolor-geek")
     public static let corgiCaramelBowtie = CornerPetKind(unchecked: "corgi-caramel-bowtie")
+    public static let huskyHeterochromia = CornerPetKind(unchecked: "husky-heterochromia")
+    public static let samoyedSmile = CornerPetKind(unchecked: "samoyed-smile")
 
     /// 动态返回当前清单中全部可用萌宠品种
     public static var allCases: [CornerPetKind] {

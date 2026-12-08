@@ -32,7 +32,6 @@ final class CornerPetAssetAnatomyTests: XCTestCase {
         let root = cornerPetResourcesURL()
         let variants = [
             ("corgi-red-scarf", CornerPetRigManifest.defaultCorgiRedScarfSpec),
-            ("corgi-tricolor-geek", CornerPetRigManifest.defaultCorgiTricolorGeekSpec),
             ("corgi-caramel-bowtie", CornerPetRigManifest.defaultCorgiCaramelBowtieSpec),
         ]
         let spreadRatio = CornerPetEdgeCalibration.goldenDefault.topForegroundPawSpreadPt
@@ -75,7 +74,7 @@ final class CornerPetAssetAnatomyTests: XCTestCase {
         let redLeakCount = countRedScarfLeakPixelsInLedgeBand(redBase)
         XCTAssertEqual(redLeakCount, 0, "红围巾柯基窗沿窄带仍残留红围巾穿帮像素")
 
-        for folder in ["corgi-red-scarf", "corgi-tricolor-geek", "corgi-caramel-bowtie"] {
+        for folder in ["corgi-red-scarf", "corgi-caramel-bowtie", "husky-heterochromia", "samoyed-smile"] {
             for side in ["paw-left.png", "paw-right.png"] {
                 let paw = try loadRGBA(
                     url: root.appendingPathComponent("\(folder)/rig-layers/\(side)")

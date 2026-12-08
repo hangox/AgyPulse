@@ -219,8 +219,10 @@ final class CornerPetSideRigInteractionTests: XCTestCase {
         XCTAssertTrue(redRight.usesDedicatedSidePeek)
         XCTAssertEqual(redRight.petFrameCocoa.minX, rightHost.maxX, accuracy: 0.5)
 
+        var noSideSpec = CornerPetRigManifest.defaultCorgiRedScarfSpec
+        noSideSpec.sidePeek = nil
         let triRight = CornerPetGeometryPlanner.solveLayout(
-            hostFrameCocoa: rightHost, spec: CornerPetRigManifest.defaultCorgiTricolorGeekSpec, scale: 1.0,
+            hostFrameCocoa: rightHost, spec: noSideSpec, scale: 1.0,
             dockOptions: CornerPetDockLayoutOptions(dockPosition: .auto, sideEdgeNormalizedY: 0.42),
             visibleScreenFrame: screen
         )
