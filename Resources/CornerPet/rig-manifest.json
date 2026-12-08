@@ -826,12 +826,12 @@
         "pawUpperImage": "corgi-caramel-bowtie/side-peek/paw-upper.png",
         "pawLowerImage": "corgi-caramel-bowtie/side-peek/paw-lower.png",
         "pawUpperPivot": {
-          "x": 0.8608,
-          "y": 0.4482
+          "x": 0.8857,
+          "y": 0.46
         },
         "pawLowerPivot": {
-          "x": 0.8608,
-          "y": 0.7383
+          "x": 0.8916,
+          "y": 0.7314
         },
         "baseWidthPt": 144,
         "baseHeightPt": 144,
