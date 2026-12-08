@@ -12,7 +12,11 @@ extension CornerPetPanelController {
     }
 
     private func appendPetAndSizeItems(to menu: NSMenu) {
-        for spec in CornerPetAssetLoader.shared.loadManifest().pets {
+        let allPets = CornerPetAssetLoader.shared.loadManifest().pets
+        let builtInPets = allPets.filter { !$0.isCustomSkin }
+        let customPets = allPets.filter(\.isCustomSkin)
+
+        for spec in builtInPets {
             let item = makeMenuItem(
                 title: spec.localizedDisplayName,
                 symbolName: spec.resolvedSymbolName,
@@ -21,6 +25,20 @@ extension CornerPetPanelController {
             )
             item.representedObject = spec.id
             menu.addItem(item)
+        }
+
+        if !customPets.isEmpty {
+            menu.addItem(.separator())
+            for spec in customPets {
+                let item = makeMenuItem(
+                    title: spec.localizedDisplayName,
+                    symbolName: spec.resolvedSymbolName,
+                    action: #selector(onMenuSelectPet(_:)),
+                    state: preferences.selectedPet.rawValue == spec.id ? .on : .off
+                )
+                item.representedObject = spec.id
+                menu.addItem(item)
+            }
         }
 
         menu.addItem(.separator())

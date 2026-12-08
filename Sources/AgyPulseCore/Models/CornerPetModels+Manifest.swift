@@ -7,6 +7,8 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
     public var displayNameEn: String
     public var symbolName: String?
     public var eyeStyle: CornerPetEyeStyle?
+    public var liveEyesEnabled: Bool?
+    public var isCustomSkin: Bool = false
     public var bodyImage: String
     public var happyOverlayImage: String?
     public var sleepOverlayImage: String?
@@ -41,6 +43,11 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
         return !id.lowercased().contains("cat")
     }
 
+    /// 是否启用 120Hz 程序化活眼与羽化眼睑（默认开启，自定义整图皮肤可显式设为 false 以保留原画眼睛）
+    public var isLiveEyesEnabled: Bool {
+        liveEyesEnabled ?? true
+    }
+
     /// 菜单与选择器使用的 SF Symbol 图标名（未显式配置时按猫/犬默认回退）
     public var resolvedSymbolName: String {
         if let symbolName, !symbolName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -71,6 +78,8 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
         displayNameEn: String,
         symbolName: String? = nil,
         eyeStyle: CornerPetEyeStyle? = nil,
+        liveEyesEnabled: Bool? = nil,
+        isCustomSkin: Bool = false,
         bodyImage: String,
         happyOverlayImage: String? = nil,
         sleepOverlayImage: String? = nil,
@@ -92,6 +101,8 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
         self.displayNameEn = displayNameEn
         self.symbolName = symbolName
         self.eyeStyle = eyeStyle
+        self.liveEyesEnabled = liveEyesEnabled
+        self.isCustomSkin = isCustomSkin
         self.bodyImage = bodyImage
         self.happyOverlayImage = happyOverlayImage
         self.sleepOverlayImage = sleepOverlayImage
@@ -115,6 +126,7 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
         case displayNameEn
         case symbolName
         case eyeStyle
+        case liveEyesEnabled
         case bodyImage
         case happyOverlayImage
         case sleepOverlayImage
@@ -139,6 +151,8 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
         displayNameEn = try container.decode(String.self, forKey: .displayNameEn)
         symbolName = try container.decodeIfPresent(String.self, forKey: .symbolName)
         eyeStyle = try container.decodeIfPresent(CornerPetEyeStyle.self, forKey: .eyeStyle)
+        liveEyesEnabled = try container.decodeIfPresent(Bool.self, forKey: .liveEyesEnabled)
+        isCustomSkin = false
         bodyImage = try container.decode(String.self, forKey: .bodyImage)
         happyOverlayImage = try container.decodeIfPresent(String.self, forKey: .happyOverlayImage)
         sleepOverlayImage = try container.decodeIfPresent(String.self, forKey: .sleepOverlayImage)

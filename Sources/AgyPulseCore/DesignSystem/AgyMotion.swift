@@ -33,6 +33,10 @@ public enum AgyMotion {
     public static let windowFollowSpringDampingRatio: Double = 0.78
     /// 非左键引起的窗口位移防抖等待（毫秒）
     public static let windowFollowSettleDebounceMs: Int = 90
+    /// 窗口边角大宠物在宿主移动/缩放结束后的稳态防抖等待（毫秒）
+    public static let cornerPetHostSettleDebounceMs: Int = 240
+    /// 窗口边角大宠物在左键拖窗松手后的短稳态防抖等待（毫秒）
+    public static let cornerPetMouseUpSettleDebounceMs: Int = 110
     /// 弹簧位置收敛阈值（pt）
     public static let windowFollowStopPositionEpsilon: Double = 0.35
     /// 弹簧速度收敛阈值（pt/s）

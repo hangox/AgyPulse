@@ -197,8 +197,14 @@ public struct CornerPetSidePeekSpec: Codable, Equatable, Sendable {
     public var contentStartNormalizedX: Double
     public var pawOverhangMaxNormalizedX: Double
     public var eyes: CornerPetEyesSpec
+    public var liveEyesEnabled: Bool?
     public var headBaseTiltRadians: Double
     public var pettingZone: CornerPetNormalizedRect
+
+    /// 侧边专属图是否启用 120Hz 活眼与眼睑（未挖眼单图默认关闭，保留原画眼睛）
+    public var isLiveEyesEnabled: Bool {
+        liveEyesEnabled ?? true
+    }
 
     public init(
         image: String,
@@ -213,6 +219,7 @@ public struct CornerPetSidePeekSpec: Codable, Equatable, Sendable {
         contentStartNormalizedX: Double = 0.152,
         pawOverhangMaxNormalizedX: Double = 0.914,
         eyes: CornerPetEyesSpec,
+        liveEyesEnabled: Bool? = nil,
         headBaseTiltRadians: Double = -0.50,
         pettingZone: CornerPetNormalizedRect
     ) {
@@ -228,6 +235,7 @@ public struct CornerPetSidePeekSpec: Codable, Equatable, Sendable {
         self.contentStartNormalizedX = contentStartNormalizedX
         self.pawOverhangMaxNormalizedX = pawOverhangMaxNormalizedX
         self.eyes = eyes
+        self.liveEyesEnabled = liveEyesEnabled
         self.headBaseTiltRadians = headBaseTiltRadians
         self.pettingZone = pettingZone
     }
@@ -245,6 +253,7 @@ public struct CornerPetSidePeekSpec: Codable, Equatable, Sendable {
         case contentStartNormalizedX
         case pawOverhangMaxNormalizedX
         case eyes
+        case liveEyesEnabled
         case headBaseTiltRadians
         case pettingZone
     }
@@ -262,8 +271,23 @@ public struct CornerPetSidePeekSpec: Codable, Equatable, Sendable {
         wallAnchorNormalizedX = try c.decodeIfPresent(Double.self, forKey: .wallAnchorNormalizedX) ?? 0.8428
         contentStartNormalizedX = try c.decodeIfPresent(Double.self, forKey: .contentStartNormalizedX) ?? 0.152
         pawOverhangMaxNormalizedX = try c.decodeIfPresent(Double.self, forKey: .pawOverhangMaxNormalizedX) ?? 0.914
-        eyes = try c.decode(CornerPetEyesSpec.self, forKey: .eyes)
+        let decodedEyes = try c.decodeIfPresent(CornerPetEyesSpec.self, forKey: .eyes)
+        let decodedLiveEyes = try c.decodeIfPresent(Bool.self, forKey: .liveEyesEnabled)
+        eyes = decodedEyes ?? Self.fallbackSideEyesSpec
+        liveEyesEnabled = decodedLiveEyes ?? (decodedEyes == nil ? false : nil)
         headBaseTiltRadians = try c.decodeIfPresent(Double.self, forKey: .headBaseTiltRadians) ?? -0.50
-        pettingZone = try c.decode(CornerPetNormalizedRect.self, forKey: .pettingZone)
+        pettingZone = try c.decodeIfPresent(CornerPetNormalizedRect.self, forKey: .pettingZone)
+            ?? CornerPetNormalizedRect(minX: 0.25, minY: 0.12, maxX: 0.85, maxY: 0.56)
     }
+
+    /// 侧探图未显式标定眼眶坐标时的安全占位规格（此时默认关闭程序化活眼）
+    public static let fallbackSideEyesSpec = CornerPetEyesSpec(
+        left: CornerPetEyeSpec(centerX: 0.62, centerY: 0.45, radiusX: 0.032, radiusY: 0.032),
+        right: CornerPetEyeSpec(centerX: 0.74, centerY: 0.39, radiusX: 0.032, radiusY: 0.032),
+        maxOffsetRatio: 0.22,
+        pupilColorHex: "#14100E",
+        irisRingColorHex: "#5A3214",
+        highlightColorHex: "#FFFFFF",
+        eyelidColorHex: "#E8C39E"
+    )
 }

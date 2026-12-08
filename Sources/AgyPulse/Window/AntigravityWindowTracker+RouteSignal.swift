@@ -17,6 +17,11 @@ extension AntigravityWindowTracker {
 
     /// AXObserver 通知回调触发：焦点/主窗/窗口生命周期事件 32ms 合并并重探模态；标题事件 120ms 合并且不打穿模态节流
     func handleAXObserverNotification(name notifName: String) {
+        if notifName == (kAXMovedNotification as String)
+            || notifName == (kAXResizedNotification as String),
+           let hostID = state.hostWindowID {
+            onHostGeometryChangeDetected?(hostID)
+        }
         let isTitleChanged = notifName == (kAXTitleChangedNotification as String)
         let isFocusOrWindowChanged = notifName == (kAXFocusedWindowChangedNotification as String)
             || notifName == (kAXMainWindowChangedNotification as String)

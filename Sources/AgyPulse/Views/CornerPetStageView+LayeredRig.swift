@@ -238,6 +238,16 @@ extension CornerPetStageView {
         applyLayeredTransformsAndEyes(snapshot: snapshot)
     }
 
+    /// 禁用程序化活眼时的统一隐藏与叠图回退（用于极简自定义皮肤保留原画眼睛）
+    func applyDisabledLiveEyesPresentation(with snapshot: CornerPetRenderSnapshot) {
+        layerRig.leftEye.containerLayer.isHidden = true
+        layerRig.rightEye.containerLayer.isHidden = true
+        layerRig.leftEye.updateEyelidOnly(closure: 0, isHappySquint: false)
+        layerRig.rightEye.updateEyelidOnly(closure: 0, isHappySquint: false)
+        layerRig.happyOverlayLayer.opacity = (snapshot.showHappyOverlay && visual.happyOverlayImage != nil) ? 1 : 0
+        layerRig.sleepOverlayLayer.opacity = (snapshot.showSleepOverlay && visual.sleepOverlayImage != nil) ? 1 : 0
+    }
+
     private func hideBodyAndResetEyes(hideBody: Bool) {
         layerRig.bodyImageLayer.isHidden = hideBody
         layerRig.leftEye.containerLayer.isHidden = true
@@ -273,6 +283,16 @@ extension CornerPetStageView {
         )
 
         hideDeprecatedExpressionOverlays()
+
+        guard visual.spec.isLiveEyesEnabled else {
+            layerRig.leftEye.containerLayer.isHidden = true
+            layerRig.rightEye.containerLayer.isHidden = true
+            layerRig.leftEye.updateEyelidOnly(closure: 0, isHappySquint: false)
+            layerRig.rightEye.updateEyelidOnly(closure: 0, isHappySquint: false)
+            layerRig.happyOverlayLayer.opacity = 0
+            layerRig.sleepOverlayLayer.opacity = 0
+            return
+        }
 
         layerRig.leftEye.containerLayer.isHidden = false
         layerRig.rightEye.containerLayer.isHidden = false

@@ -12,10 +12,13 @@ public final class CornerPetCoordinator {
 
     public var preferences: CornerPetPreferences
     public var isSleeping: Bool = false
+    public var customCatalogRevision: Int = 0
+    public var customSkinIssues: [CustomCornerPetLoadIssue] = []
 
     static let completionIdleDebounceNs: UInt64 = 1_200_000_000
 
     @ObservationIgnored let preferencesStore: CornerPetPreferencesStore
+    @ObservationIgnored let customCatalogCoordinator = CustomCornerPetCatalogCoordinator()
     @ObservationIgnored weak var viewModel: OverlayViewModel?
     @ObservationIgnored var panelControllers: [Int: CornerPetPanelController] = [:]
     @ObservationIgnored var onOpenCornerPetSettings: (() -> Void)?
@@ -75,11 +78,14 @@ public final class CornerPetCoordinator {
         installWindowTrackerHooks(on: viewModel)
         observeWindowTracker(viewModel.windowTracker)
         startObservingViewModelIfNeeded()
+        startCustomCatalogObserverIfNeeded()
         syncAllFromViewModel()
     }
 
     /// 停止并释放窗口萌宠全部监听器、定时器与多窗悬浮面板池
     public func stop() {
+        customCatalogCoordinator.onCatalogChanged = nil
+        customCatalogCoordinator.stop()
         isObservingViewModel = false
         idleCompletionDebounceTask?.cancel()
         idleCompletionDebounceTask = nil

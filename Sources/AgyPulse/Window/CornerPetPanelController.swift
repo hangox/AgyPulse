@@ -26,6 +26,7 @@ public final class CornerPetPanelController {
     public var currentGlassIntensityProvider: (() -> LiquidGlassIntensity)?
     public var composerFrameProvider: (() -> CGRect?)?
     public var hostPIDProvider: (() -> pid_t)?
+    public var liveHostFrameProvider: ((Int) -> CGRect?)?
     let scalePreviewController = ComposerStatusBarScalePreviewController()
 
     var preferences: CornerPetPreferences
@@ -144,6 +145,14 @@ public final class CornerPetPanelController {
         isBottomLeftObstructedByComposer = obstructedByComposer
 
         if fullyOccluded || obstructedByComposer {
+            if isHostWindowTransitioning {
+                trackedHostWindowID = tracked.hostWindowID
+                let forceCommit = commitNextTrackedUpdateImmediately
+                commitNextTrackedUpdateImmediately = false
+                applyWindowFollowUpdate(hostFrame: hostFrame, layout: layout, forceCommitDeferred: forceCommit)
+                syncStageRenderingSuspension()
+                return
+            }
             suspendPanelForObstruction(
                 hostWindowID: tracked.hostWindowID,
                 layout: obstructedByComposer ? layout : nil
@@ -177,6 +186,13 @@ public final class CornerPetPanelController {
     /// 更新 AI 实时状态（完成庆祝 / 警觉 / 运行中 / 待机）
     public func updateAIState(_ nextAIState: CornerPetAIState) {
         aiState = nextAIState
+    }
+
+    /// 热重载当前所选萌宠的最新本地贴图与骨骼配置（用于自定义皮肤修改后即时刷新）
+    public func reloadCurrentPetVisual() {
+        let visual = assetLoader.loadVisual(for: preferences.selectedPet)
+        stageView.updateVisual(visual)
+        applyTrackedWindowState(lastTrackedState)
     }
 
     /// 同步手势临时隐藏状态（与主浮窗保持一致）
@@ -250,6 +266,7 @@ public final class CornerPetPanelController {
         currentGlassIntensityProvider = nil
         composerFrameProvider = nil
         hostPIDProvider = nil
+        liveHostFrameProvider = nil
         stageView.tearDown()
         removeInteractionMonitors()
         let wsCenter = NSWorkspace.shared.notificationCenter

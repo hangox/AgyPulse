@@ -37,6 +37,7 @@ public final class AntigravityWindowTracker: ObservableObject {
 
     @Published public private(set) var state: TrackedWindowState = .initial
     public var onStateChange: ((TrackedWindowState) -> Void)?
+    public var onHostGeometryChangeDetected: ((Int) -> Void)?
     public var onHostZOrderNeedsReorder: ((Int) -> Void)?
     /// 激活快路径在跨进程 AX 遍历前触发的零阻塞前置提层回调（传入宿主窗口 ID 与目标层级模式）
     public var onPreemptiveElevationRequested: ((Int, CompanionWindowElevationMode) -> Void)?

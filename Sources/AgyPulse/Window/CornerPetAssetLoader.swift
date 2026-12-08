@@ -3,144 +3,6 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-/// 位图透明通道像素级查找表（供 0.12 Alpha 阈值 O(1) 命中检测）
-public struct CornerPetAlphaMask: Sendable {
-    public let width: Int
-    public let height: Int
-    private let alphaBytes: [UInt8]
-
-    public init(width: Int, height: Int, alphaBytes: [UInt8]) {
-        self.width = max(0, width)
-        self.height = max(0, height)
-        self.alphaBytes = alphaBytes
-    }
-
-    /// 从 CGImage 提取 8-bit 透明通道查表数组（顶左上原点布局）
-    public static func from(cgImage: CGImage) -> CornerPetAlphaMask {
-        let width = cgImage.width
-        let height = cgImage.height
-        guard width > 0, height > 0 else {
-            return CornerPetAlphaMask(width: 0, height: 0, alphaBytes: [])
-        }
-        var bytes = [UInt8](repeating: 0, count: width * height)
-        let colorSpace = CGColorSpaceCreateDeviceGray()
-        let bitmapInfo = CGImageAlphaInfo.alphaOnly.rawValue
-        guard let context = CGContext(
-            data: &bytes,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: width,
-            space: colorSpace,
-            bitmapInfo: bitmapInfo
-        ) else {
-            return CornerPetAlphaMask(width: 0, height: 0, alphaBytes: [])
-        }
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return CornerPetAlphaMask(width: width, height: height, alphaBytes: bytes)
-    }
-
-    /// 查询顶左上归一化坐标 (0...1, 0...1) 处的像素 Alpha 值（0.0...1.0）
-    public func alpha(atNormalizedPoint point: CGPoint) -> CGFloat {
-        guard width > 0, height > 0,
-              point.x >= 0, point.x <= 1,
-              point.y >= 0, point.y <= 1 else {
-            return 0
-        }
-        let px = min(width - 1, max(0, Int((point.x * CGFloat(width - 1)).rounded())))
-        let py = min(height - 1, max(0, Int((point.y * CGFloat(height - 1)).rounded())))
-        let index = py * width + px
-        guard index >= 0, index < alphaBytes.count else { return 0 }
-        return CGFloat(alphaBytes[index]) / 255.0
-    }
-
-    /// 判断归一化坐标是否命中非透明实体区域（默认阈值 > 0.12）
-    public func isHit(atNormalizedPoint point: CGPoint, threshold: CGFloat = 0.12) -> Bool {
-        alpha(atNormalizedPoint: point) > threshold
-    }
-}
-
-/// 方案 3 拆层微表情与 24fps 透明视频本地已加载资源集合
-public struct CornerPetLayeredRigAssets {
-    public let spec: CornerPetLayeredRigSpec
-    public let baseHeadBody: CGImage
-    public let earLeft: CGImage
-    public let earRight: CGImage
-    public let pawLeft: CGImage
-    public let pawRight: CGImage
-    public let eyeSparkleOverlay: CGImage?
-    public let eyeDrowsyOverlay: CGImage?
-    public let mouthFocusOverlay: CGImage?
-    public let mouthYawnOverlay: CGImage?
-    public let videoClipURLs: [CornerPetActiveVideoClip: URL]
-}
-
-/// 单个萌宠已加载的规范、多动作图层纹理与像素级 Alpha 遮罩缓存
-public struct CornerPetLoadedVisual {
-    public let spec: CornerPetRigSpec
-    public let bodyImage: NSImage
-    public let bodyCGImage: CGImage
-    public let alphaMask: CornerPetAlphaMask
-    public let happyOverlayImage: CGImage?
-    public let sleepOverlayImage: CGImage?
-    public let spriteImages: [CornerPetSpriteKey: CGImage]
-    public let spriteAlphaMasks: [CornerPetSpriteKey: CornerPetAlphaMask]
-    public let layeredRig: CornerPetLayeredRigAssets?
-    public let sidePeekImage: CGImage?
-    public let sidePeekAlphaMask: CornerPetAlphaMask?
-    public let sidePeekBaseImage: CGImage?
-    public let sidePeekBaseAlphaMask: CornerPetAlphaMask?
-    public let sidePeekPawUpperImage: CGImage?
-    public let sidePeekPawLowerImage: CGImage?
-    public let isUsingFallbackArtwork: Bool
-
-    public init(
-        spec: CornerPetRigSpec,
-        bodyImage: NSImage,
-        bodyCGImage: CGImage,
-        alphaMask: CornerPetAlphaMask,
-        happyOverlayImage: CGImage?,
-        sleepOverlayImage: CGImage?,
-        spriteImages: [CornerPetSpriteKey: CGImage],
-        spriteAlphaMasks: [CornerPetSpriteKey: CornerPetAlphaMask],
-        layeredRig: CornerPetLayeredRigAssets? = nil,
-        sidePeekImage: CGImage? = nil,
-        sidePeekAlphaMask: CornerPetAlphaMask? = nil,
-        sidePeekBaseImage: CGImage? = nil,
-        sidePeekBaseAlphaMask: CornerPetAlphaMask? = nil,
-        sidePeekPawUpperImage: CGImage? = nil,
-        sidePeekPawLowerImage: CGImage? = nil,
-        isUsingFallbackArtwork: Bool
-    ) {
-        self.spec = spec
-        self.bodyImage = bodyImage
-        self.bodyCGImage = bodyCGImage
-        self.alphaMask = alphaMask
-        self.happyOverlayImage = happyOverlayImage
-        self.sleepOverlayImage = sleepOverlayImage
-        self.spriteImages = spriteImages
-        self.spriteAlphaMasks = spriteAlphaMasks
-        self.layeredRig = layeredRig
-        self.sidePeekImage = sidePeekImage
-        self.sidePeekAlphaMask = sidePeekAlphaMask
-        self.sidePeekBaseImage = sidePeekBaseImage
-        self.sidePeekBaseAlphaMask = sidePeekBaseAlphaMask
-        self.sidePeekPawUpperImage = sidePeekPawUpperImage
-        self.sidePeekPawLowerImage = sidePeekPawLowerImage
-        self.isUsingFallbackArtwork = isUsingFallbackArtwork
-    }
-
-    /// 获取指定动作精灵键对应的纹理（缺失时自动回退主立绘）
-    public func cgImage(for key: CornerPetSpriteKey) -> CGImage {
-        spriteImages[key] ?? bodyCGImage
-    }
-
-    /// 获取指定动作精灵键对应的像素 Alpha 遮罩（缺失时自动回退主立绘遮罩）
-    public func alphaMask(for key: CornerPetSpriteKey) -> CornerPetAlphaMask {
-        spriteAlphaMasks[key] ?? alphaMask
-    }
-}
-
 /// 窗口右上角萌宠资产加载与缓存管理器
 ///
 /// 按优先级查找：
@@ -154,6 +16,8 @@ public final class CornerPetAssetLoader {
     private var cachedManifest: CornerPetRigManifest?
     private var cachedVisuals: [CornerPetKind: CornerPetLoadedVisual] = [:]
     private var cachedAssetDirectory: URL?
+    var customEntriesByID: [String: CustomCornerPetEntry] = [:]
+    var customEntryOrder: [String] = []
 
     public init() {}
 
@@ -164,24 +28,51 @@ public final class CornerPetAssetLoader {
         cachedAssetDirectory = nil
     }
 
-    /// 加载或读取缓存的 rig-manifest.json（缺失或解析失败时自动回退内建默认值）
+    /// 同步自定义皮肤列表并刷新内存清单与纹理缓存
+    public func updateCustomEntries(_ entries: [CustomCornerPetEntry]) {
+        customEntriesByID = Dictionary(uniqueKeysWithValues: entries.map { ($0.spec.id, $0) })
+        customEntryOrder = entries.map(\.spec.id)
+        cachedManifest = nil
+        cachedVisuals.removeAll()
+    }
+
+    /// 获取自定义皮肤目录的内部文件解析基址与可选 skinID
+    func resolveVisualDirectory(for kind: CornerPetKind) -> (baseDir: URL?, customSkinID: String?) {
+        if let customEntry = customEntriesByID[kind.rawValue] {
+            return (customEntry.directoryURL, customEntry.spec.id)
+        }
+        return (resolveAssetDirectory(), nil)
+    }
+
+    /// 返回内置官方资产文件路径（供导出自定义示例模板复用）
+    public func builtInAssetURL(relativePath: String) -> URL? {
+        guard let dir = resolveAssetDirectory() else { return nil }
+        return resolveResourceURL(relativePath: relativePath, baseDirectory: dir)
+    }
+
+    /// 加载或读取缓存的 rig-manifest.json（自动合并官方角色与 ~/.config/agypulse/corner-pets/ 自定义皮肤）
     public func loadManifest() -> CornerPetRigManifest {
         if let cachedManifest {
             return cachedManifest
         }
-        let resolved: CornerPetRigManifest
+        let builtInManifest: CornerPetRigManifest
         if let dir = resolveAssetDirectory() {
             let manifestURL = dir.appendingPathComponent("rig-manifest.json", isDirectory: false)
             if let data = try? Data(contentsOf: manifestURL),
                let decoded = try? JSONDecoder().decode(CornerPetRigManifest.self, from: data),
                decoded.schemaVersion >= 1 {
-                resolved = decoded
+                builtInManifest = decoded
             } else {
-                resolved = .defaultFallback
+                builtInManifest = .defaultFallback
             }
         } else {
-            resolved = .defaultFallback
+            builtInManifest = .defaultFallback
         }
+        let customSpecs = customEntryOrder.compactMap { customEntriesByID[$0]?.spec }
+        let resolved = CornerPetRigManifest(
+            schemaVersion: builtInManifest.schemaVersion,
+            pets: builtInManifest.pets + customSpecs
+        )
         cachedManifest = resolved
         return resolved
     }
@@ -193,14 +84,14 @@ public final class CornerPetAssetLoader {
         }
         let manifest = loadManifest()
         let spec = manifest.spec(for: kind)
-        let dir = resolveAssetDirectory()
+        let (dir, customID) = resolveVisualDirectory(for: kind)
 
-        let loadedBody = dir.flatMap { loadCGImage(relativePath: spec.bodyImage, baseDirectory: $0) }
+        let loadedBody = dir.flatMap { loadCGImage(relativePath: spec.bodyImage, baseDirectory: $0, customSkinID: customID) }
         let happyOverlay = dir.flatMap { base in
-            spec.happyOverlayImage.flatMap { loadCGImage(relativePath: $0, baseDirectory: base) }
+            spec.happyOverlayImage.flatMap { loadCGImage(relativePath: $0, baseDirectory: base, customSkinID: customID) }
         }
         let sleepOverlay = dir.flatMap { base in
-            spec.sleepOverlayImage.flatMap { loadCGImage(relativePath: $0, baseDirectory: base) }
+            spec.sleepOverlayImage.flatMap { loadCGImage(relativePath: $0, baseDirectory: base, customSkinID: customID) }
         }
         let primary = resolvePrimaryArtwork(
             loadedBody: loadedBody,
@@ -211,11 +102,12 @@ public final class CornerPetAssetLoader {
         let (spriteImages, spriteMasks) = loadMultiStateSprites(
             spec: spec,
             dir: dir,
+            customSkinID: customID,
             primaryCGImage: primary.cgImage,
             primaryMask: primaryMask
         )
 
-        let sideAssets = loadSidePeekAssets(spec: spec, dir: dir)
+        let sideAssets = loadSidePeekAssets(spec: spec, dir: dir, customSkinID: customID)
 
         let visual = CornerPetLoadedVisual(
             spec: spec,
@@ -226,7 +118,7 @@ public final class CornerPetAssetLoader {
             sleepOverlayImage: sleepOverlay,
             spriteImages: spriteImages,
             spriteAlphaMasks: spriteMasks,
-            layeredRig: loadLayeredRig(spec: spec, dir: dir),
+            layeredRig: loadLayeredRig(spec: spec, dir: dir, customSkinID: customID),
             sidePeekImage: sideAssets.image,
             sidePeekAlphaMask: sideAssets.mask,
             sidePeekBaseImage: sideAssets.baseImage,
@@ -238,8 +130,10 @@ public final class CornerPetAssetLoader {
         cachedVisuals[kind] = visual
         return visual
     }
+}
 
-    private struct SidePeekLoadedAssets {
+private extension CornerPetAssetLoader {
+    struct SidePeekLoadedAssets {
         let image: CGImage?
         let mask: CornerPetAlphaMask?
         let baseImage: CGImage?
@@ -248,7 +142,7 @@ public final class CornerPetAssetLoader {
         let pawLower: CGImage?
     }
 
-    private func loadSidePeekAssets(spec: CornerPetRigSpec, dir: URL?) -> SidePeekLoadedAssets {
+    func loadSidePeekAssets(spec: CornerPetRigSpec, dir: URL?, customSkinID: String?) -> SidePeekLoadedAssets {
         guard let dir, let sideSpec = spec.sidePeek else {
             return SidePeekLoadedAssets(
                 image: nil,
@@ -259,25 +153,31 @@ public final class CornerPetAssetLoader {
                 pawLower: nil
             )
         }
-        let img = loadCGImage(relativePath: sideSpec.image, baseDirectory: dir)
-        let baseImg = sideSpec.baseHeadBodyImage.flatMap { loadCGImage(relativePath: $0, baseDirectory: dir) }
+        let img = loadCGImage(relativePath: sideSpec.image, baseDirectory: dir, customSkinID: customSkinID)
+        let baseImg = sideSpec.baseHeadBodyImage.flatMap {
+            loadCGImage(relativePath: $0, baseDirectory: dir, customSkinID: customSkinID)
+        }
         return SidePeekLoadedAssets(
             image: img,
             mask: img.map { CornerPetAlphaMask.from(cgImage: $0) },
             baseImage: baseImg,
             baseMask: baseImg.map { CornerPetAlphaMask.from(cgImage: $0) },
-            pawUpper: sideSpec.pawUpperImage.flatMap { loadCGImage(relativePath: $0, baseDirectory: dir) },
-            pawLower: sideSpec.pawLowerImage.flatMap { loadCGImage(relativePath: $0, baseDirectory: dir) }
+            pawUpper: sideSpec.pawUpperImage.flatMap {
+                loadCGImage(relativePath: $0, baseDirectory: dir, customSkinID: customSkinID)
+            },
+            pawLower: sideSpec.pawLowerImage.flatMap {
+                loadCGImage(relativePath: $0, baseDirectory: dir, customSkinID: customSkinID)
+            }
         )
     }
 
-    private struct PrimaryArtworkResult {
+    struct PrimaryArtworkResult {
         let cgImage: CGImage
         let nsImage: NSImage
         let isFallback: Bool
     }
 
-    private func resolvePrimaryArtwork(
+    func resolvePrimaryArtwork(
         loadedBody: CGImage?,
         spec: CornerPetRigSpec,
         kind: CornerPetKind
@@ -290,9 +190,10 @@ public final class CornerPetAssetLoader {
         return PrimaryArtworkResult(cgImage: fallback.cgImage, nsImage: fallback.nsImage, isFallback: true)
     }
 
-    private func loadMultiStateSprites(
+    func loadMultiStateSprites(
         spec: CornerPetRigSpec,
         dir: URL?,
+        customSkinID: String?,
         primaryCGImage: CGImage,
         primaryMask: CornerPetAlphaMask
     ) -> ([CornerPetSpriteKey: CGImage], [CornerPetSpriteKey: CornerPetAlphaMask]) {
@@ -305,7 +206,7 @@ public final class CornerPetAssetLoader {
             if key == .peekIdle, frameSpec.image == spec.bodyImage {
                 continue
             }
-            if let img = loadCGImage(relativePath: frameSpec.image, baseDirectory: dir) {
+            if let img = loadCGImage(relativePath: frameSpec.image, baseDirectory: dir, customSkinID: customSkinID) {
                 spriteImages[key] = img
                 spriteMasks[key] = CornerPetAlphaMask.from(cgImage: img)
             }
@@ -313,7 +214,7 @@ public final class CornerPetAssetLoader {
         return (spriteImages, spriteMasks)
     }
 
-    private func resolveAssetDirectory() -> URL? {
+    func resolveAssetDirectory() -> URL? {
         if let cachedAssetDirectory {
             return cachedAssetDirectory
         }
@@ -347,23 +248,26 @@ public final class CornerPetAssetLoader {
         return nil
     }
 
-    private func loadLayeredRig(spec: CornerPetRigSpec, dir: URL?) -> CornerPetLayeredRigAssets? {
+    func loadLayeredRig(spec: CornerPetRigSpec, dir: URL?, customSkinID: String?) -> CornerPetLayeredRigAssets? {
         guard let rigSpec = spec.layeredRig, let dir,
-              let baseHeadBody = loadCGImage(relativePath: rigSpec.baseHeadBodyImage, baseDirectory: dir),
-              let earLeft = loadCGImage(relativePath: rigSpec.earLeftImage, baseDirectory: dir),
-              let earRight = loadCGImage(relativePath: rigSpec.earRightImage, baseDirectory: dir),
-              let pawLeft = loadCGImage(relativePath: rigSpec.pawLeftImage, baseDirectory: dir),
-              let pawRight = loadCGImage(relativePath: rigSpec.pawRightImage, baseDirectory: dir) else {
+              let baseHeadBody = loadCGImage(relativePath: rigSpec.baseHeadBodyImage, baseDirectory: dir, customSkinID: customSkinID),
+              let earLeft = loadCGImage(relativePath: rigSpec.earLeftImage, baseDirectory: dir, customSkinID: customSkinID),
+              let earRight = loadCGImage(relativePath: rigSpec.earRightImage, baseDirectory: dir, customSkinID: customSkinID),
+              let pawLeft = loadCGImage(relativePath: rigSpec.pawLeftImage, baseDirectory: dir, customSkinID: customSkinID),
+              let pawRight = loadCGImage(relativePath: rigSpec.pawRightImage, baseDirectory: dir, customSkinID: customSkinID) else {
             return nil
         }
         var clipURLs: [CornerPetActiveVideoClip: URL] = [:]
-        if let path = rigSpec.trotLoopVideo, let url = resolveResourceURL(relativePath: path, baseDirectory: dir) {
+        if let path = rigSpec.trotLoopVideo,
+           let url = resolveResourceURL(relativePath: path, baseDirectory: dir, customSkinID: customSkinID) {
             clipURLs[.trotLoop] = url
         }
-        if let path = rigSpec.greetWaveVideo, let url = resolveResourceURL(relativePath: path, baseDirectory: dir) {
+        if let path = rigSpec.greetWaveVideo,
+           let url = resolveResourceURL(relativePath: path, baseDirectory: dir, customSkinID: customSkinID) {
             clipURLs[.greetWave] = url
         }
-        if let path = rigSpec.yawnToSleepVideo, let url = resolveResourceURL(relativePath: path, baseDirectory: dir) {
+        if let path = rigSpec.yawnToSleepVideo,
+           let url = resolveResourceURL(relativePath: path, baseDirectory: dir, customSkinID: customSkinID) {
             clipURLs[.yawnToSleep] = url
         }
         return CornerPetLayeredRigAssets(
@@ -373,25 +277,50 @@ public final class CornerPetAssetLoader {
             earRight: earRight,
             pawLeft: pawLeft,
             pawRight: pawRight,
-            eyeSparkleOverlay: rigSpec.eyeSparkleOverlayImage.flatMap { loadCGImage(relativePath: $0, baseDirectory: dir) },
-            eyeDrowsyOverlay: rigSpec.eyeDrowsyOverlayImage.flatMap { loadCGImage(relativePath: $0, baseDirectory: dir) },
-            mouthFocusOverlay: rigSpec.mouthFocusOverlayImage.flatMap { loadCGImage(relativePath: $0, baseDirectory: dir) },
-            mouthYawnOverlay: rigSpec.mouthYawnOverlayImage.flatMap { loadCGImage(relativePath: $0, baseDirectory: dir) },
+            eyeSparkleOverlay: rigSpec.eyeSparkleOverlayImage.flatMap {
+                loadCGImage(relativePath: $0, baseDirectory: dir, customSkinID: customSkinID)
+            },
+            eyeDrowsyOverlay: rigSpec.eyeDrowsyOverlayImage.flatMap {
+                loadCGImage(relativePath: $0, baseDirectory: dir, customSkinID: customSkinID)
+            },
+            mouthFocusOverlay: rigSpec.mouthFocusOverlayImage.flatMap {
+                loadCGImage(relativePath: $0, baseDirectory: dir, customSkinID: customSkinID)
+            },
+            mouthYawnOverlay: rigSpec.mouthYawnOverlayImage.flatMap {
+                loadCGImage(relativePath: $0, baseDirectory: dir, customSkinID: customSkinID)
+            },
             videoClipURLs: clipURLs
         )
     }
 
-    private func resolveResourceURL(relativePath: String, baseDirectory: URL) -> URL? {
+    func resolveResourceURL(
+        relativePath: String,
+        baseDirectory: URL,
+        customSkinID: String? = nil
+    ) -> URL? {
+        if let customSkinID {
+            return CornerPetCustomPaths.resolveSafeAssetURL(
+                relativePath: relativePath,
+                skinDirectoryURL: baseDirectory,
+                skinId: customSkinID
+            )
+        }
         let trimmed = relativePath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !trimmed.contains("..") else { return nil }
         let fileURL = baseDirectory.appendingPathComponent(trimmed, isDirectory: false)
         return FileManager.default.fileExists(atPath: fileURL.path) ? fileURL : nil
     }
 
-    private func loadCGImage(relativePath: String, baseDirectory: URL) -> CGImage? {
-        let trimmed = relativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.contains("..") else { return nil }
-        let fileURL = baseDirectory.appendingPathComponent(trimmed, isDirectory: false)
+    func loadCGImage(
+        relativePath: String,
+        baseDirectory: URL,
+        customSkinID: String? = nil
+    ) -> CGImage? {
+        guard let fileURL = resolveResourceURL(
+            relativePath: relativePath,
+            baseDirectory: baseDirectory,
+            customSkinID: customSkinID
+        ) else { return nil }
         guard let image = NSImage(contentsOf: fileURL) else { return nil }
         var rect = CGRect(origin: .zero, size: image.size)
         return image.cgImage(forProposedRect: &rect, context: nil, hints: nil)

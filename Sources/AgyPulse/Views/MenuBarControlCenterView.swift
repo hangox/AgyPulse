@@ -169,8 +169,8 @@ private extension MenuBarControlCenterView {
         let petEnabled = CornerPetCoordinator.shared.preferences.isEnabled
         return ControlCenterToggleRow(
             title: L10n.tr("窗口边缘萌宠", en: "Corner Pet"),
-            stateText: petEnabled ? CornerPetCoordinator.shared.preferences.selectedPet.displayTitle : L10n.tr("关闭", en: "Off"),
-            symbolName: CornerPetCoordinator.shared.preferences.selectedPet.symbolName,
+            stateText: petEnabled ? CornerPetCoordinator.shared.selectedPetDisplayTitle : L10n.tr("关闭", en: "Off"),
+            symbolName: CornerPetCoordinator.shared.selectedPetSymbolName,
             isActive: petEnabled
         ) {
             if !petEnabled { viewModel.setManuallyHidden(false) }

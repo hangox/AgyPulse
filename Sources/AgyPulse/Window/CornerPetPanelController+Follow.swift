@@ -69,6 +69,12 @@ extension CornerPetPanelController {
             return
         }
 
+        if isHostWindowTransitioning {
+            if panel.isVisible { panel.orderOut(nil) }
+            resetPanelAlphaWithoutAnimation(1.0)
+            cancelEdgeTransitionAndResetVisual()
+        }
+
         let currentEdge = currentLayout?.resolvedEdge ?? stageView.resolvedDockEdge
         let edgeChanged = currentEdge != layout.resolvedEdge
         if edgeChanged || edgeTransitionStateMachine.isActive {
@@ -172,6 +178,11 @@ extension CornerPetPanelController {
         currentLayout = targetLayout
         followAnimator.snap(to: targetLayout.panelOriginCocoa)
 
+        if !panel.isVisible || (retractProgress >= 0.99 && opacity <= 0.01) {
+            if panel.isVisible { panel.orderOut(nil) }
+            resetPanelAlphaWithoutAnimation(1.0)
+        }
+
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         stageView.applyEdgeTransitionVisualState(
@@ -183,11 +194,11 @@ extension CornerPetPanelController {
         stageView.setLayoutLedgeLineY(targetLayout.usesDedicatedSidePeek ? nil : targetLayout.ledgeLineLocalY)
         panel.applyManagedFrame(targetLayout.petFrameCocoa, display: true)
         stageView.frame = CGRect(origin: .zero, size: targetLayout.stageSize)
-        panel.alphaValue = 1.0
+        stageView.applyRenderSnapshot(stageView.lastSnapshot)
         CATransaction.commit()
+        CATransaction.flush()
 
         panel.orderForCompanionMode(elevationMode, hostWindowID: trackedHostWindowID)
-        stageView.applyRenderSnapshot(stageView.lastSnapshot)
     }
 
     func bindAnimatorCallbacks() {

@@ -77,10 +77,15 @@ extension CornerPetStageView {
         layerRig.bodyTransformLayer.anchorPoint = CGPoint(x: wallR, y: 0.5)
         layerRig.bodyTransformLayer.bounds = stageBounds
         layerRig.bodyTransformLayer.position = CGPoint(x: size.width + 1.0, y: size.height * 0.5)
+        layoutDedicatedSidePeekEyes(sideSpec: sideSpec, size: size)
+    }
 
+    private func layoutDedicatedSidePeekEyes(sideSpec: CornerPetSidePeekSpec, size: CGSize) {
         let eyeSpec = sideSpec.eyes
         let isCorgi = visual.spec.usesCanineEyeStyle
-        let hasCutoutBase = visual.sidePeekBaseImage != nil
+        let allowLiveSideEyes = visual.spec.isLiveEyesEnabled
+            && sideSpec.isLiveEyesEnabled
+            && visual.sidePeekBaseImage != nil
         layerRig.leftEye.applyAppearance(eyes: eyeSpec, isCorgi: isCorgi, eyeOverride: eyeSpec.left)
         layerRig.rightEye.applyAppearance(eyes: eyeSpec, isCorgi: isCorgi, eyeOverride: eyeSpec.right)
         layerRig.leftEye.containerLayer.transform = CATransform3DIdentity
@@ -96,8 +101,12 @@ extension CornerPetStageView {
         layerRig.leftEye.eyelidOuterLayer.transform = eyeRot
         layerRig.rightEye.eyelidOuterLayer.transform = eyeRot
 
-        layerRig.leftEye.containerLayer.isHidden = !hasCutoutBase
-        layerRig.rightEye.containerLayer.isHidden = !hasCutoutBase
+        layerRig.leftEye.containerLayer.isHidden = !allowLiveSideEyes
+        layerRig.rightEye.containerLayer.isHidden = !allowLiveSideEyes
+        if !allowLiveSideEyes {
+            layerRig.leftEye.updateEyelidOnly(closure: 0, isHappySquint: false)
+            layerRig.rightEye.updateEyelidOnly(closure: 0, isHappySquint: false)
+        }
     }
 
     func updateDedicatedSidePeekRig(with snapshot: CornerPetRenderSnapshot, size: CGSize) {
@@ -242,6 +251,14 @@ extension CornerPetStageView {
         size: CGSize,
         bodyTiltAngle: Double
     ) {
+        let allowLiveSideEyes = visual.spec.isLiveEyesEnabled && sideSpec.isLiveEyesEnabled
+        guard allowLiveSideEyes else {
+            layerRig.leftEye.containerLayer.isHidden = true
+            layerRig.rightEye.containerLayer.isHidden = true
+            layerRig.leftEye.updateEyelidOnly(closure: 0, isHappySquint: false)
+            layerRig.rightEye.updateEyelidOnly(closure: 0, isHappySquint: false)
+            return
+        }
         let hasCutoutBase = visual.sidePeekBaseImage != nil
         let isCorgi = visual.spec.usesCanineEyeStyle
         guard hasCutoutBase else {

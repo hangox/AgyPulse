@@ -106,7 +106,7 @@ extension CornerPetStageView {
         layerRig.sleepOverlayLayer.contents = visual.sleepOverlayImage
         applyLayeredRigVisuals(visual.layeredRig)
 
-        let hideLiveEyes = visual.spec.multiState != nil && visual.layeredRig == nil
+        let hideLiveEyes = !visual.spec.isLiveEyesEnabled || (visual.spec.multiState != nil && visual.layeredRig == nil)
         let isCorgi = visual.spec.usesCanineEyeStyle
         for eye in [layerRig.leftEye, layerRig.rightEye] {
             eye.containerLayer.isHidden = hideLiveEyes
@@ -116,14 +116,9 @@ extension CornerPetStageView {
         layerRig.leftEye.applyAppearance(eyes: visual.spec.eyes, isCorgi: isCorgi, eyeOverride: visual.spec.eyes.left)
         layerRig.rightEye.applyAppearance(eyes: visual.spec.eyes, isCorgi: isCorgi, eyeOverride: visual.spec.eyes.right)
     }
-
     var unrotatedStageSize: CGSize {
-        if isUsingDedicatedSidePeek {
-            return bounds.size
-        }
-        return resolvedDockEdge.isSideEdge
-            ? CGSize(width: bounds.height, height: bounds.width)
-            : bounds.size
+        if isUsingDedicatedSidePeek { return bounds.size }
+        return resolvedDockEdge.isSideEdge ? CGSize(width: bounds.height, height: bounds.width) : bounds.size
     }
 
     func unrotatedStagePoint(fromLocalPoint localPoint: CGPoint) -> CGPoint {
@@ -301,12 +296,7 @@ private extension CornerPetStageView {
         key == .trotStep1 || key == .trotStep2 || key == .trotStep3
     }
 
-    func layoutMultiStateSpriteFrame(
-        for snapshot: CornerPetRenderSnapshot,
-        spec: CornerPetRigSpec,
-        envelopeSize: CGSize,
-        ledgeY: CGFloat
-    ) {
+    func layoutMultiStateSpriteFrame(for snapshot: CornerPetRenderSnapshot, spec: CornerPetRigSpec, envelopeSize: CGSize, ledgeY: CGFloat) {
         guard let multi = spec.multiState else { return }
         let envScale = CGFloat(max(1.0, multi.envelopeWidthScale))
         let baseW = envelopeSize.width / envScale
@@ -375,6 +365,11 @@ private extension CornerPetStageView {
             }
             layerRig.happyOverlayLayer.opacity = 0
             layerRig.sleepOverlayLayer.opacity = 0
+            return
+        }
+
+        if !spec.isLiveEyesEnabled {
+            applyDisabledLiveEyesPresentation(with: snapshot)
             return
         }
 

@@ -30,6 +30,15 @@ extension CornerPetCoordinator {
             preferences: preferences,
             fixedHostWindowID: hostWindowID
         )
+        configurePanelControllerCallbacks(controller, hostWindowID: hostWindowID)
+        panelControllers[hostWindowID] = controller
+        return controller
+    }
+
+    private func configurePanelControllerCallbacks(
+        _ controller: CornerPetPanelController,
+        hostWindowID: Int
+    ) {
         controller.onPreferencesChanged = { [weak self] nextPrefs in
             self?.applyPreferences(nextPrefs, excludingHostID: hostWindowID)
         }
@@ -68,9 +77,20 @@ extension CornerPetCoordinator {
         controller.hostPIDProvider = { [weak self] in
             self?.viewModel?.windowTracker.currentHostPID ?? 0
         }
+        controller.liveHostFrameProvider = { hostID in
+            Self.readLiveHostFrameCocoa(hostID: hostID)
+        }
         controller.onOpenSettings = onOpenCornerPetSettings
-        panelControllers[hostWindowID] = controller
-        return controller
+    }
+
+    private static func readLiveHostFrameCocoa(hostID: Int) -> CGRect? {
+        guard hostID > 0 else { return nil }
+        let windows = WindowGeometryProbe.readOnScreenWindowsFrontToBack(maxAgeNs: 0)
+        guard let entry = windows.first(where: { $0.windowID == hostID }) else { return nil }
+        return ScreenCoordinateConverter.quartzToCocoa(
+            rect: entry.boundsQuartz,
+            primaryScreenHeight: WindowGeometryProbe.primaryScreenHeight()
+        )
     }
 
     func installWindowTrackerHooks(on viewModel: OverlayViewModel) {
@@ -107,6 +127,12 @@ extension CornerPetCoordinator {
         tracker.onHostZOrderNeedsReorder = { [weak self] hostID in
             previousReorder?(hostID)
             self?.panelControllers[hostID]?.reassertOrderAboveHost(windowID: hostID)
+        }
+
+        let previousGeometryChange = tracker.onHostGeometryChangeDetected
+        tracker.onHostGeometryChangeDetected = { [weak self] hostID in
+            previousGeometryChange?(hostID)
+            self?.panelControllers[hostID]?.handleImmediateHostGeometryNotification()
         }
     }
 

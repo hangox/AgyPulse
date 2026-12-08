@@ -91,33 +91,39 @@ extension CornerPetPanelController {
         guard shouldShowPetPanel, hasDeferredHostFrame || isHostWindowTransitioning else {
             return
         }
+        hasDeferredHostFrame = false
         mouseUpRecheckTask?.cancel()
         mouseUpRecheckTask = nil
         DispatchQueue.main.async { [weak self] in
-            self?.commitDeferredHostLayoutIfNeeded()
+            self?.onHostWindowRefreshRequested?()
         }
-        schedulePostMouseUpRecheck()
+        if let targetHost = latestHostFrame {
+            scheduleDebouncedHostSettle(
+                hostFrame: targetHost,
+                delayMs: AgyMotion.cornerPetMouseUpSettleDebounceMs
+            )
+        } else {
+            schedulePostMouseUpRecheck()
+        }
     }
 
     private func schedulePostMouseUpRecheck() {
-        let recheckNs = UInt64(AgyMotion.windowFollowSettleDebounceMs) * 1_000_000
+        let recheckNs = UInt64(AgyMotion.cornerPetMouseUpSettleDebounceMs) * 1_000_000
         mouseUpRecheckTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: recheckNs)
-            guard !Task.isCancelled, let self, (NSEvent.pressedMouseButtons & 1) == 0 else { return }
-            self.commitDeferredHostLayoutIfNeeded()
+            guard !Task.isCancelled, let self,
+                  self.shouldShowPetPanel,
+                  (NSEvent.pressedMouseButtons & 1) == 0 else {
+                return
+            }
+            self.onHostWindowRefreshRequested?()
+            if let targetHost = self.latestHostFrame, self.followDebounceTask == nil {
+                self.scheduleDebouncedHostSettle(
+                    hostFrame: targetHost,
+                    delayMs: AgyMotion.cornerPetMouseUpSettleDebounceMs
+                )
+            }
         }
-    }
-
-    private func commitDeferredHostLayoutIfNeeded() {
-        guard shouldShowPetPanel, hasDeferredHostFrame || isHostWindowTransitioning else { return }
-        commitNextTrackedUpdateImmediately = true
-        onHostWindowRefreshRequested?()
-        guard commitNextTrackedUpdateImmediately else { return }
-        commitNextTrackedUpdateImmediately = false
-        guard let targetHost = latestHostFrame else { return }
-        let visual = assetLoader.loadVisual(for: preferences.selectedPet)
-        let layout = solvePetLayout(for: targetHost, spec: visual.spec)
-        applyWindowFollowUpdate(hostFrame: targetHost, layout: layout, forceCommitDeferred: true)
     }
 
     private func installMouseMonitors() {

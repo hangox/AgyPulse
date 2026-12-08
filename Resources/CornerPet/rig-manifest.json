@@ -1053,24 +1053,24 @@
         "pawUpperImage": "samoyed-smile/side-peek/paw-upper.png",
         "pawLowerImage": "samoyed-smile/side-peek/paw-lower.png",
         "pawUpperPivot": {
-          "x": 0.8887,
-          "y": 0.4463
+          "x": 0.8975,
+          "y": 0.4434
         },
         "pawLowerPivot": {
-          "x": 0.8887,
-          "y": 0.7256
+          "x": 0.896,
+          "y": 0.7744
         },
         "baseWidthPt": 144,
         "baseHeightPt": 144,
         "wallAnchorNormalizedX": 0.9375,
-        "contentStartNormalizedX": 0.4004,
+        "contentStartNormalizedX": 0.4863,
         "pawOverhangMaxNormalizedX": 0.9375,
         "eyes": {
           "left": {
-            "centerX": 0.6415,
-            "centerY": 0.4738,
-            "radiusX": 0.0315,
-            "radiusY": 0.0303,
+            "centerX": 0.7336,
+            "centerY": 0.4844,
+            "radiusX": 0.0324,
+            "radiusY": 0.0312,
             "outerCover": {
               "scaleX": 1.44,
               "scaleY": 1.54,
@@ -1079,10 +1079,10 @@
             }
           },
           "right": {
-            "centerX": 0.7518,
-            "centerY": 0.3986,
-            "radiusX": 0.0315,
-            "radiusY": 0.0303,
+            "centerX": 0.8473,
+            "centerY": 0.4069,
+            "radiusX": 0.0324,
+            "radiusY": 0.0312,
             "outerCover": {
               "scaleX": 1.44,
               "scaleY": 1.54,

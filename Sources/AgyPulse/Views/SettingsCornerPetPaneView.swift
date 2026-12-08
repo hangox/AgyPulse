@@ -1,9 +1,10 @@
 import AgyPulseCore
 import SwiftUI
 
-/// 「窗口大宠物」独立设置分栏：可视化形象卡片选择 + 停靠方位 + 尺寸 + 交互反应与即时试玩
+/// 「窗口大宠物」独立设置分栏：可视化形象卡片选择 + 停靠方位 + 尺寸 + 交互反应 + 自定义皮肤创作指南
 struct SettingsCornerPetPaneView: View {
     @State private var coordinator = CornerPetCoordinator.shared
+    @State private var isQuickImportSheetPresented = false
 
     private static let cardColumns = [
         GridItem(.adaptive(minimum: 122, maximum: 156), spacing: 10),
@@ -20,9 +21,17 @@ struct SettingsCornerPetPaneView: View {
                 interactionTogglesSection
                 quickActionsSection(for: prefs)
             }
+
+            SettingsCornerPetCustomGuideView(
+                coordinator: coordinator,
+                onOpenQuickImport: { isQuickImportSheetPresented = true }
+            )
         }
         .formStyle(.grouped)
         .animation(.easeInOut(duration: 0.18), value: prefs.isEnabled)
+        .sheet(isPresented: $isQuickImportSheetPresented) {
+            SettingsCornerPetQuickImportSheet(coordinator: coordinator)
+        }
     }
 }
 
@@ -44,13 +53,20 @@ private extension SettingsCornerPetPaneView {
             }
 
             if prefs.isEnabled {
-                let pets = CornerPetAssetLoader.shared.loadManifest().pets
+                let pets = coordinator.allPetSpecs
                 LazyVGrid(columns: Self.cardColumns, spacing: 10) {
                     ForEach(pets) { spec in
                         petGalleryCard(for: spec, isSelected: prefs.selectedPet.rawValue == spec.id)
                     }
+                    SettingsCornerPetCreateCardView {
+                        isQuickImportSheetPresented = true
+                    }
                 }
                 .padding(.vertical, 4)
+
+                if !coordinator.customSkinIssues.isEmpty {
+                    customSkinIssuesBanner
+                }
             }
         } header: {
             Text(L10n.tr("萌宠形象", en: "Pet Companion"))
@@ -66,54 +82,29 @@ private extension SettingsCornerPetPaneView {
 
     func petGalleryCard(for spec: CornerPetRigSpec, isSelected: Bool) -> some View {
         let kind = CornerPetKind(rawValue: spec.id) ?? .goldenCat
-        let visual = CornerPetAssetLoader.shared.loadVisual(for: kind)
+        return SettingsCornerPetCardView(
+            spec: spec,
+            isSelected: isSelected,
+            onSelect: { coordinator.setSelectedPet(kind) },
+            onRevealInFinder: spec.isCustomSkin ? { coordinator.revealCustomSkinInFinder(id: spec.id) } : nil,
+            onTrash: spec.isCustomSkin ? { try? coordinator.trashCustomSkin(id: spec.id) } : nil
+        )
+    }
 
-        return Button {
-            coordinator.setSelectedPet(kind)
-        } label: {
-            VStack(spacing: 6) {
-                ZStack(alignment: .topTrailing) {
-                    Image(nsImage: visual.bodyImage)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .frame(height: 62)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 6)
-
-                    if isSelected {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 14))
-                            .foregroundStyle(SemanticTokens.accent)
-                    }
+    var customSkinIssuesBanner: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(coordinator.customSkinIssues) { issue in
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    Text("\(issue.folderName): \(issue.message)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-
-                Text(spec.localizedDisplayName)
-                    .font(.callout.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity)
-            .background(cardBackground(isSelected: isSelected))
-            .overlay(cardBorder(isSelected: isSelected))
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(.plain)
-    }
-
-    func cardBackground(isSelected: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(isSelected ? SemanticTokens.accent.opacity(0.10) : Color.primary.opacity(0.035))
-    }
-
-    func cardBorder(isSelected: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .strokeBorder(
-                isSelected ? SemanticTokens.accent : Color.primary.opacity(0.08),
-                lineWidth: isSelected ? 1.5 : 0.75
-            )
+        .padding(.vertical, 4)
     }
 
     func dockAndSizeSection(for prefs: CornerPetPreferences) -> some View {
