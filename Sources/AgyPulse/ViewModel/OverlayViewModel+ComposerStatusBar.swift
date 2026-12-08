@@ -133,6 +133,7 @@ extension OverlayViewModel {
         to controller: ComposerStatusBarController,
         hostWindowID: Int
     ) {
+        bindStatusBarDrawerCallbacks(to: controller, hostWindowID: hostWindowID)
         controller.onToggleDetailsPanel = { [weak self] in
             self?.toggleDetailsFromStatusBar(forHostWindowID: hostWindowID)
         }
@@ -259,8 +260,9 @@ extension OverlayViewModel {
         }
     }
 
-    /// 单击输入框顶部状态条快捷切换对应宿主窗口的详情大面板展开/收起
+    /// 快捷切换对应宿主窗口的详情大面板展开/收起（供水滴及状态条右键菜单使用）
     public func toggleDetailsFromStatusBar(forHostWindowID hostWindowID: Int? = nil) {
+        dismissAllStatusBarDrawers()
         setManuallyHidden(false)
         let targetHostID = hostWindowID ?? activeInteractiveHostWindowID ?? trackedWindow.hostWindowID
         if let targetHostID {

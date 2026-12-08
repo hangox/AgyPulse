@@ -39,6 +39,9 @@ public struct ComposerStatusBarLayout: Equatable, Sendable {
     /// 极窄窗口切不开双翼时回退上移避让的额外垂直偏移量（pt）
     public let verticalAvoidanceOffset: CGFloat
 
+    /// 为一体式展开抽屉预留的顶部稳定透明包络高度（pt，动画期间保持 NSPanel 尺寸恒定）
+    public let drawerEnvelopeTopReserve: CGFloat
+
     public init(
         barFrameCocoa: CGRect,
         panelEnvelopeFrame: CGRect,
@@ -46,7 +49,8 @@ public struct ComposerStatusBarLayout: Equatable, Sendable {
         availableWidth: CGFloat,
         splitGap: ComposerStatusBarSplitGap? = nil,
         interactiveRectsInPanel: [CGRect]? = nil,
-        verticalAvoidanceOffset: CGFloat = 0
+        verticalAvoidanceOffset: CGFloat = 0,
+        drawerEnvelopeTopReserve: CGFloat = 0
     ) {
         self.barFrameCocoa = barFrameCocoa
         self.panelEnvelopeFrame = panelEnvelopeFrame
@@ -55,6 +59,18 @@ public struct ComposerStatusBarLayout: Equatable, Sendable {
         self.splitGap = splitGap
         self.interactiveRectsInPanel = interactiveRectsInPanel ?? [barRectInPanel]
         self.verticalAvoidanceOffset = verticalAvoidanceOffset
+        self.drawerEnvelopeTopReserve = drawerEnvelopeTopReserve
+    }
+}
+
+/// 一体式抽屉包络求解配置（默认不启用，保持既有状态条尺寸零回归）
+public struct ComposerStatusBarDrawerEnvelopeConfig: Equatable, Sendable {
+    public let uiScale: CGFloat
+    public let petRoofHeight: CGFloat
+
+    public init(uiScale: CGFloat = 1.0, petRoofHeight: CGFloat = 0) {
+        self.uiScale = uiScale
+        self.petRoofHeight = petRoofHeight
     }
 }
 
@@ -81,39 +97,24 @@ public enum ComposerStatusBarLayoutCalculator {
         maxBarWidth: CGFloat = ComposerStatusBarLayoutCalculator.maxBarWidth,
         extraTopBleed: CGFloat = 0,
         floatingControlFrameCocoa: CGRect? = nil,
+        drawerEnvelope: ComposerStatusBarDrawerEnvelopeConfig? = nil,
         splitWingWidthsProvider: ((CGFloat, ComposerStatusBarSplitGap) -> (left: CGFloat, right: CGFloat))? = nil
     ) -> ComposerStatusBarLayout? {
-        guard composerFrameCocoa.width >= minComposerWidth,
-              composerFrameCocoa.height >= minComposerHeight,
-              hostFrameCocoa.width >= minComposerWidth,
-              hostFrameCocoa.height >= barHeight + hostTopChromeSafeInset + minComposerHeight else {
-            return nil
-        }
-        guard composerFrameCocoa.maxX > hostFrameCocoa.minX,
-              composerFrameCocoa.minX < hostFrameCocoa.maxX else {
-            return nil
-        }
-
-        let maxAllowedHostWidth = hostFrameCocoa.width - hostSideSafeInset * 2
-        guard maxAllowedHostWidth >= 200 else {
+        guard let barFrame = resolveBaseBarFrame(
+            composerFrameCocoa: composerFrameCocoa,
+            hostFrameCocoa: hostFrameCocoa,
+            barHeight: barHeight,
+            maxBarWidth: maxBarWidth
+        ) else {
             return nil
         }
 
-        let desiredWidth = min(max(composerFrameCocoa.width - horizontalInset * 2, 200), maxBarWidth)
-        let barWidth = roundToHalfPoint(min(desiredWidth, maxAllowedHostWidth))
-        let minAllowedX = hostFrameCocoa.minX + hostSideSafeInset
-        let maxAllowedX = hostFrameCocoa.maxX - hostSideSafeInset - barWidth
-        let centeredX = composerFrameCocoa.midX - barWidth / 2.0
-        let barMinX = roundToHalfPoint(min(max(centeredX, minAllowedX), maxAllowedX))
-        let baseBarMinY = roundToHalfPoint(composerFrameCocoa.maxY + verticalGap)
-        let baseBarFrame = CGRect(x: barMinX, y: baseBarMinY, width: barWidth, height: barHeight)
-
-        var resolvedBarMinY = baseBarMinY
+        var resolvedBarMinY = barFrame.minY
         var verticalOffset: CGFloat = 0
         var resolvedSplitGap: ComposerStatusBarSplitGap?
         resolveFloatingControlAdjustment(
             floatingControlFrameCocoa: floatingControlFrameCocoa,
-            baseBarFrame: baseBarFrame,
+            baseBarFrame: barFrame,
             resolvedBarMinY: &resolvedBarMinY,
             verticalOffset: &verticalOffset,
             resolvedSplitGap: &resolvedSplitGap
@@ -128,14 +129,62 @@ public enum ComposerStatusBarLayoutCalculator {
             return nil
         }
 
-        let barFrame = CGRect(x: barMinX, y: resolvedBarMinY, width: barWidth, height: barHeight)
+        let finalBarFrame = CGRect(x: barFrame.minX, y: resolvedBarMinY, width: barFrame.width, height: barHeight)
+        let drawerReserve = drawerEnvelope.map {
+            ComposerStatusBarDrawerLayoutPlanner.stableDrawerTopReserve(
+                barMinY: resolvedBarMinY,
+                barHeight: barHeight,
+                hostFrameCocoa: hostFrameCocoa,
+                visibleScreenFrame: visibleScreenFrame,
+                uiScale: $0.uiScale,
+                petRoofHeight: $0.petRoofHeight
+            )
+        } ?? 0
         return buildSolvedLayout(
-            barFrame: barFrame,
-            splitGap: resolvedSplitGap,
-            verticalOffset: verticalOffset,
-            extraTopBleed: extraTopBleed,
-            splitWingWidthsProvider: splitWingWidthsProvider
+            SolvedLayoutRequest(
+                barFrame: finalBarFrame,
+                splitGap: resolvedSplitGap,
+                verticalOffset: verticalOffset,
+                extraTopBleed: max(0, extraTopBleed),
+                drawerReserve: max(0, drawerReserve),
+                splitWingWidthsProvider: splitWingWidthsProvider
+            )
         )
+    }
+
+    private struct SolvedLayoutRequest {
+        let barFrame: CGRect
+        let splitGap: ComposerStatusBarSplitGap?
+        let verticalOffset: CGFloat
+        let extraTopBleed: CGFloat
+        let drawerReserve: CGFloat
+        let splitWingWidthsProvider: ((CGFloat, ComposerStatusBarSplitGap) -> (CGFloat, CGFloat))?
+    }
+
+    private static func resolveBaseBarFrame(
+        composerFrameCocoa: CGRect,
+        hostFrameCocoa: CGRect,
+        barHeight: CGFloat,
+        maxBarWidth: CGFloat
+    ) -> CGRect? {
+        guard composerFrameCocoa.width >= minComposerWidth,
+              composerFrameCocoa.height >= minComposerHeight,
+              hostFrameCocoa.width >= minComposerWidth,
+              hostFrameCocoa.height >= barHeight + hostTopChromeSafeInset + minComposerHeight,
+              composerFrameCocoa.maxX > hostFrameCocoa.minX,
+              composerFrameCocoa.minX < hostFrameCocoa.maxX else {
+            return nil
+        }
+        let maxAllowedHostWidth = hostFrameCocoa.width - hostSideSafeInset * 2
+        guard maxAllowedHostWidth >= 200 else { return nil }
+        let desiredWidth = min(max(composerFrameCocoa.width - horizontalInset * 2, 200), maxBarWidth)
+        let barWidth = roundToHalfPoint(min(desiredWidth, maxAllowedHostWidth))
+        let minAllowedX = hostFrameCocoa.minX + hostSideSafeInset
+        let maxAllowedX = hostFrameCocoa.maxX - hostSideSafeInset - barWidth
+        let centeredX = composerFrameCocoa.midX - barWidth / 2.0
+        let barMinX = roundToHalfPoint(min(max(centeredX, minAllowedX), maxAllowedX))
+        let baseBarMinY = roundToHalfPoint(composerFrameCocoa.maxY + verticalGap)
+        return CGRect(x: barMinX, y: baseBarMinY, width: barWidth, height: barHeight)
     }
 
     private static func resolveFloatingControlAdjustment(
@@ -161,14 +210,9 @@ public enum ComposerStatusBarLayoutCalculator {
         }
     }
 
-    private static func buildSolvedLayout(
-        barFrame: CGRect,
-        splitGap: ComposerStatusBarSplitGap?,
-        verticalOffset: CGFloat,
-        extraTopBleed: CGFloat,
-        splitWingWidthsProvider: ((CGFloat, ComposerStatusBarSplitGap) -> (CGFloat, CGFloat))?
-    ) -> ComposerStatusBarLayout {
-        let clampedTop = max(0, extraTopBleed)
+    private static func buildSolvedLayout(_ request: SolvedLayoutRequest) -> ComposerStatusBarLayout {
+        let clampedTop = max(0, request.extraTopBleed) + max(0, request.drawerReserve)
+        let barFrame = request.barFrame
         let envelopeFrame = CGRect(
             x: barFrame.minX - panelShadowBleed,
             y: barFrame.minY - panelShadowBleed,
@@ -184,17 +228,18 @@ public enum ComposerStatusBarLayoutCalculator {
         let interactiveRects = resolveInteractiveRectsInPanel(
             rectInPanel: rectInPanel,
             barWidth: barFrame.width,
-            splitGap: splitGap,
-            splitWingWidthsProvider: splitWingWidthsProvider
+            splitGap: request.splitGap,
+            splitWingWidthsProvider: request.splitWingWidthsProvider
         )
         return ComposerStatusBarLayout(
             barFrameCocoa: barFrame,
             panelEnvelopeFrame: envelopeFrame,
             barRectInPanel: rectInPanel,
             availableWidth: barFrame.width,
-            splitGap: splitGap,
+            splitGap: request.splitGap,
             interactiveRectsInPanel: interactiveRects,
-            verticalAvoidanceOffset: verticalOffset
+            verticalAvoidanceOffset: request.verticalOffset,
+            drawerEnvelopeTopReserve: max(0, request.drawerReserve)
         )
     }
 
@@ -248,148 +293,5 @@ public enum ComposerStatusBarLayoutCalculator {
 
     private static func roundToHalfPoint(_ value: CGFloat) -> CGFloat {
         (value * 2.0).rounded() / 2.0
-    }
-}
-
-/// 状态条文本的语义强调等级
-public enum ComposerStatusBarTone: Equatable, Sendable {
-    case neutral
-    case accent
-    case healthy
-    case warning
-    case critical
-    case compacting
-}
-
-/// 状态条中的单个紧凑遥测分段
-public struct ComposerStatusBarSegment: Equatable, Sendable, Identifiable {
-    public let id: String
-    public let label: String
-    public let value: String
-    public let detail: String?
-    public let tone: ComposerStatusBarTone
-    public let labelColorHex: ComposerStatusBarAdaptiveHex?
-    public let valueColorHex: ComposerStatusBarAdaptiveHex?
-    public let detailColorHex: ComposerStatusBarAdaptiveHex?
-
-    public init(
-        id: String,
-        label: String,
-        value: String,
-        detail: String? = nil,
-        tone: ComposerStatusBarTone,
-        labelColorHex: ComposerStatusBarAdaptiveHex? = nil,
-        valueColorHex: ComposerStatusBarAdaptiveHex? = nil,
-        detailColorHex: ComposerStatusBarAdaptiveHex? = nil
-    ) {
-        self.id = id
-        self.label = label
-        self.value = value
-        self.detail = detail
-        self.tone = tone
-        self.labelColorHex = labelColorHex
-        self.valueColorHex = valueColorHex
-        self.detailColorHex = detailColorHex
-    }
-}
-
-/// 状态条单行布局模型（区分左侧序列与右对齐尾部序列）
-public struct ComposerStatusBarRow: Equatable, Sendable, Identifiable {
-    public let id: String
-    public let leading: [ComposerStatusBarSegment]
-    public let trailing: [ComposerStatusBarSegment]
-
-    public init(
-        id: String,
-        leading: [ComposerStatusBarSegment],
-        trailing: [ComposerStatusBarSegment] = []
-    ) {
-        self.id = id
-        self.leading = leading
-        self.trailing = trailing
-    }
-}
-
-/// 输入框顶部状态条完整渲染模型（支持单行/多行、样式规范与来源标注）与悬停详情文本
-public struct ComposerStatusBarDisplayModel: Equatable, Sendable {
-    public let rows: [ComposerStatusBarRow]
-    public let style: ComposerStatusBarStyleSpec
-    public let tooltipText: String
-    public let activityState: LiveActivityState
-    public let source: ComposerStatusBarRenderSource
-
-    /// 扁平返回所有行的全部段落（兼容既有单行消费方与单元测试）
-    public var segments: [ComposerStatusBarSegment] {
-        rows.flatMap { $0.leading + $0.trailing }
-    }
-
-    /// 结合行数与行高计算最终状态条本体高度（单行精确取 rowHeight，多行夹紧在 22...96pt）
-    public var computedBarHeight: CGFloat {
-        let clampedStyle = style.clamped()
-        if rows.count <= 1 {
-            return clampedStyle.rowHeight
-        }
-        let rowsHeight = clampedStyle.rowHeight * CGFloat(rows.count)
-        let gapsHeight = clampedStyle.rowSpacing * CGFloat(rows.count - 1)
-        let total = rowsHeight + gapsHeight + clampedStyle.verticalPadding * 2
-        return min(144, max(22, total))
-    }
-
-    public init(
-        rows: [ComposerStatusBarRow],
-        style: ComposerStatusBarStyleSpec = .defaultStyle,
-        tooltipText: String,
-        activityState: LiveActivityState,
-        source: ComposerStatusBarRenderSource = .builtInDefault
-    ) {
-        self.rows = rows
-        self.style = style.clamped()
-        self.tooltipText = tooltipText
-        self.activityState = activityState
-        self.source = source
-    }
-
-    /// 兼容构造器：从单行分段列表自动按 `"speed"` 分割左右两侧组装单行模型
-    public init(
-        segments: [ComposerStatusBarSegment],
-        tooltipText: String,
-        activityState: LiveActivityState,
-        style: ComposerStatusBarStyleSpec = .defaultStyle,
-        source: ComposerStatusBarRenderSource = .builtInDefault
-    ) {
-        let leading = segments.filter { $0.id != "speed" }
-        let trailing = segments.filter { $0.id == "speed" }
-        self.rows = [ComposerStatusBarRow(id: "row-0", leading: leading, trailing: trailing)]
-        self.style = style.clamped()
-        self.tooltipText = tooltipText
-        self.activityState = activityState
-        self.source = source
-    }
-}
-
-/// 宿主窗口与输入框状态条相对运动时的显隐与跟随动作
-public enum ComposerStatusBarMotionAction: Sendable, Equatable {
-    case hideDuringHostTransition
-    case revealAfterHostSettled
-    case trackRealtimeImmediately
-}
-
-/// 纯决策器：宿主窗口移动/缩放时静默淡出、稳定后淡入；仅内部输入变化时零延迟实时跟随
-public enum ComposerStatusBarMotionPolicy: Sendable {
-    public static func decide(
-        isHostFrameChanged: Bool,
-        isInHostTransition: Bool,
-        isHostSettledReveal: Bool
-    ) -> ComposerStatusBarMotionAction {
-        if isHostFrameChanged {
-            return .hideDuringHostTransition
-        }
-        if isHostSettledReveal {
-            return .revealAfterHostSettled
-        }
-        if isInHostTransition {
-            return .hideDuringHostTransition
-        }
-        return .trackRealtimeImmediately
     }
 }

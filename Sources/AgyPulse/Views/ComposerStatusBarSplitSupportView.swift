@@ -40,29 +40,14 @@ extension ComposerStatusBarContentView {
         showDot: Bool,
         style: ComposerStatusBarStyleSpec
     ) -> some View {
-        HStack(spacing: style.itemSpacing) {
-            if showDot {
-                activityPulseDot
-            }
-
-            ForEach(Array(row.leading.enumerated()), id: \.element.id) { index, segment in
-                if index > 0 && style.showDividers {
-                    segmentDivider
-                }
-                segmentView(segment, style: style)
-            }
-
-            Spacer(minLength: 6)
-
-            ForEach(Array(row.trailing.enumerated()), id: \.element.id) { index, segment in
-                if index > 0 && style.showDividers {
-                    segmentDivider
-                }
-                segmentView(segment, style: style)
-                    .layoutPriority(2)
-            }
-        }
-        .frame(height: style.rowHeight)
+        ComposerStatusBarRowContentView(
+            row: row,
+            showDot: showDot,
+            activityState: displayModel.activityState,
+            motionStyle: motionStyle,
+            style: style,
+            isDarkBackdrop: isDarkBackdrop
+        )
     }
 
     var activityPulseDot: some View {
@@ -87,61 +72,19 @@ extension ComposerStatusBarContentView {
         _ segment: ComposerStatusBarSegment,
         style: ComposerStatusBarStyleSpec
     ) -> some View {
-        let labelColor = resolvedHexColor(segment.labelColorHex)
-            ?? SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)
-        let valueColor = resolvedHexColor(segment.valueColorHex)
-            ?? toneColor(for: segment.tone)
-        let detailColor = resolvedHexColor(segment.detailColorHex)
-            ?? SemanticTokens.textSecondarySpec.color(isDark: isDarkBackdrop)
-
-        return HStack(spacing: 3.5 * style.uiScale) {
-            if !segment.label.isEmpty {
-                Text(segment.label)
-                    .font(.system(size: style.labelFontSize, weight: .medium))
-                    .foregroundStyle(labelColor)
-                    .lineLimit(1)
-            }
-
-            // 使用零内存泄漏的按位滚轮视图替代系统 .numericText()，规避 CGFontCache 无界增长
-            RollingDigitText(
-                text: segment.value,
-                font: .system(size: style.fontSize, weight: .semibold, design: .monospaced),
-                fontSize: style.fontSize,
-                color: valueColor
-            )
-
-            if let detail = segment.detail, !detail.isEmpty {
-                RollingDigitText(
-                    text: detail,
-                    font: .system(size: style.detailFontSize, weight: .regular, design: .monospaced),
-                    fontSize: style.detailFontSize,
-                    color: detailColor
-                )
-            }
-        }
-        .fixedSize(horizontal: true, vertical: false)
+        ComposerStatusBarSegmentView(
+            segment: segment,
+            style: style,
+            isDarkBackdrop: isDarkBackdrop
+        )
     }
 
     func resolvedHexColor(_ hex: ComposerStatusBarAdaptiveHex?) -> Color? {
-        guard let hex else { return nil }
-        return Color(agypulseHex: hex.resolvedHex(isDark: isDarkBackdrop))
+        ComposerStatusBarSharedStyle.resolvedHexColor(hex, isDarkBackdrop: isDarkBackdrop)
     }
 
     func toneColor(for tone: ComposerStatusBarTone) -> Color {
-        switch tone {
-        case .neutral:
-            return SemanticTokens.textPrimarySpec.color(isDark: isDarkBackdrop)
-        case .accent:
-            return SemanticTokens.accentSpec.color(isDark: isDarkBackdrop)
-        case .healthy:
-            return SemanticTokens.successSpec.color(isDark: isDarkBackdrop)
-        case .warning:
-            return SemanticTokens.warningSpec.color(isDark: isDarkBackdrop)
-        case .critical:
-            return SemanticTokens.dangerSpec.color(isDark: isDarkBackdrop)
-        case .compacting:
-            return SemanticTokens.compactingSpec.color(isDark: isDarkBackdrop)
-        }
+        ComposerStatusBarSharedStyle.toneColor(for: tone, isDarkBackdrop: isDarkBackdrop)
     }
 }
 

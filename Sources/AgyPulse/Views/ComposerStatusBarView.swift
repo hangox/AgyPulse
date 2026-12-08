@@ -9,19 +9,18 @@ struct ComposerStatusBarView: View {
     var body: some View {
         let hostSnapshot = viewModel.snapshot(forHostWindowID: hostWindowID)
         let displayModel = viewModel.statusBarViewState(forHostWindowID: hostWindowID).displayModel
+        let drawerModel = viewModel.statusBarDrawerModel(forHostWindowID: hostWindowID)
+        let isDrawerExpanded = viewModel.isStatusBarDrawerExpanded(forHostWindowID: hostWindowID)
+        let drawerMetrics = viewModel.statusBarDrawerMetrics(
+            forHostWindowID: hostWindowID,
+            hasDiagnostics: drawerModel.hasDiagnostics,
+            barHeight: displayModel.computedBarHeight,
+            uiScale: displayModel.style.uiScale
+        )
         let isDark = viewModel.resolvedComposerStatusBarDarkBackdrop
         let petCompanion = viewModel.dropletPreferences.statusBarPetCompanion
-        let isPetEnabled = petCompanion.isEnabled || viewModel.activeCustomPet != nil
         let bleed = ComposerStatusBarLayoutCalculator.panelShadowBleed
-        let statusBarScale = viewModel.dropletPreferences.statusBarScale
         let petScale = viewModel.dropletPreferences.statusBarPetScale
-        let effectivePetScale = DropletDisplayPreferences.resolvedEffectivePetScale(
-            statusBarScale: statusBarScale,
-            petScale: petScale
-        )
-        let extraTop = isPetEnabled
-            ? ComposerStatusBarLayoutCalculator.petRoofExtraBleed(forScale: Double(effectivePetScale))
-            : 0
 
         ComposerStatusBarContentView(
             displayModel: displayModel,
@@ -40,11 +39,19 @@ struct ComposerStatusBarView: View {
             splitGap: viewModel.statusBarSplitGap(forHostWindowID: hostWindowID),
             totalBarWidth: viewModel.statusBarAvailableWidth(forHostWindowID: hostWindowID),
             petInteractionBridge: viewModel.statusBarPetBridge(forHostWindowID: hostWindowID),
+            drawerModel: drawerModel,
+            isDrawerExpanded: isDrawerExpanded,
+            expandedDrawerHeight: drawerMetrics.expandedHeight,
+            needsDrawerScrollFallback: drawerMetrics.needsScrollFallback,
+            onToggleDrawer: {
+                viewModel.toggleStatusBarDrawer(forHostWindowID: hostWindowID)
+            },
             onTogglePanel: {
                 viewModel.toggleDetailsFromStatusBar(forHostWindowID: hostWindowID)
             }
         )
-        .padding(.top, bleed + extraTop)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .padding(.top, bleed)
         .padding(.leading, bleed)
         .padding(.trailing, bleed)
         .padding(.bottom, bleed)
@@ -72,28 +79,34 @@ struct ComposerStatusBarContentView: View {
     var totalBarWidth: CGFloat?
     var petInteractionBridge: ComposerStatusBarPetInteractionBridge?
     var onPetInteractionEvent: ((ComposerStatusBarPetInteractionEvent) -> Void)?
+    var drawerModel: ComposerStatusBarDrawerModel?
+    var isDrawerExpanded: Bool = false
+    var expandedDrawerHeight: CGFloat?
+    var needsDrawerScrollFallback: Bool = false
+    var onToggleDrawer: (() -> Void)?
     var onTogglePanel: (() -> Void)?
 
-    @Environment(\.liquidGlassIntensity) private var intensity
+    @Environment(\.liquidGlassIntensity) var intensity
     @Environment(\.accessibilityReduceMotion) var reduceMotion
-    @State private var isHovered = false
-    @State private var measuredWidth: CGFloat = 0
-    @State private var retainedSplitGap: ComposerStatusBarSplitGap?
-    @State private var clearRetainedGapTask: Task<Void, Never>?
-    @State private var petBeamSync = ComposerStatusBarPetBeamSync()
-    @State private var petReactionToken = 0
+    @State var isHovered = false
+    @State var measuredWidth: CGFloat = 0
+    @State var retainedSplitGap: ComposerStatusBarSplitGap?
+    @State var clearRetainedGapTask: Task<Void, Never>?
+    @State var petBeamSync = ComposerStatusBarPetBeamSync()
+    @State var petReactionToken = 0
+    @State var renderDrawerShell = false
+    @State var drawerRevealProgress: CGFloat = 0
+    @State var drawerContentPresented = false
+    @State var drawerCollapseTask: Task<Void, Never>?
 
     var body: some View {
         let resolvedWidth = resolveTotalBarWidth()
-        let isSplitActive = splitGap != nil
+        let effectiveSplitGap = isDrawerExpanded ? nil : splitGap
+        let isSplitActive = effectiveSplitGap != nil
         let targetProgress: CGFloat = isSplitActive ? 1.0 : 0.0
-        let activeGap = splitGap ?? retainedSplitGap
+        let activeGap = effectiveSplitGap ?? (isDrawerExpanded ? nil : retainedSplitGap)
         let activePlan = activeGap.map {
-            ComposerStatusBarSplitPlanner.planSplit(
-                displayModel: displayModel,
-                barWidth: resolvedWidth,
-                gap: $0
-            )
+            ComposerStatusBarSplitPlanner.planSplit(displayModel: displayModel, barWidth: resolvedWidth, gap: $0)
         }
         let splitTransitionAnimation: Animation = reduceMotion
             ? .easeInOut(duration: 0.14)
@@ -101,94 +114,89 @@ struct ComposerStatusBarContentView: View {
                 ? .spring(duration: AgyMotion.statusBarSplitSpringDuration, bounce: AgyMotion.statusBarSplitSpringBounce)
                 : .spring(duration: AgyMotion.statusBarMergeSpringDuration, bounce: AgyMotion.statusBarMergeSpringBounce))
 
-        let uiScale = displayModel.style.uiScale
+        return stageView(
+            resolvedWidth: resolvedWidth,
+            effectiveSplitGap: effectiveSplitGap,
+            activePlan: activePlan,
+            targetProgress: targetProgress
+        )
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { updateMeasuredWidth(geo.size.width) }
+                    .onChange(of: geo.size.width) { _, nextWidth in updateMeasuredWidth(nextWidth) }
+            }
+        }
+        .onAppear {
+            if let splitGap, !isDrawerExpanded { retainedSplitGap = splitGap }
+            syncDrawerTransition(expanded: isDrawerExpanded, animated: false)
+        }
+        .onChange(of: splitGap) { _, nextGap in handleSplitGapChanged(isDrawerExpanded ? nil : nextGap) }
+        .onChange(of: isDrawerExpanded) { _, expanded in
+            handleSplitGapChanged(expanded ? nil : splitGap)
+            syncDrawerTransition(expanded: expanded, animated: true)
+        }
+        .onDisappear {
+            clearRetainedGapTask?.cancel(); clearRetainedGapTask = nil
+            drawerCollapseTask?.cancel(); drawerCollapseTask = nil
+        }
+        .animation(splitTransitionAnimation, value: targetProgress)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: showsExternalShadow)
+        .help(isDrawerExpanded ? "" : displayModel.tooltipText)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(L10n.tr("AgyPulse 输入框状态条", en: "AgyPulse Composer Status Bar"))
+    }
+
+    private func stageView(
+        resolvedWidth: CGFloat,
+        effectiveSplitGap: ComposerStatusBarSplitGap?,
+        activePlan: ComposerStatusBarSplitPlan?,
+        targetProgress: CGFloat
+    ) -> some View {
         let effectivePetScale = DropletDisplayPreferences.resolvedEffectivePetScale(
-            statusBarScale: Double(uiScale),
+            statusBarScale: Double(displayModel.style.uiScale),
             petScale: Double(petScaleMultiplier)
         )
         let roofHeight = ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: Double(effectivePetScale))
-        let constrainedWidth = resolvedExplicitBarWidth()
+        let collapsedHeight = displayModel.computedBarHeight
+        let resolvedExpandedHeight = max(collapsedHeight, expandedDrawerHeight ?? collapsedHeight)
         let isCriticalContext = displayModel.segments.contains { $0.id == "context" && $0.tone == .critical }
 
-        return LiquidBridgeAnimatedBarView(
-            progress: targetProgress,
+        return ComposerStatusBarSurfaceStageView(
+            drawerRevealProgress: drawerRevealProgress,
+            collapsedHeight: collapsedHeight,
+            expandedHeight: resolvedExpandedHeight,
+            reduceMotion: reduceMotion,
+            renderDrawerShell: renderDrawerShell,
+            drawerContentPresented: drawerContentPresented,
+            drawerModel: drawerModel,
             displayModel: displayModel,
-            splitPlan: activePlan,
+            activePlan: activePlan,
+            targetProgress: targetProgress,
             resolvedWidth: resolvedWidth,
-            constrainedWidth: constrainedWidth,
+            constrainedWidth: resolvedExplicitBarWidth(),
             isDarkBackdrop: isDarkBackdrop,
             intensity: intensity,
             motionStyle: motionStyle,
             petBeamSync: petBeamSync,
             showsExternalShadow: showsExternalShadow,
+            needsDrawerScrollFallback: needsDrawerScrollFallback,
             isHovered: isHovered,
-            onHoverChange: { hovering in
-                withAnimation(.easeOut(duration: 0.14)) {
-                    isHovered = hovering
-                }
+            onHoverChange: { hovering in withAnimation(.easeOut(duration: 0.14)) { isHovered = hovering } },
+            onToggle: {
+                if petCompanion.isEnabled || customPet != nil { petReactionToken &+= 1 }
+                if let onToggleDrawer { onToggleDrawer() } else { onTogglePanel?() }
             },
-            onTogglePanel: {
-                if petCompanion.isEnabled || customPet != nil {
-                    petReactionToken &+= 1
-                }
-                onTogglePanel?()
+            petOverlay: {
+                drawerPetOverlay(
+                    effectivePetScale: effectivePetScale,
+                    roofHeight: roofHeight,
+                    collapsedHeight: collapsedHeight,
+                    effectiveSplitGap: effectiveSplitGap,
+                    isCriticalContext: isCriticalContext
+                )
             }
         )
-        .frame(width: constrainedWidth)
-        .frame(maxWidth: constrainedWidth ?? .infinity)
-        .frame(height: displayModel.computedBarHeight)
-        .overlay(alignment: .topLeading) {
-            if petCompanion.isEnabled || customPet != nil {
-                ComposerStatusBarPetOverlayView(
-                    petCompanion: petCompanion,
-                    customPet: customPet,
-                    petRenderStyle: petRenderStyle,
-                    celebrationStyle: celebrationStyle,
-                    aobaiPullMode: aobaiPullMode,
-                    petScale: effectivePetScale,
-                    activityState: displayModel.activityState,
-                    streamTps: streamTps,
-                    isDarkBackdrop: isDarkBackdrop,
-                    isCriticalContext: isCriticalContext,
-                    splitGap: splitGap,
-                    roofHeight: roofHeight,
-                    reactionToken: petReactionToken,
-                    sessionSwitchToken: sessionSwitchToken,
-                    conversationId: conversationId,
-                    petBeamSync: petBeamSync,
-                    interactionBridge: petInteractionBridge,
-                    onInteractionEvent: onPetInteractionEvent
-                )
-                .frame(height: roofHeight + displayModel.computedBarHeight)
-                .offset(y: -roofHeight)
-            }
-        }
-        .background {
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { updateMeasuredWidth(geo.size.width) }
-                    .onChange(of: geo.size.width) { _, nextWidth in
-                        updateMeasuredWidth(nextWidth)
-                    }
-            }
-        }
-        .onAppear {
-            if let splitGap {
-                retainedSplitGap = splitGap
-            }
-        }
-        .onChange(of: splitGap) { _, nextGap in
-            handleSplitGapChanged(nextGap)
-        }
-        .onDisappear {
-            clearRetainedGapTask?.cancel()
-            clearRetainedGapTask = nil
-        }
-        .animation(splitTransitionAnimation, value: targetProgress)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: showsExternalShadow)
-        .help(displayModel.tooltipText)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(L10n.tr("AgyPulse 输入框状态条", en: "AgyPulse Composer Status Bar"))
     }
 
     private func handleSplitGapChanged(_ nextGap: ComposerStatusBarSplitGap?) {

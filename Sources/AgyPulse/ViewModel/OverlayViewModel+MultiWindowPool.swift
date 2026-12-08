@@ -52,6 +52,11 @@ extension OverlayViewModel {
             composerStatusBarStatesByHost.removeValue(forKey: hostID)
             composerStatusBarAvailableWidthsByHost.removeValue(forKey: hostID)
             composerStatusBarSplitGapsByHost.removeValue(forKey: hostID)
+            composerStatusBarDrawerModelsByHost.removeValue(forKey: hostID)
+            composerStatusBarDrawerMetricsByHost.removeValue(forKey: hostID)
+            if expandedDrawerHostWindowID == hostID {
+                expandedDrawerHostWindowID = nil
+            }
             composerFramesByHost.removeValue(forKey: hostID)
             lastStatusBarHostFramesByHost.removeValue(forKey: hostID)
         }
@@ -234,6 +239,9 @@ extension OverlayViewModel {
             statusBarScale: dropletPreferences.statusBarScale,
             petScale: dropletPreferences.statusBarPetScale
         )
+        let petRoofH: CGFloat = isPetEnabled
+            ? ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: Double(effectivePetScale))
+            : 0
         let extraTop = isPetEnabled
             ? ComposerStatusBarLayoutCalculator.petRoofExtraBleed(forScale: Double(effectivePetScale))
             : 0
@@ -247,18 +255,10 @@ extension OverlayViewModel {
         }
 
         for hostID in targetIDs {
-            let nextState = evaluateStatusBarViewState(forHostWindowID: hostID)
-            if composerStatusBarStatesByHost[hostID] != nextState {
-                composerStatusBarStatesByHost[hostID] = nextState
-                composerStatusBarControllers[hostID]?.refreshSplitInteractiveRectsIfNeeded()
-            }
-            if hostID == trackedWindow.hostWindowID, composerStatusBarState != nextState {
-                composerStatusBarState = nextState
-            }
-            composerStatusBarControllers[hostID]?.updatePreferredMetrics(
-                barHeight: nextState.displayModel.computedBarHeight,
-                maxBarWidth: nextState.displayModel.style.maxWidth,
-                extraTopBleed: extraTop
+            syncSingleHostStatusBarAndDrawer(
+                hostID: hostID,
+                petRoofHeight: petRoofH,
+                extraTop: extraTop
             )
         }
     }
