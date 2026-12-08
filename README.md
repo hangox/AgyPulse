@@ -22,6 +22,78 @@
 
 ![篮球鸡升起透明篮板投篮进球](docs/assets/statusbar-hoop-chick.webp)
 
+### 状态条底缘流光动效（4 种样式 · 白底飘雪实机录制）
+
+**原版纯底线（Classic Hairline）** — 底缘 1.5pt 渐变细光束，经典克制
+
+![原版纯底线](docs/assets/statusbar-motion-plain-line.webp)
+
+**底缘柔光扩散（Soft Bottom Glow）** — 底芯叠加向上半椭圆软光池，温润透光
+
+![底缘柔光扩散](docs/assets/statusbar-motion-soft-diffusion.webp)
+
+**柔光扩散 + 玻璃反射（Glow + Glass Reflection）** — 底缘扩散叠加 18° 腹腔折光与顶缘全内反射亮丝
+
+![柔光扩散 + 玻璃反射](docs/assets/statusbar-motion-diffusion-reflect.webp)
+
+**极简微扩散（Subtle Micro Glow）** — 低高度收敛光晕，安静编码零干扰
+
+![极简微扩散](docs/assets/statusbar-motion-subtle-diffusion.webp)
+
+### 13 只官方屋顶互动萌宠全集（白底飘雪实机录制）
+
+**橘猫** — 虎斑纹 · 奶白胸腹 · 晴海蓝小项圈
+
+![橘猫](docs/assets/statusbar-pet-orange-cat.webp)
+
+**布偶猫** — 珍珠白绒毛 · 重点色耳尾 · 冰蓝玻璃珠眼
+
+![布偶猫](docs/assets/statusbar-pet-ragdoll-cat.webp)
+
+**黑猫** — 曜石柔光黑 · 琥珀金瞳
+
+![黑猫](docs/assets/statusbar-pet-black-cat.webp)
+
+**三花猫** — 雪白毛底 · 暖橘与焦糖深棕斑块
+
+![三花猫](docs/assets/statusbar-pet-calico-cat.webp)
+
+**柯基** — 短腿小跑 · 白桃翘臀 · 翡翠绿项圈
+
+![柯基](docs/assets/statusbar-pet-corgi.webp)
+
+**柴犬** — 豆豆眉 · 蓬松卷尾 · 吐舌疾奔
+
+![柴犬](docs/assets/statusbar-pet-shiba.webp)
+
+**哈士奇** — 冷银灰面罩 · 冰蓝眼 · 蓬松狼尾
+
+![哈士奇](docs/assets/statusbar-pet-husky.webp)
+
+**金毛** — 奶油金毛 · 温柔垂耳 · 温暖深棕眼
+
+![金毛](docs/assets/statusbar-pet-golden-retriever.webp)
+
+**西方丧尸** — 薄荷灰绿呆萌脸 · 创可贴 · 破洞夹克 · 蹒跚小碎步
+
+![西方丧尸](docs/assets/statusbar-pet-western-zombie.webp)
+
+**中国僵尸** — 清代小官帽 · 亮黄朱砂符 · 祥云官服 · 双脚并拢蹦跳
+
+![中国僵尸](docs/assets/statusbar-pet-chinese-zombie.webp)
+
+**中分篮球鸡** — 银灰蓬松中分头 · 黑色背带裤 · 独立物理小篮球三分投篮
+
+![中分篮球鸡](docs/assets/statusbar-pet-basketball-chick.webp)
+
+**西方圣诞老人拉雪橇** — 红鼻子鲁道夫前导 · 烫金冰刀雪橇 · 礼盒拐杖糖
+
+![西方圣诞老人拉雪橇](docs/assets/statusbar-pet-western-santa-sleigh.webp)
+
+**中国鳌拜拉雪橇** — 红顶戴暖帽 · 炸裂大白胡 · 深红织金白貂毛大氅 · 摆动红灯笼雪橇
+
+![中国鳌拜拉雪橇](docs/assets/statusbar-pet-aobai-sleigh.webp)
+
 **macOS 27 液态玻璃质感 & 双外观对照设置舞台**：
 
 ![展开面板与四档液态玻璃预览](docs/assets/settings-panel-stage.png)
