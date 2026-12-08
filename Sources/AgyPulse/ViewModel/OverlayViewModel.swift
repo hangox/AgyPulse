@@ -62,12 +62,16 @@ public final class OverlayViewModel {
     public internal(set) var composerStatusBarState: ComposerStatusBarViewState = .initial
     /// 当前主动展开大面板或最近交互的宿主窗口 ID（防止多窗同时炸开大面板）
     public internal(set) var activeInteractiveHostWindowID: Int?
+    /// 当前原地展开输入框一体式液态玻璃抽屉的宿主窗口 ID（nil 表示全池均处于收起态）
+    public internal(set) var expandedDrawerHostWindowID: Int?
     /// 各在屏宿主窗口独立关联的遥测快照缓存（未命中时兜底主 `snapshot`）
     public internal(set) var snapshotsByHostWindowID: [Int: TelemetrySnapshot] = [:]
     /// 各宿主窗口独立的状态条展示状态、可用宽度与裂开区间
     public internal(set) var composerStatusBarStatesByHost: [Int: ComposerStatusBarViewState] = [:]
     public internal(set) var composerStatusBarAvailableWidthsByHost: [Int: CGFloat] = [:]
     public internal(set) var composerStatusBarSplitGapsByHost: [Int: ComposerStatusBarSplitGap] = [:]
+    public internal(set) var composerStatusBarDrawerModelsByHost: [Int: ComposerStatusBarDrawerModel] = [:]
+    public internal(set) var composerStatusBarDrawerMetricsByHost: [Int: ComposerStatusBarDrawerResolvedMetrics] = [:]
     /// 各宿主窗口实时聊天输入框在全局 Cocoa 坐标系下的矩形（供左下角大宠物避让判定）
     public internal(set) var composerFramesByHost: [Int: CGRect] = [:]
     /// 当前会话的后台安检消耗预警汇总
@@ -346,6 +350,9 @@ public extension OverlayViewModel {
         composerStatusBarStatesByHost.removeAll()
         composerStatusBarAvailableWidthsByHost.removeAll()
         composerStatusBarSplitGapsByHost.removeAll()
+        composerStatusBarDrawerModelsByHost.removeAll()
+        composerStatusBarDrawerMetricsByHost.removeAll()
+        expandedDrawerHostWindowID = nil
         composerFramesByHost.removeAll()
         snapshotsByHostWindowID.removeAll()
         activeInteractiveHostWindowID = nil

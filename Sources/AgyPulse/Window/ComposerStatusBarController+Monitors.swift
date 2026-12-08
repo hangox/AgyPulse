@@ -136,7 +136,7 @@ extension ComposerStatusBarController {
     func syncLayoutHitSurface(_ layout: ComposerStatusBarLayout) {
         currentLayout = layout
         containerView.anchorHitRect = layout.barRectInPanel
-        containerView.interactiveRects = combinedInteractiveRects(for: layout)
+        recomputeDrawerHeightAndSyncSurface(for: layout)
         if abs(layout.availableWidth - lastReportedAvailableWidth) > 1.0 {
             lastReportedAvailableWidth = layout.availableWidth
             onAvailableWidthChanged?(layout.availableWidth)
@@ -290,16 +290,24 @@ extension ComposerStatusBarController {
             MainActor.assumeIsolated { self?.handleMouseMoved(at: NSEvent.mouseLocation) }
             return event
         }
-        globalMouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.handleGlobalLeftMouseDown() }
+        installMouseButtonAndKeyMonitors()
+        installDrawerMonitors()
+    }
+
+    private func installMouseButtonAndKeyMonitors() {
+        globalMouseDownMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { [weak self] event in
+            MainActor.assumeIsolated {
+                self?.handleGlobalMouseDownForDrawer()
+                if event.type == .leftMouseDown { self?.handleGlobalLeftMouseDown() }
+            }
         }
         globalMouseDraggedMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.lastTrackedState.isAntigravityActive else { return }
                 self.boostHotTracking(duration: Self.composerChangeBoostSec)
-                if !self.isHostWindowTransitioning {
-                    self.scheduleCoalescedReprobe(forceRebind: false)
-                }
+                if !self.isHostWindowTransitioning { self.scheduleCoalescedReprobe(forceRebind: false) }
             }
         }
         globalMouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
@@ -309,28 +317,9 @@ extension ComposerStatusBarController {
             MainActor.assumeIsolated { self?.handleGlobalLeftMouseUp() }
             return event
         }
-        // 仅在当前窗口处于聚焦前台打字时提速重采样；系统修饰快捷键仅在无可用布局等待退出最大化恢复时触发轻量恢复探测
         globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            if Self.shouldIgnoreKeyEventForComposerHotTracking(event) {
-                MainActor.assumeIsolated { self?.handleGlobalKeyShortcutRecoveryIfNeeded() }
-                return
-            }
-            MainActor.assumeIsolated {
-                guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-                    == AntigravityWindowTracker.targetBundleIdentifier else {
-                    return
-                }
-                guard let self, self.lastTrackedState.isAntigravityActive else { return }
-                self.pendingForcePopupCheck = true
-                self.pendingForceFloatingControlCheck = true
-                self.boostHotTracking(duration: Self.hotWindowDurationSec)
-                if !self.isHostWindowTransitioning {
-                    self.scheduleCoalescedReprobe(forceRebind: false)
-                    self.schedulePopupRecheck(delayNs: 60_000_000)
-                }
-            }
+            MainActor.assumeIsolated { self?.handleGlobalKeyMonitorEvent(event) }
         }
-        // 监听宿主窗口滚轮事件，使消息区向上滚动露出 ↓ 回底球时状态条能即时动态裂开
         globalScrollWheelMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel]) { [weak self] _ in
             MainActor.assumeIsolated { self?.handleGlobalScrollWheel() }
         }
@@ -347,6 +336,7 @@ extension ComposerStatusBarController {
         globalMouseDownMonitor = nil; globalMouseDraggedMonitor = nil
         globalMouseUpMonitor = nil; localMouseUpMonitor = nil
         globalKeyMonitor = nil; globalScrollWheelMonitor = nil
+        removeDrawerMonitors()
     }
 
     func ensurePollTimerRunning() {

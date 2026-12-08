@@ -108,6 +108,9 @@ extension ComposerStatusBarController {
         containerView.onContextMenuAtPointRequested = nil
         petInteractionBridge.onPetHitSurfaceChanged = nil
         petInteractionBridge.onInteractionEvent = nil
+        onToggleDrawer = nil
+        onDrawerDismissRequested = nil
+        onDrawerMetricsChanged = nil
         onToggleDetailsPanel = nil
         onHideStatusBar = nil
         currentShowDropletProvider = nil
@@ -141,6 +144,7 @@ extension ComposerStatusBarController {
     }
 
     func tearDownActiveTrackingAndHide() {
+        dismissDrawerIfExpanded(reason: .featureDisabled)
         scalePreviewController.dismiss()
         cancelAllTrackingTasksAndTimers()
         resetTrackingStateOnTearDown()

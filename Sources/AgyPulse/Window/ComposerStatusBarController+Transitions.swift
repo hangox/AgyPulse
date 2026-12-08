@@ -85,6 +85,7 @@ extension ComposerStatusBarController {
 
     /// 外部窗口在前层遮挡状态条时立即压回正常层级并隐去（保留轮询以便让开后恢复）
     func hideForExternalWindowOcclusion() {
+        dismissDrawerIfExpanded(reason: .externalWindowOccluded)
         isHiddenByPopup = false
         pendingRevealWithFade = false
         resetPresentationToAttachedNormal()
@@ -141,6 +142,7 @@ extension ComposerStatusBarController {
     }
 
     func beginHostWindowTransition(isMousePressed: Bool) {
+        dismissDrawerIfExpanded(reason: .hostMovedOrResized)
         isHostWindowTransitioning = true
         isHiddenByPopup = false
         pendingRevealWithFade = true
@@ -155,6 +157,7 @@ extension ComposerStatusBarController {
     }
 
     func fadeOutForPopupAvoidance() {
+        dismissDrawerIfExpanded(reason: .hostPopupObscured)
         isHiddenByPopup = true
         fadeOutPanel(isPopupAvoidance: true)
     }

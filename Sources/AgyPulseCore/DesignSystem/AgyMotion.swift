@@ -75,6 +75,14 @@ public enum AgyMotion {
     public static let statusBarMergeSpringDuration: Double = 0.36
     /// 状态条合体弹簧弹性系数
     public static let statusBarMergeSpringBounce: Double = 0.16
+    /// 状态条一体式抽屉展开 120Hz 弹簧动画时长（秒，360ms）
+    public static let statusBarDrawerExpandDuration: Double = 0.36
+    /// 状态条一体式抽屉展开弹簧弹性系数
+    public static let statusBarDrawerExpandBounce: Double = 0.16
+    /// 状态条一体式抽屉失焦/点击收起曲线动画时长（秒，210ms）
+    public static let statusBarDrawerCollapseDuration: Double = 0.21
+    /// 减弱动态效果（Reduce Motion）下抽屉原地淡入淡出时长（秒，140ms）
+    public static let statusBarDrawerReduceMotionDuration: Double = 0.14
     /// 左键按住位移超过该距离（pt）即进入自由拖拽态，并屏蔽悬停与单击展开
     public static let dragThresholdPx: Double = 4.0
     /// 宿主窗口内四边最小安全留白，防止将浮条拖丢（pt）

@@ -24,6 +24,9 @@ public final class ComposerStatusBarController {
     public let panel: FloatingCompanionPanel
     /// 多窗面板池模式下绑定的宿主窗口 ID（单窗兼容模式可为 nil）
     public let fixedHostWindowID: Int?
+    public var onToggleDrawer: (() -> Void)?
+    public var onDrawerDismissRequested: ((ComposerStatusBarDrawerDismissReason) -> Void)?
+    public var onDrawerMetricsChanged: ((CGFloat, Bool) -> Void)?
     public var onToggleDetailsPanel: (() -> Void)?
     public var onHideStatusBar: (() -> Void)?
     public var currentShowDropletProvider: (() -> Bool)?
@@ -87,6 +90,7 @@ public final class ComposerStatusBarController {
     var preferredBarHeight: CGFloat = ComposerStatusBarLayoutCalculator.barHeight
     var preferredMaxBarWidth: CGFloat = ComposerStatusBarLayoutCalculator.maxBarWidth
     var preferredExtraTopBleed: CGFloat = 0
+    var drawerState = ComposerStatusBarControllerDrawerState()
 
     var isHostWindowTransitioning = false
     var isHiddenByPopup = false
@@ -230,6 +234,9 @@ public final class ComposerStatusBarController {
         let hostChanged = trackedHostPID != hostPID || prevWindowID != hostWindowID
         let focusChanged = prevFocused != tracked.isAntigravityActive
         let occludedChanged = prevOccluded != tracked.isOccludedByFrontWindow
+        if drawerState.isExpanded && (hostChanged || !tracked.isAntigravityActive) {
+            dismissDrawerIfExpanded(reason: .hostDeactivated)
+        }
         trackedHostPID = hostPID
         if hostChanged {
             currentLayout = nil
@@ -302,21 +309,29 @@ extension ComposerStatusBarController {
 
     var currentPetHitRectInPanel: CGRect? {
         guard let layout = currentLayout else { return nil }
+        let liftOffset: CGFloat = drawerState.isExpanded
+            ? max(0, drawerState.resolvedExpandedHeight - layout.barRectInPanel.height)
+            : 0
         let rect = petInteractionBridge.petHitRectInBar
         guard rect.width > 1, rect.height > 1 else { return nil }
         return CGRect(
             x: layout.barRectInPanel.minX + rect.minX,
-            y: layout.barRectInPanel.maxY + (petInteractionBridge.roofHeight - rect.maxY),
+            y: layout.barRectInPanel.maxY + liftOffset + (petInteractionBridge.roofHeight - rect.maxY),
             width: rect.width,
             height: rect.height
         )
     }
 
     func combinedInteractiveRects(for layout: ComposerStatusBarLayout) -> [CGRect] {
-        guard let petRect = currentPetHitRectInPanel else {
-            return layout.interactiveRectsInPanel
-        }
-        return layout.interactiveRectsInPanel + [petRect]
+        let rect = petInteractionBridge.petHitRectInBar
+        let validPetRect: CGRect? = (rect.width > 1 && rect.height > 1) ? rect : nil
+        return ComposerStatusBarDrawerLayoutPlanner.resolveInteractiveRectsInPanel(
+            layout: layout,
+            isDrawerExpanded: drawerState.isExpanded,
+            expandedTotalHeight: drawerState.resolvedExpandedHeight,
+            petHitRectInBar: validPetRect,
+            petRoofHeight: petInteractionBridge.roofHeight
+        )
     }
 
     func handlePetHitSurfaceChanged() {

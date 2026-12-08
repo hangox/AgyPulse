@@ -1,0 +1,212 @@
+import AgyPulseCore
+import AppKit
+import Foundation
+
+/// 一体式状态条抽屉运行时交互状态与局部监听器句柄集合
+struct ComposerStatusBarControllerDrawerState {
+    var isExpanded = false
+    var hasDiagnostics = false
+    var uiScale: CGFloat = 1.0
+    var petRoofHeight: CGFloat = 0
+    var resolvedExpandedHeight: CGFloat = ComposerStatusBarLayoutCalculator.barHeight
+    var resolvedNeedsScrollFallback = false
+    var isContextMenuTracking = false
+    var localMouseDownMonitor: Any?
+    var localKeyDownMonitor: Any?
+    var workspaceActivationObserver: NSObjectProtocol?
+    var menuTrackingObservers: [NSObjectProtocol] = []
+}
+
+/// ComposerStatusBarController 一体式展开抽屉状态同步、固定包络穿透与多路径失焦收起扩展
+extension ComposerStatusBarController {
+    static let drawerEscapeKeyCode: UInt16 = 53
+
+    /// 更新抽屉展开高度求解所需的遥测/缩放/宠物屋顶参数（若导致安全高度变化则刷新约束）
+    public func updateDrawerLayoutParameters(
+        hasDiagnostics: Bool,
+        uiScale: CGFloat,
+        petRoofHeight: CGFloat
+    ) {
+        let clampedScale = ComposerStatusBarStyleSpec.clampUIScale(uiScale)
+        let safePetHeight = max(0, petRoofHeight)
+        let changed = drawerState.hasDiagnostics != hasDiagnostics
+            || abs(drawerState.uiScale - clampedScale) > 0.001
+            || abs(drawerState.petRoofHeight - safePetHeight) > 0.5
+        guard changed else { return }
+
+        let reserveChanged = abs(drawerState.uiScale - clampedScale) > 0.001
+            || abs(drawerState.petRoofHeight - safePetHeight) > 0.5
+        drawerState.hasDiagnostics = hasDiagnostics
+        drawerState.uiScale = clampedScale
+        drawerState.petRoofHeight = safePetHeight
+
+        if let layout = currentLayout {
+            recomputeDrawerHeightAndSyncSurface(for: layout)
+        }
+        if reserveChanged && !isHostWindowTransitioning && !drawerState.isExpanded {
+            scheduleCoalescedReprobe(forceRebind: false)
+        }
+    }
+
+    /// 同步抽屉展开态（严禁修改 NSWindow 宽高，仅扩大/收窄 NSPanel 交互命中区与穿透状态）
+    public func setDrawerExpanded(_ expanded: Bool) {
+        guard drawerState.isExpanded != expanded else { return }
+        drawerState.isExpanded = expanded
+        if let layout = currentLayout {
+            recomputeDrawerHeightAndSyncSurface(for: layout)
+        }
+        syncMousePassthrough(at: NSEvent.mouseLocation)
+        if expanded {
+            boostHotTracking(duration: Self.hotWindowDurationSec)
+        }
+    }
+
+    /// 内部检测到外部点击、Esc、宿主失活/移动/弹窗遮挡时立即回收交互区并通知 ViewModel 收起
+    func dismissDrawerIfExpanded(reason: ComposerStatusBarDrawerDismissReason) {
+        guard drawerState.isExpanded else { return }
+        drawerState.isExpanded = false
+        if let layout = currentLayout {
+            containerView.interactiveRects = combinedInteractiveRects(for: layout)
+        }
+        syncMousePassthrough(at: NSEvent.mouseLocation)
+        onDrawerDismissRequested?(reason)
+    }
+
+    /// 按当前宿主与屏幕可见区重新计算安全钳制后的抽屉总高度，并同步更新可交互区与 ViewModel
+    func recomputeDrawerHeightAndSyncSurface(for layout: ComposerStatusBarLayout) {
+        let hostFrame = stableHostFrameCocoa ?? lastTrackedState.hostFrameCocoa ?? layout.barFrameCocoa
+        let visibleScreen = screenContaining(hostFrame: hostFrame)?.visibleFrame
+        let resolved = ComposerStatusBarDrawerLayoutPlanner.resolveExpandedHeight(
+            hasDiagnostics: drawerState.hasDiagnostics,
+            barFrameCocoa: layout.barFrameCocoa,
+            hostFrameCocoa: hostFrame,
+            visibleScreenFrame: visibleScreen,
+            uiScale: drawerState.uiScale,
+            petRoofHeight: drawerState.petRoofHeight
+        )
+        let heightChanged = abs(drawerState.resolvedExpandedHeight - resolved.totalHeight) > 0.5
+            || drawerState.resolvedNeedsScrollFallback != resolved.needsScrollFallback
+        drawerState.resolvedExpandedHeight = resolved.totalHeight
+        drawerState.resolvedNeedsScrollFallback = resolved.needsScrollFallback
+        containerView.interactiveRects = combinedInteractiveRects(for: layout)
+        if heightChanged {
+            onDrawerMetricsChanged?(resolved.totalHeight, resolved.needsScrollFallback)
+        }
+    }
+
+    /// 安装抽屉专属进程内失焦、Esc、前后台切窗及右键菜单跟踪监听
+    func installDrawerMonitors() {
+        guard drawerState.localMouseDownMonitor == nil else { return }
+        drawerState.localMouseDownMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { [weak self] event in
+            MainActor.assumeIsolated { self?.handleLocalMouseDownForDrawer(event) }
+            return event
+        }
+        drawerState.localKeyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            if event.keyCode == Self.drawerEscapeKeyCode {
+                MainActor.assumeIsolated { self?.handleEscapeKeyForDrawer() }
+            }
+            return event
+        }
+        drawerState.workspaceActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated { self?.handleWorkspaceAppActivated(app) }
+        }
+        let center = NotificationCenter.default
+        let beginToken = center.addObserver(
+            forName: NSMenu.didBeginTrackingNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.drawerState.isContextMenuTracking = true }
+        }
+        let endToken = center.addObserver(
+            forName: NSMenu.didEndTrackingNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.drawerState.isContextMenuTracking = false
+                self?.syncMousePassthrough(at: NSEvent.mouseLocation)
+            }
+        }
+        drawerState.menuTrackingObservers = [beginToken, endToken]
+    }
+
+    /// 移除抽屉专属监听器与通知观察者
+    func removeDrawerMonitors() {
+        [drawerState.localMouseDownMonitor, drawerState.localKeyDownMonitor]
+            .compactMap { $0 }
+            .forEach { NSEvent.removeMonitor($0) }
+        drawerState.localMouseDownMonitor = nil
+        drawerState.localKeyDownMonitor = nil
+        if let observer = drawerState.workspaceActivationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            drawerState.workspaceActivationObserver = nil
+        }
+        let center = NotificationCenter.default
+        drawerState.menuTrackingObservers.forEach { center.removeObserver($0) }
+        drawerState.menuTrackingObservers.removeAll()
+        drawerState.isContextMenuTracking = false
+    }
+
+    /// 处理全局鼠标按下（含左键/右键）：只读监听绝不吞事件，点在抽屉外时干脆收起
+    func handleGlobalMouseDownForDrawer() {
+        guard drawerState.isExpanded, !drawerState.isContextMenuTracking else { return }
+        let pointer = NSEvent.mouseLocation
+        if !containsInteractiveScreenPoint(pointer) {
+            dismissDrawerIfExpanded(reason: .outsideMouseDown)
+        }
+    }
+
+    /// 处理进程内鼠标按下：若点到本应用其他窗口（非本状态条面板）则收起抽屉，绝不拦截
+    func handleLocalMouseDownForDrawer(_ event: NSEvent) {
+        guard drawerState.isExpanded, !drawerState.isContextMenuTracking else { return }
+        if event.window !== panel {
+            dismissDrawerIfExpanded(reason: .outsideMouseDown)
+        }
+    }
+
+    /// 处理全局/本地 Esc 按键：若抽屉正处于展开态则立即收起
+    func handleEscapeKeyForDrawer() {
+        guard drawerState.isExpanded else { return }
+        dismissDrawerIfExpanded(reason: .escapeKey)
+    }
+
+    /// 处理前后台应用切换：一旦切离 Antigravity 宿主且非右键菜单跟踪中，立即收起抽屉
+    func handleWorkspaceAppActivated(_ app: NSRunningApplication?) {
+        guard drawerState.isExpanded, !drawerState.isContextMenuTracking else { return }
+        if app?.bundleIdentifier != AntigravityWindowTracker.targetBundleIdentifier {
+            dismissDrawerIfExpanded(reason: .hostDeactivated)
+        }
+    }
+
+    /// 统一分流全局键盘事件（Esc 收起抽屉 / 修饰快捷键触发恢复探测 / 宿主输入提速）
+    func handleGlobalKeyMonitorEvent(_ event: NSEvent) {
+        if event.keyCode == Self.drawerEscapeKeyCode {
+            handleEscapeKeyForDrawer()
+            return
+        }
+        if Self.shouldIgnoreKeyEventForComposerHotTracking(event) {
+            handleGlobalKeyShortcutRecoveryIfNeeded()
+            return
+        }
+        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            == AntigravityWindowTracker.targetBundleIdentifier,
+              lastTrackedState.isAntigravityActive else {
+            return
+        }
+        pendingForcePopupCheck = true
+        pendingForceFloatingControlCheck = true
+        boostHotTracking(duration: Self.hotWindowDurationSec)
+        if !isHostWindowTransitioning {
+            scheduleCoalescedReprobe(forceRebind: false)
+            schedulePopupRecheck(delayNs: 60_000_000)
+        }
+    }
+}

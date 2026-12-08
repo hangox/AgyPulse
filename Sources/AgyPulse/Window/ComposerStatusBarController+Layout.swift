@@ -73,6 +73,10 @@ extension ComposerStatusBarController {
             visibleScreenFrame: visibleScreen, barHeight: preferredBarHeight, maxBarWidth: preferredMaxBarWidth,
             extraTopBleed: preferredExtraTopBleed,
             floatingControlFrameCocoa: effectiveFloatingControl,
+            drawerEnvelope: ComposerStatusBarDrawerEnvelopeConfig(
+                uiScale: drawerState.uiScale,
+                petRoofHeight: drawerState.petRoofHeight
+            ),
             splitWingWidthsProvider: splitWingWidthsProvider
         ) else { return .unavailable }
         return isLayoutOccludedByExternalWindow(layout) ? .occludedByExternalWindow

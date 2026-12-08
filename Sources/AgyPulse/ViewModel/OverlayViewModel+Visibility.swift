@@ -37,6 +37,9 @@ public extension OverlayViewModel {
     /// 切换是否在 Antigravity 输入框正上方显示动态统计状态条
     func setShowComposerStatusBar(_ enabled: Bool) {
         guard dropletPreferences.showComposerStatusBar != enabled else { return }
+        if !enabled {
+            dismissAllStatusBarDrawers()
+        }
         dropletPreferences.showComposerStatusBar = enabled
         preferencesStore.save(dropletPreferences)
         syncComposerStatusBarState()
