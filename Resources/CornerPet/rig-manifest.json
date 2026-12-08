@@ -23,7 +23,7 @@
           "outerCover": {
             "scaleX": 1.62,
             "scaleY": 1.78,
-            "offsetX": 0.0,
+            "offsetX": 0,
             "offsetY": 0.004
           }
         },
@@ -51,38 +51,38 @@
         "maxX": 0.705,
         "maxY": 0.285
       },
-      "avoidancePeekOffsetNormalizedY": 0.0,
+      "avoidancePeekOffsetNormalizedY": 0,
       "breathingPivotNormalizedY": 0.9219,
       "breathingAmplitude": 0.015,
       "multiState": {
         "envelopeWidthScale": 1.24,
         "bottomOverhangReserveNormalizedY": 0.15,
-        "idleSleepAfterSec": 180.0,
+        "idleSleepAfterSec": 180,
         "frames": {
           "peek-idle": {
             "image": "golden-cat/peek-idle.png",
             "ledgeAnchorNormalizedY": 0.9219,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-thinking": {
             "image": "golden-cat/peek-thinking.png",
             "ledgeAnchorNormalizedY": 0.9219,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-coding-tap": {
             "image": "golden-cat/peek-coding-tap.png",
             "ledgeAnchorNormalizedY": 0.9219,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-alert-ears": {
             "image": "golden-cat/peek-alert-ears.png",
             "ledgeAnchorNormalizedY": 0.9219,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-sleep": {
             "image": "golden-cat/peek-sleep.png",
             "ledgeAnchorNormalizedY": 0.9219,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "leap-out": {
             "image": "golden-cat/leap-out.png",
@@ -176,8 +176,8 @@
           "x": 0.8618,
           "y": 0.7383
         },
-        "baseWidthPt": 144.0,
-        "baseHeightPt": 144.0,
+        "baseWidthPt": 144,
+        "baseHeightPt": 144,
         "wallAnchorNormalizedX": 0.9375,
         "contentStartNormalizedX": 0.4199,
         "pawOverhangMaxNormalizedX": 0.9375,
@@ -190,7 +190,7 @@
             "outerCover": {
               "scaleX": 1.4,
               "scaleY": 1.48,
-              "offsetX": 0.0,
+              "offsetX": 0,
               "offsetY": 0.002
             }
           },
@@ -202,7 +202,7 @@
             "outerCover": {
               "scaleX": 1.4,
               "scaleY": 1.48,
-              "offsetX": 0.0,
+              "offsetX": 0,
               "offsetY": 0.002
             }
           },
@@ -243,7 +243,7 @@
           "outerCover": {
             "scaleX": 1.28,
             "scaleY": 1.32,
-            "offsetX": 0.0,
+            "offsetX": 0,
             "offsetY": 0.002
           }
         },
@@ -255,7 +255,7 @@
           "outerCover": {
             "scaleX": 1.28,
             "scaleY": 1.32,
-            "offsetX": 0.0,
+            "offsetX": 0,
             "offsetY": 0.002
           }
         },
@@ -297,8 +297,8 @@
           "outerCover": {
             "scaleX": 1.24,
             "scaleY": 1.24,
-            "offsetX": 0.0,
-            "offsetY": 0.0
+            "offsetX": 0,
+            "offsetY": 0
           }
         },
         "right": {
@@ -309,8 +309,8 @@
           "outerCover": {
             "scaleX": 1.24,
             "scaleY": 1.24,
-            "offsetX": 0.0,
-            "offsetY": 0.0
+            "offsetX": 0,
+            "offsetY": 0
           }
         },
         "maxOffsetRatio": 0.24,
@@ -325,63 +325,63 @@
         "maxX": 0.7,
         "maxY": 0.3
       },
-      "avoidancePeekOffsetNormalizedY": 0.0,
+      "avoidancePeekOffsetNormalizedY": 0,
       "breathingPivotNormalizedY": 0.892,
       "breathingAmplitude": 0.015,
       "multiState": {
         "envelopeWidthScale": 1.24,
         "bottomOverhangReserveNormalizedY": 0.15,
-        "idleSleepAfterSec": 180.0,
+        "idleSleepAfterSec": 180,
         "frames": {
           "peek-idle": {
             "image": "corgi-red-scarf/body.png",
             "ledgeAnchorNormalizedY": 0.892,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-thinking": {
             "image": "corgi-red-scarf/body.png",
             "ledgeAnchorNormalizedY": 0.892,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-coding-tap": {
             "image": "corgi-red-scarf/body.png",
             "ledgeAnchorNormalizedY": 0.892,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-alert-ears": {
             "image": "corgi-red-scarf/body.png",
             "ledgeAnchorNormalizedY": 0.892,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-sleep": {
             "image": "corgi-red-scarf/body.png",
             "ledgeAnchorNormalizedY": 0.892,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "leap-out": {
             "image": "corgi-red-scarf/body.png",
             "ledgeAnchorNormalizedY": 0.892,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "trot-step-1": {
             "image": "corgi-red-scarf/body.png",
             "ledgeAnchorNormalizedY": 0.892,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "trot-step-2": {
             "image": "corgi-red-scarf/body.png",
             "ledgeAnchorNormalizedY": 0.892,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "trot-step-3": {
             "image": "corgi-red-scarf/body.png",
             "ledgeAnchorNormalizedY": 0.892,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "greet-peek-down": {
             "image": "corgi-red-scarf/body.png",
             "ledgeAnchorNormalizedY": 0.892,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           }
         },
         "completedSequence": {
@@ -450,8 +450,8 @@
           "x": 0.8901,
           "y": 0.7159
         },
-        "baseWidthPt": 144.0,
-        "baseHeightPt": 144.0,
+        "baseWidthPt": 144,
+        "baseHeightPt": 144,
         "wallAnchorNormalizedX": 0.9375,
         "contentStartNormalizedX": 0.4258,
         "pawOverhangMaxNormalizedX": 0.9355,
@@ -464,8 +464,8 @@
             "outerCover": {
               "scaleX": 1.28,
               "scaleY": 1.28,
-              "offsetX": 0.0,
-              "offsetY": 0.0
+              "offsetX": 0,
+              "offsetY": 0
             }
           },
           "right": {
@@ -476,8 +476,8 @@
             "outerCover": {
               "scaleX": 1.28,
               "scaleY": 1.28,
-              "offsetX": 0.0,
-              "offsetY": 0.0
+              "offsetX": 0,
+              "offsetY": 0
             }
           },
           "maxOffsetRatio": 0.24,
@@ -517,8 +517,8 @@
           "outerCover": {
             "scaleX": 1.12,
             "scaleY": 1.14,
-            "offsetX": 0.0,
-            "offsetY": 0.0
+            "offsetX": 0,
+            "offsetY": 0
           }
         },
         "right": {
@@ -529,8 +529,8 @@
           "outerCover": {
             "scaleX": 1.12,
             "scaleY": 1.14,
-            "offsetX": 0.0,
-            "offsetY": 0.0
+            "offsetX": 0,
+            "offsetY": 0
           }
         },
         "maxOffsetRatio": 0.24,
@@ -545,63 +545,63 @@
         "maxX": 0.71,
         "maxY": 0.3
       },
-      "avoidancePeekOffsetNormalizedY": 0.0,
+      "avoidancePeekOffsetNormalizedY": 0,
       "breathingPivotNormalizedY": 0.9277,
       "breathingAmplitude": 0.015,
       "multiState": {
         "envelopeWidthScale": 1.24,
         "bottomOverhangReserveNormalizedY": 0.15,
-        "idleSleepAfterSec": 180.0,
+        "idleSleepAfterSec": 180,
         "frames": {
           "peek-idle": {
             "image": "corgi-tricolor-geek/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-thinking": {
             "image": "corgi-tricolor-geek/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-coding-tap": {
             "image": "corgi-tricolor-geek/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-alert-ears": {
             "image": "corgi-tricolor-geek/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-sleep": {
             "image": "corgi-tricolor-geek/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "leap-out": {
             "image": "corgi-tricolor-geek/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "trot-step-1": {
             "image": "corgi-tricolor-geek/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "trot-step-2": {
             "image": "corgi-tricolor-geek/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "trot-step-3": {
             "image": "corgi-tricolor-geek/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "greet-peek-down": {
             "image": "corgi-tricolor-geek/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           }
         },
         "completedSequence": {
@@ -680,8 +680,8 @@
           "outerCover": {
             "scaleX": 1.24,
             "scaleY": 1.24,
-            "offsetX": 0.0,
-            "offsetY": 0.0
+            "offsetX": 0,
+            "offsetY": 0
           }
         },
         "right": {
@@ -692,8 +692,8 @@
           "outerCover": {
             "scaleX": 1.24,
             "scaleY": 1.24,
-            "offsetX": 0.0,
-            "offsetY": 0.0
+            "offsetX": 0,
+            "offsetY": 0
           }
         },
         "maxOffsetRatio": 0.24,
@@ -708,63 +708,63 @@
         "maxX": 0.71,
         "maxY": 0.28
       },
-      "avoidancePeekOffsetNormalizedY": 0.0,
+      "avoidancePeekOffsetNormalizedY": 0,
       "breathingPivotNormalizedY": 0.9277,
       "breathingAmplitude": 0.015,
       "multiState": {
         "envelopeWidthScale": 1.24,
         "bottomOverhangReserveNormalizedY": 0.15,
-        "idleSleepAfterSec": 180.0,
+        "idleSleepAfterSec": 180,
         "frames": {
           "peek-idle": {
             "image": "corgi-caramel-bowtie/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-thinking": {
             "image": "corgi-caramel-bowtie/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-coding-tap": {
             "image": "corgi-caramel-bowtie/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-alert-ears": {
             "image": "corgi-caramel-bowtie/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "peek-sleep": {
             "image": "corgi-caramel-bowtie/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "leap-out": {
             "image": "corgi-caramel-bowtie/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "trot-step-1": {
             "image": "corgi-caramel-bowtie/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "trot-step-2": {
             "image": "corgi-caramel-bowtie/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "trot-step-3": {
             "image": "corgi-caramel-bowtie/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           },
           "greet-peek-down": {
             "image": "corgi-caramel-bowtie/body.png",
             "ledgeAnchorNormalizedY": 0.9277,
-            "displayWidthScale": 1.0
+            "displayWidthScale": 1
           }
         },
         "completedSequence": {
@@ -819,6 +819,63 @@
         "greetWaveVideo": "corgi-caramel-bowtie/alpha-clips/greet-wave.mov",
         "yawnToSleepVideo": "corgi-caramel-bowtie/alpha-clips/yawn-to-sleep.mov",
         "videoCanvasScaleMultiplier": 1.25
+      },
+      "sidePeek": {
+        "image": "corgi-caramel-bowtie/side-peek/body.png",
+        "baseHeadBodyImage": "corgi-caramel-bowtie/side-peek/base-head-body.png",
+        "pawUpperImage": "corgi-caramel-bowtie/side-peek/paw-upper.png",
+        "pawLowerImage": "corgi-caramel-bowtie/side-peek/paw-lower.png",
+        "pawUpperPivot": {
+          "x": 0.8608,
+          "y": 0.4482
+        },
+        "pawLowerPivot": {
+          "x": 0.8608,
+          "y": 0.7383
+        },
+        "baseWidthPt": 144,
+        "baseHeightPt": 144,
+        "wallAnchorNormalizedX": 0.9375,
+        "contentStartNormalizedX": 0.4102,
+        "pawOverhangMaxNormalizedX": 0.9375,
+        "eyes": {
+          "left": {
+            "centerX": 0.651,
+            "centerY": 0.484,
+            "radiusX": 0.0314,
+            "radiusY": 0.0308,
+            "outerCover": {
+              "scaleX": 1.38,
+              "scaleY": 1.42,
+              "offsetX": 0,
+              "offsetY": 0
+            }
+          },
+          "right": {
+            "centerX": 0.7543,
+            "centerY": 0.397,
+            "radiusX": 0.0293,
+            "radiusY": 0.0281,
+            "outerCover": {
+              "scaleX": 1.38,
+              "scaleY": 1.42,
+              "offsetX": 0,
+              "offsetY": 0
+            }
+          },
+          "maxOffsetRatio": 0.24,
+          "pupilColorHex": "#14100E",
+          "irisRingColorHex": "#8A4512",
+          "highlightColorHex": "#FFFFFF",
+          "eyelidColorHex": "#EBB071"
+        },
+        "headBaseTiltRadians": -0.6959,
+        "pettingZone": {
+          "minX": 0.44,
+          "minY": 0.14,
+          "maxX": 0.88,
+          "maxY": 0.46
+        }
       }
     }
   ]
