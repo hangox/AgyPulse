@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import AgyPulseCore
 
-/// Antigravity 多窗口焦点防抢窗与多窗遮挡互免单元测试
+/// Antigravity 多窗口焦点防抢窗、多窗遮挡互免与萌宠实例池分发单元测试
 final class MultiWindowHostSelectionAndPoolTests: XCTestCase {
     private let hostPID: Int32 = 8100
     private let selfPID: Int32 = 9100
@@ -89,20 +89,16 @@ final class MultiWindowHostSelectionAndPoolTests: XCTestCase {
     func testMultiWindowCompanionsDoNotOccludeOrTriggerReorderLoop() {
         let win1 = makeWindow(id: 101, pid: hostPID, name: "Antigravity", layer: 0, bounds: CGRect(x: 20, y: 40, width: 800, height: 700))
         let win2 = makeWindow(id: 202, pid: hostPID, name: "Antigravity", layer: 0, bounds: CGRect(x: 420, y: 40, width: 900, height: 760))
-        let droplet1 = makeWindow(
-            id: 9001, pid: selfPID, name: "AgyPulse", layer: 1, bounds: CGRect(x: 680, y: 10, width: 140, height: 140)
-        )
-        let droplet2 = makeWindow(
-            id: 9002, pid: selfPID, name: "AgyPulse", layer: 1, bounds: CGRect(x: 1180, y: 10, width: 140, height: 140)
-        )
-        let bar1 = makeWindow(id: 9003, pid: selfPID, name: "AgyPulse", layer: 1, bounds: CGRect(x: 400, y: 10, width: 440, height: 600))
-        let bar2 = makeWindow(
+        let pet1 = makeWindow(id: 9001, pid: selfPID, name: "AgyPulse", layer: 0, bounds: CGRect(x: 680, y: 10, width: 140, height: 140))
+        let pet2 = makeWindow(id: 9002, pid: selfPID, name: "AgyPulse", layer: 0, bounds: CGRect(x: 1180, y: 10, width: 140, height: 140))
+        let droplet = makeWindow(id: 9003, pid: selfPID, name: "AgyPulse", layer: 1, bounds: CGRect(x: 400, y: 10, width: 440, height: 600))
+        let statusBar = makeWindow(
             id: 9004, pid: selfPID, name: "AgyPulse", layer: 1, bounds: CGRect(x: 100, y: 600, width: 600, height: 48)
         )
 
         let allCompanions: Set<Int> = [9001, 9002, 9003, 9004]
-        let windowsFrontToBack = [bar1, bar2, droplet1, win1, droplet2, win2]
-        let droplet2Context = WindowOcclusionContext(
+        let windowsFrontToBack = [droplet, statusBar, pet1, win1, pet2, win2]
+        let pet2Context = WindowOcclusionContext(
             hostWindowID: 202,
             hostPID: hostPID,
             selfPID: selfPID,
@@ -112,23 +108,144 @@ final class MultiWindowHostSelectionAndPoolTests: XCTestCase {
 
         XCTAssertFalse(
             WindowOcclusionEvaluator.isTargetOccluded(
-                anchorRectQuartz: droplet2.boundsQuartz, context: droplet2Context,
+                anchorRectQuartz: pet2.boundsQuartz, context: pet2Context,
                 windowsFrontToBack: windowsFrontToBack, minOverlapRatio: 0.72, requireCenterHitShortcut: false
             )
         )
         XCTAssertFalse(
             WindowOcclusionEvaluator.shouldReorderCompanionAboveHost(
-                context: droplet2Context, windowsFrontToBack: windowsFrontToBack
+                context: pet2Context, windowsFrontToBack: windowsFrontToBack
             )
         )
 
         let occludedRect = CGRect(x: 680, y: 50, width: 120, height: 120)
         XCTAssertTrue(
             WindowOcclusionEvaluator.isTargetOccluded(
-                anchorRectQuartz: occludedRect, context: droplet2Context,
+                anchorRectQuartz: occludedRect, context: pet2Context,
                 windowsFrontToBack: windowsFrontToBack, minOverlapRatio: 0.72, requireCenterHitShortcut: false
             )
         )
+    }
+
+    func testCornerPetPoolPlannerDistributesFocusTypingPowerSavingAndTearDown() {
+        let host1 = TrackedHostWindow(
+            windowID: 101, frameCocoa: CGRect(x: 20, y: 100, width: 700, height: 700),
+            frameQuartz: CGRect(x: 20, y: 100, width: 700, height: 700),
+            title: "Project A", isFocused: true, isOccludedByFrontWindow: false
+        )
+        let host2 = TrackedHostWindow(
+            windowID: 202, frameCocoa: CGRect(x: 740, y: 100, width: 700, height: 700),
+            frameQuartz: CGRect(x: 740, y: 100, width: 700, height: 700),
+            title: "Project B", isFocused: false, isOccludedByFrontWindow: true
+        )
+        let state = TrackedWindowState(
+            isAntigravityActive: true, hostWindowID: 101, hostFrameCocoa: host1.frameCocoa,
+            windowTitle: host1.title, hostRouteSignal: .conversation(id: "conv-a"),
+            isAccessibilityTrusted: true, isOccludedByFrontWindow: false,
+            visibleHostWindows: [host1, host2]
+        )
+
+        let plan = CornerPetPoolPlanner.planPool(
+            tracked: state, existingPoolHostIDs: [101, 303], isPetEnabled: true, primaryAIState: .coding
+        )
+        XCTAssertEqual(plan.windowIDsToTearDown, [303])
+        XCTAssertEqual(plan.items.count, 2)
+
+        XCTAssertTrue(plan.items[0].isFocusedHost)
+        XCTAssertTrue(plan.items[0].isTypingInteractive)
+        XCTAssertFalse(plan.items[0].isPowerSavingPassive)
+        XCTAssertEqual(plan.items[0].aiState, .coding)
+
+        XCTAssertFalse(plan.items[1].isFocusedHost)
+        XCTAssertFalse(plan.items[1].isTypingInteractive)
+        XCTAssertTrue(plan.items[1].isPowerSavingPassive)
+        XCTAssertEqual(plan.items[1].aiState, .idle)
+        XCTAssertTrue(plan.items[1].projectedTrackedState.isOccludedByFrontWindow)
+        XCTAssertNil(plan.items[1].projectedTrackedState.hostRouteSignal)
+    }
+
+    func testPoolDisableTearDownAndFocusTransferAcrossWindows() {
+        let host1 = TrackedHostWindow(
+            windowID: 101, frameCocoa: CGRect(x: 20, y: 100, width: 700, height: 700),
+            frameQuartz: CGRect(x: 20, y: 100, width: 700, height: 700),
+            title: "A", isFocused: false, isOccludedByFrontWindow: false
+        )
+        let host2 = TrackedHostWindow(
+            windowID: 202, frameCocoa: CGRect(x: 740, y: 100, width: 700, height: 700),
+            frameQuartz: CGRect(x: 740, y: 100, width: 700, height: 700),
+            title: "B", isFocused: true, isOccludedByFrontWindow: false
+        )
+        let switchedState = TrackedWindowState(
+            isAntigravityActive: true, hostWindowID: 202, hostFrameCocoa: host2.frameCocoa,
+            windowTitle: "B", isAccessibilityTrusted: true, visibleHostWindows: [host2, host1]
+        )
+
+        let transferred = CornerPetPoolPlanner.planPool(
+            tracked: switchedState, existingPoolHostIDs: [101, 202], isPetEnabled: true, primaryAIState: .thinking
+        )
+        XCTAssertTrue(transferred.windowIDsToTearDown.isEmpty)
+        XCTAssertEqual(transferred.items[0].hostWindowID, 202)
+        XCTAssertTrue(transferred.items[0].isTypingInteractive)
+        XCTAssertEqual(transferred.items[0].aiState, .thinking)
+        XCTAssertEqual(transferred.items[1].hostWindowID, 101)
+        XCTAssertFalse(transferred.items[1].isTypingInteractive)
+        XCTAssertTrue(transferred.items[1].isPowerSavingPassive)
+        XCTAssertEqual(transferred.items[1].aiState, .idle)
+
+        let disabledPlan = CornerPetPoolPlanner.planPool(
+            tracked: switchedState, existingPoolHostIDs: [101, 202], isPetEnabled: false, primaryAIState: .thinking
+        )
+        XCTAssertEqual(disabledPlan.windowIDsToTearDown, [101, 202])
+        XCTAssertTrue(disabledPlan.items.isEmpty)
+    }
+
+    func testSettingsPreviewOnlyElevatesPrimaryHostWindow() {
+        let host1 = TrackedHostWindow(
+            windowID: 101, frameCocoa: CGRect(x: 20, y: 100, width: 700, height: 700),
+            frameQuartz: CGRect(x: 20, y: 100, width: 700, height: 700),
+            title: "Primary", isFocused: false, isOccludedByFrontWindow: false
+        )
+        let host2 = TrackedHostWindow(
+            windowID: 202, frameCocoa: CGRect(x: 740, y: 100, width: 700, height: 700),
+            frameQuartz: CGRect(x: 740, y: 100, width: 700, height: 700),
+            title: "Secondary", isFocused: false, isOccludedByFrontWindow: false
+        )
+        let settingsPreviewState = TrackedWindowState(
+            isAntigravityActive: false, hostWindowID: 101, hostFrameCocoa: host1.frameCocoa,
+            windowTitle: "Primary", isAccessibilityTrusted: true,
+            isSettingsPreviewActive: true, visibleHostWindows: [host1, host2]
+        )
+        let plan = CornerPetPoolPlanner.planPool(
+            tracked: settingsPreviewState, existingPoolHostIDs: [101, 202],
+            isPetEnabled: true, primaryAIState: .idle
+        )
+        XCTAssertEqual(plan.items.count, 2)
+        XCTAssertTrue(plan.items[0].isFocusedHost)
+        XCTAssertFalse(plan.items[0].isTypingInteractive)
+        XCTAssertFalse(plan.items[0].isPowerSavingPassive)
+        XCTAssertTrue(plan.items[0].projectedTrackedState.isSettingsPreviewActive)
+
+        XCTAssertFalse(plan.items[1].isFocusedHost)
+        XCTAssertFalse(plan.items[1].isTypingInteractive)
+        XCTAssertTrue(plan.items[1].isPowerSavingPassive)
+        XCTAssertFalse(plan.items[1].projectedTrackedState.isSettingsPreviewActive)
+    }
+
+    func testLegacySingleWindowFallbackProjectionWithoutVisibleHostWindows() {
+        let legacyState = TrackedWindowState(
+            isAntigravityActive: true, hostWindowID: 555,
+            hostFrameCocoa: CGRect(x: 100, y: 100, width: 1000, height: 700),
+            windowTitle: "Legacy Window", isAccessibilityTrusted: true
+        )
+        let plan = CornerPetPoolPlanner.planPool(
+            tracked: legacyState, existingPoolHostIDs: [], isPetEnabled: true, primaryAIState: .thinking
+        )
+        XCTAssertTrue(plan.windowIDsToTearDown.isEmpty)
+        XCTAssertEqual(plan.items.count, 1)
+        XCTAssertEqual(plan.items[0].hostWindowID, 555)
+        XCTAssertTrue(plan.items[0].isFocusedHost)
+        XCTAssertTrue(plan.items[0].isTypingInteractive)
+        XCTAssertEqual(plan.items[0].aiState, .thinking)
     }
 
     private func makeWindow(id: Int, pid: Int32, name: String, layer: Int, bounds: CGRect) -> ScreenWindowEntry {

@@ -19,6 +19,12 @@ public struct ComposerStatusBarScaleSliderRange: Equatable, Sendable {
         defaultValue: DropletDisplayPreferences.defaultStatusBarPetScale
     )
 
+    public static let cornerPet = Self(
+        min: CornerPetPreferences.minScale,
+        max: CornerPetPreferences.maxScale,
+        defaultValue: CornerPetPreferences.defaultScale
+    )
+
     public init(min: Double, max: Double, defaultValue: Double) {
         self.min = min
         self.max = Swift.max(min + 0.01, max)

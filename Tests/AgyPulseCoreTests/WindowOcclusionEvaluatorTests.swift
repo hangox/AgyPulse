@@ -175,7 +175,7 @@ final class WindowOcclusionEvaluatorTests: XCTestCase {
         )
     }
 
-    func testDisabledCenterShortcutRespectsHighOverlapThreshold() {
+    func testDisabledCenterShortcutRespectsHighOverlapThresholdForCornerPet() {
         let context = WindowOcclusionContext(
             hostWindowID: hostWindowID,
             hostPID: hostPID,

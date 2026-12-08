@@ -98,7 +98,7 @@ public enum HostWindowSelectionPolicy: Sendable {
     }
 }
 
-/// 共享多窗宿主投影辅助工具（统一水滴与状态条的单窗状态投影，消除重复）
+/// 共享多窗宿主投影辅助工具（统一水滴、状态条与萌宠三件套的单窗状态投影，消除重复）
 public enum CompanionHostProjection: Sendable {
     /// 解析有效在屏宿主窗口列表（兼容未填充 visibleHostWindows 的单窗快照）
     public static func resolveEffectiveVisibleHosts(from tracked: TrackedWindowState) -> [TrackedHostWindow] {
@@ -204,5 +204,81 @@ public enum CompanionWindowPoolPlanner: Sendable {
             )
         }
         return CompanionWindowPoolPlan(windowIDsToTearDown: toTearDown, items: items)
+    }
+}
+
+/// 单个多窗萌宠池实例在当前帧的目标状态规划
+public struct CornerPetPoolItemPlan: Equatable, Sendable {
+    public let hostWindowID: Int
+    public let projectedTrackedState: TrackedWindowState
+    public let isFocusedHost: Bool
+    public let isTypingInteractive: Bool
+    public let isPowerSavingPassive: Bool
+    public let aiState: CornerPetAIState
+
+    public init(
+        hostWindowID: Int,
+        projectedTrackedState: TrackedWindowState,
+        isFocusedHost: Bool,
+        isTypingInteractive: Bool,
+        isPowerSavingPassive: Bool,
+        aiState: CornerPetAIState
+    ) {
+        self.hostWindowID = hostWindowID
+        self.projectedTrackedState = projectedTrackedState
+        self.isFocusedHost = isFocusedHost
+        self.isTypingInteractive = isTypingInteractive
+        self.isPowerSavingPassive = isPowerSavingPassive
+        self.aiState = aiState
+    }
+}
+
+/// 多窗萌宠实例池增删与每窗状态分发纯逻辑规划结果
+public struct CornerPetPoolPlan: Equatable, Sendable {
+    public let windowIDsToTearDown: [Int]
+    public let items: [CornerPetPoolItemPlan]
+
+    public init(windowIDsToTearDown: [Int], items: [CornerPetPoolItemPlan]) {
+        self.windowIDsToTearDown = windowIDsToTearDown
+        self.items = items
+    }
+}
+
+/// 多窗萌宠实例池纯逻辑规划器（零 AppKit 副作用，支持确定性单测）
+public enum CornerPetPoolPlanner: Sendable {
+    /// 根据最新追踪状态与当前池内宿主 ID 集合，计算需要销毁的旧实例与各可见宿主窗口的目标状态
+    public static func planPool(
+        tracked: TrackedWindowState,
+        existingPoolHostIDs: Set<Int>,
+        isPetEnabled: Bool,
+        primaryAIState: CornerPetAIState
+    ) -> CornerPetPoolPlan {
+        guard isPetEnabled else {
+            return CornerPetPoolPlan(
+                windowIDsToTearDown: existingPoolHostIDs.sorted(),
+                items: []
+            )
+        }
+
+        let effectiveHosts = CompanionHostProjection.resolveEffectiveVisibleHosts(from: tracked)
+        let activeIDs = Set(effectiveHosts.map(\.windowID))
+        let toTearDown = existingPoolHostIDs.subtracting(activeIDs).sorted()
+
+        let items: [CornerPetPoolItemPlan] = effectiveHosts.map { host in
+            let isPrimaryTarget = (host.windowID == tracked.hostWindowID)
+            let isFocusedWindow = tracked.isAntigravityActive && host.isFocused
+            let isHighFreqInteractive = isFocusedWindow || (tracked.isSettingsPreviewActive && isPrimaryTarget)
+            let projected = CompanionHostProjection.projectState(for: host, in: tracked)
+            return CornerPetPoolItemPlan(
+                hostWindowID: host.windowID,
+                projectedTrackedState: projected,
+                isFocusedHost: isHighFreqInteractive,
+                isTypingInteractive: isFocusedWindow,
+                isPowerSavingPassive: !isHighFreqInteractive,
+                aiState: isPrimaryTarget ? primaryAIState : .idle
+            )
+        }
+
+        return CornerPetPoolPlan(windowIDsToTearDown: toTearDown, items: items)
     }
 }

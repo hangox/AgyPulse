@@ -136,6 +136,7 @@ final class AppCoordinator {
         menuBarController.tearDown()
         onboardingWindowController.closeForTermination()
         accessibilityGuideWindowController.closeWindow()
+        CornerPetCoordinator.shared.stop()
         viewModel.stop()
     }
 
@@ -158,6 +159,9 @@ final class AppCoordinator {
             }
         )
         viewModel.start()
+        CornerPetCoordinator.shared.start(with: viewModel) { [weak self] in
+            self?.openSettings(section: .cornerPet)
+        }
         updateManager.markOnboardingCompletedAndScheduleStart()
     }
 

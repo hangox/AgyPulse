@@ -68,6 +68,8 @@ public final class OverlayViewModel {
     public internal(set) var composerStatusBarStatesByHost: [Int: ComposerStatusBarViewState] = [:]
     public internal(set) var composerStatusBarAvailableWidthsByHost: [Int: CGFloat] = [:]
     public internal(set) var composerStatusBarSplitGapsByHost: [Int: ComposerStatusBarSplitGap] = [:]
+    /// 各宿主窗口实时聊天输入框在全局 Cocoa 坐标系下的矩形（供左下角大宠物避让判定）
+    public internal(set) var composerFramesByHost: [Int: CGRect] = [:]
     /// 当前会话的后台安检消耗预警汇总
     public internal(set) var auditSummary: BackgroundAuditSessionSummary = .empty
     /// 设置页手动触发的警示卡预览快照（nil 表示使用真实日志数据）
@@ -342,6 +344,7 @@ public extension OverlayViewModel {
         composerStatusBarStatesByHost.removeAll()
         composerStatusBarAvailableWidthsByHost.removeAll()
         composerStatusBarSplitGapsByHost.removeAll()
+        composerFramesByHost.removeAll()
         snapshotsByHostWindowID.removeAll()
         activeInteractiveHostWindowID = nil
     }

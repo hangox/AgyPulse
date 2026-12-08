@@ -6,6 +6,7 @@ public enum SettingsNavigationSection: String, CaseIterable, Identifiable, Codab
     case droplet
     case panel
     case statusBar
+    case cornerPet
     case permissions
 
     public var id: String { rawValue }
@@ -21,6 +22,8 @@ public enum SettingsNavigationSection: String, CaseIterable, Identifiable, Codab
             return L10n.tr("展开面板", en: "Expanded HUD")
         case .statusBar:
             return L10n.tr("状态条", en: "Status Bar")
+        case .cornerPet:
+            return L10n.tr("窗口大宠物", en: "Corner Pet")
         case .permissions:
             return L10n.tr("权限与数据", en: "Permissions & Data")
         }
@@ -37,6 +40,8 @@ public enum SettingsNavigationSection: String, CaseIterable, Identifiable, Codab
             return "rectangle.stack.fill"
         case .statusBar:
             return "rectangle.topthird.inset.filled"
+        case .cornerPet:
+            return "pawprint.fill"
         case .permissions:
             return "checkmark.shield.fill"
         }

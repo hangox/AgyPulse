@@ -221,8 +221,7 @@ extension OverlayViewModel {
             self.refreshComposerStatusBarDisplayModel(forHostWindowID: hostWindowID)
         }
         controller.onComposerFrameChanged = { [weak self] frame in
-            guard let self, hostWindowID == self.trackedWindow.hostWindowID else { return }
-            self.handleComposerFrameChanged(frame)
+            self?.handleComposerFrameChanged(frame, forHostWindowID: hostWindowID)
         }
         controller.onSplitGapChanged = { [weak self] gap in
             guard let self else { return }
