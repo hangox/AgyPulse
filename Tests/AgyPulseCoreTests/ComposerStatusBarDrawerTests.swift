@@ -174,6 +174,43 @@ final class ComposerStatusBarDrawerTests: XCTestCase {
         XCTAssertNotEqual(ComposerStatusBarDrawerDismissReason.outsideMouseDown, .escapeKey)
         XCTAssertNotEqual(ComposerStatusBarDrawerDismissReason.hostDeactivated, .hostPopupObscured)
     }
+
+    func testQuotaResetCountdownFormatsImminentAndNormalResetsCleanly() {
+        let now = Date(timeIntervalSince1970: 1_795_400_000)
+        let iso = ISO8601DateFormatter()
+        let quotas = [
+            QuotaBucket(
+                id: "gemini-5h",
+                group: "Gemini",
+                window: "5h",
+                remainingPct: 80.0,
+                resetTime: iso.string(from: now.addingTimeInterval(-10))
+            ),
+            QuotaBucket(
+                id: "gemini-wk",
+                group: "Gemini",
+                window: "weekly",
+                remainingPct: 50.0,
+                resetTime: iso.string(from: now.addingTimeInterval(35))
+            ),
+        ]
+        let snapshot = TelemetrySnapshot(
+            conversationId: "quota-reset-edge",
+            conversationTitle: "配额边界",
+            recentConversations: [],
+            stats: .empty(),
+            quotas: quotas,
+            timestampMs: Int64(now.timeIntervalSince1970 * 1000)
+        )
+        let model = ComposerStatusBarDrawerEvaluator.evaluate(
+            snapshot: snapshot,
+            preferences: .defaultPreferences,
+            now: now
+        )
+        XCTAssertEqual(model.quota5h.resetCountdownText, L10n.tr("即将重置", en: "Resets soon"))
+        XCTAssertFalse(model.quota5h.resetCountdownText.contains("即将 后重置"))
+        XCTAssertEqual(model.quotaWeekly.resetCountdownText, L10n.tr("<1m 后重置", en: "Resets in <1m"))
+    }
 }
 
 private extension ComposerStatusBarDrawerTests {

@@ -121,9 +121,14 @@ public enum ComposerStatusBarDrawerEvaluator {
             resetTimeISO: bucket.resetTime,
             now: now
         )
-        let resetText = countdown.isEmpty
-            ? "-"
-            : L10n.tr("\(countdown) 后重置", en: "Resets in \(countdown)")
+        let resetText: String
+        if countdown.isEmpty {
+            resetText = "-"
+        } else if countdown == L10n.tr("即将", en: "Soon") {
+            resetText = L10n.tr("即将重置", en: "Resets soon")
+        } else {
+            resetText = L10n.tr("\(countdown) 后重置", en: "Resets in \(countdown)")
+        }
         return ComposerStatusBarDrawerQuotaColumn(
             title: title,
             hasData: true,
@@ -175,7 +180,9 @@ public enum ComposerStatusBarDrawerEvaluator {
         case .critical: return .critical
         }
     }
+}
 
+private extension ComposerStatusBarDrawerEvaluator {
     /// 仅基于有效 contextTokens 趋势步计算上下文爬坡轨迹、压缩断崖与单步净增 Top 4（< 2 步返回 nil）
     static func buildContextDiagnostics(
         trendSteps: [StepMetrics],
