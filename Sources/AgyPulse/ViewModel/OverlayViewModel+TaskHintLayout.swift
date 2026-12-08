@@ -3,6 +3,26 @@ import AppKit
 
 /// OverlayViewModel 水滴头顶浮层卡片窄屏稳态几何缓存与 120ms 防抖调度
 extension OverlayViewModel {
+    /// 按宿主窗口 ID 同步实时输入框矩形，并仅为主追踪窗口更新任务卡片避让计算
+    func handleComposerFrameChanged(_ nextFrame: CGRect?, forHostWindowID hostWindowID: Int) {
+        if let nextFrame {
+            let changed = composerFramesByHost[hostWindowID].map { prev in
+                abs(prev.minX - nextFrame.minX) > 1.0
+                    || abs(prev.maxX - nextFrame.maxX) > 1.0
+                    || abs(prev.minY - nextFrame.minY) > 1.0
+                    || abs(prev.maxY - nextFrame.maxY) > 1.0
+            } ?? true
+            if changed {
+                composerFramesByHost[hostWindowID] = nextFrame
+            }
+        } else {
+            composerFramesByHost.removeValue(forKey: hostWindowID)
+        }
+        if hostWindowID == trackedWindow.hostWindowID {
+            handleComposerFrameChanged(nextFrame)
+        }
+    }
+
     func handleComposerFrameChanged(_ nextFrame: CGRect?) {
         let currentWindowID = trackedWindow.hostWindowID
         if let nextFrame {

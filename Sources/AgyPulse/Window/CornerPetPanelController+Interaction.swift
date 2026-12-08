@@ -87,6 +87,7 @@ extension CornerPetPanelController {
     }
 
     func handleGlobalLeftMouseUp() {
+        scheduleFallbackBottomLeftRecheckIfNeeded()
         guard shouldShowPetPanel, hasDeferredHostFrame || isHostWindowTransitioning else {
             return
         }
@@ -179,6 +180,7 @@ extension CornerPetPanelController {
     }
 
     private func handleUserKeyboardInterrupt(isReturnKey: Bool) {
+        scheduleFallbackBottomLeftRecheckIfNeeded()
         guard isTypingInteractive else { return }
         engine.recordTypingKeystroke(isReturnKey: isReturnKey)
         if engine.isCompletedPatrolActive {

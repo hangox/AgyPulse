@@ -62,6 +62,12 @@ extension CornerPetCoordinator {
                 safetyPaddingPt: 0, requireCenterHitShortcut: false
             ) ?? false
         }
+        controller.composerFrameProvider = { [weak self] in
+            self?.viewModel?.composerFramesByHost[hostWindowID]
+        }
+        controller.hostPIDProvider = { [weak self] in
+            self?.viewModel?.windowTracker.currentHostPID ?? 0
+        }
         controller.onOpenSettings = onOpenCornerPetSettings
         panelControllers[hostWindowID] = controller
         return controller
@@ -128,6 +134,7 @@ extension CornerPetCoordinator {
             _ = viewModel.isManuallyHidden
             _ = viewModel.resolvedDarkBackdrop
             _ = viewModel.effectiveAuditSummary.level
+            _ = viewModel.composerFramesByHost
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.isObservingViewModel else { return }

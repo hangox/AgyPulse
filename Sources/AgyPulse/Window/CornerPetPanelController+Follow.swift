@@ -9,7 +9,12 @@ extension CornerPetPanelController {
     }
 
     func syncStageRenderingSuspension() {
-        let shouldSuspend = !panel.isVisible || isHostWindowTransitioning || isCompletelyOccluded || isFullyOccluded || isScreenAsleep
+        let shouldSuspend = !panel.isVisible
+            || isHostWindowTransitioning
+            || isCompletelyOccluded
+            || isFullyOccluded
+            || isBottomLeftObstructedByComposer
+            || isScreenAsleep
         stageView.setRenderingSuspended(shouldSuspend)
         if !shouldSuspend { stageView.syncDisplayLinkState() }
     }
@@ -36,6 +41,9 @@ extension CornerPetPanelController {
         debouncedTransitionHostFrame = nil
         mouseUpRecheckTask?.cancel()
         mouseUpRecheckTask = nil
+        fallbackComposerRecheckTask?.cancel()
+        fallbackComposerRecheckTask = nil
+        isBottomLeftObstructedByComposer = false
         clearDragSnapshot()
         cancelEdgeTransitionAndResetVisual()
         isHostWindowTransitioning = false
@@ -198,6 +206,38 @@ extension CornerPetPanelController {
             return custom
         }
         return tracked.isOccludedByFrontWindow
+    }
+
+    /// 响应全局偏好变动时优先处理左下角输入框碰撞避让，防止直接闪现到输入框上
+    func applyUpdatedPreferences(_ next: CornerPetPreferences, petChanged: Bool, sizeChanged: Bool, dockChanged: Bool) {
+        if petChanged {
+            stageView.updateVisual(assetLoader.loadVisual(for: next.selectedPet))
+        }
+        guard next.isEnabled else {
+            hideAndResetPanel()
+            return
+        }
+        guard petChanged || sizeChanged || dockChanged, let hostFrame = latestHostFrame, shouldShowPetPanel else {
+            applyTrackedWindowState(lastTrackedState)
+            return
+        }
+        let visual = assetLoader.loadVisual(for: next.selectedPet)
+        let layout = solvePetLayout(for: hostFrame, spec: visual.spec)
+        let obstructed = resolveBottomLeftComposerObstruction(
+            layout: layout,
+            hostFrame: hostFrame,
+            tracked: lastTrackedState
+        )
+        isBottomLeftObstructedByComposer = obstructed
+        if obstructed {
+            suspendPanelForObstruction(hostWindowID: lastTrackedState.hostWindowID, layout: layout)
+            return
+        }
+        if dockChanged && !petChanged && !sizeChanged {
+            animateToLayout(layout, hostFrame: hostFrame)
+        } else {
+            snapToLayout(layout, hostFrame: hostFrame)
+        }
     }
 
     func resolvePetFullOcclusion(petFrameCocoa: CGRect, occludedByThreshold: Bool) -> Bool {

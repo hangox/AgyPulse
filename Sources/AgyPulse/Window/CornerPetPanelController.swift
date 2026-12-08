@@ -24,6 +24,8 @@ public final class CornerPetPanelController {
     public var isRectOccludedProvider: ((CGRect) -> Bool)?
     public var isFullyOccludedProvider: ((CGRect) -> Bool)?
     public var currentGlassIntensityProvider: (() -> LiquidGlassIntensity)?
+    public var composerFrameProvider: (() -> CGRect?)?
+    public var hostPIDProvider: (() -> pid_t)?
     let scalePreviewController = ComposerStatusBarScalePreviewController()
 
     var preferences: CornerPetPreferences
@@ -43,6 +45,11 @@ public final class CornerPetPanelController {
     var isScreenAsleep = false
     var isCompletelyOccluded = false
     var isFullyOccluded = false
+    var isBottomLeftObstructedByComposer = false
+    var fallbackComposerProbe: ComposerGeometryProbe?
+    var fallbackComposerFrameCocoa: CGRect?
+    var fallbackComposerRecheckTask: Task<Void, Never>?
+    var lastFallbackComposerProbeUptime: TimeInterval = 0
     var isFocusedHost = true
     var isTypingInteractive = true
     var isPowerSavingPassive = false
@@ -127,16 +134,20 @@ public final class CornerPetPanelController {
             petFrameCocoa: layout.petFrameCocoa,
             occludedByThreshold: occluded
         )
+        let obstructedByComposer = resolveBottomLeftComposerObstruction(
+            layout: layout,
+            hostFrame: hostFrame,
+            tracked: tracked
+        )
         isCompletelyOccluded = occluded
         isFullyOccluded = fullyOccluded
+        isBottomLeftObstructedByComposer = obstructedByComposer
 
-        if fullyOccluded {
-            trackedHostWindowID = tracked.hostWindowID
-            elevationMode = .attachedNormal
-            if panel.level != .normal { panel.level = .normal }
-            if !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
-            if panel.isVisible { panel.orderOut(nil) }
-            syncStageRenderingSuspension()
+        if fullyOccluded || obstructedByComposer {
+            suspendPanelForObstruction(
+                hostWindowID: tracked.hostWindowID,
+                layout: obstructedByComposer ? layout : nil
+            )
             return
         }
 
@@ -159,27 +170,7 @@ public final class CornerPetPanelController {
             || abs(preferences.effectiveNormalizedY(for: .rightEdge) - next.effectiveNormalizedY(for: .rightEdge)) > 0.0005
             || abs(preferences.effectiveSideEdgeNormalizedY - next.effectiveSideEdgeNormalizedY) > 0.0005
         preferences = next
-
-        if petChanged {
-            let visual = assetLoader.loadVisual(for: next.selectedPet)
-            stageView.updateVisual(visual)
-        }
-        if !next.isEnabled {
-            hideAndResetPanel()
-            return
-        }
-        if petChanged || sizeChanged || dockChanged, let hostFrame = latestHostFrame, shouldShowPetPanel {
-            let visual = assetLoader.loadVisual(for: next.selectedPet)
-            let layout = solvePetLayout(for: hostFrame, spec: visual.spec)
-            let onlyDockChanged = dockChanged && !petChanged && !sizeChanged
-            if onlyDockChanged {
-                animateToLayout(layout, hostFrame: hostFrame)
-            } else {
-                snapToLayout(layout, hostFrame: hostFrame)
-            }
-        } else {
-            applyTrackedWindowState(lastTrackedState)
-        }
+        applyUpdatedPreferences(next, petChanged: petChanged, sizeChanged: sizeChanged, dockChanged: dockChanged)
         syncStageRenderingSuspension()
     }
 
@@ -219,8 +210,8 @@ public final class CornerPetPanelController {
 
     /// 响应宿主前置提层快路径请求
     public func applyPreemptiveElevation(hostWindowID: Int, mode: CompanionWindowElevationMode) {
-        guard shouldShowPetPanel, !isHostWindowTransitioning, !isFullyOccluded, panel.isVisible,
-              trackedHostWindowID == hostWindowID else {
+        guard shouldShowPetPanel, !isHostWindowTransitioning, !isFullyOccluded, !isBottomLeftObstructedByComposer,
+              panel.isVisible, trackedHostWindowID == hostWindowID else {
             return
         }
         syncPanelPresentationMode(hostWindowID: hostWindowID, elevationMode: mode)
@@ -228,7 +219,7 @@ public final class CornerPetPanelController {
 
     /// 同层附着模式下纠偏至宿主窗口正上方
     public func reassertOrderAboveHost(windowID: Int) {
-        guard shouldShowPetPanel, !isHostWindowTransitioning, !isFullyOccluded,
+        guard shouldShowPetPanel, !isHostWindowTransitioning, !isFullyOccluded, !isBottomLeftObstructedByComposer,
               elevationMode == .attachedNormal, panel.isVisible, trackedHostWindowID == windowID,
               windowID > 0 else {
             return
@@ -245,6 +236,7 @@ public final class CornerPetPanelController {
         debouncedTransitionHostFrame = nil
         mouseUpRecheckTask?.cancel()
         mouseUpRecheckTask = nil
+        resetFallbackComposerProbeState()
         isHostWindowTransitioning = false
         hostTransitionGeneration &+= 1
         onPreferencesChanged = nil
@@ -256,6 +248,8 @@ public final class CornerPetPanelController {
         isRectOccludedProvider = nil
         isFullyOccludedProvider = nil
         currentGlassIntensityProvider = nil
+        composerFrameProvider = nil
+        hostPIDProvider = nil
         stageView.tearDown()
         removeInteractionMonitors()
         let wsCenter = NSWorkspace.shared.notificationCenter

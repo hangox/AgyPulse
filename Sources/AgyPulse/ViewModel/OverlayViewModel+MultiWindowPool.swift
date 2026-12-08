@@ -52,9 +52,11 @@ extension OverlayViewModel {
             composerStatusBarStatesByHost.removeValue(forKey: hostID)
             composerStatusBarAvailableWidthsByHost.removeValue(forKey: hostID)
             composerStatusBarSplitGapsByHost.removeValue(forKey: hostID)
+            composerFramesByHost.removeValue(forKey: hostID)
             lastStatusBarHostFramesByHost.removeValue(forKey: hostID)
         }
         guard statusBarFeatureActive else {
+            composerFramesByHost.removeAll()
             lastStatusBarHostFramesByHost.removeAll()
             return
         }
