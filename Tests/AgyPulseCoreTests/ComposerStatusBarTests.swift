@@ -141,10 +141,14 @@ final class ComposerStatusBarTests: XCTestCase {
         let iso1 = ISO8601DateFormatter().string(from: now.addingTimeInterval(2 * 86400 + 5 * 3600))
         let iso2 = ISO8601DateFormatter().string(from: now.addingTimeInterval(45 * 60))
         let iso3 = ISO8601DateFormatter().string(from: now.addingTimeInterval(20))
+        let isoExact = ISO8601DateFormatter().string(from: now)
+        let isoExpired = ISO8601DateFormatter().string(from: now.addingTimeInterval(-120))
 
         XCTAssertEqual(TelemetryCopyFormatter.formatCompactQuotaCountdown(resetTimeISO: iso1, now: now), "2d5h")
         XCTAssertEqual(TelemetryCopyFormatter.formatCompactQuotaCountdown(resetTimeISO: iso2, now: now), "45m")
         XCTAssertEqual(TelemetryCopyFormatter.formatCompactQuotaCountdown(resetTimeISO: iso3, now: now), "<1m")
+        XCTAssertEqual(TelemetryCopyFormatter.formatCompactQuotaCountdown(resetTimeISO: isoExact, now: now), "0m")
+        XCTAssertEqual(TelemetryCopyFormatter.formatCompactQuotaCountdown(resetTimeISO: isoExpired, now: now), "0m")
         XCTAssertEqual(TelemetryCopyFormatter.formatCompactQuotaCountdown(resetTimeISO: nil, now: now), "")
 
         XCTAssertEqual(TelemetryCopyFormatter.formatCompactDuration(seconds: 0), "")

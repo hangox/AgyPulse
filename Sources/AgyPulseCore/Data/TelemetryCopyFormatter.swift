@@ -148,7 +148,7 @@ public enum TelemetryCopyFormatter {
         return L10n.tr("\(totalMinutes)m 后重置", en: "Resets in \(totalMinutes)m")
     }
 
-    /// 格式化紧凑配额重置倒计时（如 `4d18h` / `3h39m` / `45m` / `<1m`，无效返回空串）
+    /// 格式化紧凑配额重置倒计时（如 `4d18h` / `3h39m` / `45m` / `<1m` / `0m`，无效返回空串）
     public static func formatCompactQuotaCountdown(
         resetTimeISO: String?,
         now: Date = Date()
@@ -159,7 +159,7 @@ public enum TelemetryCopyFormatter {
             return ""
         }
         let diffSec = resetDate.timeIntervalSince(now)
-        guard diffSec > 0 else { return L10n.tr("即将", en: "Soon") }
+        guard diffSec > 0 else { return "0m" }
 
         let totalMinutes = Int(diffSec / 60.0)
         if totalMinutes < 1 {
