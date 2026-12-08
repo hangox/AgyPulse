@@ -51,6 +51,7 @@ final class MultiWindowPanelRootViewTests: XCTestCase {
 
         let viewModel = makeIsolatedViewModel(antigravityDir: tempDir)
         let controller = viewModel.makePanelController(forHostWindowID: 40628)
+        controller.containerView.isHidden = true
         defer { controller.tearDownMonitors() }
 
         let initialFrame = CGRect(x: 0, y: 89, width: 660, height: 860)
@@ -85,6 +86,7 @@ final class MultiWindowPanelRootViewTests: XCTestCase {
 
         autoreleasepool {
             let controller = viewModel.makePanelController(forHostWindowID: 42384)
+            controller.containerView.isHidden = true
             weakController = controller
             weakPanel = controller.panel
             controller.applyTrackedWindowState(

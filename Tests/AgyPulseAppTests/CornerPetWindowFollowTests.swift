@@ -22,7 +22,7 @@ final class CornerPetWindowFollowTests: XCTestCase {
         XCTAssertTrue(controller.stageView.isRenderingSuspended)
         XCTAssertTrue(controller.panel.ignoresMouseEvents)
 
-        try await Task.sleep(nanoseconds: UInt64(AgyMotion.windowFollowSettleDebounceMs + 80) * 1_000_000)
+        try await Task.sleep(nanoseconds: UInt64(AgyMotion.cornerPetHostSettleDebounceMs + 80) * 1_000_000)
 
         XCTAssertFalse(controller.isHostWindowTransitioning)
         XCTAssertTrue(controller.panel.isVisible)
@@ -52,7 +52,7 @@ final class CornerPetWindowFollowTests: XCTestCase {
             try await Task.sleep(nanoseconds: 25_000_000)
             controller.applyTrackedWindowState(restoredState)
         }
-        try await Task.sleep(nanoseconds: 60_000_000)
+        try await Task.sleep(nanoseconds: 100_000_000)
 
         XCTAssertFalse(controller.isHostWindowTransitioning)
         XCTAssertTrue(controller.panel.isVisible)
@@ -73,6 +73,153 @@ final class CornerPetWindowFollowTests: XCTestCase {
         XCTAssertFalse(controller.isHostWindowTransitioning)
         XCTAssertFalse(controller.stageView.isRenderingSuspended)
         XCTAssertTrue(controller.panel.isVisible)
+    }
+
+    func testContinuousSteppedHostMovementStaysHiddenWithoutMidwayFlicker() async throws {
+        let controller = makeTestController()
+        defer { controller.tearDown() }
+
+        let initialFrame = CGRect(x: 40, y: 80, width: 1000, height: 820)
+        controller.applyTrackedWindowState(makeTrackedState(hostID: 46104, frame: initialFrame))
+        XCTAssertTrue(controller.panel.isVisible)
+
+        var latestFrame = initialFrame
+        for step in 1...5 {
+            latestFrame = CGRect(x: 40 + CGFloat(step * 30), y: 80, width: 1000, height: 820)
+            controller.applyTrackedWindowState(makeTrackedState(hostID: 46104, frame: latestFrame))
+            XCTAssertTrue(controller.isHostWindowTransitioning)
+            XCTAssertTrue(controller.stageView.isRenderingSuspended)
+            XCTAssertTrue(controller.panel.ignoresMouseEvents)
+            try await Task.sleep(nanoseconds: 70_000_000)
+            XCTAssertTrue(controller.isHostWindowTransitioning)
+            XCTAssertTrue(controller.stageView.isRenderingSuspended)
+        }
+
+        try await Task.sleep(nanoseconds: UInt64(AgyMotion.cornerPetHostSettleDebounceMs + 80) * 1_000_000)
+
+        XCTAssertFalse(controller.isHostWindowTransitioning)
+        XCTAssertTrue(controller.panel.isVisible)
+        XCTAssertFalse(controller.stageView.isRenderingSuspended)
+        let visual = controller.assetLoader.loadVisual(for: .corgiRedScarf)
+        let expected = controller.solvePetLayout(for: latestFrame, spec: visual.spec)
+        XCTAssertEqual(controller.panel.frame.origin.x, expected.petFrameCocoa.origin.x, accuracy: 0.5)
+        XCTAssertEqual(controller.panel.frame.origin.y, expected.petFrameCocoa.origin.y, accuracy: 0.5)
+    }
+
+    func testLiveHostFrameStillMovingAtDebounceExpiryExtendsHiddenState() async throws {
+        let controller = makeTestController()
+        defer { controller.tearDown() }
+
+        let initialFrame = CGRect(x: 40, y: 80, width: 1000, height: 820)
+        let movedFrame1 = CGRect(x: 160, y: 80, width: 1000, height: 820)
+        let movedFrame2 = CGRect(x: 260, y: 80, width: 1000, height: 820)
+        var currentLiveFrame = initialFrame
+        controller.liveHostFrameProvider = { _ in currentLiveFrame }
+
+        controller.applyTrackedWindowState(makeTrackedState(hostID: 46105, frame: initialFrame))
+        XCTAssertTrue(controller.panel.isVisible)
+
+        currentLiveFrame = movedFrame1
+        controller.applyTrackedWindowState(makeTrackedState(hostID: 46105, frame: movedFrame1))
+        XCTAssertTrue(controller.isHostWindowTransitioning)
+
+        try await Task.sleep(nanoseconds: 160_000_000)
+        currentLiveFrame = movedFrame2
+        try await Task.sleep(nanoseconds: UInt64(AgyMotion.cornerPetHostSettleDebounceMs - 120) * 1_000_000)
+
+        XCTAssertTrue(controller.isHostWindowTransitioning)
+        XCTAssertTrue(controller.stageView.isRenderingSuspended)
+        XCTAssertTrue(controller.panel.ignoresMouseEvents)
+
+        try await Task.sleep(nanoseconds: UInt64(AgyMotion.cornerPetHostSettleDebounceMs + 80) * 1_000_000)
+
+        XCTAssertFalse(controller.isHostWindowTransitioning)
+        XCTAssertTrue(controller.panel.isVisible)
+        XCTAssertFalse(controller.stageView.isRenderingSuspended)
+        let visual = controller.assetLoader.loadVisual(for: .corgiRedScarf)
+        let expected = controller.solvePetLayout(for: movedFrame2, spec: visual.spec)
+        XCTAssertEqual(controller.panel.frame.origin.x, expected.petFrameCocoa.origin.x, accuracy: 0.5)
+        XCTAssertEqual(controller.panel.frame.origin.y, expected.petFrameCocoa.origin.y, accuracy: 0.5)
+    }
+
+    func testHostMovementDuringActiveEdgeTransitionHidesWithoutOpacityFlash() async throws {
+        try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        let controller = makeTestController(dockPosition: .auto)
+        defer { controller.tearDown() }
+
+        let initialFrame = CGRect(x: 40, y: 80, width: 1000, height: 500)
+        let movedFrame = CGRect(x: 220, y: 80, width: 1000, height: 500)
+        controller.applyTrackedWindowState(makeTrackedState(hostID: 46106, frame: initialFrame))
+        XCTAssertTrue(controller.panel.isVisible)
+
+        let bottomLeftPrefs = CornerPetPreferences(
+            isEnabled: true,
+            selectedPet: .corgiRedScarf,
+            sizePreset: .standard,
+            avoidWindowCornerControls: true,
+            eyeTrackingEnabled: true,
+            typingReactionEnabled: true,
+            dockPosition: .bottomLeft
+        )
+        controller.updatePreferences(bottomLeftPrefs)
+        XCTAssertTrue(controller.edgeTransitionStateMachine.isActive)
+
+        let stepResult = controller.edgeTransitionStateMachine.step(dt: 0.10)
+        controller.stageView.applyEdgeTransitionVisualState(
+            retractProgress: stepResult.retractProgress,
+            opacity: stepResult.opacity,
+            isActive: controller.edgeTransitionStateMachine.isActive
+        )
+        let frozenOpacityBeforeMove = controller.stageView.edgeTransitionOpacity
+        XCTAssertLessThan(frozenOpacityBeforeMove, 0.95)
+        XCTAssertGreaterThan(frozenOpacityBeforeMove, 0.1)
+
+        controller.applyTrackedWindowState(makeTrackedState(hostID: 46106, frame: movedFrame))
+        XCTAssertTrue(controller.isHostWindowTransitioning)
+        XCTAssertTrue(controller.stageView.isRenderingSuspended)
+        XCTAssertTrue(controller.panel.ignoresMouseEvents)
+        XCTAssertTrue(controller.edgeTransitionStateMachine.isActive)
+        XCTAssertEqual(controller.stageView.edgeTransitionOpacity, frozenOpacityBeforeMove, accuracy: 0.01)
+
+        try await Task.sleep(nanoseconds: UInt64(AgyMotion.cornerPetHostSettleDebounceMs + 100) * 1_000_000)
+
+        XCTAssertFalse(controller.isHostWindowTransitioning)
+        XCTAssertTrue(controller.panel.isVisible)
+        let visual = controller.assetLoader.loadVisual(for: .corgiRedScarf)
+        let expected = controller.solvePetLayout(for: movedFrame, spec: visual.spec)
+        XCTAssertEqual(controller.panel.frame.origin.x, expected.petFrameCocoa.origin.x, accuracy: 0.5)
+        XCTAssertEqual(controller.panel.frame.origin.y, expected.petFrameCocoa.origin.y, accuracy: 0.5)
+    }
+
+    func testImmediateHostGeometryNotificationTriggersFadeOutBeforeTrackedStatePoll() async throws {
+        let controller = makeTestController()
+        defer { controller.tearDown() }
+
+        let initialFrame = CGRect(x: 40, y: 80, width: 1000, height: 820)
+        let movedFrame = CGRect(x: 240, y: 80, width: 1000, height: 820)
+        var currentLiveFrame = initialFrame
+        controller.liveHostFrameProvider = { _ in currentLiveFrame }
+
+        controller.applyTrackedWindowState(makeTrackedState(hostID: 46107, frame: initialFrame))
+        XCTAssertTrue(controller.panel.isVisible)
+        XCTAssertFalse(controller.isHostWindowTransitioning)
+
+        currentLiveFrame = movedFrame
+        controller.handleImmediateHostGeometryNotification()
+
+        XCTAssertTrue(controller.isHostWindowTransitioning)
+        XCTAssertTrue(controller.stageView.isRenderingSuspended)
+        XCTAssertTrue(controller.panel.ignoresMouseEvents)
+
+        try await Task.sleep(nanoseconds: UInt64(AgyMotion.cornerPetHostSettleDebounceMs + 80) * 1_000_000)
+
+        XCTAssertFalse(controller.isHostWindowTransitioning)
+        XCTAssertTrue(controller.panel.isVisible)
+        XCTAssertFalse(controller.stageView.isRenderingSuspended)
+        let visual = controller.assetLoader.loadVisual(for: .corgiRedScarf)
+        let expected = controller.solvePetLayout(for: movedFrame, spec: visual.spec)
+        XCTAssertEqual(controller.panel.frame.origin.x, expected.petFrameCocoa.origin.x, accuracy: 0.5)
+        XCTAssertEqual(controller.panel.frame.origin.y, expected.petFrameCocoa.origin.y, accuracy: 0.5)
     }
 
     func testDedicatedSidePeekAnchorsWallSeamWithZeroRotationAcrossPettedState() throws {
@@ -113,7 +260,7 @@ final class CornerPetWindowFollowTests: XCTestCase {
         XCTAssertGreaterThan(stageView.layerRig.bodyTransformLayer.transform.m11, 1.03)
     }
 
-    private func makeTestController() -> CornerPetPanelController {
+    private func makeTestController(dockPosition: CornerPetDockPosition = .auto) -> CornerPetPanelController {
         let prefs = CornerPetPreferences(
             isEnabled: true,
             selectedPet: .corgiRedScarf,
@@ -121,9 +268,11 @@ final class CornerPetWindowFollowTests: XCTestCase {
             avoidWindowCornerControls: true,
             eyeTrackingEnabled: true,
             typingReactionEnabled: true,
-            dockPosition: .auto
+            dockPosition: dockPosition
         )
-        return CornerPetPanelController(preferences: prefs, fixedHostWindowID: nil)
+        let controller = CornerPetPanelController(preferences: prefs, fixedHostWindowID: nil)
+        controller.stageView.isHidden = true
+        return controller
     }
 
     private func makeTrackedState(hostID: Int, frame: CGRect) -> TrackedWindowState {
