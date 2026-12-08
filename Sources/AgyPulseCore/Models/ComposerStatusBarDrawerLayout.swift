@@ -176,3 +176,118 @@ public enum ComposerStatusBarDrawerLayoutPlanner {
         (value * 2.0).rounded() / 2.0
     }
 }
+
+public extension ComposerStatusBarDrawerLayoutPlanner {
+    static let trajectoryCanvasHeight: CGFloat = 54
+    static let trajectoryInsetY: CGFloat = 4
+    static let thresholdLabelHeight: CGFloat = 11
+
+    private struct ThresholdCandidate {
+        let placement: TrajectoryThresholdLabelPlacement
+        let topY: CGFloat
+        let band: ClosedRange<CGFloat>?
+    }
+
+    private struct ScoredThresholdCandidate {
+        let placement: TrajectoryThresholdLabelPlacement
+        let topY: CGFloat
+        let clearance: CGFloat
+    }
+
+    /// 智能求解 85% 压缩线标签槽位，避开爬坡折线与末端高点（优先右上 → 左上 → 右下 → 左下）
+    static func resolveThresholdLabelLayout(
+        points: [ComposerStatusBarDrawerTrajectoryPoint],
+        autoCompactLineYRatio: Double,
+        canvasHeight: CGFloat = trajectoryCanvasHeight
+    ) -> TrajectoryThresholdLabelLayout {
+        let insetY = trajectoryInsetY
+        let drawableH = max(4, canvasHeight - insetY * 2)
+        let clampedLineRatio = min(1.0, max(0.0, autoCompactLineYRatio))
+        let compactY = insetY + drawableH * CGFloat(1.0 - clampedLineRatio)
+
+        let maxTopOffset = max(0, canvasHeight - thresholdLabelHeight)
+        let aboveTopY = max(0, min(maxTopOffset, roundToHalfPoint(compactY - thresholdLabelHeight - 1)))
+        let belowTopY = max(0, min(maxTopOffset, roundToHalfPoint(compactY + 2)))
+
+        let trailingCurveBand = sampleCurveYBand(
+            points: points, xRange: 0.72...1.0, insetY: insetY, drawableH: drawableH
+        )
+        let leadingCurveBand = sampleCurveYBand(
+            points: points, xRange: 0.0...0.28, insetY: insetY, drawableH: drawableH
+        )
+
+        let candidates = [
+            ThresholdCandidate(placement: .topTrailing, topY: aboveTopY, band: trailingCurveBand),
+            ThresholdCandidate(placement: .topLeading, topY: aboveTopY, band: leadingCurveBand),
+            ThresholdCandidate(placement: .bottomTrailing, topY: belowTopY, band: trailingCurveBand),
+            ThresholdCandidate(placement: .bottomLeading, topY: belowTopY, band: leadingCurveBand),
+        ]
+
+        let safeClearance: CGFloat = 4.0
+        let scored = candidates.map { candidate -> ScoredThresholdCandidate in
+            let slotBand = candidate.topY...(candidate.topY + thresholdLabelHeight)
+            let clearance = candidate.band.map { verticalClearance(slotBand: slotBand, curveBand: $0) } ?? 99.0
+            return ScoredThresholdCandidate(placement: candidate.placement, topY: candidate.topY, clearance: clearance)
+        }
+
+        if let firstSafe = scored.first(where: { $0.clearance >= safeClearance }) {
+            return TrajectoryThresholdLabelLayout(
+                placement: firstSafe.placement,
+                topOffsetPt: firstSafe.topY,
+                needsBackdropShield: false
+            )
+        }
+
+        let best = scored.max(by: { $0.clearance < $1.clearance })
+            ?? ScoredThresholdCandidate(placement: .topTrailing, topY: aboveTopY, clearance: 0)
+        return TrajectoryThresholdLabelLayout(
+            placement: best.placement,
+            topOffsetPt: best.topY,
+            needsBackdropShield: best.clearance < safeClearance
+        )
+    }
+
+    private static func sampleCurveYBand(
+        points: [ComposerStatusBarDrawerTrajectoryPoint],
+        xRange: ClosedRange<Double>,
+        insetY: CGFloat,
+        drawableH: CGFloat
+    ) -> ClosedRange<CGFloat>? {
+        guard points.count >= 2 else { return nil }
+        let lastIndex = Double(points.count - 1)
+        var minY = CGFloat.greatestFiniteMagnitude
+        var maxY = -CGFloat.greatestFiniteMagnitude
+        let dotPadding: CGFloat = 3.0
+
+        for i in 0..<(points.count - 1) {
+            let x0 = Double(i) / lastIndex
+            let x1 = Double(i + 1) / lastIndex
+            guard x1 >= xRange.lowerBound, x0 <= xRange.upperBound, x1 > x0 else { continue }
+
+            let y0 = insetY + drawableH * CGFloat(1.0 - points[i].ratioToScaleMax)
+            let y1 = insetY + drawableH * CGFloat(1.0 - points[i + 1].ratioToScaleMax)
+            let t0 = max(0.0, (xRange.lowerBound - x0) / (x1 - x0))
+            let t1 = min(1.0, (xRange.upperBound - x0) / (x1 - x0))
+            let clippedY0 = y0 + (y1 - y0) * CGFloat(t0)
+            let clippedY1 = y0 + (y1 - y0) * CGFloat(t1)
+
+            minY = min(minY, clippedY0, clippedY1)
+            maxY = max(maxY, clippedY0, clippedY1)
+        }
+        guard minY <= maxY else { return nil }
+        return (minY - dotPadding)...(maxY + dotPadding)
+    }
+
+    private static func verticalClearance(
+        slotBand: ClosedRange<CGFloat>,
+        curveBand: ClosedRange<CGFloat>
+    ) -> CGFloat {
+        if slotBand.upperBound < curveBand.lowerBound {
+            return curveBand.lowerBound - slotBand.upperBound
+        }
+        if slotBand.lowerBound > curveBand.upperBound {
+            return slotBand.lowerBound - curveBand.upperBound
+        }
+        return -min(slotBand.upperBound - curveBand.lowerBound, curveBand.upperBound - slotBand.lowerBound)
+    }
+}

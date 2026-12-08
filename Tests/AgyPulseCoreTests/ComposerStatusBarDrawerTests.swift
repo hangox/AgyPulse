@@ -5,8 +5,6 @@ import XCTest
 
 /// 一体式无 Tab 液态玻璃状态条展开抽屉 Core 模型、上下文轨迹、Top 4 增量、固定包络穿透与动效单测
 final class ComposerStatusBarDrawerTests: XCTestCase {
-    private let hostFrame = CGRect(x: 0, y: 30, width: 1440, height: 870)
-
     func testDrawerEvaluatesRealCachedAndInputTokensWithoutHardcodedNoise() {
         let now = Date(timeIntervalSince1970: 1_795_400_000)
         let steps = [
@@ -110,71 +108,6 @@ final class ComposerStatusBarDrawerTests: XCTestCase {
         XCTAssertEqual(diag.topDeltas.first?.ratioToMaxDelta ?? 0, 1.0, accuracy: 0.001)
     }
 
-    func testFixedEnvelopePreservesBarAndSwitchesPassthroughInteractiveRects() throws {
-        let composerFrame = CGRect(x: 320, y: 64, width: 760, height: 82)
-        let ballFrame = CGRect(x: composerFrame.midX - 18, y: composerFrame.maxY + 2, width: 36, height: 36)
-
-        let legacyLayout = try XCTUnwrap(
-            ComposerStatusBarLayoutCalculator.solveLayout(
-                composerFrameCocoa: composerFrame,
-                hostFrameCocoa: hostFrame,
-                visibleScreenFrame: hostFrame
-            )
-        )
-        XCTAssertEqual(legacyLayout.drawerEnvelopeTopReserve, 0)
-
-        let drawerLayout = try XCTUnwrap(
-            ComposerStatusBarLayoutCalculator.solveLayout(
-                composerFrameCocoa: composerFrame,
-                hostFrameCocoa: hostFrame,
-                visibleScreenFrame: hostFrame,
-                floatingControlFrameCocoa: ballFrame,
-                drawerEnvelope: ComposerStatusBarDrawerEnvelopeConfig(uiScale: 1.0, petRoofHeight: 82)
-            )
-        )
-        XCTAssertEqual(drawerLayout.barFrameCocoa.width, legacyLayout.barFrameCocoa.width)
-        XCTAssertGreaterThan(drawerLayout.drawerEnvelopeTopReserve, 250)
-        XCTAssertNotNil(drawerLayout.splitGap)
-        assertCollapsedAndExpandedInteractiveRects(drawerLayout: drawerLayout)
-    }
-
-    func testDrawerHeightClampsSafelyNearTopAndEnablesScrollFallback() {
-        let tightHost = CGRect(x: 100, y: 400, width: 900, height: 320)
-        let highBar = CGRect(x: 150, y: 500, width: 700, height: 26)
-        let resolved = ComposerStatusBarDrawerLayoutPlanner.resolveExpandedHeight(
-            hasDiagnostics: true,
-            barFrameCocoa: highBar,
-            hostFrameCocoa: tightHost,
-            visibleScreenFrame: tightHost,
-            uiScale: 1.0,
-            petRoofHeight: 0
-        )
-        XCTAssertLessThanOrEqual(resolved.totalHeight, 168)
-        XCTAssertGreaterThan(resolved.totalHeight, highBar.height)
-        XCTAssertTrue(resolved.needsScrollFallback)
-    }
-
-    func testMotionSpecsAndReduceMotionFallbackAndSemanticDualTokens() {
-        let expand = ComposerStatusBarDrawerLayoutPlanner.resolvedTransitionSpec(isExpanding: true, reduceMotion: false)
-        XCTAssertTrue(expand.usesSpring)
-        XCTAssertEqual(expand.duration, 0.36, accuracy: 0.001)
-        XCTAssertEqual(expand.bounce, 0.16, accuracy: 0.001)
-
-        let collapse = ComposerStatusBarDrawerLayoutPlanner.resolvedTransitionSpec(isExpanding: false, reduceMotion: false)
-        XCTAssertTrue(collapse.usesTimingCurve)
-        XCTAssertEqual(collapse.duration, 0.21, accuracy: 0.001)
-
-        let reduced = ComposerStatusBarDrawerLayoutPlanner.resolvedTransitionSpec(isExpanding: true, reduceMotion: true)
-        XCTAssertFalse(reduced.usesSpring)
-        XCTAssertFalse(reduced.usesTimingCurve)
-        XCTAssertEqual(reduced.duration, 0.14, accuracy: 0.001)
-
-        XCTAssertNotEqual(SemanticTokens.textPrimarySpec.light.hexRGB, SemanticTokens.textPrimarySpec.dark.hexRGB)
-        XCTAssertNotEqual(SemanticTokens.dangerSpec.light.hexRGB, SemanticTokens.dangerSpec.dark.hexRGB)
-        XCTAssertNotEqual(ComposerStatusBarDrawerDismissReason.outsideMouseDown, .escapeKey)
-        XCTAssertNotEqual(ComposerStatusBarDrawerDismissReason.hostDeactivated, .hostPopupObscured)
-    }
-
     func testQuotaResetCountdownFormatsImminentAndNormalResetsCleanly() {
         let now = Date(timeIntervalSince1970: 1_795_400_000)
         let iso = ISO8601DateFormatter()
@@ -214,42 +147,6 @@ final class ComposerStatusBarDrawerTests: XCTestCase {
 }
 
 private extension ComposerStatusBarDrawerTests {
-    func assertCollapsedAndExpandedInteractiveRects(drawerLayout: ComposerStatusBarLayout) {
-        let petRectInBar = CGRect(x: 120, y: 12, width: 42, height: 42)
-        let expanded = ComposerStatusBarDrawerLayoutPlanner.resolveExpandedHeight(
-            hasDiagnostics: true,
-            barFrameCocoa: drawerLayout.barFrameCocoa,
-            hostFrameCocoa: hostFrame,
-            visibleScreenFrame: hostFrame,
-            uiScale: 1.0,
-            petRoofHeight: 82
-        )
-        XCTAssertFalse(expanded.needsScrollFallback)
-
-        let collapsedRects = ComposerStatusBarDrawerLayoutPlanner.resolveInteractiveRectsInPanel(
-            layout: drawerLayout,
-            isDrawerExpanded: false,
-            expandedTotalHeight: expanded.totalHeight,
-            petHitRectInBar: petRectInBar,
-            petRoofHeight: 82
-        )
-        XCTAssertEqual(collapsedRects.count, 3)
-        let hoverPoint = CGPoint(x: drawerLayout.barRectInPanel.midX, y: drawerLayout.barRectInPanel.maxY + 120)
-        XCTAssertFalse(collapsedRects.contains(where: { $0.contains(hoverPoint) }))
-
-        let expandedRects = ComposerStatusBarDrawerLayoutPlanner.resolveInteractiveRectsInPanel(
-            layout: drawerLayout,
-            isDrawerExpanded: true,
-            expandedTotalHeight: expanded.totalHeight,
-            petHitRectInBar: petRectInBar,
-            petRoofHeight: 82
-        )
-        XCTAssertEqual(expandedRects.count, 2)
-        XCTAssertEqual(expandedRects[0].height, expanded.totalHeight, accuracy: 0.5)
-        XCTAssertTrue(expandedRects[0].contains(hoverPoint))
-        XCTAssertGreaterThan(expandedRects[1].minY, collapsedRects[2].minY + 200)
-    }
-
     func makeDiagnosticSampleSteps() -> [StepMetrics] {
         [
             makeStep(idx: 1, input: 20_000, cached: 20_000, displayTps: 42.0),

@@ -81,18 +81,29 @@ struct ComposerStatusBarDrawerDiagnosticsRow: View {
                     .lineLimit(1)
             }
 
-            ZStack(alignment: .topTrailing) {
+            let labelLayout = diagnostics.thresholdLabelLayout
+            let shieldFill = isDarkBackdrop
+                ? SemanticTokens.bgPopoverSpec.dark.color.opacity(0.76)
+                : SemanticTokens.bgPopoverSpec.light.color.opacity(0.76)
+
+            ZStack(alignment: labelLayout.isLeading ? .topLeading : .topTrailing) {
                 trajectoryCanvas(
                     accentColor: accentColor,
                     dangerColor: dangerColor,
                     compactColor: compactColor
                 )
-                .frame(height: 54)
+                .frame(height: ComposerStatusBarDrawerLayoutPlanner.trajectoryCanvasHeight)
 
                 Text("85%")
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(dangerColor.opacity(0.88))
-                    .padding(.top, max(0, CGFloat(1.0 - diagnostics.autoCompactLineYRatio) * 54 - 12))
+                    .foregroundStyle(dangerColor.opacity(0.92))
+                    .padding(.horizontal, labelLayout.needsBackdropShield ? 3 : 0)
+                    .background {
+                        if labelLayout.needsBackdropShield {
+                            Capsule(style: .continuous).fill(shieldFill)
+                        }
+                    }
+                    .padding(.top, labelLayout.topOffsetPt)
             }
 
             HStack(spacing: 6) {
@@ -138,7 +149,7 @@ struct ComposerStatusBarDrawerDiagnosticsRow: View {
     ) -> some View {
         Canvas { ctx, size in
             guard size.width > 8, size.height > 8, diagnostics.points.count >= 2 else { return }
-            let insetY: CGFloat = 4
+            let insetY = ComposerStatusBarDrawerLayoutPlanner.trajectoryInsetY
             let drawableH = max(4, size.height - insetY * 2)
             let compactY = insetY + drawableH * CGFloat(1.0 - diagnostics.autoCompactLineYRatio)
             drawThresholdLine(ctx: &ctx, width: size.width, compactY: compactY, dangerColor: dangerColor)
@@ -217,8 +228,10 @@ struct ComposerStatusBarDrawerDiagnosticsRow: View {
             ctx.fill(Path(ellipseIn: CGRect(x: endCoord.x - 2.8, y: endCoord.y - 2.8, width: 5.6, height: 5.6)), with: .color(endColor))
         }
     }
+}
 
-    private var topDeltasColumn: some View {
+private extension ComposerStatusBarDrawerDiagnosticsRow {
+    var topDeltasColumn: some View {
         let primaryText = SemanticTokens.textPrimarySpec.color(isDark: isDarkBackdrop)
         let secondaryText = SemanticTokens.textSecondarySpec.color(isDark: isDarkBackdrop)
         let mutedText = SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)
@@ -262,7 +275,7 @@ struct ComposerStatusBarDrawerDiagnosticsRow: View {
         }
     }
 
-    private func topDeltaRow(
+    func topDeltaRow(
         item: ComposerStatusBarDrawerStepDelta,
         secondaryText: Color,
         mutedText: Color,

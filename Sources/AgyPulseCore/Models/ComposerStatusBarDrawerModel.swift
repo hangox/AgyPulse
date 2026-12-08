@@ -201,6 +201,35 @@ public struct ComposerStatusBarDrawerStepDelta: Equatable, Sendable, Identifiabl
     }
 }
 
+/// 轨迹图 85% 自动压缩线标签的智能避让槽位
+public enum TrajectoryThresholdLabelPlacement: String, Equatable, Sendable {
+    case topTrailing
+    case bottomTrailing
+    case topLeading
+    case bottomLeading
+}
+
+/// 轨迹图 85% 自动压缩线标签计算结果（保证在 54pt 画布内零压线、零遮挡）
+public struct TrajectoryThresholdLabelLayout: Equatable, Sendable {
+    public let placement: TrajectoryThresholdLabelPlacement
+    public let topOffsetPt: CGFloat
+    public let needsBackdropShield: Bool
+
+    public var isLeading: Bool {
+        placement == .topLeading || placement == .bottomLeading
+    }
+
+    public init(
+        placement: TrajectoryThresholdLabelPlacement,
+        topOffsetPt: CGFloat,
+        needsBackdropShield: Bool
+    ) {
+        self.placement = placement
+        self.topOffsetPt = topOffsetPt
+        self.needsBackdropShield = needsBackdropShield
+    }
+}
+
 /// 抽屉开放式上下文深度双栏模型（仅当有效 contextTokens 趋势步 >= 2 时生成）
 public struct ComposerStatusBarDrawerDiagnostics: Equatable, Sendable {
     /// 判定相邻步发生上下文压缩回落的阈值（<= -15,000 tokens）
@@ -215,6 +244,7 @@ public struct ComposerStatusBarDrawerDiagnostics: Equatable, Sendable {
     public let endTokens: Int
     public let latestCompactionDrop: ComposerStatusBarDrawerTrajectoryPoint?
     public let topDeltas: [ComposerStatusBarDrawerStepDelta]
+    public let thresholdLabelLayout: TrajectoryThresholdLabelLayout
 
     public init(
         points: [ComposerStatusBarDrawerTrajectoryPoint],
@@ -225,7 +255,8 @@ public struct ComposerStatusBarDrawerDiagnostics: Equatable, Sendable {
         startTokens: Int,
         endTokens: Int,
         latestCompactionDrop: ComposerStatusBarDrawerTrajectoryPoint?,
-        topDeltas: [ComposerStatusBarDrawerStepDelta]
+        topDeltas: [ComposerStatusBarDrawerStepDelta],
+        thresholdLabelLayout: TrajectoryThresholdLabelLayout? = nil
     ) {
         self.points = points
         self.scaleMaxTokens = scaleMaxTokens
@@ -236,6 +267,11 @@ public struct ComposerStatusBarDrawerDiagnostics: Equatable, Sendable {
         self.endTokens = endTokens
         self.latestCompactionDrop = latestCompactionDrop
         self.topDeltas = topDeltas
+        self.thresholdLabelLayout = thresholdLabelLayout
+            ?? ComposerStatusBarDrawerLayoutPlanner.resolveThresholdLabelLayout(
+                points: points,
+                autoCompactLineYRatio: autoCompactLineYRatio
+            )
     }
 }
 
