@@ -81,8 +81,8 @@ extension CornerPetStageView {
         let eyeSpec = sideSpec.eyes
         let isCorgi = visual.spec.usesCanineEyeStyle
         let hasCutoutBase = visual.sidePeekBaseImage != nil
-        layerRig.leftEye.applyAppearance(eyes: eyeSpec, isCorgi: isCorgi)
-        layerRig.rightEye.applyAppearance(eyes: eyeSpec, isCorgi: isCorgi)
+        layerRig.leftEye.applyAppearance(eyes: eyeSpec, isCorgi: isCorgi, eyeOverride: eyeSpec.left)
+        layerRig.rightEye.applyAppearance(eyes: eyeSpec, isCorgi: isCorgi, eyeOverride: eyeSpec.right)
         layerRig.leftEye.containerLayer.transform = CATransform3DIdentity
         layerRig.rightEye.containerLayer.transform = CATransform3DIdentity
         layerRig.leftEye.eyelidOuterLayer.transform = CATransform3DIdentity

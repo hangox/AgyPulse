@@ -332,27 +332,27 @@ public struct CornerPetEyeSpec: Codable, Equatable, Sendable {
     public var radiusX: Double
     public var radiusY: Double
     public var outerCover: CornerPetOuterEyelidCoverSpec?
+    /// 可选单眼独立虹膜外环色（支持鸳鸯异瞳，未配置时回退至全局 `CornerPetEyesSpec.irisRingColorHex`）
+    public var irisRingColorHex: String?
 
     public init(
         centerX: Double,
         centerY: Double,
         radiusX: Double,
         radiusY: Double,
-        outerCover: CornerPetOuterEyelidCoverSpec? = nil
+        outerCover: CornerPetOuterEyelidCoverSpec? = nil,
+        irisRingColorHex: String? = nil
     ) {
         self.centerX = centerX
         self.centerY = centerY
         self.radiusX = radiusX
         self.radiusY = radiusY
         self.outerCover = outerCover
+        self.irisRingColorHex = irisRingColorHex
     }
 
     private enum CodingKeys: String, CodingKey {
-        case centerX
-        case centerY
-        case radiusX
-        case radiusY
-        case outerCover
+        case centerX, centerY, radiusX, radiusY, outerCover, irisRingColorHex
     }
 
     public init(from decoder: Decoder) throws {
@@ -362,6 +362,7 @@ public struct CornerPetEyeSpec: Codable, Equatable, Sendable {
         radiusX = try container.decode(Double.self, forKey: .radiusX)
         radiusY = try container.decode(Double.self, forKey: .radiusY)
         outerCover = try container.decodeIfPresent(CornerPetOuterEyelidCoverSpec.self, forKey: .outerCover)
+        irisRingColorHex = try container.decodeIfPresent(String.self, forKey: .irisRingColorHex)
     }
 }
 

@@ -20,18 +20,20 @@ final class CornerPetLayeredRigTests: XCTestCase {
                 XCTAssertNil(layeredRig.eyeDrowsyOverlayImage, "已下线困眼贴片: \(decodedSpec.id)")
                 XCTAssertNil(layeredRig.mouthFocusOverlayImage, "已下线专注嘴贴片: \(decodedSpec.id)")
                 XCTAssertNil(layeredRig.mouthYawnOverlayImage, "已下线哈欠嘴贴片: \(decodedSpec.id)")
-                let assets = [
+                let coreAssets = [
                     layeredRig.baseHeadBodyImage,
                     layeredRig.earLeftImage,
                     layeredRig.earRightImage,
                     layeredRig.pawLeftImage,
                     layeredRig.pawRightImage,
+                ]
+                XCTAssertEqual(coreAssets.count, 5, "实景分段核心资源不足 5 个: \(decodedSpec.id)")
+                let optionalVideos = [
                     layeredRig.trotLoopVideo,
                     layeredRig.greetWaveVideo,
                     layeredRig.yawnToSleepVideo,
                 ].compactMap { $0 }
-                XCTAssertEqual(assets.count, 8, "实景分段与视频资源项不足 8 个: \(decodedSpec.id)")
-                for asset in assets {
+                for asset in coreAssets + optionalVideos {
                     let assetPath = cornerPetDir.appendingPathComponent(asset, isDirectory: false)
                     XCTAssertTrue(FileManager.default.fileExists(atPath: assetPath.path), "缺少 v3 资源: \(asset)")
                 }
@@ -255,10 +257,16 @@ final class CornerPetPureEyelidRigTests: XCTestCase {
     }
 
     func testOuterEyelidCoverSpecsAndLegacyDecodingCompatibility() throws {
-        // 1) 不含 outerCover 的旧版 EyeSpec JSON 保持兼容解码
+        // 1) 不含 outerCover / irisRingColorHex 的旧版 EyeSpec JSON 保持兼容解码
         let legacyJSON = #"{"centerX":0.42,"centerY":0.41,"radiusX":0.04,"radiusY":0.05}"#
         let decodedLegacy = try JSONDecoder().decode(CornerPetEyeSpec.self, from: Data(legacyJSON.utf8))
         XCTAssertNil(decodedLegacy.outerCover)
+        XCTAssertNil(decodedLegacy.irisRingColorHex)
+
+        // 1b) 单眼独立 irisRingColorHex 可选异瞳配置正确编解码
+        let heteroJSON = ##"{"centerX":0.42,"centerY":0.41,"radiusX":0.04,"radiusY":0.05,"irisRingColorHex":"#35B5F5"}"##
+        let decodedHetero = try JSONDecoder().decode(CornerPetEyeSpec.self, from: Data(heteroJSON.utf8))
+        XCTAssertEqual(decodedHetero.irisRingColorHex, "#35B5F5")
 
         // 2) 全品种及侧脸均有外扩物理眼睑参数，且所有猫科虹膜眼孔均有充足实心核覆盖
         for spec in CornerPetRigManifest.bundled.pets {

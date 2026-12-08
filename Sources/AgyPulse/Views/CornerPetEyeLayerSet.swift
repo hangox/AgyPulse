@@ -40,20 +40,29 @@ final class CornerPetEyeLayerSet {
         setupOuterEyelidLayers()
     }
 
-    /// 绑定角色纹理与虹膜/瞳孔/高光/眼睑渐变配色
-    func applyAppearance(eyes: CornerPetEyesSpec, isCorgi: Bool) {
+    /// 绑定角色纹理与虹膜/瞳孔/高光/眼睑渐变配色（支持 `eyeOverride.irisRingColorHex` 单眼异瞳独立配色）
+    func applyAppearance(eyes: CornerPetEyesSpec, isCorgi: Bool, eyeOverride: CornerPetEyeSpec? = nil) {
+        let overrideHex = eyeOverride?.irisRingColorHex
+        let effectiveHex = overrideHex ?? eyes.irisRingColorHex
         let irisRing = CornerPetColorTools.cgColor(
-            fromHex: eyes.irisRingColorHex,
+            fromHex: effectiveHex,
             fallback: NSColor.systemGreen.cgColor
         )
-        let irisDarkCenter = CornerPetColorTools.cgColor(
-            fromHex: isCorgi ? "#4A2209" : "#153D20",
-            fallback: NSColor.darkGray.cgColor
-        )
-        let irisOuterRim = CornerPetColorTools.cgColor(
-            fromHex: isCorgi ? "#2E1204" : "#4A3806",
-            fallback: NSColor.black.cgColor
-        )
+        let irisDarkCenter: CGColor
+        let irisOuterRim: CGColor
+        if overrideHex != nil {
+            irisDarkCenter = CornerPetColorTools.scaledColor(irisRing, multiplier: 0.60)
+            irisOuterRim = CornerPetColorTools.scaledColor(irisRing, multiplier: 0.34)
+        } else {
+            irisDarkCenter = CornerPetColorTools.cgColor(
+                fromHex: isCorgi ? "#4A2209" : "#153D20",
+                fallback: NSColor.darkGray.cgColor
+            )
+            irisOuterRim = CornerPetColorTools.cgColor(
+                fromHex: isCorgi ? "#2E1204" : "#4A3806",
+                fallback: NSColor.black.cgColor
+            )
+        }
 
         if isCorgi {
             scleraBackdropLayer.colors = [

@@ -113,8 +113,8 @@ extension CornerPetStageView {
             eye.containerLayer.opacity = 1.0
             eye.updateEyelidOnly(closure: 0, isHappySquint: false)
         }
-        layerRig.leftEye.applyAppearance(eyes: visual.spec.eyes, isCorgi: isCorgi)
-        layerRig.rightEye.applyAppearance(eyes: visual.spec.eyes, isCorgi: isCorgi)
+        layerRig.leftEye.applyAppearance(eyes: visual.spec.eyes, isCorgi: isCorgi, eyeOverride: visual.spec.eyes.left)
+        layerRig.rightEye.applyAppearance(eyes: visual.spec.eyes, isCorgi: isCorgi, eyeOverride: visual.spec.eyes.right)
     }
 
     var unrotatedStageSize: CGSize {
