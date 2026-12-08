@@ -50,7 +50,6 @@ public struct ComposerReadOnlyOverlayDescriptor: Sendable {
     public let classList: [String]
     public let hasReadableText: Bool
     public let isGhostSignature: Bool
-    public let isHitTestable: Bool
     public let allowUnmarkedOverlay: Bool
     public let frameQuartz: CGRect
 
@@ -62,7 +61,6 @@ public struct ComposerReadOnlyOverlayDescriptor: Sendable {
         classList: [String],
         hasReadableText: Bool,
         isGhostSignature: Bool,
-        isHitTestable: Bool,
         allowUnmarkedOverlay: Bool,
         frameQuartz: CGRect
     ) {
@@ -73,7 +71,6 @@ public struct ComposerReadOnlyOverlayDescriptor: Sendable {
         self.classList = classList
         self.hasReadableText = hasReadableText
         self.isGhostSignature = isGhostSignature
-        self.isHitTestable = isHitTestable
         self.allowUnmarkedOverlay = allowUnmarkedOverlay
         self.frameQuartz = frameQuartz
     }
@@ -152,12 +149,31 @@ public extension ComposerPopupOverlapGeometry {
         return candidate.intersects(expectedBarZone.insetBy(dx: -4, dy: -2))
     }
 
+    /// 识别从左侧边栏向右伸出并与输入框左缘重叠的只读大尺寸 HoverCard（如侧栏会话预览卡）
+    static func isSidebarHoverCardRect(
+        _ overlayFrameQuartz: CGRect,
+        composerQuartz: CGRect
+    ) -> Bool {
+        overlayFrameQuartz.minX < composerQuartz.minX - 4
+            && overlayFrameQuartz.width >= 200
+            && overlayFrameQuartz.height >= 72
+    }
+
     /// 校验当前鼠标指针是否位于悬停浮层或其紧邻触发控件范围内
     static func isPointerNearHoverOverlay(
         pointerQuartz: CGPoint,
         overlayFrameQuartz: CGRect,
         composerQuartz: CGRect
     ) -> Bool {
+        if isSidebarHoverCardRect(overlayFrameQuartz, composerQuartz: composerQuartz) {
+            let maxTriggerX = min(overlayFrameQuartz.minX + 12, composerQuartz.minX - 2)
+            guard pointerQuartz.x >= overlayFrameQuartz.minX - 240,
+                  pointerQuartz.x <= maxTriggerX else {
+                return false
+            }
+            return pointerQuartz.y >= overlayFrameQuartz.minY - 72
+                && pointerQuartz.y <= overlayFrameQuartz.maxY + 72
+        }
         guard pointerQuartz.x >= overlayFrameQuartz.minX - 96,
               pointerQuartz.x <= overlayFrameQuartz.maxX + 96 else {
             return false
@@ -211,7 +227,7 @@ public extension ComposerPopupOverlapGeometry {
             domId: descriptor.domId,
             classList: descriptor.classList
         )
-        if descriptor.isGhostSignature && !isTooltip && !descriptor.isHitTestable {
+        if descriptor.isGhostSignature && !isTooltip {
             return false
         }
         return isTooltip

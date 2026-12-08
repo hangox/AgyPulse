@@ -156,9 +156,7 @@ private extension ComposerGeometryProbe {
             || hasInteractiveOrPopupDescendant(element)
         let shouldCheckReadableText = !hasInteractive && shouldEvaluateInlineHoverText(frame: metadata.frame, query: query)
         let hasReadableText = shouldCheckReadableText ? hasReadableTextDescendant(element) : false
-        let ghostStatus: (isGhost: Bool, isHitTestable: Bool) = shouldCheckReadableText
-            ? resolveInlineGhostHitStatus(for: element, metadata: metadata, pid: query.pid)
-            : (false, false)
+        let isGhost = shouldCheckReadableText ? isInlineGhostSignature(for: element, metadata: metadata) : false
         return ComposerInlinePopupGeometry(
             subrole: metadata.subrole,
             roleDescription: metadata.roleDescription,
@@ -171,8 +169,7 @@ private extension ComposerGeometryProbe {
             isPointerOnStatusBar: query.isPointerOnStatusBar,
             hasReadableText: hasReadableText,
             hasInteractiveDescendant: hasInteractive,
-            isGhostSignature: ghostStatus.isGhost,
-            isHitTestable: ghostStatus.isHitTestable
+            isGhostSignature: isGhost
         )
     }
 

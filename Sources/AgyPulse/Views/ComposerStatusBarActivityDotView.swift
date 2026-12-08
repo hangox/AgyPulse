@@ -13,8 +13,8 @@ struct ComposerStatusBarActivityDotView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let dotDiameter = 6.0 * uiScale
-        let canvasSize = ceil(14.0 * uiScale)
+        let dotDiameter = ComposerStatusBarStyleSpec.activityDotBaseDiameter * uiScale
+        let canvasSize = ComposerStatusBarStyleSpec.activityDotCanvasSize(uiScale: uiScale)
         let config = ActivityDotRenderConfig(
             activityState: activityState,
             motionStyle: motionStyle,
@@ -50,7 +50,7 @@ private struct ComposerStatusBarDotHostView: NSViewRepresentable {
     let config: ActivityDotRenderConfig
 
     func makeNSView(context: Context) -> ActivityDotCALayerView {
-        let side = ceil(14.0 * config.uiScale)
+        let side = ComposerStatusBarStyleSpec.activityDotCanvasSize(uiScale: config.uiScale)
         let view = ActivityDotCALayerView(frame: CGRect(x: 0, y: 0, width: side, height: side))
         view.applyConfig(config)
         return view
@@ -146,9 +146,9 @@ private final class ActivityDotCALayerView: NSView {
         scale: CGFloat
     ) {
         let s = config.uiScale
-        let dotD = 6.0 * s
+        let dotD = ComposerStatusBarStyleSpec.activityDotBaseDiameter * s
         let glowSide = 11.0 * s
-        let canvasSide = ceil(14.0 * s)
+        let canvasSide = ComposerStatusBarStyleSpec.activityDotCanvasSize(uiScale: s)
         let center = CGPoint(x: canvasSide * 0.5, y: canvasSide * 0.5)
         let coreRect = CGRect(x: 0, y: 0, width: dotD, height: dotD)
         let circlePath = CGPath(ellipseIn: coreRect, transform: nil)

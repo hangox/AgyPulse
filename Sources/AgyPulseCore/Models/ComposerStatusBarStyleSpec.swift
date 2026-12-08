@@ -74,6 +74,10 @@ public enum ComposerStatusBarRenderSource: Equatable, Sendable {
 public struct ComposerStatusBarStyleSpec: Equatable, Sendable {
     public static let maxAllowedWidth: CGFloat = 2400
     public static let defaultMatchedMaxWidth: CGFloat = 2400
+    /// 左侧活跃状态核心圆点的基准直径（pt）
+    public static let activityDotBaseDiameter: CGFloat = 6.0
+    /// 左侧活跃状态圆点包含呼吸光晕与扩散外环的基准画布边长（pt）
+    public static let activityDotBaseCanvasSize: CGFloat = 14.0
 
     public var rowHeight: CGFloat
     public var rowSpacing: CGFloat
@@ -150,6 +154,26 @@ public struct ComposerStatusBarStyleSpec: Equatable, Sendable {
             max(scale, CGFloat(DropletDisplayPreferences.minStatusBarScale)),
             CGFloat(DropletDisplayPreferences.maxStatusBarScale)
         )
+    }
+
+    /// 计算指定缩放倍率下活跃圆点画布边长（与 CoreAnimation 图层容器严格对齐）
+    public static func activityDotCanvasSize(uiScale: CGFloat) -> CGFloat {
+        let s = clampUIScale(uiScale)
+        return ceil(activityDotBaseCanvasSize * s)
+    }
+
+    /// 计算活跃圆点外圈光晕与扩散脉冲向左右两侧溢出的安全出血宽度（pt）
+    public static func activityDotHaloBleed(uiScale: CGFloat) -> CGFloat {
+        let s = clampUIScale(uiScale)
+        let dotDiameter = activityDotBaseDiameter * s
+        let canvasSize = activityDotCanvasSize(uiScale: s)
+        return ceil((canvasSize - dotDiameter) * 0.5)
+    }
+
+    /// 单条内容区裁剪盒内侧应预留的左侧光晕出血边距（保持圆点绝对横坐标零偏移，同时避免光晕左缘被裁平）
+    public var singleContentLeadingClipBleed: CGFloat {
+        guard showActivityDot else { return 0 }
+        return min(max(0, horizontalPadding), Self.activityDotHaloBleed(uiScale: uiScale))
     }
 
     /// 夹紧各项几何参数，避免配置越界撑破包络或文字不可读（按 uiScale 等比放大合法上下界）

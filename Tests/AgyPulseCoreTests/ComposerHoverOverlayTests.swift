@@ -40,7 +40,6 @@ final class ComposerHoverOverlayTests: XCTestCase {
             classList: ["agy-overlay", "surface-glass", "rounded-xl", "shadow-md", "z-50"],
             hasReadableText: true,
             isGhostSignature: false,
-            isHitTestable: false,
             allowUnmarkedOverlay: false,
             frameQuartz: tooltipFrame
         )
@@ -63,7 +62,6 @@ final class ComposerHoverOverlayTests: XCTestCase {
             classList: ["agy-overlay", "surface-glass", "rounded-2xl"],
             hasReadableText: true,
             isGhostSignature: false,
-            isHitTestable: false,
             allowUnmarkedOverlay: false,
             frameQuartz: hoverCardFrame
         )
@@ -78,8 +76,7 @@ final class ComposerHoverOverlayTests: XCTestCase {
     private func makeGlassOverlayDescriptor(
         domId: String,
         frame: CGRect,
-        isGhostSignature: Bool,
-        isHitTestable: Bool
+        isGhostSignature: Bool
     ) -> ComposerReadOnlyOverlayDescriptor {
         ComposerReadOnlyOverlayDescriptor(
             role: "AXGroup",
@@ -89,31 +86,79 @@ final class ComposerHoverOverlayTests: XCTestCase {
             classList: ["agy-overlay", "surface-glass", "rounded-2xl"],
             hasReadableText: true,
             isGhostSignature: isGhostSignature,
-            isHitTestable: isHitTestable,
             allowUnmarkedOverlay: false,
             frameQuartz: frame
         )
     }
 
-    func testStaleGhostSignatureRequiresHitTestOrTooltipSemanticsOrNewIdentity() {
-        let frame = CGRect(x: 272, y: 820, width: 274, height: 90)
-        let context = makeContext(pointerQuartz: CGPoint(x: 340, y: 890))
+    func testStaleGhostSignatureNeverRevivesAndFreshIdentityStillAvoids() {
+        let frame = CGRect(x: 340, y: 820, width: 220, height: 64)
+        let context = makeContext(pointerQuartz: CGPoint(x: 380, y: 890))
 
-        // 1. 已记为幽灵签名、非显式 tooltip 且不可 hit-test -> 绝不避让
-        let nonHitGhost = makeGlassOverlayDescriptor(domId: ":r2c48:", frame: frame, isGhostSignature: true, isHitTestable: false)
-        XCTAssertFalse(ComposerPopupOverlapGeometry.shouldTreatReadOnlyOverlayAsHoverPopup(nonHitGhost, context: context))
+        // 1. 已记为幽灵签名、非显式 tooltip -> 绝不因 Chromium AX hit-test 放行复活
+        let ghostCard = makeGlassOverlayDescriptor(domId: ":r2c48:", frame: frame, isGhostSignature: true)
+        XCTAssertFalse(ComposerPopupOverlapGeometry.shouldTreatReadOnlyOverlayAsHoverPopup(ghostCard, context: context))
 
-        // 2. 再次真实悬停使其可 hit-test -> 恢复避让
-        let hitTestableReopen = makeGlassOverlayDescriptor(domId: ":r2c48:", frame: frame, isGhostSignature: true, isHitTestable: true)
-        XCTAssertTrue(ComposerPopupOverlapGeometry.shouldTreatReadOnlyOverlayAsHoverPopup(hitTestableReopen, context: context))
-
-        // 3. 换用新 domId / 新坐标（非幽灵）-> 正常避让
+        // 2. 换用新 domId / 新坐标（非幽灵）-> 正常避让
         XCTAssertNotEqual(
             ComposerHoverGhostSignature(domId: ":r999:", frameQuartz: frame),
             ComposerHoverGhostSignature(domId: ":r2c48:", frameQuartz: frame)
         )
-        let freshOverlay = makeGlassOverlayDescriptor(domId: ":r999:", frame: frame, isGhostSignature: false, isHitTestable: false)
+        let freshOverlay = makeGlassOverlayDescriptor(domId: ":r999:", frame: frame, isGhostSignature: false)
         XCTAssertTrue(ComposerPopupOverlapGeometry.shouldTreatReadOnlyOverlayAsHoverPopup(freshOverlay, context: context))
+    }
+
+    func testSidebarHoverCardIgnoresPointerInsideComposerAndAvoidsOnlyWhenPointerInSidebar() {
+        let realHost = CGRect(x: 315, y: 32, width: 1920, height: 1410)
+        let realComposer = CGRect(x: 628, y: 1326, width: 756, height: 90)
+        let realExpectedZone = ComposerPopupOverlapGeometry.expectedBarZoneQuartz(
+            composerQuartz: realComposer,
+            barHeight: 28
+        )
+        let sidebarCard = CGRect(x: 613, y: 1238, width: 300, height: 122)
+
+        func contextForPointer(_ pointer: CGPoint) -> ComposerHoverOverlayContext {
+            ComposerHoverOverlayContext(
+                pointerQuartz: pointer,
+                isPointerOnStatusBar: false,
+                expectedBarZone: realExpectedZone,
+                composerQuartz: realComposer,
+                hostQuartz: realHost
+            )
+        }
+
+        let freshCard = makeGlassOverlayDescriptor(domId: ":rkd7:", frame: sidebarCard, isGhostSignature: false)
+
+        // 1. 鼠标在输入框左半边或聊天区中左部时，即使尚未记为幽灵签名也绝不隐藏状态条
+        XCTAssertFalse(
+            ComposerPopupOverlapGeometry.shouldTreatReadOnlyOverlayAsHoverPopup(
+                freshCard,
+                context: contextForPointer(CGPoint(x: 680, y: 1340))
+            )
+        )
+        XCTAssertFalse(
+            ComposerPopupOverlapGeometry.shouldTreatReadOnlyOverlayAsHoverPopup(
+                freshCard,
+                context: contextForPointer(CGPoint(x: 950, y: 1300))
+            )
+        )
+
+        // 2. 鼠标在左侧边栏触发区且非幽灵时，正常避让以不遮挡真实侧栏悬停预览
+        XCTAssertTrue(
+            ComposerPopupOverlapGeometry.shouldTreatReadOnlyOverlayAsHoverPopup(
+                freshCard,
+                context: contextForPointer(CGPoint(x: 480, y: 1290))
+            )
+        )
+
+        // 3. 鼠标在左侧边栏触发区但已判定为幽灵签名时，不再复活
+        let ghostCard = makeGlassOverlayDescriptor(domId: ":rkd7:", frame: sidebarCard, isGhostSignature: true)
+        XCTAssertFalse(
+            ComposerPopupOverlapGeometry.shouldTreatReadOnlyOverlayAsHoverPopup(
+                ghostCard,
+                context: contextForPointer(CGPoint(x: 480, y: 1290))
+            )
+        )
     }
 
     func testPointerDirectlyOnStatusBarNeverTriggersHoverAvoidance() {
@@ -127,7 +172,6 @@ final class ComposerHoverOverlayTests: XCTestCase {
             classList: ["tooltip", "z-50"],
             hasReadableText: true,
             isGhostSignature: false,
-            isHitTestable: true,
             allowUnmarkedOverlay: false,
             frameQuartz: tooltipFrame
         )
@@ -150,7 +194,6 @@ final class ComposerHoverOverlayTests: XCTestCase {
             classList: ["agy-scroll-bottom", "rounded-full", "shadow-md", "z-30"],
             hasReadableText: true,
             isGhostSignature: false,
-            isHitTestable: true,
             allowUnmarkedOverlay: true,
             frameQuartz: CGRect(x: 684, y: 842, width: 32, height: 32)
         )
@@ -164,7 +207,6 @@ final class ComposerHoverOverlayTests: XCTestCase {
             classList: ["z-[7000]", "toast-viewport", "fixed", "rounded-xl"],
             hasReadableText: true,
             isGhostSignature: false,
-            isHitTestable: false,
             allowUnmarkedOverlay: false,
             frameQuartz: CGRect(x: 620, y: 842, width: 360, height: 32)
         )
@@ -183,7 +225,6 @@ final class ComposerHoverOverlayTests: XCTestCase {
             classList: ["overflow-y-auto", "scrollbar-hide", "rounded-md", "z-10"],
             hasReadableText: true,
             isGhostSignature: false,
-            isHitTestable: true,
             allowUnmarkedOverlay: true,
             frameQuartz: CGRect(x: 320, y: 650, width: 760, height: 220)
         )

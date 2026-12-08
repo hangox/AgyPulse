@@ -9,7 +9,6 @@ extension ComposerGeometryProbe {
     private static let readableTextScanMaxNodes = 16
     private static let readableTextScanMaxDepth = 4
     private static let hoverMetadataChildLimit = 4
-    private static let hitTestAncestorDepth = 6
 
     struct PortalNodeMetadata {
         let role: String
@@ -61,11 +60,9 @@ extension ComposerGeometryProbe {
         guard hasText else { return false }
 
         let descriptor = buildHoverOverlayDescriptor(
-            element,
             merged: merged,
             signature: signature,
-            allowUnmarkedOverlay: allowUnmarkedOverlay,
-            query: query
+            allowUnmarkedOverlay: allowUnmarkedOverlay
         )
         let context = ComposerHoverOverlayContext(
             pointerQuartz: pointerQuartz,
@@ -81,23 +78,11 @@ extension ComposerGeometryProbe {
     }
 
     private func buildHoverOverlayDescriptor(
-        _ element: AXUIElement,
         merged: PortalNodeMetadata,
         signature: ComposerHoverGhostSignature,
-        allowUnmarkedOverlay: Bool,
-        query: OverlapQuery
+        allowUnmarkedOverlay: Bool
     ) -> ComposerReadOnlyOverlayDescriptor {
-        let isTooltip = ComposerPopupOverlapGeometry.isTooltipSemantics(
-            role: merged.role,
-            subrole: merged.subrole,
-            roleDescription: merged.roleDescription,
-            domId: merged.domId,
-            classList: merged.classes
-        )
         let isGhost = staleHoverGhostSignatures.contains(signature)
-        let hitTestable = (isGhost && !isTooltip)
-            ? isElementHitTestableAtCenter(element, frameQuartz: merged.frame, pid: query.pid)
-            : false
         return ComposerReadOnlyOverlayDescriptor(
             role: merged.role,
             subrole: merged.subrole,
@@ -106,7 +91,6 @@ extension ComposerGeometryProbe {
             classList: merged.classes,
             hasReadableText: true,
             isGhostSignature: isGhost,
-            isHitTestable: hitTestable,
             allowUnmarkedOverlay: allowUnmarkedOverlay,
             frameQuartz: merged.frame
         )
@@ -130,31 +114,22 @@ extension ComposerGeometryProbe {
         return false
     }
 
-    /// 供内联定点探测复用的只读幽灵签名与中心可命中性校验（兼容外层 `:r*:` 包装与内层 `agy-overlay` 结构）
-    func resolveInlineGhostHitStatus(
+    /// 供内联定点探测复用的只读幽灵签名校验（兼容外层 `:r*:` 包装与内层 `agy-overlay` 结构）
+    func isInlineGhostSignature(
         for element: AXUIElement,
-        metadata: PortalNodeMetadata,
-        pid: pid_t
-    ) -> (isGhost: Bool, isHitTestable: Bool) {
+        metadata: PortalNodeMetadata
+    ) -> Bool {
         let ownSignature = ComposerHoverGhostSignature(domId: metadata.domId, frameQuartz: metadata.frame)
-        var isGhost = staleHoverGhostSignatures.contains(ownSignature)
-        if !isGhost,
-           let parent = WindowGeometryProbe.readAXElementAttribute(element, attribute: kAXParentAttribute),
+        if staleHoverGhostSignatures.contains(ownSignature) {
+            return true
+        }
+        if let parent = WindowGeometryProbe.readAXElementAttribute(element, attribute: kAXParentAttribute),
            let parentDomId = WindowGeometryProbe.readAXStringAttribute(parent, attribute: "AXDOMIdentifier"),
            !parentDomId.isEmpty {
             let parentSignature = ComposerHoverGhostSignature(domId: parentDomId, frameQuartz: metadata.frame)
-            isGhost = staleHoverGhostSignatures.contains(parentSignature)
+            return staleHoverGhostSignatures.contains(parentSignature)
         }
-        guard isGhost else { return (false, false) }
-        let isTooltip = ComposerPopupOverlapGeometry.isTooltipSemantics(
-            role: metadata.role,
-            subrole: metadata.subrole,
-            roleDescription: metadata.roleDescription,
-            domId: metadata.domId,
-            classList: metadata.classes
-        )
-        let isHitTestable = isTooltip ? false : isElementHitTestableAtCenter(element, frameQuartz: metadata.frame, pid: pid)
-        return (true, isHitTestable)
+        return false
     }
 }
 
@@ -257,31 +232,6 @@ private extension ComposerGeometryProbe {
                !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return true
             }
-        }
-        return false
-    }
-
-    func isElementHitTestableAtCenter(
-        _ element: AXUIElement,
-        frameQuartz: CGRect,
-        pid: pid_t
-    ) -> Bool {
-        guard pid > 0 else { return false }
-        let appElement = AXUIElementCreateApplication(pid)
-        var hitElement: AXUIElement?
-        let err = AXUIElementCopyElementAtPosition(
-            appElement,
-            Float(frameQuartz.midX),
-            Float(frameQuartz.midY),
-            &hitElement
-        )
-        guard err == .success, let hitElement else { return false }
-
-        var cursor: AXUIElement? = hitElement
-        for _ in 0 ..< Self.hitTestAncestorDepth {
-            guard let node = cursor else { break }
-            if CFEqual(node, element) { return true }
-            cursor = WindowGeometryProbe.readAXElementAttribute(node, attribute: kAXParentAttribute)
         }
         return false
     }

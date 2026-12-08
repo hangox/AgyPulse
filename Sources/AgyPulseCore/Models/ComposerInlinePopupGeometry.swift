@@ -15,7 +15,6 @@ public struct ComposerInlinePopupGeometry: Sendable {
     public let hasReadableText: Bool
     public let hasInteractiveDescendant: Bool
     public let isGhostSignature: Bool
-    public let isHitTestable: Bool
 
     public init(
         subrole: String = "",
@@ -29,8 +28,7 @@ public struct ComposerInlinePopupGeometry: Sendable {
         isPointerOnStatusBar: Bool = false,
         hasReadableText: Bool = false,
         hasInteractiveDescendant: Bool = false,
-        isGhostSignature: Bool = false,
-        isHitTestable: Bool = false
+        isGhostSignature: Bool = false
     ) {
         self.subrole = subrole
         self.roleDescription = roleDescription
@@ -44,7 +42,6 @@ public struct ComposerInlinePopupGeometry: Sendable {
         self.hasReadableText = hasReadableText
         self.hasInteractiveDescendant = hasInteractiveDescendant
         self.isGhostSignature = isGhostSignature
-        self.isHitTestable = isHitTestable
     }
 }
 
@@ -173,7 +170,6 @@ public extension ComposerPopupOverlapGeometry {
             classList: classList,
             hasReadableText: geometry.hasReadableText,
             isGhostSignature: geometry.isGhostSignature,
-            isHitTestable: geometry.isHitTestable,
             allowUnmarkedOverlay: false,
             frameQuartz: geometry.frameQuartz
         )
@@ -187,7 +183,7 @@ public extension ComposerPopupOverlapGeometry {
         if shouldTreatReadOnlyOverlayAsHoverPopup(descriptor, context: context) {
             return true
         }
-        guard !geometry.isGhostSignature || geometry.isHitTestable else {
+        guard !geometry.isGhostSignature else {
             return false
         }
         return isFloatingOverlayCSSClassList(classList)

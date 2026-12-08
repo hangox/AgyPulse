@@ -194,7 +194,7 @@ final class ComposerInlinePopupTests: XCTestCase {
             )
         )
 
-        // 2. 鼠标在输入框附近且该卡片已记入幽灵指纹且中心不可 hit-test，同样不误藏状态条
+        // 2. 鼠标在输入框附近且该卡片已记入幽灵指纹，同样不误藏状态条
         let staleGhostNearPointer = ComposerInlinePopupGeometry(
             domId: ":r954:",
             frameQuartz: sidebarOverlayCard,
@@ -205,8 +205,7 @@ final class ComposerInlinePopupTests: XCTestCase {
             isPointerOnStatusBar: false,
             hasReadableText: true,
             hasInteractiveDescendant: false,
-            isGhostSignature: true,
-            isHitTestable: false
+            isGhostSignature: true
         )
         XCTAssertFalse(
             ComposerPopupOverlapGeometry.isComposerInlinePopupCandidate(
@@ -214,6 +213,32 @@ final class ComposerInlinePopupTests: XCTestCase {
                 classList: overlayClasses,
                 hasExplicitSemantic: true,
                 geometry: staleGhostNearPointer
+            )
+        )
+    }
+
+    func testUnrecordedSidebarHoverCardWithPointerInComposerIsIgnored() {
+        let narrowComposer = CGRect(x: 286, y: 876, width: 269, height: 82)
+        let sidebarCard = ComposerInlinePopupGeometry(
+            domId: ":r954:",
+            frameQuartz: CGRect(x: 272, y: 760, width: 274, height: 112),
+            expectedBarZone: ComposerPopupOverlapGeometry.expectedBarZoneQuartz(
+                composerQuartz: narrowComposer, barHeight: 38
+            ),
+            composerQuartz: narrowComposer,
+            hostQuartz: CGRect(x: 0, y: 33, width: 1512, height: 949),
+            pointerQuartz: CGPoint(x: 400, y: 910),
+            isPointerOnStatusBar: false,
+            hasReadableText: true,
+            hasInteractiveDescendant: false,
+            isGhostSignature: false
+        )
+        XCTAssertFalse(
+            ComposerPopupOverlapGeometry.isComposerInlinePopupCandidate(
+                role: "AXGroup",
+                classList: ["agy-overlay", "surface-glass", "bg-card", "rounded-2xl", "overflow-hidden"],
+                hasExplicitSemantic: true,
+                geometry: sidebarCard
             )
         )
     }

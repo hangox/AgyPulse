@@ -41,6 +41,8 @@ extension LiquidBridgeAnimatedBarView {
 
     var singleContentView: some View {
         let style = displayModel.style
+        let dotLeadingBleed = style.singleContentLeadingClipBleed
+        let outerLeadingPadding = max(0, style.horizontalPadding - dotLeadingBleed)
         return VStack(alignment: .leading, spacing: style.rowSpacing) {
             ForEach(Array(displayModel.rows.enumerated()), id: \.element.id) { rowIndex, row in
                 contentBridge.rowView(
@@ -50,9 +52,12 @@ extension LiquidBridgeAnimatedBarView {
                 )
             }
         }
+        // 将活动圆点左溢光晕所需的出血宽度留在 .clipped() 内侧，保持外侧总边距与圆点横坐标不变
+        .padding(.leading, dotLeadingBleed)
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .clipped()
-        .padding(.horizontal, style.horizontalPadding)
+        .padding(.leading, outerLeadingPadding)
+        .padding(.trailing, style.horizontalPadding)
         .padding(.vertical, displayModel.rows.count > 1 ? style.verticalPadding : 0)
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
     }

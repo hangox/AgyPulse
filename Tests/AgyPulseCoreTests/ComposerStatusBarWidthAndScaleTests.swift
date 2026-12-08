@@ -260,3 +260,43 @@ final class ComposerStatusBarWidthAndScaleTests: XCTestCase {
         )
     }
 }
+
+extension ComposerStatusBarWidthAndScaleTests {
+    func testSingleContentLeadingClipBleedPreservesDotHaloWithoutShiftingOrigin() {
+        for s in [0.85, 1.0, 1.25, 1.50] as [CGFloat] {
+            let haloBleed = ComposerStatusBarStyleSpec.activityDotHaloBleed(uiScale: s)
+            let maxPulseOverflow = (((6.0 + 1.0) * 1.90) - 6.0) * 0.5 * s
+            XCTAssertGreaterThanOrEqual(haloBleed, maxPulseOverflow)
+
+            let defaultScaled = ComposerStatusBarStyleSpec.defaultStyle.scaled(by: s)
+            XCTAssertEqual(defaultScaled.singleContentLeadingClipBleed, haloBleed, accuracy: 0.001)
+            let defaultOuter = defaultScaled.horizontalPadding - defaultScaled.singleContentLeadingClipBleed
+            XCTAssertGreaterThanOrEqual(defaultOuter, 0)
+            XCTAssertEqual(
+                defaultOuter + defaultScaled.singleContentLeadingClipBleed,
+                defaultScaled.horizontalPadding,
+                accuracy: 0.001
+            )
+
+            let minPadStyle = ComposerStatusBarStyleSpec(
+                horizontalPadding: 6.0 * s,
+                showActivityDot: true,
+                uiScale: s
+            ).clamped()
+            XCTAssertEqual(minPadStyle.singleContentLeadingClipBleed, haloBleed, accuracy: 0.001)
+            let minPadOuter = minPadStyle.horizontalPadding - minPadStyle.singleContentLeadingClipBleed
+            XCTAssertGreaterThanOrEqual(minPadOuter, 0)
+            XCTAssertEqual(
+                minPadOuter + minPadStyle.singleContentLeadingClipBleed,
+                minPadStyle.horizontalPadding,
+                accuracy: 0.001
+            )
+        }
+
+        let hiddenDotStyle = ComposerStatusBarStyleSpec(horizontalPadding: 10, showActivityDot: false, uiScale: 1.0)
+        XCTAssertEqual(hiddenDotStyle.singleContentLeadingClipBleed, 0)
+
+        let tinyPaddingStyle = ComposerStatusBarStyleSpec(horizontalPadding: 2.0, showActivityDot: true, uiScale: 1.0)
+        XCTAssertEqual(tinyPaddingStyle.singleContentLeadingClipBleed, 2.0, accuracy: 0.001)
+    }
+}

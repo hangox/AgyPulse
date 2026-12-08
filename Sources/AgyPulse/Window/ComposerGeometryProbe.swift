@@ -74,7 +74,7 @@ final class ComposerGeometryProbe {
         }
 
         if cachedPID != pid || cachedHostWindowID != hostWindowID {
-            clearCachedNodes()
+            clearCachedNodes(clearGhostSignatures: true)
         }
 
         let options = ProbeOptions(
@@ -104,7 +104,7 @@ final class ComposerGeometryProbe {
         cachedPID = 0
         cachedHostWindowID = nil
         lastFailedColdProbeNs = 0
-        clearCachedNodes()
+        clearCachedNodes(clearGhostSignatures: true)
     }
 
     func searchComposerTextFields(in webArea: AXUIElement) -> [AXUIElement] {
@@ -146,7 +146,7 @@ private struct FallbackComposerNodes {
 }
 
 private extension ComposerGeometryProbe {
-    func clearCachedNodes() {
+    func clearCachedNodes(clearGhostSignatures: Bool = false) {
         lastFailedColdProbeNs = 0
         cachedWebArea = nil
         cachedComposerElement = nil
@@ -162,7 +162,9 @@ private extension ComposerGeometryProbe {
         lastWrapperRectQuartz = nil
         lastExpandedEffectiveQuartz = nil
         lastExpansionProbeUptimeNs = 0
-        staleHoverGhostSignatures.removeAll()
+        if clearGhostSignatures {
+            staleHoverGhostSignatures.removeAll()
+        }
     }
 
     func rebindWithFallbackIfNeeded(
