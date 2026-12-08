@@ -240,6 +240,7 @@ public final class OverlayViewModel {
 
         installThemeObserver()
         installBackgroundQuotaHandler()
+        installBackgroundCacheTTLHandler()
         configureWindowTrackerCallbacks()
         bindWindowTrackerElevationCallbacks()
         startComposerStatusBarConfigCoordinator()
@@ -255,6 +256,7 @@ public final class OverlayViewModel {
         stopPollingLoop()
         stopStateFileWatcher()
         telemetryService.setBackgroundQuotaRefreshedHandler(nil)
+        telemetryService.setBackgroundCacheTTLRefreshedHandler(nil)
         toastDismissTask?.cancel()
         taskHintWakeTask?.cancel()
         taskHintLayoutDebounceTask?.cancel()

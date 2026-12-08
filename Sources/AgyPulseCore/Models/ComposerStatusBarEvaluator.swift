@@ -26,6 +26,11 @@ public enum ComposerStatusBarEvaluator {
         let matchedQuotas = matchQuotaPair(forModelName: activeModel, quotas: snapshot.quotas)
         let uiScale = CGFloat(DropletDisplayPreferences.clampStatusBarScale(preferences.statusBarScale))
         let scaledStyle = ComposerStatusBarStyleSpec.defaultStyle.scaled(by: uiScale)
+        let cacheFreshness = CacheFreshnessEvaluator.evaluate(
+            stats: stats,
+            profile: snapshot.cacheTTLProfile,
+            now: now
+        )
         let input = AssemblyInput(
             stats: stats,
             miniDisplay: miniDisplay,
@@ -33,6 +38,7 @@ public enum ComposerStatusBarEvaluator {
             availableWidth: availableWidth,
             style: scaledStyle,
             showQuotaDecimals: preferences.showQuotaDecimals,
+            cacheFreshness: cacheFreshness,
             now: now
         )
         let segments = assembleSegments(input)
@@ -41,6 +47,7 @@ public enum ComposerStatusBarEvaluator {
             activeModel: activeModel,
             miniDisplay: miniDisplay,
             showQuotaDecimals: preferences.showQuotaDecimals,
+            cacheFreshness: cacheFreshness,
             now: now
         )
         return ComposerStatusBarDisplayModel(
@@ -57,26 +64,43 @@ extension ComposerStatusBarEvaluator {
         let includeSession: Bool
         let includeCompact: Bool
         let includeContextDetail: Bool
+        let includeCacheDetail: Bool
         let includeQuotaDetail: Bool
         let includeCache: Bool
         let includeGroupPrefix: Bool
         let includeWeeklyQuota: Bool
 
-        init(_ sess: Bool, _ cmp: Bool, _ ctxD: Bool, _ quotaD: Bool, _ cache: Bool, _ prefix: Bool, _ weekly: Bool) {
-            includeSession = sess; includeCompact = cmp; includeContextDetail = ctxD
-            includeQuotaDetail = quotaD; includeCache = cache; includeGroupPrefix = prefix; includeWeeklyQuota = weekly
+        init(
+            _ sess: Bool,
+            _ cmp: Bool,
+            _ ctxD: Bool,
+            _ cacheD: Bool,
+            _ quotaD: Bool,
+            _ cache: Bool,
+            _ prefix: Bool,
+            _ weekly: Bool
+        ) {
+            includeSession = sess
+            includeCompact = cmp
+            includeContextDetail = ctxD
+            includeCacheDetail = cacheD
+            includeQuotaDetail = quotaD
+            includeCache = cache
+            includeGroupPrefix = prefix
+            includeWeeklyQuota = weekly
         }
     }
 
     private static let fitTiers: [NarrowFitTier] = [
-        NarrowFitTier(true, true, true, true, true, true, true),
-        NarrowFitTier(false, true, true, true, true, true, true),
-        NarrowFitTier(false, false, true, true, true, true, true),
-        NarrowFitTier(false, false, false, true, true, true, true),
-        NarrowFitTier(false, false, false, false, true, true, true),
-        NarrowFitTier(false, false, false, false, false, true, true),
-        NarrowFitTier(false, false, false, false, false, false, true),
-        NarrowFitTier(false, false, false, false, false, false, false),
+        NarrowFitTier(true, true, true, true, true, true, true, true),
+        NarrowFitTier(false, true, true, true, true, true, true, true),
+        NarrowFitTier(false, false, true, true, true, true, true, true),
+        NarrowFitTier(false, false, false, true, true, true, true, true),
+        NarrowFitTier(false, false, false, false, true, true, true, true),
+        NarrowFitTier(false, false, false, false, false, true, true, true),
+        NarrowFitTier(false, false, false, false, false, false, true, true),
+        NarrowFitTier(false, false, false, false, false, false, false, true),
+        NarrowFitTier(false, false, false, false, false, false, false, false),
     ]
 
     struct AssemblyInput {
@@ -86,6 +110,7 @@ extension ComposerStatusBarEvaluator {
         let availableWidth: CGFloat
         let style: ComposerStatusBarStyleSpec
         let showQuotaDecimals: Bool
+        let cacheFreshness: CacheFreshnessStatus?
         let now: Date
     }
 
@@ -152,7 +177,13 @@ extension ComposerStatusBarEvaluator {
             )
         }
         if tier.includeCache {
-            segments.append(buildCacheSegment(stats: input.stats))
+            segments.append(
+                buildCacheSegment(
+                    stats: input.stats,
+                    cacheFreshness: input.cacheFreshness,
+                    includeDetail: tier.includeCacheDetail
+                )
+            )
         }
         if tier.includeCompact, input.stats.summary.compactCount > 0,
            let compactSegment = buildCompactSegment(stats: input.stats) {
@@ -223,7 +254,11 @@ extension ComposerStatusBarEvaluator {
         )
     }
 
-    static func buildCacheSegment(stats: ConversationStatsSnapshot) -> ComposerStatusBarSegment {
+    static func buildCacheSegment(
+        stats: ConversationStatsSnapshot,
+        cacheFreshness: CacheFreshnessStatus? = nil,
+        includeDetail: Bool = true
+    ) -> ComposerStatusBarSegment {
         let evaluated = CacheHitEvaluator.evaluate(stats: stats)
         let value: String
         if evaluated.showsPercentSymbol, let rate = evaluated.primaryRate {
@@ -233,7 +268,7 @@ extension ComposerStatusBarEvaluator {
         } else {
             value = evaluated.primaryText
         }
-        let tone: ComposerStatusBarTone
+        var tone: ComposerStatusBarTone
         switch evaluated.tone {
         case .neutral:
             tone = .neutral
@@ -244,11 +279,18 @@ extension ComposerStatusBarEvaluator {
         case .critical:
             tone = .critical
         }
+        let isLikelyExpired = cacheFreshness?.isLikelyExpired == true
+        let detail: String? = (isLikelyExpired && includeDetail)
+            ? L10n.tr("可能过期", en: "Stale")
+            : nil
+        if isLikelyExpired && (tone == .healthy || tone == .neutral) {
+            tone = .warning
+        }
         return ComposerStatusBarSegment(
             id: "cache",
             label: L10n.tr("缓存", en: "Cache"),
             value: value,
-            detail: nil,
+            detail: detail,
             tone: tone
         )
     }
@@ -319,58 +361,5 @@ extension ComposerStatusBarEvaluator {
             detail: nil,
             tone: .accent
         )
-    }
-
-    static func quotaTone(for remainingPct: Double) -> ComposerStatusBarTone {
-        if remainingPct > 50 { return .healthy }
-        if remainingPct >= 20 { return .warning }
-        return .critical
-    }
-
-    static func matchQuotaPair(
-        forModelName modelName: String,
-        quotas: [QuotaBucket]
-    ) -> MatchedQuotaPair {
-        guard !quotas.isEmpty else {
-            return MatchedQuotaPair(groupPrefix: L10n.tr("配额", en: "Quota"), bucket5h: nil, bucketWeekly: nil)
-        }
-        let lowerModel = modelName.lowercased()
-        let prefersThirdParty = lowerModel.contains("claude")
-            || lowerModel.contains("gpt")
-            || lowerModel.contains("opus")
-            || lowerModel.contains("sonnet")
-
-        let preferredBuckets = quotas.filter { bucket in
-            let groupLower = bucket.group.lowercased()
-            let idLower = bucket.id.lowercased()
-            if prefersThirdParty {
-                return groupLower.contains("claude") || groupLower.contains("gpt") || idLower.contains("3p")
-            }
-            return groupLower.contains("gemini") || idLower.contains("gemini")
-        }
-        let chosenBuckets = preferredBuckets.isEmpty
-            ? quotas.filter { $0.group == quotas.first?.group }
-            : preferredBuckets
-
-        let prefix = resolveGroupPrefix(buckets: chosenBuckets, prefersThirdParty: prefersThirdParty)
-        let b5h = chosenBuckets.first { $0.window.lowercased() == "5h" }
-        let bWeekly = chosenBuckets.first {
-            let w = $0.window.lowercased()
-            return w == "weekly" || w == "week"
-        }
-        return MatchedQuotaPair(groupPrefix: prefix, bucket5h: b5h, bucketWeekly: bWeekly)
-    }
-
-    static func resolveGroupPrefix(buckets: [QuotaBucket], prefersThirdParty: Bool) -> String {
-        if let firstGroup = buckets.first?.group.lowercased() {
-            if firstGroup.contains("gemini") { return "Gemini" }
-            if firstGroup.contains("claude") { return "Claude" }
-            if firstGroup.contains("gpt") { return "GPT" }
-        }
-        if let firstId = buckets.first?.id.lowercased() {
-            if firstId.contains("gemini") { return "Gemini" }
-            if firstId.contains("3p") { return "Claude" }
-        }
-        return prefersThirdParty ? "Claude" : "Gemini"
     }
 }

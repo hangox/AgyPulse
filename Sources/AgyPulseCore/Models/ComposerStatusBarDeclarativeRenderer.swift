@@ -11,6 +11,7 @@ public enum ComposerStatusBarDeclarativeRenderer {
         let options: ComposerStatusBarOptionsConfig
         let availableWidth: CGFloat
         let showQuotaDecimals: Bool
+        let cacheFreshness: CacheFreshnessStatus?
         let now: Date
     }
 
@@ -44,6 +45,7 @@ public enum ComposerStatusBarDeclarativeRenderer {
                 availableWidth: availableWidth,
                 style: style,
                 showQuotaDecimals: context.showQuotaDecimals,
+                cacheFreshness: context.cacheFreshness,
                 now: now
             )
             let fallbackSegments = ComposerStatusBarEvaluator.assembleSegments(input)
@@ -121,6 +123,11 @@ extension ComposerStatusBarDeclarativeRenderer {
             isAnimatedPulse: baseDisplay.isAnimatedPulse
         )
         let matched = ComposerStatusBarEvaluator.matchQuotaPair(forModelName: activeModel, quotas: snapshot.quotas)
+        let cacheFreshness = CacheFreshnessEvaluator.evaluate(
+            stats: stats,
+            profile: snapshot.cacheTTLProfile,
+            now: now
+        )
         return RenderContext(
             snapshot: snapshot,
             activeModel: activeModel,
@@ -129,6 +136,7 @@ extension ComposerStatusBarDeclarativeRenderer {
             options: options,
             availableWidth: availableWidth,
             showQuotaDecimals: preferences.showQuotaDecimals,
+            cacheFreshness: cacheFreshness,
             now: now
         )
     }
@@ -260,7 +268,11 @@ extension ComposerStatusBarDeclarativeRenderer {
                 stats: stats, miniDisplay: context.miniDisplay, includeDetail: item.showDetail ?? true
             )
         case .cache:
-            return ComposerStatusBarEvaluator.buildCacheSegment(stats: stats)
+            return ComposerStatusBarEvaluator.buildCacheSegment(
+                stats: stats,
+                cacheFreshness: context.cacheFreshness,
+                includeDetail: item.showDetail ?? true
+            )
         case .compact:
             return buildCompactItem(item: item, stats: stats)
         case .session:

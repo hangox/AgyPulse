@@ -6,6 +6,7 @@ extension ComposerStatusBarEvaluator {
         activeModel: String,
         miniDisplay: MiniDotRingDisplay,
         showQuotaDecimals: Bool = true,
+        cacheFreshness: CacheFreshnessStatus? = nil,
         now: Date
     ) -> String {
         let stats = snapshot.stats
@@ -27,13 +28,14 @@ extension ComposerStatusBarEvaluator {
         }
 
         appendQuotaTooltipLines(quotas: snapshot.quotas, showDecimals: showQuotaDecimals, now: now, into: &lines)
-        appendSessionTooltipLines(stats: stats, into: &lines)
+        appendSessionTooltipLines(stats: stats, cacheFreshness: cacheFreshness, into: &lines)
         lines.append(L10n.tr("单击展开/收起 AgyPulse 详情面板", en: "Click to expand/collapse AgyPulse details"))
         return lines.joined(separator: "\n")
     }
 
     static func appendSessionTooltipLines(
         stats: ConversationStatsSnapshot,
+        cacheFreshness: CacheFreshnessStatus? = nil,
         into lines: inout [String]
     ) {
         guard stats.totalSteps > 0 else { return }
@@ -62,6 +64,9 @@ extension ComposerStatusBarEvaluator {
                 en: "Cache hit: \(cachePct)\(steadyPart) · Speed \(latestTps) tok/s (avg \(avgTps) / peak \(peakTps))"
             )
         )
+        if let cacheFreshness, let freshnessLine = formatCacheFreshnessTooltipLine(cacheFreshness) {
+            lines.append(freshnessLine)
+        }
 
         let totalStr = TelemetryCopyFormatter.formatCompactTokens(totalTok)
         let inStr = TelemetryCopyFormatter.formatCompactTokens(summary.sumInput)
@@ -87,6 +92,38 @@ extension ComposerStatusBarEvaluator {
             }
         }
         return L10n.tr(" · 压缩 \(summary.compactCount) 次", en: " · Compacted \(summary.compactCount)x")
+    }
+
+    static func formatCacheFreshnessTooltipLine(_ freshness: CacheFreshnessStatus) -> String? {
+        let idleMin = max(1, Int((freshness.idleSec / 60.0).rounded()))
+        let ttlMin = max(1, Int((freshness.estimate.thresholdSec / 60.0).rounded()))
+        if freshness.isLikelyExpired {
+            let samples = freshness.estimate.sampleCount
+            switch freshness.estimate.source {
+            case .modelDynamic:
+                return L10n.tr(
+                    "缓存状态：已静默 \(idleMin) 分钟（当前模型动态估算约 \(ttlMin) 分钟过期，基于 \(samples) 次样本），追问可能重算 Prefill",
+                    en: "Cache status: idle \(idleMin)m "
+                        + "(model est. ~\(ttlMin)m TTL from \(samples) samples); next turn may recompute prefill"
+                )
+            case .globalDynamic:
+                return L10n.tr(
+                    "缓存状态：已静默 \(idleMin) 分钟（按历史动态估算约 \(ttlMin) 分钟过期，基于 \(samples) 次样本），追问可能重算 Prefill",
+                    en: "Cache status: idle \(idleMin)m "
+                        + "(global est. ~\(ttlMin)m TTL from \(samples) samples); next turn may recompute prefill"
+                )
+            case .defaultFallback:
+                return L10n.tr(
+                    "缓存状态：已静默 \(idleMin) 分钟（超过默认 \(ttlMin) 分钟参考窗口），追问可能重算 Prefill",
+                    en: "Cache status: idle \(idleMin)m (past default \(ttlMin)m TTL); next turn may recompute prefill"
+                )
+            }
+        }
+        guard freshness.idleSec >= 60 else { return nil }
+        return L10n.tr(
+            "缓存状态：预计有效（已静默 \(idleMin) 分钟，参考窗口约 \(ttlMin) 分钟）",
+            en: "Cache status: likely warm (idle \(idleMin)m, est. ~\(ttlMin)m TTL)"
+        )
     }
 
     static func appendQuotaTooltipLines(
@@ -115,5 +152,58 @@ extension ComposerStatusBarEvaluator {
                 )
             )
         }
+    }
+
+    static func quotaTone(for remainingPct: Double) -> ComposerStatusBarTone {
+        if remainingPct > 50 { return .healthy }
+        if remainingPct >= 20 { return .warning }
+        return .critical
+    }
+
+    static func matchQuotaPair(
+        forModelName modelName: String,
+        quotas: [QuotaBucket]
+    ) -> MatchedQuotaPair {
+        guard !quotas.isEmpty else {
+            return MatchedQuotaPair(groupPrefix: L10n.tr("配额", en: "Quota"), bucket5h: nil, bucketWeekly: nil)
+        }
+        let lowerModel = modelName.lowercased()
+        let prefersThirdParty = lowerModel.contains("claude")
+            || lowerModel.contains("gpt")
+            || lowerModel.contains("opus")
+            || lowerModel.contains("sonnet")
+
+        let preferredBuckets = quotas.filter { bucket in
+            let groupLower = bucket.group.lowercased()
+            let idLower = bucket.id.lowercased()
+            if prefersThirdParty {
+                return groupLower.contains("claude") || groupLower.contains("gpt") || idLower.contains("3p")
+            }
+            return groupLower.contains("gemini") || idLower.contains("gemini")
+        }
+        let chosenBuckets = preferredBuckets.isEmpty
+            ? quotas.filter { $0.group == quotas.first?.group }
+            : preferredBuckets
+
+        let prefix = resolveGroupPrefix(buckets: chosenBuckets, prefersThirdParty: prefersThirdParty)
+        let b5h = chosenBuckets.first { $0.window.lowercased() == "5h" }
+        let bWeekly = chosenBuckets.first {
+            let w = $0.window.lowercased()
+            return w == "weekly" || w == "week"
+        }
+        return MatchedQuotaPair(groupPrefix: prefix, bucket5h: b5h, bucketWeekly: bWeekly)
+    }
+
+    static func resolveGroupPrefix(buckets: [QuotaBucket], prefersThirdParty: Bool) -> String {
+        if let firstGroup = buckets.first?.group.lowercased() {
+            if firstGroup.contains("gemini") { return "Gemini" }
+            if firstGroup.contains("claude") { return "Claude" }
+            if firstGroup.contains("gpt") { return "GPT" }
+        }
+        if let firstId = buckets.first?.id.lowercased() {
+            if firstId.contains("gemini") { return "Gemini" }
+            if firstId.contains("3p") { return "Claude" }
+        }
+        return prefersThirdParty ? "Claude" : "Gemini"
     }
 }

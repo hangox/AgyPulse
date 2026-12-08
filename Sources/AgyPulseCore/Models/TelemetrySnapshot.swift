@@ -1,5 +1,53 @@
 import Foundation
 
+/// 会话实时活动状态分类
+public enum LiveActivityState: String, Codable, Equatable, Sendable {
+    case idle
+    case thinking
+    case streaming
+    case tool
+    case compacting
+}
+
+/// 会话顶部状态胶囊展示的实时运行活动
+public struct LiveActivity: Codable, Equatable, Sendable {
+    public var state: LiveActivityState
+    public var stepIdx: Int?
+    public var title: String
+    public var detail: String
+    public var elapsedSec: Double
+    /// 当前工具动作语义分类（向后兼容可选字段）
+    public var actionKind: ToolActionKind?
+    /// 当前工具动作目标对象短文本（向后兼容可选字段）
+    public var actionTarget: String?
+
+    public static var waitingForData: LiveActivity {
+        LiveActivity(state: .idle, title: L10n.tr("等待会话数据", en: "Waiting for session data"))
+    }
+
+    public static var idleWaiting: LiveActivity {
+        LiveActivity(state: .idle, title: L10n.tr("空闲 · 等待指令", en: "Idle · Ready"))
+    }
+
+    public init(
+        state: LiveActivityState,
+        stepIdx: Int? = nil,
+        title: String,
+        detail: String = "",
+        elapsedSec: Double = 0,
+        actionKind: ToolActionKind? = nil,
+        actionTarget: String? = nil
+    ) {
+        self.state = state
+        self.stepIdx = stepIdx
+        self.title = title
+        self.detail = detail
+        self.elapsedSec = elapsedSec
+        self.actionKind = actionKind
+        self.actionTarget = actionTarget
+    }
+}
+
 /// 最近活跃会话下拉列表项
 public struct ConversationListItem: Codable, Equatable, Sendable, Identifiable {
     public var id: String
@@ -62,6 +110,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
     public var stats: ConversationStatsSnapshot
     public var quotas: [QuotaBucket]
     public var timestampMs: Int64
+    public var cacheTTLProfile: CacheTTLProfileSnapshot
 
     public init(
         conversationId: String,
@@ -72,7 +121,8 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
         recentConversations: [ConversationListItem],
         stats: ConversationStatsSnapshot,
         quotas: [QuotaBucket],
-        timestampMs: Int64
+        timestampMs: Int64,
+        cacheTTLProfile: CacheTTLProfileSnapshot = .empty
     ) {
         self.conversationId = conversationId
         self.conversationTitle = conversationTitle
@@ -83,6 +133,24 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
         self.stats = stats
         self.quotas = quotas
         self.timestampMs = timestampMs
+        self.cacheTTLProfile = cacheTTLProfile
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.conversationId = try container.decode(String.self, forKey: .conversationId)
+        self.conversationTitle = try container.decode(String.self, forKey: .conversationTitle)
+        self.matchedByWindowTitle = try container.decodeIfPresent(Bool.self, forKey: .matchedByWindowTitle) ?? false
+        self.preselectedModelId = try container.decodeIfPresent(Int.self, forKey: .preselectedModelId)
+        self.preselectedModelLabel = try container.decodeIfPresent(String.self, forKey: .preselectedModelLabel)
+        self.recentConversations = try container.decode([ConversationListItem].self, forKey: .recentConversations)
+        self.stats = try container.decode(ConversationStatsSnapshot.self, forKey: .stats)
+        self.quotas = try container.decode([QuotaBucket].self, forKey: .quotas)
+        self.timestampMs = try container.decode(Int64.self, forKey: .timestampMs)
+        self.cacheTTLProfile = try container.decodeIfPresent(
+            CacheTTLProfileSnapshot.self,
+            forKey: .cacheTTLProfile
+        ) ?? .empty
     }
 
     /// 忽略单调时间戳比较实际业务展示内容是否完全一致（避免轮询无变化时误触发 SwiftUI 重绘）
@@ -95,6 +163,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
             && recentConversations == other.recentConversations
             && stats == other.stats
             && quotas == other.quotas
+            && cacheTTLProfile == other.cacheTTLProfile
     }
 }
 

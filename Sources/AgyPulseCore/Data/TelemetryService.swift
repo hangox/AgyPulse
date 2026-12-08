@@ -6,12 +6,16 @@ public final class TelemetryService: Sendable {
     private struct BackgroundSyncState {
         var isQuotaSyncRunning: Bool = false
         var onQuotaRefreshed: (@Sendable ([QuotaBucket]) -> Void)?
+        var isCacheTTLScanRunning: Bool = false
+        var lastIncrementalFingerprintByConv: [String: String] = [:]
+        var onCacheTTLRefreshed: (@Sendable (CacheTTLProfileSnapshot) -> Void)?
     }
 
     public let sqliteReader: ConversationSQLiteReader
     public let sessionResolver: ActiveSessionResolver
     public let quotaClient: LanguageServerQuotaClient
     public let modelCatalog: ModelCatalog
+    public let cacheTTLTracker: CacheTTLProfileTracker
     private let nowProvider: @Sendable () -> Date
     private let syncStateLock = OSAllocatedUnfairLock(initialState: BackgroundSyncState())
 
@@ -22,6 +26,7 @@ public final class TelemetryService: Sendable {
         sqliteReader: ConversationSQLiteReader? = nil,
         sessionResolver: ActiveSessionResolver? = nil,
         quotaClient: LanguageServerQuotaClient? = nil,
+        cacheTTLTracker: CacheTTLProfileTracker? = nil,
         nowProvider: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.modelCatalog = modelCatalog
@@ -39,6 +44,10 @@ public final class TelemetryService: Sendable {
             daemonDirectory: antigravityDir.appendingPathComponent("daemon"),
             nowProvider: nowProvider
         )
+        self.cacheTTLTracker = cacheTTLTracker ?? CacheTTLProfileTracker(
+            antigravityDir: antigravityDir,
+            nowProvider: nowProvider
+        )
     }
 
     /// 注册后台异步配额刷新完成后的回调（不阻塞本地会话与 SQLite 主读取）
@@ -46,6 +55,13 @@ public final class TelemetryService: Sendable {
         _ handler: (@Sendable ([QuotaBucket]) -> Void)?
     ) {
         syncStateLock.withLock { $0.onQuotaRefreshed = handler }
+    }
+
+    /// 注册后台动态缓存 TTL 画像刷新完成后的回调
+    public func setBackgroundCacheTTLRefreshedHandler(
+        _ handler: (@Sendable (CacheTTLProfileSnapshot) -> Void)?
+    ) {
+        syncStateLock.withLock { $0.onCacheTTLRefreshed = handler }
     }
 
     /// 异步拉取完整遥测快照（默认热路径零阻塞本地直出，过期配额改由后台异步同步；支持强制刷新配额）
@@ -96,7 +112,12 @@ public final class TelemetryService: Sendable {
             waitForRemoteQuota: waitForRemoteQuota,
             forceRefreshQuota: forceRefreshQuota
         )
-        return await buildActiveSessionSnapshot(request)
+        let snapshot = await buildActiveSessionSnapshot(request)
+        triggerBackgroundCacheTTLRefreshIfNeeded(
+            activeConversationId: snapshot.conversationId,
+            statsFingerprint: snapshot.stats.stepsFingerprint
+        )
+        return snapshot
     }
 }
 
@@ -135,7 +156,8 @@ private extension TelemetryService {
             recentConversations: request.recentConversations,
             stats: stats,
             quotas: quotas,
-            timestampMs: Int64((nowProvider().timeIntervalSince1970 * 1000.0).rounded())
+            timestampMs: Int64((nowProvider().timeIntervalSince1970 * 1000.0).rounded()),
+            cacheTTLProfile: cacheTTLTracker.currentProfile()
         )
     }
     func makeBlankNewSessionSnapshot(
@@ -170,7 +192,8 @@ private extension TelemetryService {
             recentConversations: recentConversations,
             stats: emptyStats,
             quotas: quotas,
-            timestampMs: timestampMs
+            timestampMs: timestampMs,
+            cacheTTLProfile: cacheTTLTracker.currentProfile()
         )
     }
 
@@ -268,6 +291,47 @@ private extension TelemetryService {
             }
             if modelStale {
                 _ = await client.syncModelCatalog()
+            }
+        }
+    }
+
+    func triggerBackgroundCacheTTLRefreshIfNeeded(
+        activeConversationId: String,
+        statsFingerprint: String
+    ) {
+        let needFullScan = cacheTTLTracker.isFullScanStale()
+        let needIncremental = !needFullScan && !activeConversationId.isEmpty && syncStateLock.withLock { state in
+            state.lastIncrementalFingerprintByConv[activeConversationId] != statsFingerprint
+        }
+        guard needFullScan || needIncremental else { return }
+
+        let canStart = syncStateLock.withLock { state -> Bool in
+            guard !state.isCacheTTLScanRunning else { return false }
+            state.isCacheTTLScanRunning = true
+            if needIncremental {
+                state.lastIncrementalFingerprintByConv[activeConversationId] = statsFingerprint
+                if state.lastIncrementalFingerprintByConv.count > 16 {
+                    state.lastIncrementalFingerprintByConv.removeAll()
+                    state.lastIncrementalFingerprintByConv[activeConversationId] = statsFingerprint
+                }
+            }
+            return true
+        }
+        guard canStart else { return }
+
+        let tracker = cacheTTLTracker
+        let lock = syncStateLock
+        Task.detached(priority: .utility) {
+            defer {
+                lock.withLock { $0.isCacheTTLScanRunning = false }
+            }
+            if needFullScan {
+                let profile = tracker.refreshFullScan()
+                let callback = lock.withLock { $0.onCacheTTLRefreshed }
+                callback?(profile)
+            } else if let profile = tracker.refreshSingleConversation(conversationId: activeConversationId) {
+                let callback = lock.withLock { $0.onCacheTTLRefreshed }
+                callback?(profile)
             }
         }
     }

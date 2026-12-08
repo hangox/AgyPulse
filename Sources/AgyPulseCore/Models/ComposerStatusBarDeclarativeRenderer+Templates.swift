@@ -5,6 +5,13 @@ extension ComposerStatusBarDeclarativeRenderer {
         let stats = context.snapshot.stats
         let summary = stats.summary
         let totalTok = summary.sumInput + summary.sumCached + summary.sumOutput
+        let staleLabel = context.cacheFreshness?.isLikelyExpired == true
+            ? L10n.tr("可能过期", en: "Stale")
+            : ""
+        let ttlMinutes = max(
+            1,
+            Int(((context.cacheFreshness?.estimate.thresholdSec ?? CacheTTLEstimator.defaultThresholdSec) / 60.0).rounded())
+        )
         let replacements: [String: String] = [
             "{{model}}": context.activeModel,
             "{{preselected_model}}": context.snapshot.preselectedModelLabel ?? "-",
@@ -14,6 +21,8 @@ extension ComposerStatusBarDeclarativeRenderer {
             "{{compact_count}}": "\(summary.compactCount)",
             "{{compact_duration}}": summary.lastCompactDurationSec.map { TelemetryCopyFormatter.formatCompactDuration(seconds: $0) } ?? "",
             "{{cache_pct}}": "\(Int(summary.cacheHitRate.rounded()))%",
+            "{{cache_stale}}": staleLabel,
+            "{{cache_ttl_min}}": "\(ttlMinutes)m",
             "{{session_tokens}}": stats.totalSteps > 0 ? TelemetryCopyFormatter.formatCompactTokens(totalTok) : "-",
             "{{duration}}": TelemetryCopyFormatter.formatCompactDuration(seconds: summary.totalDurationSec),
             "{{speed}}": stats.totalSteps > 0 ? "\(context.miniDisplay.primaryText) t/s" : "- t/s",
@@ -46,6 +55,7 @@ extension ComposerStatusBarDeclarativeRenderer {
             activeModel: context.activeModel,
             miniDisplay: context.miniDisplay,
             showQuotaDecimals: context.showQuotaDecimals,
+            cacheFreshness: context.cacheFreshness,
             now: context.now
         )
         if case .declarativeJSON = source {

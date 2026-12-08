@@ -97,7 +97,9 @@ enum StepRowParser {
             displayTps: ProtobufWireDecoder.roundTo1(rawDisplayTps),
             isOneShot: !isStreaming,
             actions: extracted.actions,
-            thinkingPreview: extracted.thinkingPreview
+            thinkingPreview: extracted.thinkingPreview,
+            startedAtSec: startTime > 0 ? startTime : nil,
+            endedAtSec: endTime > 0 ? endTime : nil
         )
     }
 
@@ -238,6 +240,17 @@ private extension StepRowParser {
             ? ProtobufWireDecoder.roundTo1((Double(acc.sumCached) / Double(totalPrompt)) * 100.0)
             : 0
         let cacheBreakdown = computeCacheBreakdown(from: allSteps)
+        let latestStepEndedAtSec: Double? = {
+            if let ended = latest?.endedAtSec, ended > 0 { return ended }
+            if let start = latest?.startedAtSec, start > 0 {
+                return start + max(0, latest?.totalSec ?? 0)
+            }
+            return nil
+        }()
+        let latestStepModelId: Int? = {
+            if let mid = latest?.modelId, mid > 0 { return mid }
+            return nil
+        }()
 
         let summary = ConversationSummaryMetrics(
             stepCount: allSteps.count,
@@ -258,7 +271,9 @@ private extension StepRowParser {
             totalDurationSec: ProtobufWireDecoder.roundTo1(acc.sumTotalSec),
             compactCount: max(0, compactCount),
             lastCompactDurationSec: lastCompactDurationSec,
-            cacheBreakdown: cacheBreakdown
+            cacheBreakdown: cacheBreakdown,
+            latestStepEndedAtSec: latestStepEndedAtSec,
+            latestStepModelId: latestStepModelId
         )
         return (acc.modelsOrdered, summary)
     }

@@ -188,11 +188,17 @@ private extension ComposerStatusBarConfigCoordinator {
         let quotaKey = snapshot.quotas
             .map { "\($0.id):\(TelemetryCopyFormatter.formatQuotaPercent($0.remainingPct, showDecimals: showDecimals))" }
             .joined(separator: ",")
+        let cacheFreshness = CacheFreshnessEvaluator.evaluate(
+            stats: snapshot.stats,
+            profile: snapshot.cacheTTLProfile,
+            now: Date()
+        )
         let bucketWidth = Int((request.availableWidth / 8.0).rounded()) * 8
         return [
             snapshot.conversationId,
             snapshot.stats.stepsFingerprint,
             snapshot.stats.liveActivity.state.rawValue,
+            cacheFreshness?.isLikelyExpired == true ? "stale" : "fresh",
             snapshot.preselectedModelLabel ?? "",
             quotaKey,
             showDecimals ? "q1" : "q0",

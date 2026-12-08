@@ -102,6 +102,10 @@ public struct StepMetrics: Codable, Equatable, Sendable, Identifiable {
     public var thinkingPreview: String
     /// 综合编排模式下本步所属阶段（规划 / 执行；普通单模型会话或非编排轮次为 nil）
     public var orchestratorPhase: OrchestratorPhase?
+    /// 步骤开始时间（Unix 秒，缺少时为 nil）
+    public var startedAtSec: Double?
+    /// 步骤完成时间（Unix 秒，缺少时为 nil）
+    public var endedAtSec: Double?
 
     public init(
         idx: Int,
@@ -122,7 +126,9 @@ public struct StepMetrics: Codable, Equatable, Sendable, Identifiable {
         isOneShot: Bool,
         actions: [ToolAction],
         thinkingPreview: String,
-        orchestratorPhase: OrchestratorPhase? = nil
+        orchestratorPhase: OrchestratorPhase? = nil,
+        startedAtSec: Double? = nil,
+        endedAtSec: Double? = nil
     ) {
         self.idx = idx
         self.modelId = modelId
@@ -143,54 +149,8 @@ public struct StepMetrics: Codable, Equatable, Sendable, Identifiable {
         self.actions = actions
         self.thinkingPreview = thinkingPreview
         self.orchestratorPhase = orchestratorPhase
-    }
-}
-
-/// 会话实时活动状态分类
-public enum LiveActivityState: String, Codable, Equatable, Sendable {
-    case idle
-    case thinking
-    case streaming
-    case tool
-    case compacting
-}
-
-/// 会话顶部状态胶囊展示的实时运行活动
-public struct LiveActivity: Codable, Equatable, Sendable {
-    public var state: LiveActivityState
-    public var stepIdx: Int?
-    public var title: String
-    public var detail: String
-    public var elapsedSec: Double
-    /// 当前工具动作语义分类（向后兼容可选字段）
-    public var actionKind: ToolActionKind?
-    /// 当前工具动作目标对象短文本（向后兼容可选字段）
-    public var actionTarget: String?
-
-    public static var waitingForData: LiveActivity {
-        LiveActivity(state: .idle, title: L10n.tr("等待会话数据", en: "Waiting for session data"))
-    }
-
-    public static var idleWaiting: LiveActivity {
-        LiveActivity(state: .idle, title: L10n.tr("空闲 · 等待指令", en: "Idle · Ready"))
-    }
-
-    public init(
-        state: LiveActivityState,
-        stepIdx: Int? = nil,
-        title: String,
-        detail: String = "",
-        elapsedSec: Double = 0,
-        actionKind: ToolActionKind? = nil,
-        actionTarget: String? = nil
-    ) {
-        self.state = state
-        self.stepIdx = stepIdx
-        self.title = title
-        self.detail = detail
-        self.elapsedSec = elapsedSec
-        self.actionKind = actionKind
-        self.actionTarget = actionTarget
+        self.startedAtSec = startedAtSec
+        self.endedAtSec = endedAtSec
     }
 }
 
@@ -215,6 +175,8 @@ public struct ConversationSummaryMetrics: Codable, Equatable, Sendable {
     public var compactCount: Int
     public var lastCompactDurationSec: Double?
     public var cacheBreakdown: SessionCacheBreakdown
+    public var latestStepEndedAtSec: Double?
+    public var latestStepModelId: Int?
 
     public static let empty = ConversationSummaryMetrics(
         stepCount: 0,
@@ -235,7 +197,9 @@ public struct ConversationSummaryMetrics: Codable, Equatable, Sendable {
         totalDurationSec: 0,
         compactCount: 0,
         lastCompactDurationSec: nil,
-        cacheBreakdown: .empty
+        cacheBreakdown: .empty,
+        latestStepEndedAtSec: nil,
+        latestStepModelId: nil
     )
 
     public init(
@@ -257,7 +221,9 @@ public struct ConversationSummaryMetrics: Codable, Equatable, Sendable {
         totalDurationSec: Double = 0,
         compactCount: Int = 0,
         lastCompactDurationSec: Double? = nil,
-        cacheBreakdown: SessionCacheBreakdown = .empty
+        cacheBreakdown: SessionCacheBreakdown = .empty,
+        latestStepEndedAtSec: Double? = nil,
+        latestStepModelId: Int? = nil
     ) {
         self.stepCount = stepCount
         self.latestStreamTps = latestStreamTps
@@ -278,6 +244,8 @@ public struct ConversationSummaryMetrics: Codable, Equatable, Sendable {
         self.compactCount = compactCount
         self.lastCompactDurationSec = lastCompactDurationSec
         self.cacheBreakdown = cacheBreakdown
+        self.latestStepEndedAtSec = latestStepEndedAtSec
+        self.latestStepModelId = latestStepModelId
     }
 
     /// 向后兼容解码：历史 JSON 缺少耗时或压缩次数时安全回退为 nil / 0
@@ -305,6 +273,8 @@ public struct ConversationSummaryMetrics: Codable, Equatable, Sendable {
             SessionCacheBreakdown.self,
             forKey: .cacheBreakdown
         ) ?? .empty
+        self.latestStepEndedAtSec = try container.decodeIfPresent(Double.self, forKey: .latestStepEndedAtSec)
+        self.latestStepModelId = try container.decodeIfPresent(Int.self, forKey: .latestStepModelId)
     }
 }
 

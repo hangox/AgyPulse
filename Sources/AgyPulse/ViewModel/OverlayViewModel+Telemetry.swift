@@ -49,6 +49,17 @@ extension OverlayViewModel {
         }
     }
 
+    func installBackgroundCacheTTLHandler() {
+        telemetryService.setBackgroundCacheTTLRefreshedHandler { [weak self] nextProfile in
+            Task { @MainActor [weak self] in
+                guard let self, self.snapshot.cacheTTLProfile != nextProfile else { return }
+                self.snapshot.cacheTTLProfile = nextProfile
+                self.lastStatusBarDisplayRefreshUptime = ProcessInfo.processInfo.systemUptime
+                self.refreshComposerStatusBarDisplayModel()
+            }
+        }
+    }
+
     func startStateFileWatcher() {
         guard stateFileWatcher == nil else { return }
         let dir = telemetryService.sqliteReader.antigravityDir
