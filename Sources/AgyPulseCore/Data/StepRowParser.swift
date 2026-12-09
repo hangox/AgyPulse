@@ -112,7 +112,8 @@ enum StepRowParser {
         options: SnapshotSliceOptions,
         orchestrator: OrchestratorSessionInfo? = nil,
         compactCount: Int = 0,
-        lastCompactDurationSec: Double? = nil
+        lastCompactDurationSec: Double? = nil,
+        contextComposition: ContextCompositionSnapshot? = nil
     ) -> ConversationStatsSnapshot {
         let (modelsOrdered, summary) = computeSummaryAndModels(
             from: allSteps,
@@ -137,7 +138,8 @@ enum StepRowParser {
         let orchPrimary = orchestrator?.primaryModelLabel ?? ""
         let baseFingerprint = "\(conversationId):\(allSteps.count):\(latest?.idx ?? -1):\(latest?.outputTokens ?? 0):\(slicedSteps.count)"
         let userInputFp = "\(slicedUserInputs.count):\(slicedUserInputs.last?.idx ?? -1)"
-        let fingerprint = "\(baseFingerprint):\(orchPhase):\(orchPrimary):\(userInputFp)"
+        let compIdx = contextComposition?.genMetadataIdx ?? -1
+        let fingerprint = "\(baseFingerprint):\(orchPhase):\(orchPrimary):\(userInputFp):cc\(compIdx)"
 
         return ConversationStatsSnapshot(
             conversationId: conversationId,
@@ -155,7 +157,8 @@ enum StepRowParser {
             stepsFingerprint: fingerprint,
             summary: summary,
             orchestrator: orchestrator,
-            userInputs: slicedUserInputs
+            userInputs: slicedUserInputs,
+            contextComposition: contextComposition
         )
     }
 }

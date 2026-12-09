@@ -55,7 +55,8 @@ extension ConversationSQLiteReader {
                 options: request.sliceOptions,
                 orchestrator: initialEntry.lastOrchestrator,
                 compactCount: initialEntry.lastCompactCount,
-                lastCompactDurationSec: initialEntry.lastCompactDurationSec
+                lastCompactDurationSec: initialEntry.lastCompactDurationSec,
+                contextComposition: initialEntry.lastContextComposition
             )
         }
     }

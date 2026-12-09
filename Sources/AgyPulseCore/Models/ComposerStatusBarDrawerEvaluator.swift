@@ -79,6 +79,16 @@ public enum ComposerStatusBarDrawerEvaluator {
         let cachedRatio = min(1.0, Double(cachedTokens) / Double(capTokens))
         let inputRatio = min(max(0.0, 1.0 - cachedRatio), Double(inputTokens) / Double(capTokens))
         let usagePercent = hasSteps ? Int((miniDisplay.contextRatio * 100.0).rounded()) : 0
+        let compositionSegments: [ComposerStatusBarDrawerContextSegment]
+        if hasSteps, usedTokens > 0, let composition = stats.contextComposition {
+            compositionSegments = ContextCompositionParser.buildNormalizedSegments(
+                from: composition,
+                usedTokens: usedTokens,
+                capTokens: capTokens
+            )
+        } else {
+            compositionSegments = []
+        }
 
         return ComposerStatusBarDrawerContext(
             hasSteps: hasSteps,
@@ -95,7 +105,8 @@ public enum ComposerStatusBarDrawerEvaluator {
             cachedRatio: cachedRatio,
             inputRatio: inputRatio,
             compactCount: max(0, stats.summary.compactCount),
-            lastCompactDurationSec: stats.summary.lastCompactDurationSec
+            lastCompactDurationSec: stats.summary.lastCompactDurationSec,
+            compositionSegments: compositionSegments
         )
     }
 

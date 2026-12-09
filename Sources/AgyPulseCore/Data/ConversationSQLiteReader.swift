@@ -32,6 +32,8 @@ struct CachedConversationEntry {
     var lastRecentRows: [RawRecentStatusRow] = []
     var lastAnnotationPlanExecute: Bool = false
     var hasCachedFileSnapshot: Bool = false
+    var lastGenMetadataIdx: Int = -1
+    var lastContextComposition: ContextCompositionSnapshot?
 }
 
 /// 线程安全有界 LRU 状态容器
@@ -189,7 +191,8 @@ extension ConversationSQLiteReader {
             options: sliceOptions,
             orchestrator: entry.lastOrchestrator,
             compactCount: entry.lastCompactCount,
-            lastCompactDurationSec: entry.lastCompactDurationSec
+            lastCompactDurationSec: entry.lastCompactDurationSec,
+            contextComposition: entry.lastContextComposition
         )
     }
 
@@ -220,6 +223,8 @@ extension ConversationSQLiteReader {
         let recentRows: [RawRecentStatusRow]
         let compactStats: SQLiteDatabaseHelper.CompletedCompactStats
         let streamedRowCount: Int
+        let contextComposition: ContextCompositionSnapshot?
+        let parsedLargeGenBlob: Bool
     }
 
     func streamAndBuildSnapshot(
@@ -233,7 +238,7 @@ extension ConversationSQLiteReader {
             working: &working,
             forceImmutable: forceImmutable
         )
-        if batch.streamedRowCount > 8 {
+        if batch.streamedRowCount > 8 || batch.parsedLargeGenBlob {
             malloc_zone_pressure_relief(nil, 0)
         }
 
@@ -274,7 +279,8 @@ extension ConversationSQLiteReader {
             options: request.sliceOptions,
             orchestrator: orchestrator,
             compactCount: batch.compactStats.count,
-            lastCompactDurationSec: batch.compactStats.lastDurationSec
+            lastCompactDurationSec: batch.compactStats.lastDurationSec,
+            contextComposition: batch.contextComposition
         )
     }
 
@@ -322,15 +328,15 @@ extension ConversationSQLiteReader {
             shouldReset: shouldReset,
             latestAnyIdx: latestAnyIdx
         )
-
+        let gen = SQLiteDatabaseHelper.resolveLatestContextComposition(
+            db: dbHandle, cachedIdx: &working.lastGenMetadataIdx, cachedSnapshot: &working.lastContextComposition
+        )
         return DatabaseIncrementalBatch(
-            transientSteps: transientSteps,
-            allOrchestratorEvents: working.orchestratorEvents + eventBatch.transientEvents,
-            allUserInputs: allUserInputs,
-            transientTimingAnchors: transientAnchors,
+            transientSteps: transientSteps, allOrchestratorEvents: working.orchestratorEvents + eventBatch.transientEvents,
+            allUserInputs: allUserInputs, transientTimingAnchors: transientAnchors,
             recentRows: try SQLiteDatabaseHelper.queryRecentStatusRows(db: dbHandle),
             compactStats: SQLiteDatabaseHelper.queryCompletedCompactStats(db: dbHandle),
-            streamedRowCount: streamedRowCount
+            streamedRowCount: streamedRowCount, contextComposition: gen.snapshot, parsedLargeGenBlob: gen.parsedLargeBlob
         )
     }
 

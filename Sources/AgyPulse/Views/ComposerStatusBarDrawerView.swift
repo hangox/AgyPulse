@@ -17,6 +17,9 @@ struct ComposerStatusBarDrawerView: View {
     let reduceMotion: Bool
     let onDismissByBarTap: () -> Void
 
+    @State private var hoveredContextCategory: ContextCompositionCategory?
+    @State private var isContextTrackHovered = false
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let dividerColor = ComposerStatusBarSharedStyle.dividerColor(isDarkBackdrop: isDarkBackdrop)
@@ -49,6 +52,29 @@ struct ComposerStatusBarDrawerView: View {
         }
         .clipShape(shape)
         .applyDrawerSingleClearGlass(cornerRadius: cornerRadius)
+        .overlay(alignment: .topLeading) {
+            if isPresented,
+               drawerModel.context.hasComposition,
+               isContextTrackHovered || hoveredContextCategory != nil {
+                ComposerStatusBarContextTooltipCard(
+                    context: drawerModel.context,
+                    hoveredCategory: hoveredContextCategory,
+                    isDarkBackdrop: isDarkBackdrop
+                )
+                .padding(.top, 110)
+                .padding(.horizontal, 14)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.14), value: isContextTrackHovered)
+        .animation(.easeOut(duration: 0.14), value: hoveredContextCategory)
+        .onChange(of: isPresented) { _, presented in
+            if !presented {
+                isContextTrackHovered = false
+                hoveredContextCategory = nil
+            }
+        }
         .overlay {
             shape
                 .strokeBorder(
@@ -91,7 +117,9 @@ struct ComposerStatusBarDrawerView: View {
 
             ComposerStatusBarDrawerContextBand(
                 context: drawerModel.context,
-                isDarkBackdrop: isDarkBackdrop
+                isDarkBackdrop: isDarkBackdrop,
+                hoveredCategory: $hoveredContextCategory,
+                isTrackHovered: $isContextTrackHovered
             )
             .staggeredDrawerAppear(isPresented: isPresented, delay: 0.05, reduceMotion: reduceMotion)
 

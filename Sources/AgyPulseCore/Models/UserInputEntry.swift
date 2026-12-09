@@ -52,6 +52,7 @@ extension ConversationStatsSnapshot: Codable {
         case summary
         case orchestrator
         case userInputs
+        case contextComposition
     }
 
     public init(from decoder: Decoder) throws {
@@ -72,7 +73,8 @@ extension ConversationStatsSnapshot: Codable {
             stepsFingerprint: try container.decode(String.self, forKey: .stepsFingerprint),
             summary: try container.decode(ConversationSummaryMetrics.self, forKey: .summary),
             orchestrator: try container.decodeIfPresent(OrchestratorSessionInfo.self, forKey: .orchestrator),
-            userInputs: try container.decodeIfPresent([UserInputEntry].self, forKey: .userInputs) ?? []
+            userInputs: try container.decodeIfPresent([UserInputEntry].self, forKey: .userInputs) ?? [],
+            contextComposition: try container.decodeIfPresent(ContextCompositionSnapshot.self, forKey: .contextComposition)
         )
     }
 
@@ -94,5 +96,6 @@ extension ConversationStatsSnapshot: Codable {
         try container.encode(summary, forKey: .summary)
         try container.encodeIfPresent(orchestrator, forKey: .orchestrator)
         try container.encode(userInputs, forKey: .userInputs)
+        try container.encodeIfPresent(contextComposition, forKey: .contextComposition)
     }
 }

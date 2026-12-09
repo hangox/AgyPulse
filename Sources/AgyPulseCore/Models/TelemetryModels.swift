@@ -296,6 +296,7 @@ public struct ConversationStatsSnapshot: Equatable, Sendable {
     public var summary: ConversationSummaryMetrics
     public var orchestrator: OrchestratorSessionInfo?
     public var userInputs: [UserInputEntry]
+    public var contextComposition: ContextCompositionSnapshot?
 
     public init(
         conversationId: String,
@@ -313,7 +314,8 @@ public struct ConversationStatsSnapshot: Equatable, Sendable {
         stepsFingerprint: String,
         summary: ConversationSummaryMetrics,
         orchestrator: OrchestratorSessionInfo? = nil,
-        userInputs: [UserInputEntry] = []
+        userInputs: [UserInputEntry] = [],
+        contextComposition: ContextCompositionSnapshot? = nil
     ) {
         self.conversationId = conversationId
         self.exists = exists
@@ -331,6 +333,7 @@ public struct ConversationStatsSnapshot: Equatable, Sendable {
         self.summary = summary
         self.orchestrator = orchestrator
         self.userInputs = userInputs
+        self.contextComposition = contextComposition
     }
 
     public static func empty(

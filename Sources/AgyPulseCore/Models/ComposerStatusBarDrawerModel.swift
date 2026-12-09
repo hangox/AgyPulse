@@ -53,6 +53,11 @@ public struct ComposerStatusBarDrawerContext: Equatable, Sendable {
     public let inputRatio: Double
     public let compactCount: Int
     public let lastCompactDurationSec: Double?
+    public let compositionSegments: [ComposerStatusBarDrawerContextSegment]
+
+    public var hasComposition: Bool {
+        !compositionSegments.isEmpty
+    }
 
     public init(
         hasSteps: Bool,
@@ -69,7 +74,8 @@ public struct ComposerStatusBarDrawerContext: Equatable, Sendable {
         cachedRatio: Double,
         inputRatio: Double,
         compactCount: Int,
-        lastCompactDurationSec: Double?
+        lastCompactDurationSec: Double?,
+        compositionSegments: [ComposerStatusBarDrawerContextSegment] = []
     ) {
         self.hasSteps = hasSteps
         self.usagePercent = usagePercent
@@ -86,6 +92,7 @@ public struct ComposerStatusBarDrawerContext: Equatable, Sendable {
         self.inputRatio = inputRatio
         self.compactCount = compactCount
         self.lastCompactDurationSec = lastCompactDurationSec
+        self.compositionSegments = compositionSegments
     }
 }
 
