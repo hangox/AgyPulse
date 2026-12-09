@@ -124,7 +124,7 @@ public enum ComposerStatusBarDrawerEvaluator {
         let resetText: String
         if countdown.isEmpty {
             resetText = "-"
-        } else if countdown == L10n.tr("即将", en: "Soon") {
+        } else if countdown == "0m" || countdown == L10n.tr("即将", en: "Soon") {
             resetText = L10n.tr("即将重置", en: "Resets soon")
         } else {
             resetText = L10n.tr("\(countdown) 后重置", en: "Resets in \(countdown)")
