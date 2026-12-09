@@ -18,6 +18,7 @@ struct ComposerStatusBarPetOverlayView: View {
     let splitGap: ComposerStatusBarSplitGap?
     let roofHeight: CGFloat
     let reactionToken: Int
+    var isDrawerExpanded: Bool = false
     var sessionSwitchToken: Int = 0
     var conversationId: String = ""
     var petBeamSync: ComposerStatusBarPetBeamSync?
@@ -42,6 +43,7 @@ struct ComposerStatusBarPetOverlayView: View {
             reduceMotion: reduceMotion,
             roofHeight: roofHeight,
             reactionToken: reactionToken,
+            isDrawerExpanded: isDrawerExpanded,
             sessionSwitchToken: sessionSwitchToken,
             conversationId: conversationId
         )
@@ -69,6 +71,7 @@ struct PetOverlayConfig: Equatable {
     let reduceMotion: Bool
     let roofHeight: CGFloat
     let reactionToken: Int
+    let isDrawerExpanded: Bool
     let sessionSwitchToken: Int
     let conversationId: String
 
@@ -119,6 +122,7 @@ final class PetRoofCALayerView: NSView {
     var config: PetOverlayConfig?
     var petState = ComposerStatusBarPetState(initialX: 120)
     private var lastReactionToken = 0
+    private var lastDrawerExpanded: Bool?
     private var timer: Timer?
     private var currentInterval: TimeInterval = 0
     var lastTickUptime: TimeInterval = ProcessInfo.processInfo.systemUptime
@@ -220,6 +224,20 @@ final class PetRoofCALayerView: NSView {
         petState.activeCustomPet = next.customPet
         petState.aobaiPullMode = next.aobaiPullMode
         petState.gaitProfile = next.customPet?.behavior.gaitProfile ?? next.petCompanion.defaultGaitProfile
+
+        if let prevExpanded = lastDrawerExpanded {
+            if prevExpanded != next.isDrawerExpanded {
+                lastDrawerExpanded = next.isDrawerExpanded
+                if wasEnabled && next.isPetEnabled {
+                    petState.triggerDrawerBounce(
+                        isExpanding: next.isDrawerExpanded,
+                        reduceMotion: next.reduceMotion
+                    )
+                }
+            }
+        } else {
+            lastDrawerExpanded = next.isDrawerExpanded
+        }
 
         if !next.isPetEnabled {
             stopTimer()

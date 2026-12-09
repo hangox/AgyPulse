@@ -60,8 +60,9 @@ extension ComposerStatusBarPetRenderer {
         let ctx = c.ctx
         let p = c.state.gaitPhase
         let isMoving = c.state.pose == .walk || c.state.pose == .run || c.state.pose == .dragged
-        let angleA = isMoving ? sin(p) * (c.state.pose == .run ? 0.65 : 0.45) : (isSleep ? 0.65 : 0)
-        let angleB = isMoving ? -angleA : (isSleep ? 0.55 : 0)
+        let isJumping = c.state.pose == .jump
+        let angleA: Double = isJumping ? -0.36 : (isMoving ? sin(p) * (c.state.pose == .run ? 0.65 : 0.45) : (isSleep ? 0.65 : 0))
+        let angleB: Double = isJumping ? 0.40 : (isMoving ? -angleA : (isSleep ? 0.55 : 0))
 
         for (xPos, angle, footColor) in [(-1.8, angleB, c.palette.nose), (1.8, angleA, c.palette.nose)] {
             ctx.saveGState()
@@ -136,7 +137,7 @@ extension ComposerStatusBarPetRenderer {
             ctx.move(to: CGPoint(x: 0.6, y: -0.6)); ctx.addLine(to: CGPoint(x: 2.3, y: -0.6))
             ctx.move(to: CGPoint(x: 3.4, y: -0.6)); ctx.addLine(to: CGPoint(x: 5.1, y: -0.6))
             ctx.strokePath()
-        } else if isCelebrate || c.state.fingerSpinTimer > 0 {
+        } else if isCelebrate || c.state.fingerSpinTimer > 0 || (c.state.pose == .jump && c.state.happyTimer > 0) {
             ctx.setStrokeColor(c.palette.irisCore)
             ctx.setLineWidth(1.3)
             ctx.addArc(center: CGPoint(x: 1.4, y: -0.2), radius: 1.1, startAngle: .pi * 1.1, endAngle: .pi * 1.9, clockwise: false)

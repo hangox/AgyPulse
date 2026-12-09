@@ -2,6 +2,64 @@ import Foundation
 
 /// 屋顶萌宠物理弹跳、自由落体、后空翻、小零食追逐与粒子系统步进扩展
 extension ComposerStatusBarPetState {
+    /// 触发状态条展开/收起抽屉联动原地跳跃（展开惊醒欢快跳起，收起轻盈浮空小颠）
+    public mutating func triggerDrawerBounce(isExpanding: Bool, reduceMotion: Bool = false) {
+        guard !reduceMotion else { return }
+        guard !isInteractingPose, activeTreat == nil else { return }
+        if isJumpingGap, abs(jumpTargetX - jumpStartX) > 1.0 {
+            return
+        }
+
+        let wasSleeping = (pose == .sleep || pose == .stretch)
+        idleTimer = 0
+        stretchTimer = 0
+        pauseTimer = 0
+        floaters.removeAll { $0.kind == .zzz }
+
+        let arcHeight: Double = isExpanding
+            ? (isSleighProfileActive ? 19.0 : 17.5)
+            : (isSleighProfileActive ? 12.0 : 10.5)
+        let duration: Double = isExpanding
+            ? (isSleighProfileActive ? 0.48 : 0.42)
+            : (isSleighProfileActive ? 0.34 : 0.30)
+        let clampedRatio = y > 0.5 ? min(0.65, max(0.0, y / arcHeight)) : 0.0
+        let initialProgress = clampedRatio > 0 ? asin(clampedRatio) / .pi : 0.0
+
+        isJumpingGap = true
+        jumpStartX = x
+        jumpTargetX = x
+        jumpArcHeight = arcHeight
+        jumpDuration = duration
+        jumpProgress = initialProgress
+        pose = .jump
+        y = initialProgress > 0 ? sin(initialProgress * .pi) * arcHeight : 0.5
+
+        if isExpanding {
+            squashX = 0.85
+            squashY = 1.18
+            happyTimer = max(happyTimer, 1.05)
+            let floater: ComposerStatusBarPetFloater = wasSleeping
+                ? ComposerStatusBarPetFloater(
+                    kind: .bang, x: x, y: max(22.0, y + 22.0),
+                    vx: 0, vy: 15, life: 0.72, maxLife: 0.72
+                )
+                : ComposerStatusBarPetFloater(
+                    kind: .heart, x: x + direction * 5.0, y: max(22.0, y + 22.0),
+                    vx: direction * 2.5, vy: 17, life: 0.95, maxLife: 0.95
+                )
+            floaters.append(floater)
+            if isSleighProfileActive {
+                sleighLanternVelocity -= 1.8
+                ripples.append(
+                    ComposerStatusBarPetRipple(x: x, radius: 4.0, maxRadius: 24.0, life: 0.42, maxLife: 0.42)
+                )
+            }
+        } else {
+            squashX = 0.91
+            squashY = 1.10
+        }
+    }
+
     mutating func stepActiveGapJump(dt: Double, activity: LiveActivityState) {
         jumpProgress += dt / max(0.1, jumpDuration)
         if jumpProgress >= 1.0 {
@@ -9,7 +67,7 @@ extension ComposerStatusBarPetState {
             x = jumpTargetX
             y = 0
             sleighPitch = 0
-            pose = activity == .idle ? .sit : (activity == .streaming ? .run : .walk)
+            pose = Self.landingPose(for: activity)
             squashX = 1.20
             squashY = 0.80
             if isSleighProfileActive {
@@ -28,6 +86,21 @@ extension ComposerStatusBarPetState {
                 sleighPitch = -0.34 * (1.0 - t) + 0.22 * t
                 emitSleighTrail(dt: dt, isJump: true)
             }
+        }
+    }
+
+    private static func landingPose(for activity: LiveActivityState) -> ComposerStatusBarPetPose {
+        switch activity {
+        case .idle:
+            return .sit
+        case .tool:
+            return .paw
+        case .compacting:
+            return .compact
+        case .streaming:
+            return .run
+        case .thinking:
+            return .walk
         }
     }
 

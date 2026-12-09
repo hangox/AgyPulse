@@ -17,9 +17,14 @@ extension ComposerStatusBarPetState {
     }
 
     mutating func stepBasketballSecondaryPhysics(dt: Double, activity: LiveActivityState) {
+        let jumpHairLag = pose == .jump ? cos(jumpProgress * .pi) * 0.24 : 0
         let hairTarget = max(
             -0.42,
-            min(0.42, -direction * speedCurrent * 0.0028 + vy * 0.0018 - (pose == .dragged ? dragSwing * 0.42 : 0))
+            min(
+                0.42,
+                -direction * speedCurrent * 0.0028 + vy * 0.0018
+                    - (pose == .dragged ? dragSwing * 0.42 : 0) + jumpHairLag
+            )
         )
         partHairSwingAngle += (hairTarget - partHairSwingAngle) * min(1.0, dt * 12.0)
 

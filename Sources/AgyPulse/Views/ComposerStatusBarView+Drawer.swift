@@ -26,6 +26,7 @@ extension ComposerStatusBarContentView {
                 splitGap: effectiveSplitGap,
                 roofHeight: roofHeight,
                 reactionToken: petReactionToken,
+                isDrawerExpanded: isDrawerExpanded,
                 sessionSwitchToken: sessionSwitchToken,
                 conversationId: conversationId,
                 petBeamSync: petBeamSync,

@@ -184,8 +184,12 @@ struct ComposerStatusBarContentView: View {
             isHovered: isHovered,
             onHoverChange: { hovering in withAnimation(.easeOut(duration: 0.14)) { isHovered = hovering } },
             onToggle: {
-                if petCompanion.isEnabled || customPet != nil { petReactionToken &+= 1 }
-                if let onToggleDrawer { onToggleDrawer() } else { onTogglePanel?() }
+                if let onToggleDrawer {
+                    onToggleDrawer()
+                } else {
+                    if petCompanion.isEnabled || customPet != nil { petReactionToken &+= 1 }
+                    onTogglePanel?()
+                }
             },
             petOverlay: {
                 drawerPetOverlay(
