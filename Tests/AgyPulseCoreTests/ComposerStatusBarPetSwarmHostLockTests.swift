@@ -176,4 +176,19 @@ final class ComposerStatusBarPetSwarmHostLockTests: XCTestCase {
         )
         XCTAssertTrue(swarmState.guests.allSatisfy { $0.companion != takenByGuest })
     }
+
+    func testHostDriverTracksActiveConversationWhenSwarmDisabled() {
+        let hostDriver = ComposerStatusBarPetSwarmState.resolveHostDriver(
+            swarm: nil,
+            activeConversationId: "worker-dev",
+            activeActivity: .streaming,
+            activeStreamTps: 68.5,
+            clockSec: 2.0
+        )
+        XCTAssertTrue(hostDriver.isViewingCoordinator)
+        XCTAssertEqual(hostDriver.conversationId, "worker-dev")
+        XCTAssertEqual(hostDriver.activityState, .streaming)
+        XCTAssertEqual(hostDriver.streamTps, 68.5, accuracy: 0.001)
+        XCTAssertNil(hostDriver.focusedMemberName)
+    }
 }

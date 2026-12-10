@@ -270,13 +270,24 @@ final class PetRoofCALayerView: NSView {
     private func syncSwarmStateForConfig(previous prev: PetOverlayConfig?, next: PetOverlayConfig) {
         if !next.swarmDemoDirectorEnabled && wasSwarmDemoEnabled {
             clearAllSwarmLayers()
-        } else if !next.swarmPetsEnabled && !next.swarmDemoDirectorEnabled && hasActiveSwarmRenderables {
-            clearAllSwarmLayers()
+        } else if !next.swarmPetsEnabled && !next.swarmDemoDirectorEnabled {
+            let needsReset = hasActiveSwarmRenderables
+                || prev?.swarmPetsEnabled == true
+                || swarmState.trackedCoordinatorConversationId != nil
+                || hoveredSwarmMemberName != nil
+            if needsReset {
+                clearAllSwarmLayers()
+                if prev?.swarmPetsEnabled == true && bounds.width > 40 {
+                    lastTickUptime = ProcessInfo.processInfo.systemUptime
+                    stepSimulation(dt: 0.016)
+                }
+            }
         } else if next.swarmDemoDirectorEnabled && !wasSwarmDemoEnabled {
             stepSimulation(dt: 0.06)
         } else {
             stepImmediateSwarmTransitionIfNeeded(
                 next: next,
+                prevSwarmEnabled: prev?.swarmPetsEnabled,
                 prevSwarmCoordId: prev?.swarmSession?.coordinatorConversationId,
                 prevSwarmNil: prev?.swarmSession == nil,
                 prevConvId: prev?.conversationId
@@ -286,6 +297,7 @@ final class PetRoofCALayerView: NSView {
 
     private func stepImmediateSwarmTransitionIfNeeded(
         next: PetOverlayConfig,
+        prevSwarmEnabled: Bool?,
         prevSwarmCoordId: String?,
         prevSwarmNil: Bool,
         prevConvId: String?
@@ -293,7 +305,8 @@ final class PetRoofCALayerView: NSView {
         guard !next.reduceMotion, !next.swarmDemoDirectorEnabled, next.swarmPetsEnabled else {
             return
         }
-        let swarmChanged = prevSwarmCoordId != next.swarmSession?.coordinatorConversationId
+        let swarmChanged = prevSwarmEnabled != next.swarmPetsEnabled
+            || prevSwarmCoordId != next.swarmSession?.coordinatorConversationId
             || prevSwarmNil != (next.swarmSession == nil)
             || prevConvId != next.conversationId
         guard swarmChanged, bounds.width > 40 else {

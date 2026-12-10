@@ -218,8 +218,9 @@ extension SettingsStatusBarPaneView {
                 Text(L10n.tr("Swarm 多宠同屏互动", en: "Swarm Multi-Pet Companions"))
                 Text(
                     L10n.tr(
-                        "所选萌宠固定代表主会话，多代理队员或子代理会化作其他小宠物落到屋顶一起陪跑、丢纸飞机与传球呼应",
-                        en: "Your selected pet always represents the main session; teammates & subagents join as other rooftop pets"
+                        "所选萌宠代表主会话，Swarm / 子代理队员会化作多只小宠物同屏陪跑互动；关闭后仅保留单个主宠",
+                        en: "Your selected pet represents the main session while Swarm teammates & subagents "
+                            + "join on the roof; turn off to keep a single pet"
                     )
                 )
                     .font(.caption)

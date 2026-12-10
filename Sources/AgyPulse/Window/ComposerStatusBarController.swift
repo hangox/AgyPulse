@@ -41,6 +41,8 @@ public final class ComposerStatusBarController {
     public var currentPetCompanionProvider: (() -> ComposerStatusBarPetCompanion)?
     public var currentPetDailyStatsProvider: (() -> ComposerStatusBarPetDailyStats)?
     public var onTogglePetEnabled: ((Bool) -> Void)?
+    public var currentPetSwarmEnabledProvider: (() -> Bool)?
+    public var onTogglePetSwarmEnabled: ((Bool) -> Void)?
     public var onSelectPetCompanion: ((ComposerStatusBarPetCompanion) -> Void)?
     public var customPetsProvider: (() -> [CustomPetDefinition])?
     public var currentCustomPetIdProvider: (() -> String?)?

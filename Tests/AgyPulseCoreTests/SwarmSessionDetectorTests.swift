@@ -205,6 +205,12 @@ final class SwarmSessionDetectorTests: XCTestCase {
         let decodedPrefs = try JSONDecoder().decode(DropletDisplayPreferences.self, from: legacyData)
         XCTAssertTrue(decodedPrefs.statusBarPetSwarmEnabled)
 
+        // 关闭 Swarm 多宠开关后编解码往返保留 false
+        let disabledPrefs = DropletDisplayPreferences(statusBarPetSwarmEnabled: false)
+        let disabledData = try JSONEncoder().encode(disabledPrefs)
+        let decodedDisabled = try JSONDecoder().decode(DropletDisplayPreferences.self, from: disabledData)
+        XCTAssertFalse(decodedDisabled.statusBarPetSwarmEnabled)
+
         // TelemetryService 集成探测 SwarmSnapshot
         let coordId = "svc-coord-1"
         let convDir = root.appendingPathComponent("conversations")

@@ -181,6 +181,12 @@ extension OverlayViewModel {
         controller.onTogglePetEnabled = { [weak self] enabled in
             self?.setStatusBarPetEnabled(enabled)
         }
+        controller.currentPetSwarmEnabledProvider = { [weak self] in
+            self?.dropletPreferences.statusBarPetSwarmEnabled ?? true
+        }
+        controller.onTogglePetSwarmEnabled = { [weak self] enabled in
+            self?.setStatusBarPetSwarmEnabled(enabled)
+        }
         controller.onSelectPetCompanion = { [weak self] companion in
             self?.setStatusBarPetCompanion(companion)
         }

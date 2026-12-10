@@ -125,6 +125,8 @@ extension ComposerStatusBarController {
         currentPetCompanionProvider = nil
         currentPetDailyStatsProvider = nil
         onTogglePetEnabled = nil
+        currentPetSwarmEnabledProvider = nil
+        onTogglePetSwarmEnabled = nil
         onSelectPetCompanion = nil
         customPetsProvider = nil
         currentCustomPetIdProvider = nil
