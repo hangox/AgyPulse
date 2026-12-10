@@ -47,10 +47,18 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let launchAtLoginManager: LaunchAtLoginManager
     private let updateManager: AppUpdateManager
     private let analyticsReporter: InstallAnalyticsReporter
+    private let windowSizeStore: SettingsWindowSizeStore
     private let navigationController = SettingsNavigationController()
     private var window: NSWindow?
+    private var isApplyingInitialWindowSize = false
+    private var lastPersistedSize: SettingsWindowSize?
     var onDidRestoreAccessoryPolicy: (() -> Void)?
     var onDidCloseWindow: (() -> Void)?
+
+    /// 供应用层测试读取当前托管的设置窗口实例
+    internal var managedWindow: NSWindow? {
+        window
+    }
 
     /// 当前设置窗口是否处于可见或最小化状态
     var isWindowOpen: Bool {
@@ -62,12 +70,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         viewModel: OverlayViewModel,
         launchAtLoginManager: LaunchAtLoginManager,
         updateManager: AppUpdateManager = .shared,
-        analyticsReporter: InstallAnalyticsReporter = .shared
+        analyticsReporter: InstallAnalyticsReporter = .shared,
+        windowSizeStore: SettingsWindowSizeStore = SettingsWindowSizeStore()
     ) {
         self.viewModel = viewModel
         self.launchAtLoginManager = launchAtLoginManager
         self.updateManager = updateManager
         self.analyticsReporter = analyticsReporter
+        self.windowSizeStore = windowSizeStore
         super.init()
     }
 
@@ -104,7 +114,24 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         updateManager.refreshSnapshot()
     }
 
+    func windowDidEndLiveResize(_ notification: Notification) {
+        guard let targetWindow = notification.object as? NSWindow ?? window else { return }
+        persistCurrentWindowSize(of: targetWindow)
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard !isApplyingInitialWindowSize,
+              let targetWindow = notification.object as? NSWindow ?? window,
+              !targetWindow.inLiveResize else {
+            return
+        }
+        persistCurrentWindowSize(of: targetWindow)
+    }
+
     func windowWillClose(_ notification: Notification) {
+        if let targetWindow = notification.object as? NSWindow ?? window {
+            persistCurrentWindowSize(of: targetWindow)
+        }
         viewModel.setSettingsWindowVisible(false)
         viewModel.endLivePreviewForSettingsIfNeeded()
         DispatchQueue.main.async { [weak self] in
@@ -139,16 +166,28 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             navigationController: navigationController
         )
         let hostingController = NSHostingController(rootView: rootView)
+        // 禁止 NSHostingController 自动回写 preferredContentSize，确保用户调整的尺寸与切语言后保持稳定
+        hostingController.sizingOptions = []
+
+        let visibleSize = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.size
+        let initialSize = windowSizeStore.resolvedInitialSize(visibleFrameSize: visibleSize)
+        lastPersistedSize = initialSize
+
         let newWindow = SettingsWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 700, height: 560),
+            contentRect: NSRect(origin: .zero, size: initialSize.cgSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
+        isApplyingInitialWindowSize = true
+        defer { isApplyingInitialWindowSize = false }
+
         newWindow.contentViewController = hostingController
-        newWindow.setContentSize(NSSize(width: 700, height: 560))
-        newWindow.minSize = NSSize(width: 640, height: 480)
-        newWindow.maxSize = NSSize(width: 820, height: 820)
+        newWindow.contentMinSize = SettingsWindowSize.minSize.cgSize
+        newWindow.contentMaxSize = SettingsWindowSize.maxSize.cgSize
+        newWindow.minSize = SettingsWindowSize.minSize.cgSize
+        newWindow.maxSize = SettingsWindowSize.maxSize.cgSize
+        newWindow.setContentSize(initialSize.cgSize)
         newWindow.title = L10n.tr("AgyPulse 设置", en: "AgyPulse Settings")
         newWindow.toolbarStyle = .unified
         newWindow.collectionBehavior.insert(.fullScreenNone)
@@ -158,6 +197,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         newWindow.center()
         self.window = newWindow
         return newWindow
+    }
+
+    private func persistCurrentWindowSize(of targetWindow: NSWindow) {
+        let contentSize = targetWindow.contentRect(forFrameRect: targetWindow.frame).size
+        let clamped = SettingsWindowSize.clamp(SettingsWindowSize(cgSize: contentSize))
+        guard lastPersistedSize != clamped else { return }
+        lastPersistedSize = clamped
+        windowSizeStore.save(clamped)
     }
 
     private func activateAsRegularApp(bringing targetWindow: NSWindow) {

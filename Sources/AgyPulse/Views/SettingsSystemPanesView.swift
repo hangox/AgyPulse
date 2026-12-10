@@ -33,6 +33,7 @@ struct SettingsGeneralPaneView: View {
     let launchAtLoginManager: LaunchAtLoginManager
     var updateManager: AppUpdateManager = .shared
     var analyticsReporter: InstallAnalyticsReporter = .shared
+    var starPromptManager: StarPromptManager = .shared
 
     var body: some View {
         Form {
@@ -41,6 +42,7 @@ struct SettingsGeneralPaneView: View {
             launchAtLoginSection
             softwareUpdateSection
             analyticsSection
+            openSourceSection
             restoreDefaultsSection
         }
         .formStyle(.grouped)
@@ -201,6 +203,51 @@ private extension SettingsGeneralPaneView {
             }
             .controlSize(.small)
             .disabled(!updateManager.isUpdateSupported || !updateManager.canCheckForUpdates)
+        }
+    }
+
+    var openSourceSection: some View {
+        Section {
+            LabeledContent {
+                Button {
+                    starPromptManager.openGitHubForStar()
+                } label: {
+                    Label(
+                        L10n.tr("去点 Star", en: "Star on GitHub"),
+                        systemImage: "star.fill"
+                    )
+                }
+                .controlSize(.small)
+            } label: {
+                Text(L10n.tr("在 GitHub 上点亮 Star", en: "Star on GitHub"))
+                Text(
+                    L10n.tr(
+                        "AgyPulse 完全开源免费，如果它帮到了你的开发工作，欢迎点颗星支持",
+                        en: "AgyPulse is free and open source. If it helps your workflow, a GitHub Star means a lot."
+                    )
+                )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            LabeledContent {
+                Button(L10n.tr("前往 Issues", en: "Open Issues")) {
+                    starPromptManager.openGitHubIssues()
+                }
+                .controlSize(.small)
+            } label: {
+                Text(L10n.tr("问题反馈与建议", en: "Issues & Feedback"))
+                Text(
+                    L10n.tr(
+                        "提交 Bug 报告、功能建议或参与开源共建",
+                        en: "Report bugs, suggest features, or contribute on GitHub"
+                    )
+                )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text(L10n.tr("开源与支持", en: "Open Source & Support"))
         }
     }
 

@@ -154,6 +154,7 @@ public enum ComposerStatusBarPetCommand: Equatable, Sendable {
     case spinBasketball
     case shootBasketball
     case previewCelebration(ComposerStatusBarPetCelebrationTier)
+    case starThanksCelebration(bubbleText: String)
 }
 
 /// 单击摸头时的会话上下文快照（用于生成状态联动短气泡）

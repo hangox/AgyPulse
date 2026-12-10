@@ -7,6 +7,7 @@ struct SettingsView: View {
     let launchAtLoginManager: LaunchAtLoginManager
     var updateManager: AppUpdateManager = .shared
     var analyticsReporter: InstallAnalyticsReporter = .shared
+    var starPromptManager: StarPromptManager = .shared
     @Bindable var navigationController: SettingsNavigationController
 
     var body: some View {
@@ -23,12 +24,10 @@ struct SettingsView: View {
             navigationController.persist(nextSection)
         }
         .frame(
-            minWidth: 640,
-            idealWidth: 700,
-            maxWidth: 820,
-            minHeight: 480,
-            idealHeight: 560,
-            maxHeight: 820
+            minWidth: SettingsWindowSize.minSize.width,
+            maxWidth: .infinity,
+            minHeight: SettingsWindowSize.minSize.height,
+            maxHeight: .infinity
         )
         .id(viewModel.languageRevision)
     }
@@ -51,33 +50,55 @@ private extension SettingsView {
     }
 
     var sidebarVersionFooter: some View {
-        Button {
-            navigationController.select(.general)
-        } label: {
-            HStack(spacing: 6) {
-                Text("AgyPulse \(AgyPulseCoreInfo.currentVersion.fullDisplayText)")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .monospacedDigit()
-                if updateManager.status.hasPendingUpdate {
-                    Circle()
-                        .fill(SemanticTokens.accent)
-                        .frame(width: 6, height: 6)
+        HStack(spacing: 4) {
+            Button {
+                navigationController.select(.general)
+            } label: {
+                HStack(spacing: 5) {
+                    Text(AgyPulseCoreInfo.currentVersion.fullDisplayText)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    if updateManager.status.hasPendingUpdate {
+                        Circle()
+                            .fill(SemanticTokens.accent)
+                            .frame(width: 6, height: 6)
+                    }
                 }
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 10)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .help(
+                updateManager.status.bannerTitle
+                    ?? L10n.tr(
+                        "AgyPulse 当前版本 \(AgyPulseCoreInfo.currentVersion.fullDisplayText)",
+                        en: "AgyPulse Version \(AgyPulseCoreInfo.currentVersion.fullDisplayText)"
+                    )
+            )
+
+            Spacer(minLength: 4)
+
+            Button {
+                starPromptManager.openGitHubForStar()
+            } label: {
+                Image(systemName: starPromptManager.state.disposition == .starred ? "star.fill" : "star")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(
+                        starPromptManager.state.disposition == .starred
+                            ? AnyShapeStyle(SemanticTokens.warning)
+                            : AnyShapeStyle(.tertiary)
+                    )
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.tr("在 GitHub 上点亮 Star", en: "Star AgyPulse on GitHub"))
+            .help(L10n.tr("在 GitHub 上支持 AgyPulse", en: "Star AgyPulse on GitHub"))
         }
-        .buttonStyle(.plain)
-        .help(
-            updateManager.status.bannerTitle
-                ?? L10n.tr(
-                    "当前版本 \(AgyPulseCoreInfo.currentVersion.fullDisplayText)",
-                    en: "Version \(AgyPulseCoreInfo.currentVersion.fullDisplayText)"
-                )
-        )
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
     }
 
     @ViewBuilder
@@ -88,7 +109,8 @@ private extension SettingsView {
                 viewModel: viewModel,
                 launchAtLoginManager: launchAtLoginManager,
                 updateManager: updateManager,
-                analyticsReporter: analyticsReporter
+                analyticsReporter: analyticsReporter,
+                starPromptManager: starPromptManager
             )
         case .droplet:
             SettingsDropletPaneView(viewModel: viewModel)

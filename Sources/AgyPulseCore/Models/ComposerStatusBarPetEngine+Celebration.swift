@@ -63,12 +63,13 @@ extension ComposerStatusBarPetState {
         )
     }
 
-    /// 启动任务完成庆祝动作（供完成触发器与设置页试玩按钮共用）
+    /// 启动任务完成庆祝动作（供完成触发器、设置页试玩按钮与 Star 感谢彩蛋共用）
     public mutating func startCelebration(
         tier: ComposerStatusBarPetCelebrationTier,
         style: ComposerStatusBarPetCelebrationStyle,
         reduceMotion: Bool,
-        customPet: CustomPetDefinition? = nil
+        customPet: CustomPetDefinition? = nil,
+        customBubbleText: String? = nil
     ) {
         guard style != .off else { return }
         activeCustomPet = customPet
@@ -80,8 +81,14 @@ extension ComposerStatusBarPetState {
         flipAngle = 0
         vy = 0
         celebrationSprintOriginX = x
-        let speechKey: CustomPetSpeechKey = tier == .heavy ? .completedHeavy : .completedLight
-        let bubbleText = resolveCelebrationBubbleText(tier: tier, key: speechKey, customPet: customPet)
+        let trimmedCustomBubble = customBubbleText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bubbleText: String?
+        if let trimmedCustomBubble, !trimmedCustomBubble.isEmpty {
+            bubbleText = trimmedCustomBubble
+        } else {
+            let speechKey: CustomPetSpeechKey = tier == .heavy ? .completedHeavy : .completedLight
+            bubbleText = resolveCelebrationBubbleText(tier: tier, key: speechKey, customPet: customPet)
+        }
         if isDribbleProfileActive {
             startDribbleCelebrationShot(tier: tier, reduceMotion: reduceMotion, bubbleText: bubbleText)
             return

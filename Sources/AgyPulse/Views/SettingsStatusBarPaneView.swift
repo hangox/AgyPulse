@@ -47,16 +47,19 @@ struct SettingsStatusBarPaneView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            pinnedPreviewStage
-            Divider()
-            Form {
-                previewControlsSection
-                displaySection
-                petSection
-                customConfigSection
+        Form {
+            previewControlsSection
+            displaySection
+            petSection
+            customConfigSection
+        }
+        .formStyle(.grouped)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                pinnedPreviewStage
+                Divider()
             }
-            .formStyle(.grouped)
+            .background(.windowBackground)
         }
         .onAppear {
             permissionManager.beginMonitoring()

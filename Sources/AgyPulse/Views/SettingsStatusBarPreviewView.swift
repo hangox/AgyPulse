@@ -78,7 +78,7 @@ struct SettingsStatusBarPreviewView: View {
                         .padding(.bottom, 7)
                 }
             }
-            .frame(minHeight: minStageHeight)
+            .frame(height: minStageHeight)
             .clipShape(shape)
             .overlay(shape.strokeBorder(border, lineWidth: 0.75))
             .background {

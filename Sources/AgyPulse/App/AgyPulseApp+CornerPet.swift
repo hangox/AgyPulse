@@ -188,6 +188,13 @@ public final class CornerPetCoordinator {
         isSleeping = activePrimaryController?.engine.isSleeping ?? false
     }
 
+    /// 用户点击去 Star 后切回宿主窗口时，触发窗口大宠物一次轻量庆祝
+    public func triggerStarThanksCelebration() {
+        guard preferences.isEnabled else { return }
+        activePrimaryController?.engine.triggerCelebration()
+        isSleeping = activePrimaryController?.engine.isSleeping ?? false
+    }
+
     public func toggleSleep() {
         activePrimaryController?.engine.toggleSleep()
         isSleeping = activePrimaryController?.engine.isSleeping ?? false

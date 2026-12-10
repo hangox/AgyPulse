@@ -103,6 +103,7 @@ public final class OverlayViewModel {
     @ObservationIgnored public let recapCacheStore: SessionRecapCacheStore
     @ObservationIgnored public let recapSecretStore: SessionRecapSecretStore
     @ObservationIgnored public let recapModelCacheStore = SessionRecapModelCacheStore()
+    @ObservationIgnored public let starPromptManager: StarPromptManager
     @ObservationIgnored public internal(set) var panelControllers: [Int: FloatingPanelController] = [:]
     @ObservationIgnored public internal(set) var composerStatusBarControllers: [Int: ComposerStatusBarController] = [:]
     @ObservationIgnored var statusBarConfigCoordinator: ComposerStatusBarConfigCoordinator?
@@ -162,6 +163,7 @@ public final class OverlayViewModel {
     @ObservationIgnored var lastAuditEvalKey: String?
     @ObservationIgnored var mutedAuditSessionIds: Set<String> = []
     @ObservationIgnored var lastAuditExpandedSessionKey: String?
+    @ObservationIgnored var pendingStarThanksTask: Task<Void, Never>?
 
     public init(
         telemetryService: TelemetryService = TelemetryService(),
@@ -170,7 +172,8 @@ public final class OverlayViewModel {
         preferencesStore: DropletPreferencesStore = DropletPreferencesStore(),
         recapPreferencesStore: SessionRecapPreferencesStore = SessionRecapPreferencesStore(),
         recapCacheStore: SessionRecapCacheStore = SessionRecapCacheStore(),
-        recapSecretStore: SessionRecapSecretStore = SessionRecapSecretStore()
+        recapSecretStore: SessionRecapSecretStore = SessionRecapSecretStore(),
+        starPromptManager: StarPromptManager = .shared
     ) {
         let initialAnchor = anchorStore.load()
         let initialState = OverlayStateMachine()
@@ -187,6 +190,7 @@ public final class OverlayViewModel {
         self.recapPreferencesStore = recapPreferencesStore
         self.recapCacheStore = recapCacheStore
         self.recapSecretStore = recapSecretStore
+        self.starPromptManager = starPromptManager
         self.hostThemeReader = reader
         self.latestHostTheme = initialHostTheme
         self.anchorPosition = initialAnchor
@@ -270,6 +274,8 @@ public final class OverlayViewModel {
         recapIdlePregenTask?.cancel()
         recapModelFetchTasks.cancelAll()
         backdropSampling.sampleTask?.cancel()
+        pendingStarThanksTask?.cancel()
+        pendingStarThanksTask = nil
         if let themeObserver {
             DistributedNotificationCenter.default().removeObserver(themeObserver)
             self.themeObserver = nil

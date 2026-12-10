@@ -161,7 +161,7 @@ extension PetRoofCALayerView {
         case .napNow:
             petState.triggerNapNow()
             updateTimerAndRenderIfNeeded()
-        case .ringBellWake, .spinBasketball, .shootBasketball, .previewCelebration:
+        case .ringBellWake, .spinBasketball, .shootBasketball, .previewCelebration, .starThanksCelebration:
             guard let config, config.isPetEnabled else { return }
             executeConfiguredCommand(command, config: config)
         }
@@ -190,6 +190,14 @@ extension PetRoofCALayerView {
                 style: previewStyle,
                 reduceMotion: config.reduceMotion,
                 customPet: config.customPet
+            )
+        case .starThanksCelebration(let bubbleText):
+            petState.startCelebration(
+                tier: .heavy,
+                style: .tieredCeremony,
+                reduceMotion: config.reduceMotion,
+                customPet: config.customPet,
+                customBubbleText: bubbleText
             )
         case .petHead, .feedTreat, .napNow:
             break

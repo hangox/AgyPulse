@@ -102,8 +102,12 @@ extension OverlayViewModel {
         syncCompanionPools(with: nextTracked)
         syncTelemetryRunningState()
 
+        let switchedToFront = !wasActive && nextTracked.isAntigravityActive
+        if switchedToFront {
+            handleAntigravityFrontSwitchForStarThanks()
+        }
+
         if shouldRunTelemetry {
-            let switchedToFront = !wasActive && nextTracked.isAntigravityActive
             let titleChanged = prevTitle != nextTracked.windowTitle
             let routeChanged = prevRoute != nextTracked.hostRouteSignal
             if !wasRunningTelemetry || switchedToFront || titleChanged || routeChanged {
@@ -202,6 +206,9 @@ extension OverlayViewModel {
         if displayChanged {
             snapshot = fetched
             notifyMenuBarIconIfNeeded()
+        }
+        if trackedWindow.hostFrameCocoa != nil, !fetched.conversationId.isEmpty {
+            starPromptManager.recordHostSessionActivity(conversationId: fetched.conversationId)
         }
         statusBarConfigCoordinator?.pollConfigExistenceIfNeeded()
         let nowUptime = ProcessInfo.processInfo.systemUptime

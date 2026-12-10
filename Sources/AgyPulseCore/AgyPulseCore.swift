@@ -8,6 +8,10 @@ public enum AgyPulseCoreInfo {
     public static let fallbackBuildNumber = "21"
     /// 应用显示名称
     public static let appName = "AgyPulse"
+    /// 开源主仓地址
+    public static let repositoryURL = "https://github.com/hangox/AgyPulse"
+    /// 问题反馈与功能建议页面地址
+    public static let issuesPageURL = "https://github.com/hangox/AgyPulse/issues"
     /// 正式版（Stable）Sparkle Appcast 订阅地址
     public static let stableUpdateFeedURL = "https://github.com/hangox/AgyPulse/releases/latest/download/appcast.xml"
     /// 对外发布说明页面地址

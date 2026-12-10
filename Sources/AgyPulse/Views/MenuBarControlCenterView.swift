@@ -6,6 +6,7 @@ import SwiftUI
 struct MenuBarControlCenterView: View {
     let viewModel: OverlayViewModel
     var updateManager: AppUpdateManager = .shared
+    var starPromptManager: StarPromptManager = .shared
     var onDismiss: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
@@ -27,6 +28,11 @@ struct MenuBarControlCenterView: View {
             telemetryCard(summary: consoleSummary)
             if updateManager.status.hasPendingUpdate {
                 updateAvailableBanner
+            } else if starPromptManager.shouldShowMenuBarBanner(
+                hasPendingUpdate: updateManager.status.hasPendingUpdate,
+                isAccessibilityTrusted: permissionManager.isAccessibilityTrusted
+            ) {
+                starPromptBanner
             }
             quickTogglesSection
             if !permissionManager.isAccessibilityTrusted {
@@ -229,6 +235,23 @@ private extension MenuBarControlCenterView {
             dismissPopover()
             AppCoordinator.shared.openAccessibilityGuide()
         }
+    }
+
+    var starPromptBanner: some View {
+        ControlCenterAlertBanner(
+            symbolName: "star.fill",
+            title: L10n.tr("用得顺手吗？点颗 Star", en: "Enjoying AgyPulse?"),
+            actionTitle: L10n.tr("去支持", en: "Star"),
+            tintColor: SemanticTokens.warning,
+            fillColor: SemanticTokens.warningTint,
+            onDismiss: {
+                starPromptManager.dismissMenuBarBanner()
+            },
+            action: {
+                dismissPopover()
+                starPromptManager.openGitHubForStar()
+            }
+        )
     }
 
     var footerActionsSection: some View {

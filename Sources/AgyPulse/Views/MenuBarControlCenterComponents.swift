@@ -68,45 +68,62 @@ private struct ControlCenterSwitchBody: View {
     }
 }
 
-/// 控制中心轻量状态横幅（复用至软件更新与权限提醒，保持统一圆角与高对比语义色）
+/// 控制中心轻量状态横幅（复用至软件更新、权限提醒与求 Star，保持统一圆角与高对比语义色）
 struct ControlCenterAlertBanner: View {
     let symbolName: String
     let title: String
     let actionTitle: String
     let tintColor: Color
     let fillColor: Color
+    var onDismiss: (() -> Void)?
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbolName)
-                    .font(.system(size: 11, weight: .regular))
-                Text(title)
-                    .font(.system(size: 12, weight: .regular))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                HStack(spacing: 2) {
-                    Text(actionTitle)
+        HStack(spacing: 4) {
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    Image(systemName: symbolName)
+                        .font(.system(size: 11, weight: .regular))
+                    Text(title)
                         .font(.system(size: 12, weight: .regular))
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .medium))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    HStack(spacing: 2) {
+                        Text(actionTitle)
+                            .font(.system(size: 12, weight: .regular))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .medium))
+                    }
                 }
+                .contentShape(Rectangle())
             }
-            .foregroundStyle(tintColor)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(fillColor)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(tintColor.opacity(0.28), lineWidth: 1)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .buttonStyle(.plain)
+
+            if let onDismiss {
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .opacity(0.72)
+                .accessibilityLabel(L10n.tr("不再提示", en: "Dismiss"))
+                .help(L10n.tr("不再提示", en: "Don't ask again"))
+            }
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(tintColor)
+        .padding(.leading, 9)
+        .padding(.trailing, onDismiss == nil ? 9 : 6)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(fillColor)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(tintColor.opacity(0.28), lineWidth: 1)
+        )
     }
 }
 
