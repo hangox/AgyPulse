@@ -127,15 +127,9 @@ extension CornerPetStageView {
     func applyLayeredRigVisuals(_ assets: CornerPetLayeredRigAssets?) {
         guard let assets else {
             let clearLayers = [
-                layerRig.earLeftLayer,
-                layerRig.earRightLayer,
-                layerRig.baseHeadBodyLayer,
-                layerRig.pawLeftLayer,
-                layerRig.pawRightLayer,
-                layerRig.eyeSparkleLayer,
-                layerRig.eyeDrowsyLayer,
-                layerRig.mouthFocusLayer,
-                layerRig.mouthYawnLayer,
+                layerRig.earLeftLayer, layerRig.earRightLayer, layerRig.baseHeadBodyLayer,
+                layerRig.pawLeftLayer, layerRig.pawRightLayer, layerRig.eyeSparkleLayer,
+                layerRig.eyeDrowsyLayer, layerRig.mouthFocusLayer, layerRig.mouthYawnLayer,
             ]
             for layer in clearLayers {
                 layer.contents = nil
@@ -146,6 +140,7 @@ extension CornerPetStageView {
             return
         }
 
+        syncRightPawAttachment(attachedToHead: assets.spec.isPawRightAttachedToHead)
         layerRig.baseHeadBodyLayer.contents = assets.baseHeadBody
         layerRig.earLeftLayer.contents = assets.earLeft
         layerRig.earRightLayer.contents = assets.earRight
@@ -153,6 +148,24 @@ extension CornerPetStageView {
         layerRig.pawRightLayer.contents = assets.pawRight
         hideDeprecatedExpressionOverlays(clearContents: true)
         layerRig.alphaVideoPlayer.configure(clipURLs: assets.videoClipURLs)
+    }
+
+    private func syncRightPawAttachment(attachedToHead: Bool) {
+        let targetParent = attachedToHead ? layerRig.bodyTransformLayer : layerRig.foregroundPawsLayer
+        if layerRig.pawRightLayer.superlayer !== targetParent {
+            layerRig.pawRightLayer.removeFromSuperlayer()
+            if attachedToHead {
+                layerRig.bodyTransformLayer.insertSublayer(layerRig.pawRightLayer, above: layerRig.baseHeadBodyLayer)
+            } else {
+                layerRig.foregroundPawsLayer.addSublayer(layerRig.pawRightLayer)
+            }
+        }
+        if attachedToHead {
+            layerRig.pawRightLayer.shadowOpacity = 0
+            layerRig.pawRightLayer.shadowPath = nil
+        } else {
+            configurePawContactShadow(layerRig.pawRightLayer)
+        }
     }
 
     func layoutLayeredRigSublayers(
@@ -172,16 +185,21 @@ extension CornerPetStageView {
         layoutPivotLayer(layerRig.earLeftLayer, pivot: assets.spec.earLeftPivot, in: headSpriteFrame)
         layoutPivotLayer(layerRig.earRightLayer, pivot: assets.spec.earRightPivot, in: headSpriteFrame)
 
+        let attachRightToHead = assets.spec.isPawRightAttachedToHead
         let leftPawRect = isHalfHeadMode
             ? pawBaseFrame.offsetBy(dx: -pawSpreadX, dy: 0)
             : headSpriteFrame
-        let rightPawRect = isHalfHeadMode
+        let rightPawRect = (isHalfHeadMode && !attachRightToHead)
             ? pawBaseFrame.offsetBy(dx: pawSpreadX, dy: 0)
             : headSpriteFrame
         layoutPivotLayer(layerRig.pawLeftLayer, pivot: assets.spec.pawLeftPivot, in: leftPawRect)
         layoutPivotLayer(layerRig.pawRightLayer, pivot: assets.spec.pawRightPivot, in: rightPawRect)
         updatePawStaticShadowPath(layerRig.pawLeftLayer, minX: 0.25, maxX: 0.39)
-        updatePawStaticShadowPath(layerRig.pawRightLayer, minX: 0.61, maxX: 0.75)
+        if attachRightToHead {
+            layerRig.pawRightLayer.shadowPath = nil
+        } else {
+            updatePawStaticShadowPath(layerRig.pawRightLayer, minX: 0.61, maxX: 0.75)
+        }
 
         layerRig.alphaVideoPlayer.layout(
             baseSpriteFrame: headSpriteFrame,
@@ -275,15 +293,24 @@ extension CornerPetStageView {
             downShift: pawDownShift,
             tiltSign: 1.0
         )
-        layerRig.pawRightLayer.transform = makePawTapTransform(
-            liftNormalizedY: CGFloat(snapshot.pawRightLiftNormalizedY) * sideTapScale,
-            frameHeight: frameHeight,
-            downShift: pawDownShift,
-            tiltSign: -1.0
-        )
+        if visual.layeredRig?.spec.isPawRightAttachedToHead == true {
+            layerRig.pawRightLayer.transform = makeHeadAttachedSuckingTransform(
+                liftNormalizedY: CGFloat(snapshot.pawRightLiftNormalizedY)
+            )
+        } else {
+            layerRig.pawRightLayer.transform = makePawTapTransform(
+                liftNormalizedY: CGFloat(snapshot.pawRightLiftNormalizedY) * sideTapScale,
+                frameHeight: frameHeight,
+                downShift: pawDownShift,
+                tiltSign: -1.0
+            )
+        }
 
         hideDeprecatedExpressionOverlays()
+        applyLayeredLiveEyes(snapshot: snapshot)
+    }
 
+    private func applyLayeredLiveEyes(snapshot: CornerPetRenderSnapshot) {
         guard visual.spec.isLiveEyesEnabled else {
             layerRig.leftEye.containerLayer.isHidden = true
             layerRig.rightEye.containerLayer.isHidden = true
@@ -293,22 +320,15 @@ extension CornerPetStageView {
             layerRig.sleepOverlayLayer.opacity = 0
             return
         }
-
         layerRig.leftEye.containerLayer.isHidden = false
         layerRig.rightEye.containerLayer.isHidden = false
         let isCorgi = visual.spec.usesCanineEyeStyle
         let eyeStageSize = currentSpriteFrame.width > 1 ? currentSpriteFrame.size : unrotatedStageSize
         layerRig.leftEye.updateFrame(
-            offsetNormalized: snapshot.leftPupilOffsetNormalized,
-            snapshot: snapshot,
-            stageSize: eyeStageSize,
-            isCorgi: isCorgi
+            offsetNormalized: snapshot.leftPupilOffsetNormalized, snapshot: snapshot, stageSize: eyeStageSize, isCorgi: isCorgi
         )
         layerRig.rightEye.updateFrame(
-            offsetNormalized: snapshot.rightPupilOffsetNormalized,
-            snapshot: snapshot,
-            stageSize: eyeStageSize,
-            isCorgi: isCorgi
+            offsetNormalized: snapshot.rightPupilOffsetNormalized, snapshot: snapshot, stageSize: eyeStageSize, isCorgi: isCorgi
         )
         layerRig.happyOverlayLayer.opacity = 0
         layerRig.sleepOverlayLayer.opacity = 0
@@ -336,10 +356,7 @@ extension CornerPetStageView {
 
     private func hideDeprecatedExpressionOverlays(clearContents: Bool = false) {
         let overlayLayers = [
-            layerRig.eyeSparkleLayer,
-            layerRig.eyeDrowsyLayer,
-            layerRig.mouthFocusLayer,
-            layerRig.mouthYawnLayer,
+            layerRig.eyeSparkleLayer, layerRig.eyeDrowsyLayer, layerRig.mouthFocusLayer, layerRig.mouthYawnLayer,
         ]
         for layer in overlayLayers {
             if clearContents { layer.contents = nil }
@@ -349,10 +366,7 @@ extension CornerPetStageView {
     }
 
     private func makePawTapTransform(
-        liftNormalizedY: CGFloat,
-        frameHeight: CGFloat,
-        downShift: CGFloat,
-        tiltSign: CGFloat
+        liftNormalizedY: CGFloat, frameHeight: CGFloat, downShift: CGFloat, tiltSign: CGFloat
     ) -> CATransform3D {
         let liftRatio = min(1.0, abs(liftNormalizedY) / 0.036)
         var t = CATransform3DMakeTranslation(0, liftNormalizedY * frameHeight + downShift, 0)
@@ -362,5 +376,12 @@ extension CornerPetStageView {
             t = CATransform3DScale(t, popScale, popScale, 1.0)
         }
         return t
+    }
+
+    private func makeHeadAttachedSuckingTransform(liftNormalizedY: CGFloat) -> CATransform3D {
+        let liftRatio = min(1.0, abs(liftNormalizedY) / 0.036)
+        guard liftRatio > 0.005 else { return CATransform3DIdentity }
+        let popScale = 1.0 + liftRatio * 0.018
+        return CATransform3DScale(CATransform3DMakeRotation(liftRatio * 0.068, 0, 0, 1), popScale, popScale, 1.0)
     }
 }

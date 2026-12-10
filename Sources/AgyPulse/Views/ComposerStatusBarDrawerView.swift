@@ -14,7 +14,9 @@ struct ComposerStatusBarDrawerView: View {
     let cornerRadius: CGFloat
     let needsScrollFallback: Bool
     let isPresented: Bool
-    let reduceMotion: Bool
+    let stageOpacities: DrawerMorphStageOpacities
+    let kineticMetrics: DrawerKineticMetrics
+    let hiddenMorphSlots: Set<DrawerMorphSlot>
     let onDismissByBarTap: () -> Void
 
     @State private var hoveredContextCategory: ContextCompositionCategory?
@@ -35,13 +37,16 @@ struct ComposerStatusBarDrawerView: View {
             Rectangle()
                 .fill(dividerColor)
                 .frame(height: 0.5)
+                .scaleEffect(x: max(0.001, kineticMetrics.horizontalDividerScale), y: 1, anchor: .center)
+                .opacity(stageOpacities.footerOpacity)
 
             ComposerStatusBarDrawerFooterBar(
                 displayModel: barDisplayModel,
-                motionStyle: motionStyle,
                 isDarkBackdrop: isDarkBackdrop,
+                handleScale: kineticMetrics.footerHandleScale,
                 onTap: onDismissByBarTap
             )
+            .opacity(stageOpacities.footerOpacity)
         }
         .frame(height: contentHeight, alignment: .bottom)
         .frame(height: shellHeight, alignment: .bottom)
@@ -111,40 +116,50 @@ struct ComposerStatusBarDrawerView: View {
             ComposerStatusBarDrawerHeaderRow(
                 header: drawerModel.header,
                 motionStyle: motionStyle,
-                isDarkBackdrop: isDarkBackdrop
+                isDarkBackdrop: isDarkBackdrop,
+                hiddenMorphSlots: hiddenMorphSlots
             )
-            .staggeredDrawerAppear(isPresented: isPresented, delay: 0.03, reduceMotion: reduceMotion)
+            .opacity(stageOpacities.headerOpacity)
 
             ComposerStatusBarDrawerContextBand(
                 context: drawerModel.context,
                 isDarkBackdrop: isDarkBackdrop,
+                kineticMetrics: kineticMetrics,
+                hiddenMorphSlots: hiddenMorphSlots,
                 hoveredCategory: $hoveredContextCategory,
                 isTrackHovered: $isContextTrackHovered
             )
-            .staggeredDrawerAppear(isPresented: isPresented, delay: 0.05, reduceMotion: reduceMotion)
+            .opacity(stageOpacities.contextOpacity)
 
             Rectangle()
                 .fill(dividerColor)
                 .frame(height: 0.5)
+                .scaleEffect(x: max(0.001, kineticMetrics.horizontalDividerScale), y: 1, anchor: .center)
+                .opacity(stageOpacities.summaryOpacity)
 
             ComposerStatusBarDrawerSummaryColumns(
                 quota5h: drawerModel.quota5h,
                 quotaWeekly: drawerModel.quotaWeekly,
                 speed: drawerModel.speed,
-                isDarkBackdrop: isDarkBackdrop
+                isDarkBackdrop: isDarkBackdrop,
+                kineticMetrics: kineticMetrics,
+                hiddenMorphSlots: hiddenMorphSlots
             )
-            .staggeredDrawerAppear(isPresented: isPresented, delay: 0.08, reduceMotion: reduceMotion)
+            .opacity(stageOpacities.summaryOpacity)
 
             if let diagnostics = drawerModel.contextDiagnostics {
                 Rectangle()
                     .fill(dividerColor)
                     .frame(height: 0.5)
+                    .scaleEffect(x: max(0.001, kineticMetrics.horizontalDividerScale), y: 1, anchor: .center)
+                    .opacity(stageOpacities.diagnosticsOpacity)
 
                 ComposerStatusBarDrawerDiagnosticsRow(
                     diagnostics: diagnostics,
-                    isDarkBackdrop: isDarkBackdrop
+                    isDarkBackdrop: isDarkBackdrop,
+                    kineticMetrics: kineticMetrics
                 )
-                .staggeredDrawerAppear(isPresented: isPresented, delay: 0.11, reduceMotion: reduceMotion)
+                .opacity(stageOpacities.diagnosticsOpacity)
             }
         }
         .padding(.horizontal, 14)
@@ -180,27 +195,12 @@ private extension View {
             self.background(.ultraThinMaterial, in: shape)
         }
     }
-
-    func staggeredDrawerAppear(
-        isPresented: Bool,
-        delay: Double,
-        reduceMotion: Bool
-    ) -> some View {
-        let animation: Animation = reduceMotion
-            ? .easeInOut(duration: AgyMotion.statusBarDrawerReduceMotionDuration)
-            : (isPresented
-                ? .easeOut(duration: 0.18).delay(delay)
-                : .easeOut(duration: 0.12))
-        return self
-            .opacity(isPresented ? 1.0 : 0.0)
-            .offset(y: (reduceMotion || isPresented) ? 0 : 4)
-            .animation(animation, value: isPresented)
-    }
 }
 
 /// 驱动状态条底缘 ⇄ 一体式展开抽屉 120Hz 同步高度、圆角与屋顶桌宠抬升的舞台容器
 struct ComposerStatusBarSurfaceStageView<PetOverlay: View>: View, @MainActor Animatable {
     var drawerRevealProgress: CGFloat
+    var drawerKineticProgress: CGFloat
     let collapsedHeight: CGFloat
     let expandedHeight: CGFloat
     let reduceMotion: Bool
@@ -223,28 +223,55 @@ struct ComposerStatusBarSurfaceStageView<PetOverlay: View>: View, @MainActor Ani
     let onToggle: () -> Void
     @ViewBuilder let petOverlay: () -> PetOverlay
 
-    nonisolated var animatableData: CGFloat {
-        get { MainActor.assumeIsolated { drawerRevealProgress } }
-        set { MainActor.assumeIsolated { drawerRevealProgress = newValue } }
+    nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { MainActor.assumeIsolated { AnimatablePair(drawerRevealProgress, drawerKineticProgress) } }
+        set {
+            MainActor.assumeIsolated {
+                drawerRevealProgress = newValue.first
+                drawerKineticProgress = newValue.second
+            }
+        }
     }
 
     var body: some View {
         let clampedProgress = min(1.0, max(0.0, drawerRevealProgress))
+        let clampedKinetic = min(1.0, max(0.0, drawerKineticProgress))
         let currentHeight: CGFloat = reduceMotion
             ? (drawerContentPresented ? expandedHeight : collapsedHeight)
             : (collapsedHeight + (expandedHeight - collapsedHeight) * clampedProgress)
         let currentRadius = displayModel.style.cornerRadius
             + (ComposerStatusBarDrawerLayoutPlanner.expandedCornerRadius - displayModel.style.cornerRadius)
             * clampedProgress
-        let drawerOpacity: Double = reduceMotion
-            ? (drawerContentPresented ? 1.0 : 0.0)
-            : Double(min(1.0, max(0.0, clampedProgress * 3.5)))
-        let collapsedBarOpacity: Double = reduceMotion
-            ? (drawerContentPresented ? 0.0 : 1.0)
-            : (renderDrawerShell ? max(0.0, 1.0 - Double(clampedProgress) * 2.5) : 1.0)
+        let activeRadius = reduceMotion
+            ? ComposerStatusBarDrawerLayoutPlanner.expandedCornerRadius
+            : currentRadius
+        let opacities = ComposerStatusBarDrawerMorphPlanner.stageOpacities(
+            globalProgress: clampedProgress,
+            isPresented: drawerContentPresented,
+            reduceMotion: reduceMotion,
+            renderDrawerShell: renderDrawerShell
+        )
+        let kineticMetrics = ComposerStatusBarDrawerKineticPlanner.resolve(
+            revealProgress: clampedProgress,
+            kineticProgress: clampedKinetic,
+            reduceMotion: reduceMotion
+        )
+        let resolvableSlots = ComposerStatusBarDrawerMorphPlanner.resolvableMorphSlots(
+            displayModel: displayModel,
+            needsScrollFallback: needsDrawerScrollFallback
+        )
+        let activeHiddenSlots: Set<DrawerMorphSlot> = opacities.isFlightActive ? resolvableSlots : []
 
         ZStack(alignment: .bottom) {
-            if !renderDrawerShell || collapsedBarOpacity > 0.01 {
+            if renderDrawerShell {
+                ComposerStatusBarMorphSourceProbeView(
+                    displayModel: displayModel,
+                    isDarkBackdrop: isDarkBackdrop,
+                    motionStyle: motionStyle
+                )
+            }
+
+            if !renderDrawerShell || opacities.collapsedBarOpacity > 0.01 {
                 LiquidBridgeAnimatedBarView(
                     progress: targetProgress,
                     displayModel: displayModel,
@@ -257,11 +284,12 @@ struct ComposerStatusBarSurfaceStageView<PetOverlay: View>: View, @MainActor Ani
                     petBeamSync: petBeamSync,
                     showsExternalShadow: showsExternalShadow,
                     isHovered: isHovered,
+                    hiddenMorphSlots: activeHiddenSlots,
                     onHoverChange: onHoverChange,
                     onTogglePanel: onToggle
                 )
                 .frame(height: collapsedHeight)
-                .opacity(collapsedBarOpacity)
+                .opacity(opacities.collapsedBarOpacity)
                 .allowsHitTesting(!renderDrawerShell)
             }
 
@@ -275,15 +303,29 @@ struct ComposerStatusBarSurfaceStageView<PetOverlay: View>: View, @MainActor Ani
                     showsExternalShadow: showsExternalShadow,
                     shellHeight: reduceMotion ? expandedHeight : max(collapsedHeight, currentHeight),
                     contentHeight: expandedHeight,
-                    cornerRadius: reduceMotion
-                        ? ComposerStatusBarDrawerLayoutPlanner.expandedCornerRadius
-                        : currentRadius,
+                    cornerRadius: activeRadius,
                     needsScrollFallback: needsDrawerScrollFallback,
                     isPresented: drawerContentPresented,
-                    reduceMotion: reduceMotion,
+                    stageOpacities: opacities,
+                    kineticMetrics: kineticMetrics,
+                    hiddenMorphSlots: activeHiddenSlots,
                     onDismissByBarTap: onToggle
                 )
-                .opacity(drawerOpacity)
+                .opacity(opacities.drawerShellOpacity)
+            }
+        }
+        .overlayPreferenceValue(DrawerMorphAnchorKey.self) { anchors in
+            if opacities.isFlightActive, let drawerModel, !activeHiddenSlots.isEmpty {
+                ComposerStatusBarDrawerMorphOverlay(
+                    anchors: anchors,
+                    progress: clampedProgress,
+                    activeSlots: activeHiddenSlots,
+                    displayModel: displayModel,
+                    drawerModel: drawerModel,
+                    isDarkBackdrop: isDarkBackdrop
+                )
+                .clipShape(RoundedRectangle(cornerRadius: activeRadius, style: .continuous))
+                .allowsHitTesting(false)
             }
         }
         .frame(width: constrainedWidth)

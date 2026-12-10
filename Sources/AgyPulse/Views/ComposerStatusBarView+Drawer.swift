@@ -31,6 +31,9 @@ extension ComposerStatusBarContentView {
                 conversationId: conversationId,
                 petBeamSync: petBeamSync,
                 interactionBridge: petInteractionBridge,
+                swarmSession: swarmSession,
+                swarmPetsEnabled: swarmPetsEnabled,
+                swarmDemoDirectorEnabled: swarmDemoDirectorEnabled,
                 onInteractionEvent: onPetInteractionEvent
             )
             .frame(height: roofHeight + collapsedHeight)
@@ -52,11 +55,13 @@ extension ComposerStatusBarContentView {
         renderDrawerShell = true
         guard animated else {
             drawerRevealProgress = 1.0
+            drawerKineticProgress = 1.0
             drawerContentPresented = true
             return
         }
         if reduceMotion {
             drawerRevealProgress = 1.0
+            drawerKineticProgress = 1.0
             withAnimation(.easeInOut(duration: AgyMotion.statusBarDrawerReduceMotionDuration)) {
                 drawerContentPresented = true
             }
@@ -69,12 +74,20 @@ extension ComposerStatusBarContentView {
                 drawerRevealProgress = 1.0
                 drawerContentPresented = true
             }
+            let kineticCurve = Animation.timingCurve(
+                0.22, 1.0, 0.36, 1.0,
+                duration: AgyMotion.statusBarDrawerKineticExpandDuration
+            )
+            withAnimation(kineticCurve) {
+                drawerKineticProgress = 1.0
+            }
         }
     }
 
     private func performDrawerCollapse(animated: Bool) {
         guard animated else {
             drawerRevealProgress = 0.0
+            drawerKineticProgress = 0.0
             drawerContentPresented = false
             renderDrawerShell = false
             return
@@ -91,6 +104,7 @@ extension ComposerStatusBarContentView {
         } else {
             withAnimation(.timingCurve(0.32, 0, 0.2, 1, duration: spec.duration)) {
                 drawerRevealProgress = 0.0
+                drawerKineticProgress = 0.0
                 drawerContentPresented = false
             }
             scheduleDrawerCollapseCleanup(delaySec: spec.duration + 0.03, resetProgress: false)
@@ -102,7 +116,10 @@ extension ComposerStatusBarContentView {
         drawerCollapseTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: delayNs)
             guard !Task.isCancelled, !isDrawerExpanded else { return }
-            if resetProgress { drawerRevealProgress = 0.0 }
+            if resetProgress {
+                drawerRevealProgress = 0.0
+                drawerKineticProgress = 0.0
+            }
             renderDrawerShell = false
         }
     }

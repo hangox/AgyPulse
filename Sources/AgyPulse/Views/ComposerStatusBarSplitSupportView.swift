@@ -38,7 +38,8 @@ extension ComposerStatusBarContentView {
     func rowView(
         _ row: ComposerStatusBarRow,
         showDot: Bool,
-        style: ComposerStatusBarStyleSpec
+        style: ComposerStatusBarStyleSpec,
+        hiddenMorphSlots: Set<DrawerMorphSlot> = []
     ) -> some View {
         ComposerStatusBarRowContentView(
             row: row,
@@ -46,7 +47,8 @@ extension ComposerStatusBarContentView {
             activityState: displayModel.activityState,
             motionStyle: motionStyle,
             style: style,
-            isDarkBackdrop: isDarkBackdrop
+            isDarkBackdrop: isDarkBackdrop,
+            hiddenMorphSlots: hiddenMorphSlots
         )
     }
 

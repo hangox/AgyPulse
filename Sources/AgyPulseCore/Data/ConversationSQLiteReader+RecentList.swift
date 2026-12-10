@@ -40,6 +40,11 @@ extension ConversationSQLiteReader {
     }
     /// 读取并按 `FileStamp` 缓存单会话全局运行态，确保无单库改动时也能实时感知强行终止
     func resolveSummaryRunStatus(for conversationId: String) -> ConversationSummaryRunStatus? {
+        resolveAllSummaryRunStatuses()[conversationId]
+    }
+
+    /// 读取并按 `FileStamp` 缓存全部会话运行态（供单会话判定与 Swarm 父子关系探测共享）
+    func resolveAllSummaryRunStatuses() -> [String: ConversationSummaryRunStatus] {
         let stamps = readSummaryStamps()
         guard stamps.db != nil else {
             cacheLock.withLock { state in
@@ -47,7 +52,7 @@ extension ConversationSQLiteReader {
                 state.cachedRunStatusWalStamp = nil
                 state.cachedSummaryRunStatuses = [:]
             }
-            return nil
+            return [:]
         }
 
         if let cached = cacheLock.withLock({ state -> [String: ConversationSummaryRunStatus]? in
@@ -57,7 +62,7 @@ extension ConversationSQLiteReader {
             }
             return state.cachedSummaryRunStatuses
         }) {
-            return cached[conversationId]
+            return cached
         }
 
         let fresh = SQLiteDatabaseHelper.readSummaryRunStatuses(in: antigravityDir)
@@ -66,7 +71,7 @@ extension ConversationSQLiteReader {
             state.cachedRunStatusWalStamp = stamps.wal
             state.cachedSummaryRunStatuses = fresh
         }
-        return fresh[conversationId]
+        return fresh
     }
 }
 

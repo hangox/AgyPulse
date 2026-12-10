@@ -46,6 +46,7 @@ extension SettingsStatusBarPaneView {
                 }
 
                 petScaleSliderRow
+                swarmPetToggleRow
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L10n.tr("屋顶萌宠伴侣（13 只官方 + 自定义）", en: "Rooftop Pet Companion (13 Built-in + Custom)"))
@@ -201,6 +202,29 @@ extension SettingsStatusBarPaneView {
             )
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private var statusBarPetSwarmEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.dropletPreferences.statusBarPetSwarmEnabled },
+            set: { viewModel.setStatusBarPetSwarmEnabled($0) }
+        )
+    }
+
+    private var swarmPetToggleRow: some View {
+        Toggle(isOn: statusBarPetSwarmEnabledBinding) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.tr("Swarm 多宠同屏互动", en: "Swarm Multi-Pet Companions"))
+                Text(
+                    L10n.tr(
+                        "所选萌宠固定代表主会话，多代理队员或子代理会化作其他小宠物落到屋顶一起陪跑、丢纸飞机与传球呼应",
+                        en: "Your selected pet always represents the main session; teammates & subagents join as other rooftop pets"
+                    )
+                )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

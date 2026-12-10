@@ -94,6 +94,7 @@ public struct CornerPetRenderSnapshot: Equatable, Sendable {
     public var videoPlaybackToken: Int = 0
     public var wallRetractProgress: Double = 0.0
     public var topEdgeExtraPeekRatio: Double = 0.0
+    public var eyelidStyle: CornerPetEyelidStyle = .naturalBlink
 
     public static let initial = CornerPetRenderSnapshot(
         behaviorState: .idle,

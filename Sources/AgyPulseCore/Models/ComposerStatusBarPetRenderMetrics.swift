@@ -172,10 +172,12 @@ public enum ComposerStatusBarPetEffectsBounds {
     public static func backEffectsRect(
         state: ComposerStatusBarPetState,
         roofY: CGFloat,
-        containerSize: CGSize
+        containerSize: CGSize,
+        petScale: CGFloat = 1.0
     ) -> CGRect? {
         guard containerSize.width > 1, containerSize.height > 1 else { return nil }
         var unionRect = CGRect.null
+        let ps = max(0.5, petScale)
 
         for ripple in state.ripples {
             let ry = max(1.2, ripple.radius * 0.22)
@@ -205,7 +207,12 @@ public enum ComposerStatusBarPetEffectsBounds {
         }
 
         if let shot = state.activeShot, shot.hoopAppearProgress > 0.01 {
-            let rect = CGRect(x: shot.hoopX - 20.0, y: Double(roofY) - 44.0, width: 40.0, height: 48.0)
+            let rect = CGRect(
+                x: shot.hoopX - 20.0 * Double(ps),
+                y: Double(roofY) - 44.0 * Double(ps),
+                width: 40.0 * Double(ps),
+                height: 48.0 * Double(ps)
+            )
             unionRect = unionRect.union(rect)
         }
 
@@ -229,18 +236,18 @@ public enum ComposerStatusBarPetEffectsBounds {
 
         if let shot = state.activeShot, shot.elapsed >= 0.42 {
             let ballRect = CGRect(
-                x: shot.ballWorldX - 12.0,
-                y: Double(roofY) - shot.ballWorldY - 16.0,
-                width: 24.0,
-                height: 24.0
+                x: shot.ballWorldX - 12.0 * Double(ps),
+                y: Double(roofY) - shot.ballWorldY * Double(ps) - 16.0 * Double(ps),
+                width: 24.0 * Double(ps),
+                height: 24.0 * Double(ps)
             )
             unionRect = unionRect.union(ballRect)
             for pt in shot.trailPoints {
                 let trailRect = CGRect(
-                    x: Double(pt.x) - 4.0,
-                    y: Double(roofY) - Double(pt.y) - 7.6,
-                    width: 8.0,
-                    height: 8.0
+                    x: Double(pt.x) - 4.0 * Double(ps),
+                    y: Double(roofY) - Double(pt.y) * Double(ps) - 7.6 * Double(ps),
+                    width: 8.0 * Double(ps),
+                    height: 8.0 * Double(ps)
                 )
                 unionRect = unionRect.union(trailRect)
             }

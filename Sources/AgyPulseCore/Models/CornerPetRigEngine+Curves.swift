@@ -9,14 +9,8 @@ extension CornerPetRigEngine {
         state: CornerPetBehaviorState,
         isMultiState: Bool
     ) {
+        let eyeTrack = resolvePersonalityEyeTracking(input: input, state: state, isMultiState: isMultiState)
         let hasLayeredRig = input.spec.layeredRig != nil
-        let allowMultiStateTracking = hasLayeredRig
-            ? activePatrolElapsedSec == nil
-            : (activePatrolElapsedSec == nil && input.aiState == .idle)
-        let allowTracking = input.eyeTrackingEnabled
-            && state != .sleeping
-            && state != .petted
-            && (!isMultiState || allowMultiStateTracking)
         let typingFocusPtr: CGPoint? = (input.typingReactionEnabled && isTypingActive)
             ? CGPoint(x: 0.5 + sin(typingEarWigglePhase * 0.35) * 0.28, y: 0.96)
             : nil
@@ -27,7 +21,7 @@ extension CornerPetRigEngine {
         let fallbackPtr = preferTypingFocus
             ? typingFocusPtr
             : (input.pointerNormalizedInStage ?? typingFocusPtr ?? thinkingPtr)
-        let ptr = allowTracking ? fallbackPtr : nil
+        let ptr = eyeTrack.allowTracking ? (eyeTrack.overridePointer ?? fallbackPtr) : nil
         let activeEyes = input.spec.activeEyes(isSideEdgeDock: input.isSideEdgeDock)
         leftEyeSpring.retarget(to: Self.targetPupilOffset(
             pointerNormalized: ptr,
@@ -60,7 +54,11 @@ extension CornerPetRigEngine {
             sleepWindPhase += dt
         }
 
-        let targetPupilScale = resolveTargetPupilScale(state: state, isMultiState: isMultiState)
+        let targetPupilScale = resolvePersonalityPupilScale(
+            personality: input.spec.resolvedPersonality,
+            state: state,
+            isMultiState: isMultiState
+        )
         currentPupilScale = approach(currentPupilScale, target: targetPupilScale, rate: 10.0, dt: dt)
 
         let cal = CornerPetEdgeCalibration.goldenDefault
@@ -70,26 +68,7 @@ extension CornerPetRigEngine {
         currentPeekSinkNormalizedY = approach(currentPeekSinkNormalizedY, target: targetSink, rate: 14.0, dt: dt)
         updateTopExtraPeekCurve(dt: dt, input: input, state: state, patrolPhase: patrolPhase)
         updateWallRetractCurve(dt: dt, input: input, state: state, patrolPhase: patrolPhase)
-        let hasDedicatedSleepSprite = isMultiState
-            && (input.spec.multiState?.frameSpec(for: .peekSleep)?.image != input.spec.bodyImage)
-        let drowsyBase = resolveDrowsyBaseClosure(input: input, state: state, patrolPhase: patrolPhase)
-        let eyelidStep = resolveTargetEyelidClosure(
-            dt: dt,
-            state: state,
-            isMultiState: isMultiState,
-            hasDedicatedSleepSprite: hasDedicatedSleepSprite,
-            drowsyBaseClosure: drowsyBase
-        )
-        if eyelidStep.immediate {
-            currentEyelidClosure = eyelidStep.target
-        } else {
-            currentEyelidClosure = approach(
-                currentEyelidClosure,
-                target: eyelidStep.target,
-                rate: 26.0,
-                dt: dt
-            )
-        }
+        updateEyelidCurve(dt: dt, input: input, state: state, patrolPhase: patrolPhase)
         currentHeadTiltRadians = approach(
             currentHeadTiltRadians,
             target: resolveTargetHeadTilt(input: input, state: state, patrolPhase: patrolPhase, isMultiState: isMultiState),
@@ -132,7 +111,12 @@ extension CornerPetRigEngine {
                 targetExtra = env * 0.095
             } else if patrolPhase == .none {
                 let returnPeek = input.typingReactionEnabled ? typingReturnPulse * 0.045 : 0.0
-                if state == .petted {
+                if let overridePeek = resolvePersonalityTopExtraPeekOverride(
+                    personality: input.spec.resolvedPersonality,
+                    state: state
+                ) {
+                    targetExtra = overridePeek
+                } else if state == .petted {
                     targetExtra = cal.topPettedExtraRatio
                 } else if input.aiState == .coding || input.aiState == .running {
                     targetExtra = min(0.14, cal.topEngagedExtraRatio + returnPeek)
@@ -160,6 +144,12 @@ extension CornerPetRigEngine {
         let targetExpose: Double
         if !input.isSideEdgeDock || patrolPhase == .trotOut || patrolPhase == .returnTrot {
             targetExpose = 1.0
+        } else if let sideOverride = resolvePersonalitySideExposeOverride(
+            personality: input.spec.resolvedPersonality,
+            state: state,
+            cal: cal
+        ) {
+            targetExpose = sideOverride
         } else if state == .petted || state == .alert || patrolPhase == .leapOut || patrolPhase == .greetDown {
             targetExpose = min(1.0, cal.sideExposedHeadRatio + cal.sidePettedExtraRatio)
         } else if input.avoidWindowCornerControls && shyAvoidanceHoldSec > 0 {
@@ -177,15 +167,7 @@ extension CornerPetRigEngine {
     }
 }
 
-private extension CornerPetRigEngine {
-    func resolveTargetPupilScale(state: CornerPetBehaviorState, isMultiState: Bool) -> Double {
-        switch state {
-        case .hunting: Self.huntingPupilScale
-        case .alert: isMultiState ? 1.0 : 0.86
-        default: 1.0
-        }
-    }
-
+extension CornerPetRigEngine {
     func resolveDrowsyBaseClosure(
         input: CornerPetTickInput,
         state: CornerPetBehaviorState,
@@ -201,30 +183,6 @@ private extension CornerPetRigEngine {
         guard isNearDrowsy else { return 0.0 }
         let progress = min(1.0, max(0.0, (20.0 - remainingToSleep) / 20.0))
         return progress * 0.48
-    }
-
-    mutating func resolveTargetEyelidClosure(
-        dt: TimeInterval,
-        state: CornerPetBehaviorState,
-        isMultiState: Bool,
-        hasDedicatedSleepSprite: Bool,
-        drowsyBaseClosure: Double
-    ) -> (target: Double, immediate: Bool) {
-        _ = hasDedicatedSleepSprite
-        if state == .sleeping {
-            blinkProgressSec = nil
-            return (1.0, false)
-        }
-        if state == .petted {
-            blinkProgressSec = nil
-            return (1.0, false)
-        }
-        if state == .celebrating && isCelebrationHappySquintActive {
-            blinkProgressSec = nil
-            return (1.0, false)
-        }
-
-        return stepNaturalBlinkClosure(dt: dt, baseClosure: drowsyBaseClosure)
     }
 
     mutating func stepNaturalBlinkClosure(dt: TimeInterval, baseClosure: Double) -> (target: Double, immediate: Bool) {
@@ -266,12 +224,19 @@ private extension CornerPetRigEngine {
         return (baseClosure, false)
     }
 
-    func resolveTargetHeadTilt(
+    private func resolveTargetHeadTilt(
         input: CornerPetTickInput,
         state: CornerPetBehaviorState,
         patrolPhase: CornerPetPatrolPhase,
         isMultiState: Bool
     ) -> Double {
+        if let overrideTilt = resolvePersonalityHeadTiltOverride(
+            personality: input.spec.resolvedPersonality,
+            state: state,
+            patrolPhase: patrolPhase
+        ) {
+            return overrideTilt
+        }
         if isMultiState {
             return resolveMultiStateHeadTilt(input: input, state: state, patrolPhase: patrolPhase)
         }

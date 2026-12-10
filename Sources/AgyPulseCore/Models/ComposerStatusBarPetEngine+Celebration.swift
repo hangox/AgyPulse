@@ -23,6 +23,7 @@ extension ComposerStatusBarPetState {
                 wasActiveInSession = false
                 cancelBasketballShotIfNeeded()
                 cancelCelebrationIfNeeded()
+                applyIdleSleepOnSessionSwitchIfEligible(input: input)
                 return
             }
         }

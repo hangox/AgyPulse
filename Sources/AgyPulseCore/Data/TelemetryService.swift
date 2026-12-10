@@ -16,6 +16,8 @@ public final class TelemetryService: Sendable {
     public let quotaClient: LanguageServerQuotaClient
     public let modelCatalog: ModelCatalog
     public let cacheTTLTracker: CacheTTLProfileTracker
+    private let antigravityDir: URL
+    private let swarmDetector = SwarmSessionDetector()
     private let nowProvider: @Sendable () -> Date
     private let syncStateLock = OSAllocatedUnfairLock(initialState: BackgroundSyncState())
 
@@ -29,6 +31,7 @@ public final class TelemetryService: Sendable {
         cacheTTLTracker: CacheTTLProfileTracker? = nil,
         nowProvider: @escaping @Sendable () -> Date = { Date() }
     ) {
+        self.antigravityDir = antigravityDir
         self.modelCatalog = modelCatalog
         self.nowProvider = nowProvider
         self.sqliteReader = sqliteReader ?? ConversationSQLiteReader(
@@ -143,6 +146,12 @@ private extension TelemetryService {
             waitForRemoteQuota: request.waitForRemoteQuota,
             forceRefreshQuota: request.forceRefreshQuota
         )
+        let summaryStatuses = sqliteReader.resolveAllSummaryRunStatuses()
+        let swarmSession = swarmDetector.detect(
+            antigravityDir: antigravityDir,
+            conversationId: request.target.id,
+            summaryStatuses: summaryStatuses
+        )
         return TelemetrySnapshot(
             conversationId: request.target.id,
             conversationTitle: resolveDisplayTitle(
@@ -157,7 +166,8 @@ private extension TelemetryService {
             stats: stats,
             quotas: quotas,
             timestampMs: Int64((nowProvider().timeIntervalSince1970 * 1000.0).rounded()),
-            cacheTTLProfile: cacheTTLTracker.currentProfile()
+            cacheTTLProfile: cacheTTLTracker.currentProfile(),
+            swarmSession: swarmSession
         )
     }
     func makeBlankNewSessionSnapshot(

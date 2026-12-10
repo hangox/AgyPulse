@@ -336,4 +336,38 @@ final class CornerPetPureEyelidRigTests: XCTestCase {
         store.save(prefs)
         XCTAssertEqual(store.load().selectedPet, kind)
     }
+
+    func testEyesSpecCustomScleraAndPupilRatioCodableCompatibility() throws {
+        let legacyJSON = """
+        {
+          "left": { "centerX": 0.42, "centerY": 0.40, "radiusX": 0.04, "radiusY": 0.05 },
+          "right": { "centerX": 0.58, "centerY": 0.40, "radiusX": 0.04, "radiusY": 0.05 },
+          "maxOffsetRatio": 0.24,
+          "pupilColorHex": "#14100E",
+          "irisRingColorHex": "#8A4512",
+          "highlightColorHex": "#FFFFFF",
+          "eyelidColorHex": "#DE985A"
+        }
+        """
+        let legacyDecoded = try JSONDecoder().decode(CornerPetEyesSpec.self, from: Data(legacyJSON.utf8))
+        XCTAssertNil(legacyDecoded.scleraColorHex)
+        XCTAssertNil(legacyDecoded.irisRadiusRatio)
+        XCTAssertNil(legacyDecoded.pupilRadiusRatio)
+
+        let customEyes = CornerPetEyesSpec(
+            left: CornerPetEyeSpec(centerX: 0.43, centerY: 0.17, radiusX: 0.06, radiusY: 0.08),
+            right: CornerPetEyeSpec(centerX: 0.57, centerY: 0.17, radiusX: 0.06, radiusY: 0.08),
+            maxOffsetRatio: 0.34,
+            pupilColorHex: "#100E0D",
+            irisRingColorHex: "#1A1816",
+            highlightColorHex: "#FFFFFF",
+            eyelidColorHex: "#D5B656",
+            scleraColorHex: "#D9BC5A",
+            irisRadiusRatio: 0.34,
+            pupilRadiusRatio: 0.26
+        )
+        let encoded = try JSONEncoder().encode(customEyes)
+        let decoded = try JSONDecoder().decode(CornerPetEyesSpec.self, from: encoded)
+        XCTAssertEqual(decoded, customEyes)
+    }
 }

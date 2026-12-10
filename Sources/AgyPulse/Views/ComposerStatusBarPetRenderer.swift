@@ -85,8 +85,10 @@ enum ComposerStatusBarPetRenderer {
             ctx.translateBy(x: state.x * (1.0 - ps), y: request.roofY * (1.0 - ps))
             ctx.scaleBy(x: ps, y: ps)
         }
-        drawGroundSurfaceParticles(in: ctx, request: request)
         drawPetGroundShadow(in: ctx, request: request)
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: -CGFloat(state.drawerBounceOffsetY))
+        drawGroundSurfaceParticles(in: ctx, request: request)
         drawBasketballHoopWorld(in: ctx, request: request)
         drawActiveTreat(in: ctx, request: request)
 
@@ -97,6 +99,7 @@ enum ComposerStatusBarPetRenderer {
         ctx.restoreGState()
 
         drawFrontWorldEffects(in: ctx, request: request)
+        ctx.restoreGState()
         ctx.restoreGState()
         return ctx.makeImage()
     }

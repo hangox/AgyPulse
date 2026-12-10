@@ -45,10 +45,11 @@ final class ComposerStatusBarPetCelebrationTests: XCTestCase {
         var state = ComposerStatusBarPetState(initialX: 220)
         step(state: &state, seconds: 4.0, activity: .streaming, tps: 80, sessionToken: 1, convId: "conv-a")
 
-        // 切换到新会话且新会话处于 idle，不应误播上一会话的完成庆祝
+        // 切换到新会话且新会话处于 idle，不应误播上一会话的完成庆祝，且直接进入打盹态
         state.step(makeInput(dt: 0.016, activity: .idle, sessionToken: 2, convId: "conv-b"))
 
         XCTAssertNotEqual(state.pose, .celebrate)
+        XCTAssertEqual(state.pose, .sleep)
         XCTAssertEqual(state.activeWorkDuration, 0, accuracy: 0.0001)
     }
 

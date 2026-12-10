@@ -7,15 +7,22 @@ extension PetRoofCALayerView {
     func setupCompositeLayers() {
         groundShadowLayer.bounds = CGRect(origin: .zero, size: ComposerStatusBarPetBodyCanvas.groundShadowSize)
         groundShadowLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        stageContainerLayer.anchorPoint = .zero
+        stageContainerLayer.masksToBounds = false
+        swarmGuestClipLayer.anchorPoint = .zero
+        swarmGuestClipLayer.masksToBounds = true
+        swarmGuestClipLayer.zPosition = 10
         bodyLayer.bounds = CGRect(origin: .zero, size: ComposerStatusBarPetBodyCanvas.size)
         bodyLayer.anchorPoint = ComposerStatusBarPetBodyCanvas.anchorPoint
         backEffectsLayer.isHidden = true
         frontEffectsLayer.isHidden = true
 
         layer?.addSublayer(groundShadowLayer)
-        layer?.addSublayer(backEffectsLayer)
-        layer?.addSublayer(bodyLayer)
-        layer?.addSublayer(frontEffectsLayer)
+        layer?.addSublayer(stageContainerLayer)
+        stageContainerLayer.addSublayer(backEffectsLayer)
+        stageContainerLayer.addSublayer(swarmGuestClipLayer)
+        stageContainerLayer.addSublayer(bodyLayer)
+        stageContainerLayer.addSublayer(frontEffectsLayer)
     }
 
     func renderCurrentFrame() {
@@ -27,31 +34,76 @@ extension PetRoofCALayerView {
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
         let colorSpace = NativeBitmapContextFactory.resolveDisplayColorSpace(for: window)
         let request = makeRenderRequest(config: config, scale: scale, colorSpace: colorSpace)
+        let ps = max(0.5, config.petScale)
+        let bounceLift = CGFloat(petState.drawerBounceOffsetY) * ps
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        stageContainerLayer.bounds = CGRect(origin: .zero, size: bounds.size)
+        stageContainerLayer.position = .zero
+        stageContainerLayer.transform = bounceLift > 0.001
+            ? CATransform3DMakeTranslation(0, -bounceLift, 0)
+            : CATransform3DIdentity
+        // 将客宠裁剪底边贴齐状态条屋顶地平线，钻出/钻回时严格从底下探出与隐入而不遮挡正文
+        swarmGuestClipLayer.position = CGPoint(x: -40.0, y: -120.0)
+        swarmGuestClipLayer.bounds = CGRect(
+            x: -40.0, y: -120.0,
+            width: bounds.width + 80.0, height: config.roofHeight + 121.0
+        )
         updateGroundShadowLayer(config: config, scale: scale, colorSpace: colorSpace)
         updateBodyLayer(request: request, scale: scale, colorSpace: colorSpace)
-        updateWorldEffectsLayer(
-            backEffectsLayer,
-            rect: ComposerStatusBarPetEffectsBounds.backEffectsRect(
-                state: petState, roofY: config.roofHeight, containerSize: bounds.size
-            ),
-            scale: scale
-        ) { ctx in
-            ComposerStatusBarPetRenderer.drawBackWorldEffects(in: ctx, request: request)
-        }
-        updateWorldEffectsLayer(
-            frontEffectsLayer,
-            rect: ComposerStatusBarPetEffectsBounds.frontEffectsRect(
-                state: petState, roofY: config.roofHeight, containerSize: bounds.size, petScale: config.petScale
-            ),
-            scale: scale
-        ) { ctx in
-            ComposerStatusBarPetRenderer.drawFrontWorldEffects(in: ctx, request: request)
-        }
+        renderSwarmGuestLayers(config: config, scale: scale, colorSpace: colorSpace)
+        renderWorldEffectsLayers(request: request, config: config, scale: scale)
         CATransaction.commit()
         reportHitSurface()
+    }
+
+    private func renderWorldEffectsLayers(
+        request: ComposerStatusBarPetRenderer.RenderRequest,
+        config: PetOverlayConfig,
+        scale: CGFloat
+    ) {
+        let swarmContext = makeSwarmRenderContext(config: config)
+        let showSwarmFX = config.isSwarmActive || hasActiveSwarmRenderables
+        let backRect = combineEffectsRect(
+            ComposerStatusBarPetEffectsBounds.backEffectsRect(
+                state: petState, roofY: config.roofHeight, containerSize: bounds.size, petScale: config.petScale
+            ),
+            showSwarmFX ? ComposerStatusBarPetSwarmEffectsBounds.backEffectsRect(context: swarmContext) : nil
+        )
+        let backFp = backRect.map {
+            PetWorldEffectsFingerprint.back(rect: $0, request: request, swarmContext: swarmContext, showSwarmFX: showSwarmFX)
+        }
+        updateWorldEffectsLayer(backEffectsLayer, rect: backRect, scale: scale, fingerprint: backFp) { ctx in
+            ComposerStatusBarPetRenderer.drawBackWorldEffects(in: ctx, request: request)
+            if showSwarmFX {
+                ComposerStatusBarPetRenderer.drawSwarmBackWorldEffects(in: ctx, context: swarmContext)
+            }
+        }
+        let frontRect = combineEffectsRect(
+            ComposerStatusBarPetEffectsBounds.frontEffectsRect(
+                state: petState, roofY: config.roofHeight, containerSize: bounds.size, petScale: config.petScale
+            ),
+            showSwarmFX ? ComposerStatusBarPetSwarmEffectsBounds.frontEffectsRect(context: swarmContext) : nil
+        )
+        let frontFp = frontRect.map {
+            PetWorldEffectsFingerprint.front(rect: $0, request: request, swarmContext: swarmContext, showSwarmFX: showSwarmFX)
+        }
+        updateWorldEffectsLayer(frontEffectsLayer, rect: frontRect, scale: scale, fingerprint: frontFp) { ctx in
+            ComposerStatusBarPetRenderer.drawFrontWorldEffects(in: ctx, request: request)
+            if showSwarmFX {
+                ComposerStatusBarPetRenderer.drawSwarmFrontWorldEffects(in: ctx, context: swarmContext)
+            }
+        }
+    }
+
+    private func combineEffectsRect(_ lhs: CGRect?, _ rhs: CGRect?) -> CGRect? {
+        switch (lhs, rhs) {
+        case let (a?, b?): return a.union(b)
+        case let (a?, nil): return a
+        case let (nil, b?): return b
+        case (nil, nil): return nil
+        }
     }
 
     private func makeRenderRequest(
@@ -89,7 +141,7 @@ extension PetRoofCALayerView {
             groundShadowLayer.bounds = targetShadowBounds
         }
         let ps = max(0.5, config.petScale)
-        let airFactor = CGFloat(max(0.35, 1.0 - petState.y / 26.0))
+        let airFactor = CGFloat(max(0.35, 1.0 - petState.totalElevationY / 26.0))
         groundShadowLayer.isHidden = false
         groundShadowLayer.contentsScale = scale * ps
         groundShadowLayer.contents = groundShadowCache.image(
@@ -146,6 +198,7 @@ extension PetRoofCALayerView {
         _ layer: PetWorldEffectsLayer,
         rect: CGRect?,
         scale: CGFloat,
+        fingerprint: Int?,
         draw: @escaping (CGContext) -> Void
     ) {
         guard let rect else {
@@ -154,6 +207,15 @@ extension PetRoofCALayerView {
                 layer.drawContent = nil
                 layer.contents = nil
             }
+            layer.lastRenderedFingerprint = nil
+            return
+        }
+        let unchanged = !layer.isHidden
+            && layer.contents != nil
+            && layer.frame == rect
+            && abs(layer.contentsScale - scale) < 0.01
+            && layer.lastRenderedFingerprint == fingerprint
+        if unchanged {
             return
         }
         layer.isHidden = false
@@ -161,12 +223,14 @@ extension PetRoofCALayerView {
         layer.frame = rect
         layer.worldOrigin = rect.origin
         layer.drawContent = draw
+        layer.lastRenderedFingerprint = fingerprint
         layer.setNeedsDisplay()
     }
 
     func clearAllCompositeLayers() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        stageContainerLayer.transform = CATransform3DIdentity
         for sublayer in [groundShadowLayer, bodyLayer] {
             sublayer.isHidden = true
             sublayer.contents = nil
@@ -175,7 +239,9 @@ extension PetRoofCALayerView {
             fxLayer.isHidden = true
             fxLayer.drawContent = nil
             fxLayer.contents = nil
+            fxLayer.lastRenderedFingerprint = nil
         }
+        clearAllSwarmLayers()
         CATransaction.commit()
         lastRenderedBodyKey = nil
         bodyCache.clear()

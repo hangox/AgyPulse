@@ -19,12 +19,15 @@ struct SettingsStatusBarPreviewView: View {
     var statusBarScale: Double = DropletDisplayPreferences.defaultStatusBarScale
     var petScale: Double = DropletDisplayPreferences.defaultStatusBarPetScale
     var streamTps: Double = 64.0
+    var swarmSession: SwarmSessionSnapshot?
+    var swarmPetsEnabled: Bool = false
     @Binding var previewDarkHost: Bool
     var showsExternalShadow: Bool = true
     var onPetInteractionEvent: ((ComposerStatusBarPetInteractionEvent) -> Void)?
 
     @State private var stageWidth: CGFloat = 460
     @State private var simulateScrollToBottomBall = false
+    @State var simulateSwarmDemo = false
     @State var stageBridge = ComposerStatusBarPetInteractionBridge()
 
     private var isPetShown: Bool {
@@ -89,6 +92,12 @@ struct SettingsStatusBarPreviewView: View {
             }
             .onAppear {
                 stageBridge.onInteractionEvent = onPetInteractionEvent
+            }
+            .onChange(of: isPetShown) { _, shown in
+                if !shown { simulateSwarmDemo = false }
+            }
+            .onChange(of: swarmPetsEnabled) { _, enabled in
+                if !enabled { simulateSwarmDemo = false }
             }
             .animation(.easeInOut(duration: 0.16), value: previewDarkHost)
             .animation(.easeInOut(duration: 0.16), value: selectedWidth)
@@ -162,6 +171,8 @@ private extension SettingsStatusBarPreviewView {
             petCompanion: petCompanion, customPet: customPet, petRenderStyle: petRenderStyle,
             celebrationStyle: celebrationStyle, aobaiPullMode: aobaiPullMode,
             petScaleMultiplier: CGFloat(petScale), streamTps: streamTps > 0 ? streamTps : 64.0,
+            swarmSession: swarmSession, swarmPetsEnabled: swarmPetsEnabled,
+            swarmDemoDirectorEnabled: swarmPetsEnabled && simulateSwarmDemo,
             showsExternalShadow: showsExternalShadow, splitGap: mockGap, totalBarWidth: effectiveBarWidth,
             petInteractionBridge: stageBridge, onPetInteractionEvent: onPetInteractionEvent, onTogglePanel: nil
         )
@@ -195,6 +206,7 @@ private extension SettingsStatusBarPreviewView {
             Spacer()
 
             if isPetShown {
+                swarmDemoPreviewChip(isDark: isDark)
                 celebrationPreviewChip(isDark: isDark)
             }
             scrollBallToggleChip(isDark: isDark)

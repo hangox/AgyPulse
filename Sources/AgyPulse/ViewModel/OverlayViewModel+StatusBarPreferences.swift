@@ -167,6 +167,14 @@ extension OverlayViewModel {
         syncComposerStatusBarState()
     }
 
+    /// 切换 Swarm 多宠同屏互动开关并立即持久化
+    func setStatusBarPetSwarmEnabled(_ enabled: Bool) {
+        guard dropletPreferences.statusBarPetSwarmEnabled != enabled else { return }
+        dropletPreferences.statusBarPetSwarmEnabled = enabled
+        preferencesStore.save(dropletPreferences)
+        syncComposerStatusBarState()
+    }
+
     /// 切换屋顶萌宠渲染画风（3D Emoji / 原生 Emoji / 暖萌卡通 / 微像素）
     func setStatusBarPetRenderStyle(_ style: ComposerStatusBarPetRenderStyle) {
         guard dropletPreferences.statusBarPetRenderStyle != style else { return }

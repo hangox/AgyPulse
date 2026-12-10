@@ -1,0 +1,307 @@
+import Foundation
+
+/// 纯内存 Swarm 屋顶编队演示编剧器（供设置页预览舞台与黑盒 QA 确定性循环回放完整剧情）
+public struct ComposerStatusBarPetSwarmDemoDirector: Equatable, Sendable {
+    public static let cycleDurationSec: Double = 16.0
+
+    public var elapsedSec: Double = 0
+    public var hostState: ComposerStatusBarPetState
+    public var swarmState: ComposerStatusBarPetSwarmState
+    private var emittedMilestones: Set<Int> = []
+    private var seqCounter: Int = 100
+    private var accumulatedInteractions: [SwarmInteractionEvent] = []
+
+    public init(initialHostX: Double = 120.0) {
+        self.hostState = ComposerStatusBarPetState(initialX: initialHostX)
+        self.swarmState = ComposerStatusBarPetSwarmState()
+    }
+
+    /// 重置演示剧场到 0 秒起跑状态
+    public mutating func reset(initialHostX: Double = 120.0) {
+        elapsedSec = 0
+        hostState = ComposerStatusBarPetState(initialX: initialHostX)
+        swarmState = ComposerStatusBarPetSwarmState()
+        emittedMilestones.removeAll()
+        seqCounter = 100
+        accumulatedInteractions.removeAll()
+    }
+
+    /// 步进一帧确定性演示剧情：0s 摇人 → 跑跳 → 传球/纸飞机 → 惊醒 → 近距碰头 → @all → 交差彩带 → 循环
+    public mutating func step(
+        dt: Double,
+        barWidth: Double = 520.0,
+        hostCompanion: ComposerStatusBarPetCompanion = .husky,
+        reduceMotion: Bool = false
+    ) {
+        let clampedDt = min(0.05, max(0.001, dt.isFinite ? dt : 0.016))
+        advanceCycleClock(dt: clampedDt)
+
+        let cycleTime = elapsedSec
+        let hostActivity = Self.hostActivity(atCycleTime: cycleTime)
+        let milestoneAction = triggerMilestoneIfNeeded(at: cycleTime)
+        let snapshot = Self.snapshot(
+            atCycleTime: cycleTime,
+            interactions: accumulatedInteractions,
+            latestSeq: seqCounter
+        )
+
+        stepHostForDemo(
+            dt: clampedDt,
+            barWidth: barWidth,
+            activity: hostActivity,
+            companion: hostCompanion,
+            reduceMotion: reduceMotion
+        )
+        primeSwarmCursorIfNeeded(
+            cycleTime: cycleTime,
+            members: snapshot.members,
+            barWidth: barWidth,
+            reduceMotion: reduceMotion
+        )
+        applyDemoChoreographyHint(milestoneAction, barWidth: barWidth, reduceMotion: reduceMotion)
+
+        let swarmInput = ComposerStatusBarPetSwarmStepInput(
+            dt: clampedDt,
+            barWidth: barWidth,
+            splitGap: nil,
+            reduceMotion: reduceMotion,
+            swarm: snapshot,
+            petScale: 1.0
+        )
+        swarmState.step(swarmInput, hostState: &hostState)
+    }
+
+    /// 按周期内时间戳生成静态演示 Swarm 快照（供单元测试及无状态预览校验）
+    public static func snapshot(
+        atCycleTime cycleTime: Double,
+        interactions: [SwarmInteractionEvent] = [],
+        latestSeq: Int = 100
+    ) -> SwarmSessionSnapshot {
+        let qaWorking = cycleTime >= 6.4 && cycleTime < 14.5
+        let members: [SwarmMemberSnapshot] = [
+            SwarmMemberSnapshot(
+                name: "coordinator",
+                conversationId: "demo-swarm",
+                role: "coordinator",
+                activity: cycleTime < 14.5 ? .working : .waiting
+            ),
+            SwarmMemberSnapshot(
+                name: "developer",
+                conversationId: "demo-dev",
+                role: "worker",
+                activity: (cycleTime >= 1.0 && cycleTime < 14.8) ? .working : .waiting
+            ),
+            SwarmMemberSnapshot(
+                name: "qa",
+                conversationId: "demo-qa",
+                role: "worker",
+                activity: qaWorking ? .working : .waiting
+            ),
+            SwarmMemberSnapshot(
+                name: "designer",
+                conversationId: "demo-design",
+                role: "worker",
+                activity: (cycleTime >= 1.2 && cycleTime < 14.0) ? .working : .waiting
+            )
+        ]
+        return SwarmSessionSnapshot(
+            mode: .swarm,
+            coordinatorConversationId: "demo-swarm",
+            title: "Swarm Demo",
+            members: members,
+            recentInteractions: interactions,
+            latestSeq: latestSeq
+        )
+    }
+
+    private static func hostActivity(atCycleTime cycleTime: Double) -> LiveActivityState {
+        if cycleTime >= 13.4 { return .idle }
+        if cycleTime >= 1.5 && cycleTime < 5.0 { return .streaming }
+        return .thinking
+    }
+}
+
+private extension ComposerStatusBarPetSwarmDemoDirector {
+    enum Milestone {
+        case none
+        case spawnBrief
+        case coordToDev
+        case devWakeQa
+        case closeMeet
+        case broadcastAll
+        case qaCompleteReport
+        case hostCelebrate
+    }
+
+    mutating func triggerMilestoneIfNeeded(at cycleTime: Double) -> Milestone {
+        if cycleTime >= 0.15 && emittedMilestones.insert(1).inserted {
+            appendEvent(sender: "coordinator", targets: ["developer", "qa", "designer"], kind: .briefSpawn)
+            return .spawnBrief
+        }
+        if cycleTime >= 3.8 && emittedMilestones.insert(2).inserted {
+            appendEvent(sender: "coordinator", targets: ["developer"], kind: .directMessage)
+            return .coordToDev
+        }
+        if cycleTime >= 6.2 && emittedMilestones.insert(3).inserted {
+            appendEvent(sender: "developer", targets: ["qa"], kind: .directMessage)
+            return .devWakeQa
+        }
+        if cycleTime >= 8.6 && emittedMilestones.insert(4).inserted {
+            appendEvent(sender: "developer", targets: ["designer"], kind: .directMessage)
+            return .closeMeet
+        }
+        if cycleTime >= 10.8 && emittedMilestones.insert(5).inserted {
+            appendEvent(sender: "coordinator", targets: [], kind: .broadcastAll)
+            return .broadcastAll
+        }
+        if cycleTime >= 13.0 && emittedMilestones.insert(6).inserted {
+            appendEvent(
+                sender: "qa",
+                targets: ["coordinator"],
+                kind: .directMessage,
+                isCompletionHint: true
+            )
+            return .qaCompleteReport
+        }
+        if cycleTime >= 13.5 && emittedMilestones.insert(7).inserted {
+            return .hostCelebrate
+        }
+        return .none
+    }
+
+    mutating func appendEvent(
+        sender: String,
+        targets: [String],
+        kind: SwarmInteractionKind,
+        isCompletionHint: Bool = false
+    ) {
+        seqCounter += 1
+        accumulatedInteractions.append(
+            SwarmInteractionEvent(
+                seq: seqCounter,
+                sender: sender,
+                targets: targets,
+                kind: kind,
+                timestampSec: elapsedSec,
+                isCompletionHint: isCompletionHint
+            )
+        )
+        if accumulatedInteractions.count > 24 {
+            accumulatedInteractions.removeFirst(accumulatedInteractions.count - 24)
+        }
+    }
+
+    mutating func advanceCycleClock(dt: Double) {
+        let prevTime = elapsedSec
+        elapsedSec += dt
+        if elapsedSec >= Self.cycleDurationSec {
+            elapsedSec = elapsedSec.truncatingRemainder(dividingBy: Self.cycleDurationSec)
+            emittedMilestones.removeAll()
+            accumulatedInteractions.removeAll()
+            swarmState = ComposerStatusBarPetSwarmState()
+        } else if elapsedSec < prevTime {
+            emittedMilestones.removeAll()
+        }
+    }
+
+    mutating func stepHostForDemo(
+        dt: Double,
+        barWidth: Double,
+        activity: LiveActivityState,
+        companion: ComposerStatusBarPetCompanion,
+        reduceMotion: Bool
+    ) {
+        let hostInput = ComposerStatusBarPetStepInput(
+            dt: dt,
+            barWidth: barWidth,
+            activityState: activity,
+            streamTps: activity == .streaming ? 64.0 : 0,
+            splitGap: nil,
+            isCriticalContext: false,
+            reduceMotion: reduceMotion,
+            sessionSwitchToken: 0,
+            conversationId: "demo-swarm",
+            celebrationStyle: .tieredCeremony,
+            customPet: nil,
+            companion: companion,
+            petScale: 1.0,
+            aobaiPullMode: .defaultMode
+        )
+        hostState.step(hostInput)
+    }
+
+    mutating func primeSwarmCursorIfNeeded(
+        cycleTime: Double,
+        members: [SwarmMemberSnapshot],
+        barWidth: Double,
+        reduceMotion: Bool
+    ) {
+        guard cycleTime >= 0.05 && swarmState.lastConsumedSeq == nil else { return }
+        let initSnapshot = SwarmSessionSnapshot(
+            mode: .swarm,
+            coordinatorConversationId: "demo-swarm",
+            title: "Swarm Demo",
+            members: members,
+            recentInteractions: [],
+            latestSeq: 99
+        )
+        let primeInput = ComposerStatusBarPetSwarmStepInput(
+            dt: 0.001,
+            barWidth: barWidth,
+            reduceMotion: reduceMotion,
+            swarm: initSnapshot
+        )
+        swarmState.step(primeInput, hostState: &hostState)
+    }
+
+    mutating func applyDemoChoreographyHint(
+        _ milestone: Milestone,
+        barWidth: Double,
+        reduceMotion: Bool
+    ) {
+        switch milestone {
+        case .coordToDev:
+            separateGuestFromHost("developer", minGap: 60.0, barWidth: barWidth)
+        case .devWakeQa:
+            prepareSleepingQaForWake(barWidth: barWidth)
+        case .closeMeet:
+            bringPairTogether(first: "developer", second: "designer", barWidth: barWidth)
+        case .qaCompleteReport:
+            separateGuestFromHost("qa", minGap: 60.0, barWidth: barWidth)
+        case .hostCelebrate:
+            hostState.startCelebration(tier: .light, style: .tieredCeremony, reduceMotion: reduceMotion)
+        case .none, .spawnBrief, .broadcastAll:
+            break
+        }
+    }
+
+    mutating func separateGuestFromHost(_ guestName: String, minGap: Double, barWidth: Double) {
+        guard let idx = swarmState.guests.firstIndex(where: { $0.memberName == guestName }),
+              abs(hostState.x - swarmState.guests[idx].state.x) < minGap else {
+            return
+        }
+        swarmState.guests[idx].state.x = hostState.x > barWidth * 0.5 ? 60.0 : max(120.0, barWidth - 60.0)
+    }
+
+    mutating func prepareSleepingQaForWake(barWidth: Double) {
+        guard let idx = swarmState.guests.firstIndex(where: { $0.memberName == "qa" }) else { return }
+        swarmState.guests[idx].state.pose = .sleep
+        swarmState.guests[idx].state.idleTimer = 22.0
+        guard let devIdx = swarmState.guests.firstIndex(where: { $0.memberName == "developer" }),
+              abs(swarmState.guests[devIdx].state.x - swarmState.guests[idx].state.x) < 60.0 else {
+            return
+        }
+        swarmState.guests[idx].state.x = swarmState.guests[devIdx].state.x > barWidth * 0.5
+            ? 72.0
+            : max(120.0, barWidth - 72.0)
+    }
+
+    mutating func bringPairTogether(first: String, second: String, barWidth: Double) {
+        guard let firstIdx = swarmState.guests.firstIndex(where: { $0.memberName == first }),
+              let secondIdx = swarmState.guests.firstIndex(where: { $0.memberName == second }) else {
+            return
+        }
+        let targetX = min(max(40.0, swarmState.guests[firstIdx].state.x + 22.0), barWidth - 40.0)
+        swarmState.guests[secondIdx].state.x = targetX
+    }
+}

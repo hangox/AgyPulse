@@ -29,11 +29,13 @@ final class CornerPetEyeLayerSet {
     let lashArcLayer = CAShapeLayer()
 
     var outerInnerEyeRect = CGRect.zero
+    var customIrisRadiusRatio: CGFloat?
+    var customPupilRadiusRatio: CGFloat?
     var lastPupilCenter: CGPoint?
     var lastPupilRadius: CGFloat = -1
     var lastIsCorgi: Bool?
     var lastOuterClosure: Double = -1
-    var lastOuterIsHappy: Bool?
+    var lastOuterEyelidStyle: CornerPetEyelidStyle?
 
     init() {
         setupContainerLayers()
@@ -42,42 +44,9 @@ final class CornerPetEyeLayerSet {
 
     /// 绑定角色纹理与虹膜/瞳孔/高光/眼睑渐变配色（支持 `eyeOverride.irisRingColorHex` 单眼异瞳独立配色）
     func applyAppearance(eyes: CornerPetEyesSpec, isCorgi: Bool, eyeOverride: CornerPetEyeSpec? = nil) {
-        let overrideHex = eyeOverride?.irisRingColorHex
-        let effectiveHex = overrideHex ?? eyes.irisRingColorHex
-        let irisRing = CornerPetColorTools.cgColor(
-            fromHex: effectiveHex,
-            fallback: NSColor.systemGreen.cgColor
-        )
-        let irisDarkCenter: CGColor
-        let irisOuterRim: CGColor
-        if overrideHex != nil {
-            irisDarkCenter = CornerPetColorTools.scaledColor(irisRing, multiplier: 0.60)
-            irisOuterRim = CornerPetColorTools.scaledColor(irisRing, multiplier: 0.34)
-        } else {
-            irisDarkCenter = CornerPetColorTools.cgColor(
-                fromHex: isCorgi ? "#4A2209" : "#153D20",
-                fallback: NSColor.darkGray.cgColor
-            )
-            irisOuterRim = CornerPetColorTools.cgColor(
-                fromHex: isCorgi ? "#2E1204" : "#4A3806",
-                fallback: NSColor.black.cgColor
-            )
-        }
-
-        if isCorgi {
-            scleraBackdropLayer.colors = [
-                CornerPetColorTools.cgColor(fromHex: "#FDFBF9", fallback: NSColor.white.cgColor),
-                CornerPetColorTools.cgColor(fromHex: "#F1EAE3", fallback: NSColor.white.cgColor),
-                CornerPetColorTools.cgColor(fromHex: "#CFC0B2", fallback: NSColor.lightGray.cgColor),
-            ]
-            scleraBackdropLayer.locations = [0.0, 0.74, 1.0]
-        } else {
-            scleraBackdropLayer.colors = [irisDarkCenter, irisRing, irisOuterRim]
-            scleraBackdropLayer.locations = [0.0, 0.62, 1.0]
-        }
-
-        irisLayer.colors = [irisDarkCenter, irisRing, irisOuterRim]
-        irisLayer.locations = [0.0, 0.62, 1.0]
+        applyIrisAndScleraColors(eyes: eyes, isCorgi: isCorgi, eyeOverride: eyeOverride)
+        customIrisRadiusRatio = eyes.irisRadiusRatio.map { CGFloat($0) }
+        customPupilRadiusRatio = eyes.pupilRadiusRatio.map { CGFloat($0) }
 
         pupilLayer.fillColor = CornerPetColorTools.cgColor(
             fromHex: eyes.pupilColorHex,
@@ -92,6 +61,59 @@ final class CornerPetEyeLayerSet {
 
         applyEyelidColors(eyelidColorHex: eyes.eyelidColorHex)
         resetDirtyCaches()
+    }
+
+    private func applyIrisAndScleraColors(
+        eyes: CornerPetEyesSpec,
+        isCorgi: Bool,
+        eyeOverride: CornerPetEyeSpec?
+    ) {
+        let overrideHex = eyeOverride?.irisRingColorHex
+        let irisRing = CornerPetColorTools.cgColor(
+            fromHex: overrideHex ?? eyes.irisRingColorHex,
+            fallback: NSColor.systemGreen.cgColor
+        )
+        let useScaledIris = overrideHex != nil || eyes.scleraColorHex != nil || eyes.irisRadiusRatio != nil
+        let irisDarkCenter = useScaledIris
+            ? CornerPetColorTools.scaledColor(irisRing, multiplier: 0.60)
+            : CornerPetColorTools.cgColor(
+                fromHex: isCorgi ? "#4A2209" : "#153D20",
+                fallback: NSColor.darkGray.cgColor
+            )
+        let irisOuterRim = useScaledIris
+            ? CornerPetColorTools.scaledColor(irisRing, multiplier: 0.34)
+            : CornerPetColorTools.cgColor(
+                fromHex: isCorgi ? "#2E1204" : "#4A3806",
+                fallback: NSColor.black.cgColor
+            )
+
+        if isCorgi {
+            if let scleraHex = eyes.scleraColorHex {
+                let scleraBase = CornerPetColorTools.cgColor(
+                    fromHex: scleraHex,
+                    fallback: NSColor.white.cgColor
+                )
+                scleraBackdropLayer.colors = [
+                    CornerPetColorTools.scaledColor(scleraBase, multiplier: 1.06),
+                    scleraBase,
+                    CornerPetColorTools.scaledColor(scleraBase, multiplier: 0.76),
+                ]
+                scleraBackdropLayer.locations = [0.0, 0.72, 1.0]
+            } else {
+                scleraBackdropLayer.colors = [
+                    CornerPetColorTools.cgColor(fromHex: "#FDFBF9", fallback: NSColor.white.cgColor),
+                    CornerPetColorTools.cgColor(fromHex: "#F1EAE3", fallback: NSColor.white.cgColor),
+                    CornerPetColorTools.cgColor(fromHex: "#CFC0B2", fallback: NSColor.lightGray.cgColor),
+                ]
+                scleraBackdropLayer.locations = [0.0, 0.74, 1.0]
+            }
+        } else {
+            scleraBackdropLayer.colors = [irisDarkCenter, irisRing, irisOuterRim]
+            scleraBackdropLayer.locations = [0.0, 0.62, 1.0]
+        }
+
+        irisLayer.colors = [irisDarkCenter, irisRing, irisOuterRim]
+        irisLayer.locations = [0.0, 0.62, 1.0]
     }
 
     /// 根据舞台尺寸与精灵偏移量定位眼眶裁剪区与顶层羽化外眼睑容器
@@ -146,9 +168,15 @@ final class CornerPetEyeLayerSet {
         resetDirtyCaches()
     }
 
-    /// 仅更新静态图/无抠孔底图的顶层羽化眼睑开合度
-    func updateEyelidOnly(closure: Double, isHappySquint: Bool) {
-        updateOuterEyelid(closure: closure, isHappySquint: isHappySquint)
+    /// 仅更新静态图/无抠孔底图的顶层羽化眼睑开合度与闭合样式
+    func updateEyelidOnly(closure: Double, isHappySquint: Bool, eyelidStyle: CornerPetEyelidStyle? = nil) {
+        let style = eyelidStyle ?? (isHappySquint ? .happyArc : .naturalBlink)
+        updateOuterEyelid(closure: closure, style: style)
+    }
+
+    /// 根据渲染快照直接同步顶层羽化眼睑开合度与性格样式
+    func updateEyelidOnly(snapshot: CornerPetRenderSnapshot) {
+        updateOuterEyelid(closure: snapshot.eyelidClosure, style: snapshot.eyelidStyle)
     }
 
     /// 更新当前帧虹膜/瞳孔追踪、缩放倍率及顶层羽化物理上下眼睑
@@ -162,8 +190,8 @@ final class CornerPetEyeLayerSet {
         guard box.width > 1, box.height > 1 else { return }
 
         let eyeHalfMin = min(box.width, box.height) * 0.5
-        let irisRadius = eyeHalfMin * (isCorgi ? 0.86 : 0.96)
-        let pupilBaseRadius = eyeHalfMin * (isCorgi ? 0.50 : 0.56)
+        let irisRadius = eyeHalfMin * (customIrisRadiusRatio ?? (isCorgi ? 0.86 : 0.96))
+        let pupilBaseRadius = eyeHalfMin * (customPupilRadiusRatio ?? (isCorgi ? 0.50 : 0.56))
         let pupilRadius = pupilBaseRadius * CGFloat(snapshot.pupilScale)
         let center = CGPoint(
             x: box.midX + CGFloat(offsetNormalized.x) * stageSize.width,
@@ -180,7 +208,7 @@ final class CornerPetEyeLayerSet {
         let closure = min(max(snapshot.eyelidClosure, 0.0), 1.0)
         let scleraFade: Double = closure <= 0.72 ? 1.0 : max(0.0, 1.0 - (closure - 0.72) / 0.14)
         containerLayer.opacity = Float(scleraFade)
-        updateOuterEyelid(closure: closure, isHappySquint: snapshot.isHappySquint)
+        updateOuterEyelid(closure: closure, style: snapshot.eyelidStyle)
     }
 
     func resetDirtyCaches() {
@@ -188,7 +216,7 @@ final class CornerPetEyeLayerSet {
         lastPupilRadius = -1
         lastIsCorgi = nil
         lastOuterClosure = -1
-        lastOuterIsHappy = nil
+        lastOuterEyelidStyle = nil
     }
 }
 

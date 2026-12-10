@@ -147,12 +147,14 @@ public extension OverlayViewModel {
 }
 
 extension OverlayViewModel {
-    /// 切到新会话时触发静态回顾卡片（命中缓存 0ms 叙事卡；未命中 0ms 本地问答兜底 + 后台异步升级）
+    /// 切到新会话时触发静态回顾卡片（空白/关闭同步 0ms；其余后台提取上下文不阻塞主线程）
     func handleSessionSwitchedForRecap(
         snapshot fetched: TelemetrySnapshot,
         sessionKey: String,
         token: Int
     ) {
+        recapExtractionTask?.cancel()
+        recapExtractionTask = nil
         recapGenerationTask?.cancel()
         recapGenerationTask = nil
         recapIdlePregenTask?.cancel()
@@ -160,7 +162,8 @@ extension OverlayViewModel {
 
         let nowUptime = ProcessInfo.processInfo.systemUptime
         let blankCompactTitle = resolveCompactSwitchTitle(snapshot: fetched)
-        guard recapPreferences.isEnabled else {
+        let convId = fetched.conversationId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard recapPreferences.isEnabled, fetched.stats.exists, !convId.isEmpty else {
             taskHintFeed.triggerSessionSwitchHint(
                 sessionKey: sessionKey,
                 title: blankCompactTitle,
@@ -170,36 +173,11 @@ extension OverlayViewModel {
             return
         }
 
-        let nowEpoch = Date().timeIntervalSince1970
-        let agyDir = telemetryService.sqliteReader.antigravityDir
-        guard let context = SessionRecapContextExtractor.extract(
+        scheduleAsyncRecapExtraction(
             snapshot: fetched,
-            contextCapMode: dropletPreferences.contextCapMode,
-            antigravityDir: agyDir,
-            nowEpochSec: nowEpoch
-        ) else {
-            taskHintFeed.triggerSessionSwitchHint(
-                sessionKey: sessionKey,
-                title: blankCompactTitle,
-                token: token,
-                nowSec: nowUptime
-            )
-            return
-        }
-
-        let isExplicitSelection = selectedConversationId != "auto" && !selectedConversationId.isEmpty
-        let isEligibleForAsyncRecap = fetched.stats.liveActivity.state == .idle
-            && (fetched.matchedByWindowTitle || isExplicitSelection)
-
-        presentInitialRecapOrFallback(
-            context: context,
-            request: SwitchRecapPresentationRequest(
-                sessionKey: sessionKey,
-                token: token,
-                baselineStepIdx: max(context.lastStepIdx, fetched.stats.liveActivity.stepIdx ?? -1),
-                nowEpoch: nowEpoch,
-                allowAsyncGeneration: isEligibleForAsyncRecap
-            )
+            sessionKey: sessionKey,
+            token: token,
+            blankCompactTitle: blankCompactTitle
         )
     }
 
@@ -228,7 +206,7 @@ extension OverlayViewModel {
     }
 }
 
-private extension OverlayViewModel {
+extension OverlayViewModel {
     struct SwitchRecapPresentationRequest {
         let sessionKey: String
         let token: Int

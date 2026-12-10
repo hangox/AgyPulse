@@ -72,6 +72,12 @@ extension CornerPetRigEngine {
             let rightFlutter = sin(t * 2.15 - 0.85) * 0.085 + sin(t * 4.9 - 1.1) * 0.028
             return (-0.14 + leftFlutter * gust, 0.14 + rightFlutter * gust)
         }
+        if let earOverride = resolvePersonalityEarTiltOverride(
+            personality: input.spec.resolvedPersonality,
+            state: state
+        ) {
+            return earOverride
+        }
         if state == .alert { return (-0.36, 0.36) }
         if state == .petted { return (-0.19, 0.19) }
         if input.aiState == .thinking {
@@ -86,6 +92,13 @@ extension CornerPetRigEngine {
         patrolPhase: CornerPetPatrolPhase
     ) -> (left: Double, right: Double) {
         guard state != .sleeping, patrolPhase == .none || patrolPhase == .greetDown else { return (0, 0) }
+        if let pawOverride = resolvePersonalityPawLiftOverride(
+            input: input,
+            state: state,
+            patrolPhase: patrolPhase
+        ) {
+            return pawOverride
+        }
         var leftLift = 0.0
         var rightLift = 0.0
         if patrolPhase == .greetDown || state == .celebrating {

@@ -357,8 +357,8 @@ private extension CornerPetStageView {
             layerRig.leftEye.containerLayer.isHidden = true
             layerRig.rightEye.containerLayer.isHidden = true
             if allowEyelid {
-                layerRig.leftEye.updateEyelidOnly(closure: snapshot.eyelidClosure, isHappySquint: snapshot.isHappySquint)
-                layerRig.rightEye.updateEyelidOnly(closure: snapshot.eyelidClosure, isHappySquint: snapshot.isHappySquint)
+                layerRig.leftEye.updateEyelidOnly(snapshot: snapshot)
+                layerRig.rightEye.updateEyelidOnly(snapshot: snapshot)
             } else {
                 layerRig.leftEye.updateEyelidOnly(closure: 0, isHappySquint: false)
                 layerRig.rightEye.updateEyelidOnly(closure: 0, isHappySquint: false)

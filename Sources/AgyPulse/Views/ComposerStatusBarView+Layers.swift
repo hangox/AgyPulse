@@ -48,7 +48,8 @@ extension LiquidBridgeAnimatedBarView {
                 contentBridge.rowView(
                     row,
                     showDot: rowIndex == 0 && style.showActivityDot,
-                    style: style
+                    style: style,
+                    hiddenMorphSlots: rowIndex == 0 ? hiddenMorphSlots : []
                 )
             }
         }

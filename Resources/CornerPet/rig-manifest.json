@@ -1104,6 +1104,689 @@
           "maxY": 0.46
         }
       }
+    },
+    {
+      "id": "fish-red-sweater",
+      "displayNameZh": "红鱼打工人",
+      "displayNameEn": "Red Sweater Fish",
+      "symbolName": "fish.fill",
+      "eyeStyle": "canine",
+      "personality": "deadpan",
+      "bodyImage": "fish-red-sweater/body.png",
+      "happyOverlayImage": null,
+      "sleepOverlayImage": null,
+      "baseWidthPt": 180,
+      "baseHeightPt": 120,
+      "pawAnchorNormalizedY": 0.9297,
+      "rightEdgeInsetPt": 28,
+      "eyes": {
+        "left": {
+          "centerX": 0.4388,
+          "centerY": 0.1953,
+          "radiusX": 0.0456,
+          "radiusY": 0.0566,
+          "outerCover": {
+            "scaleX": 1.56,
+            "scaleY": 1.68,
+            "offsetX": 0,
+            "offsetY": -0.004
+          }
+        },
+        "right": {
+          "centerX": 0.5885,
+          "centerY": 0.1953,
+          "radiusX": 0.0456,
+          "radiusY": 0.0566,
+          "outerCover": {
+            "scaleX": 1.56,
+            "scaleY": 1.68,
+            "offsetX": 0,
+            "offsetY": -0.004
+          }
+        },
+        "maxOffsetRatio": 0.24,
+        "pupilColorHex": "#11100F",
+        "irisRingColorHex": "#1E1C1A",
+        "highlightColorHex": "#FFFFFF",
+        "eyelidColorHex": "#F39E84",
+        "scleraColorHex": "#FBF9F6",
+        "irisRadiusRatio": 0.56,
+        "pupilRadiusRatio": 0.46
+      },
+      "pettingZone": {
+        "minX": 0.34,
+        "minY": 0.04,
+        "maxX": 0.68,
+        "maxY": 0.32
+      },
+      "avoidancePeekOffsetNormalizedY": 0,
+      "breathingPivotNormalizedY": 0.9297,
+      "breathingAmplitude": 0.015,
+      "multiState": {
+        "envelopeWidthScale": 1.24,
+        "bottomOverhangReserveNormalizedY": 0.15,
+        "idleSleepAfterSec": 180,
+        "frames": {
+          "peek-idle": {
+            "image": "fish-red-sweater/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "peek-thinking": {
+            "image": "fish-red-sweater/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "peek-coding-tap": {
+            "image": "fish-red-sweater/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "peek-alert-ears": {
+            "image": "fish-red-sweater/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "peek-sleep": {
+            "image": "fish-red-sweater/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "leap-out": {
+            "image": "fish-red-sweater/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "trot-step-1": {
+            "image": "fish-red-sweater/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "trot-step-2": {
+            "image": "fish-red-sweater/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "trot-step-3": {
+            "image": "fish-red-sweater/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "greet-peek-down": {
+            "image": "fish-red-sweater/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          }
+        },
+        "completedSequence": {
+          "leapOutDurationSec": 0.24,
+          "trotFrames": [
+            "trot-step-1",
+            "trot-step-2",
+            "trot-step-3"
+          ],
+          "trotCycleOrder": [
+            0,
+            1,
+            2,
+            1
+          ],
+          "trotFrameDurationSec": 0.135,
+          "trotOutDurationSec": 1.35,
+          "greetStopNormalizedX": 0.36,
+          "greetDwellDurationSec": 2.8,
+          "roofPetEchoDelaySec": 0.22,
+          "returnTrotDurationSec": 0.95,
+          "interruptRetractDurationSec": 0.38
+        }
+      },
+      "layeredRig": {
+        "baseHeadBodyImage": "fish-red-sweater/rig-layers/base-head-body.png",
+        "earLeftImage": "fish-red-sweater/rig-layers/ear-left.png",
+        "earRightImage": "fish-red-sweater/rig-layers/ear-right.png",
+        "earLeftPivot": {
+          "x": 0.3542,
+          "y": 0.4219
+        },
+        "earRightPivot": {
+          "x": 0.6589,
+          "y": 0.4219
+        },
+        "pawLeftImage": "fish-red-sweater/rig-layers/paw-left.png",
+        "pawRightImage": "fish-red-sweater/rig-layers/paw-right.png",
+        "pawLeftPivot": {
+          "x": 0.3301,
+          "y": 0.8467
+        },
+        "pawRightPivot": {
+          "x": 0.6706,
+          "y": 0.8486
+        },
+        "eyeSparkleOverlayImage": null,
+        "eyeDrowsyOverlayImage": null,
+        "mouthFocusOverlayImage": null,
+        "mouthYawnOverlayImage": null,
+        "trotLoopVideo": null,
+        "greetWaveVideo": null,
+        "yawnToSleepVideo": null,
+        "videoCanvasScaleMultiplier": 1.25
+      },
+      "sidePeek": {
+        "image": "fish-red-sweater/side-peek/body.png",
+        "baseHeadBodyImage": "fish-red-sweater/side-peek/base-head-body.png",
+        "pawUpperImage": "fish-red-sweater/side-peek/paw-upper.png",
+        "pawLowerImage": "fish-red-sweater/side-peek/paw-lower.png",
+        "pawUpperPivot": {
+          "x": 0.8931,
+          "y": 0.3896
+        },
+        "pawLowerPivot": {
+          "x": 0.8887,
+          "y": 0.7373
+        },
+        "baseWidthPt": 144,
+        "baseHeightPt": 144,
+        "wallAnchorNormalizedX": 0.9375,
+        "contentStartNormalizedX": 0.4336,
+        "pawOverhangMaxNormalizedX": 0.9375,
+        "eyes": {
+          "left": {
+            "centerX": 0.5359,
+            "centerY": 0.3569,
+            "radiusX": 0.0513,
+            "radiusY": 0.0389,
+            "outerCover": {
+              "scaleX": 1.62,
+              "scaleY": 1.74,
+              "offsetX": 0,
+              "offsetY": -0.004
+            }
+          },
+          "right": {
+            "centerX": 0.6474,
+            "centerY": 0.2508,
+            "radiusX": 0.0513,
+            "radiusY": 0.0389,
+            "outerCover": {
+              "scaleX": 1.62,
+              "scaleY": 1.74,
+              "offsetX": 0,
+              "offsetY": -0.004
+            }
+          },
+          "maxOffsetRatio": 0.24,
+          "pupilColorHex": "#11100F",
+          "irisRingColorHex": "#1E1C1A",
+          "highlightColorHex": "#FFFFFF",
+          "eyelidColorHex": "#F39E84",
+          "scleraColorHex": "#FBF9F6",
+          "irisRadiusRatio": 0.56,
+          "pupilRadiusRatio": 0.46
+        },
+        "headBaseTiltRadians": -0.761,
+        "pettingZone": {
+          "minX": 0.44,
+          "minY": 0.14,
+          "maxX": 0.88,
+          "maxY": 0.46
+        }
+      }
+    },
+    {
+      "id": "fish-brown-polo",
+      "displayNameZh": "棕鱼打工人",
+      "displayNameEn": "Brown Polo Fish",
+      "symbolName": "fish.fill",
+      "eyeStyle": "canine",
+      "personality": "stunned",
+      "bodyImage": "fish-brown-polo/body.png",
+      "happyOverlayImage": null,
+      "sleepOverlayImage": null,
+      "baseWidthPt": 180,
+      "baseHeightPt": 120,
+      "pawAnchorNormalizedY": 0.9297,
+      "rightEdgeInsetPt": 28,
+      "eyes": {
+        "left": {
+          "centerX": 0.4271,
+          "centerY": 0.1543,
+          "radiusX": 0.0534,
+          "radiusY": 0.0781,
+          "outerCover": {
+            "scaleX": 1.48,
+            "scaleY": 1.56,
+            "offsetX": 0,
+            "offsetY": 0
+          }
+        },
+        "right": {
+          "centerX": 0.5833,
+          "centerY": 0.1543,
+          "radiusX": 0.0534,
+          "radiusY": 0.0781,
+          "outerCover": {
+            "scaleX": 1.48,
+            "scaleY": 1.56,
+            "offsetX": 0,
+            "offsetY": 0
+          }
+        },
+        "maxOffsetRatio": 0.34,
+        "pupilColorHex": "#100E0D",
+        "irisRingColorHex": "#1A1816",
+        "highlightColorHex": "#FFFFFF",
+        "eyelidColorHex": "#D5B656",
+        "scleraColorHex": "#D9BC5A",
+        "irisRadiusRatio": 0.34,
+        "pupilRadiusRatio": 0.26
+      },
+      "pettingZone": {
+        "minX": 0.34,
+        "minY": 0.04,
+        "maxX": 0.68,
+        "maxY": 0.32
+      },
+      "avoidancePeekOffsetNormalizedY": 0,
+      "breathingPivotNormalizedY": 0.9297,
+      "breathingAmplitude": 0.015,
+      "multiState": {
+        "envelopeWidthScale": 1.24,
+        "bottomOverhangReserveNormalizedY": 0.15,
+        "idleSleepAfterSec": 180,
+        "frames": {
+          "peek-idle": {
+            "image": "fish-brown-polo/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "peek-thinking": {
+            "image": "fish-brown-polo/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "peek-coding-tap": {
+            "image": "fish-brown-polo/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "peek-alert-ears": {
+            "image": "fish-brown-polo/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "peek-sleep": {
+            "image": "fish-brown-polo/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "leap-out": {
+            "image": "fish-brown-polo/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "trot-step-1": {
+            "image": "fish-brown-polo/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "trot-step-2": {
+            "image": "fish-brown-polo/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "trot-step-3": {
+            "image": "fish-brown-polo/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "greet-peek-down": {
+            "image": "fish-brown-polo/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          }
+        },
+        "completedSequence": {
+          "leapOutDurationSec": 0.24,
+          "trotFrames": [
+            "trot-step-1",
+            "trot-step-2",
+            "trot-step-3"
+          ],
+          "trotCycleOrder": [
+            0,
+            1,
+            2,
+            1
+          ],
+          "trotFrameDurationSec": 0.135,
+          "trotOutDurationSec": 1.35,
+          "greetStopNormalizedX": 0.36,
+          "greetDwellDurationSec": 2.8,
+          "roofPetEchoDelaySec": 0.22,
+          "returnTrotDurationSec": 0.95,
+          "interruptRetractDurationSec": 0.38
+        }
+      },
+      "layeredRig": {
+        "baseHeadBodyImage": "fish-brown-polo/rig-layers/base-head-body.png",
+        "earLeftImage": "fish-brown-polo/rig-layers/ear-left.png",
+        "earRightImage": "fish-brown-polo/rig-layers/ear-right.png",
+        "earLeftPivot": {
+          "x": 0.34,
+          "y": 0.22
+        },
+        "earRightPivot": {
+          "x": 0.66,
+          "y": 0.22
+        },
+        "pawLeftImage": "fish-brown-polo/rig-layers/paw-left.png",
+        "pawRightImage": "fish-brown-polo/rig-layers/paw-right.png",
+        "pawLeftPivot": {
+          "x": 0.3105,
+          "y": 0.8516
+        },
+        "pawRightPivot": {
+          "x": 0.6862,
+          "y": 0.8506
+        },
+        "eyeSparkleOverlayImage": null,
+        "eyeDrowsyOverlayImage": null,
+        "mouthFocusOverlayImage": null,
+        "mouthYawnOverlayImage": null,
+        "trotLoopVideo": null,
+        "greetWaveVideo": null,
+        "yawnToSleepVideo": null,
+        "videoCanvasScaleMultiplier": 1.25
+      },
+      "sidePeek": {
+        "image": "fish-brown-polo/side-peek/body.png",
+        "baseHeadBodyImage": "fish-brown-polo/side-peek/base-head-body.png",
+        "pawUpperImage": "fish-brown-polo/side-peek/paw-upper.png",
+        "pawLowerImage": "fish-brown-polo/side-peek/paw-lower.png",
+        "pawUpperPivot": {
+          "x": 0.8887,
+          "y": 0.3877
+        },
+        "pawLowerPivot": {
+          "x": 0.8721,
+          "y": 0.7295
+        },
+        "baseWidthPt": 144,
+        "baseHeightPt": 144,
+        "wallAnchorNormalizedX": 0.9375,
+        "contentStartNormalizedX": 0.4336,
+        "pawOverhangMaxNormalizedX": 0.9375,
+        "eyes": {
+          "left": {
+            "centerX": 0.5036,
+            "centerY": 0.3026,
+            "radiusX": 0.0499,
+            "radiusY": 0.0482,
+            "outerCover": {
+              "scaleX": 1.48,
+              "scaleY": 1.56,
+              "offsetX": 0,
+              "offsetY": 0
+            }
+          },
+          "right": {
+            "centerX": 0.6121,
+            "centerY": 0.2148,
+            "radiusX": 0.0499,
+            "radiusY": 0.0482,
+            "outerCover": {
+              "scaleX": 1.48,
+              "scaleY": 1.56,
+              "offsetX": 0,
+              "offsetY": 0
+            }
+          },
+          "maxOffsetRatio": 0.34,
+          "pupilColorHex": "#100E0D",
+          "irisRingColorHex": "#1A1816",
+          "highlightColorHex": "#FFFFFF",
+          "eyelidColorHex": "#D5B656",
+          "scleraColorHex": "#D9BC5A",
+          "irisRadiusRatio": 0.34,
+          "pupilRadiusRatio": 0.26
+        },
+        "headBaseTiltRadians": -0.6806,
+        "pettingZone": {
+          "minX": 0.44,
+          "minY": 0.14,
+          "maxX": 0.88,
+          "maxY": 0.46
+        }
+      }
+    },
+    {
+      "id": "fish-dopey",
+      "displayNameZh": "呆呆鱼",
+      "displayNameEn": "Dopey Fish",
+      "symbolName": "fish.fill",
+      "eyeStyle": "canine",
+      "personality": "dopey",
+      "bodyImage": "fish-dopey/body.png",
+      "happyOverlayImage": null,
+      "sleepOverlayImage": null,
+      "baseWidthPt": 180,
+      "baseHeightPt": 120,
+      "pawAnchorNormalizedY": 0.9297,
+      "rightEdgeInsetPt": 28,
+      "eyes": {
+        "left": {
+          "centerX": 0.427,
+          "centerY": 0.1631,
+          "radiusX": 0.0404,
+          "radiusY": 0.0606,
+          "outerCover": {
+            "scaleX": 1.72,
+            "scaleY": 1.82,
+            "offsetX": 0,
+            "offsetY": 0.002
+          }
+        },
+        "right": {
+          "centerX": 0.5738,
+          "centerY": 0.1629,
+          "radiusX": 0.0404,
+          "radiusY": 0.0606,
+          "outerCover": {
+            "scaleX": 1.72,
+            "scaleY": 1.82,
+            "offsetX": 0,
+            "offsetY": 0.002
+          }
+        },
+        "maxOffsetRatio": 0.28,
+        "pupilColorHex": "#11100F",
+        "irisRingColorHex": "#1C1A18",
+        "highlightColorHex": "#FFFFFF",
+        "eyelidColorHex": "#B3B252",
+        "scleraColorHex": "#FBF9F6",
+        "irisRadiusRatio": 0.44,
+        "pupilRadiusRatio": 0.36
+      },
+      "pettingZone": {
+        "minX": 0.34,
+        "minY": 0.04,
+        "maxX": 0.68,
+        "maxY": 0.34
+      },
+      "avoidancePeekOffsetNormalizedY": 0,
+      "breathingPivotNormalizedY": 0.9297,
+      "breathingAmplitude": 0.015,
+      "multiState": {
+        "envelopeWidthScale": 1.24,
+        "bottomOverhangReserveNormalizedY": 0.15,
+        "idleSleepAfterSec": 180,
+        "frames": {
+          "peek-idle": {
+            "image": "fish-dopey/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "peek-thinking": {
+            "image": "fish-dopey/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "peek-coding-tap": {
+            "image": "fish-dopey/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "peek-alert-ears": {
+            "image": "fish-dopey/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "peek-sleep": {
+            "image": "fish-dopey/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "leap-out": {
+            "image": "fish-dopey/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "trot-step-1": {
+            "image": "fish-dopey/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "trot-step-2": {
+            "image": "fish-dopey/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "trot-step-3": {
+            "image": "fish-dopey/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          },
+          "greet-peek-down": {
+            "image": "fish-dopey/body.png",
+            "ledgeAnchorNormalizedY": 0.9297,
+            "displayWidthScale": 1
+          }
+        },
+        "completedSequence": {
+          "leapOutDurationSec": 0.24,
+          "trotFrames": [
+            "trot-step-1",
+            "trot-step-2",
+            "trot-step-3"
+          ],
+          "trotCycleOrder": [
+            0,
+            1,
+            2,
+            1
+          ],
+          "trotFrameDurationSec": 0.135,
+          "trotOutDurationSec": 1.35,
+          "greetStopNormalizedX": 0.36,
+          "greetDwellDurationSec": 2.8,
+          "roofPetEchoDelaySec": 0.22,
+          "returnTrotDurationSec": 0.95,
+          "interruptRetractDurationSec": 0.38
+        }
+      },
+      "layeredRig": {
+        "baseHeadBodyImage": "fish-dopey/rig-layers/base-head-body.png",
+        "earLeftImage": "fish-dopey/rig-layers/ear-left.png",
+        "earRightImage": "fish-dopey/rig-layers/ear-right.png",
+        "earLeftPivot": {
+          "x": 0.3228,
+          "y": 0.6587
+        },
+        "earRightPivot": {
+          "x": 0.6766,
+          "y": 0.6587
+        },
+        "pawLeftImage": "fish-dopey/rig-layers/paw-left.png",
+        "pawRightImage": "fish-dopey/rig-layers/paw-right.png",
+        "pawLeftPivot": {
+          "x": 0.3268,
+          "y": 0.8078
+        },
+        "pawRightPivot": {
+          "x": 0.5013,
+          "y": 0.489
+        },
+        "eyeSparkleOverlayImage": null,
+        "eyeDrowsyOverlayImage": null,
+        "mouthFocusOverlayImage": null,
+        "mouthYawnOverlayImage": null,
+        "trotLoopVideo": null,
+        "greetWaveVideo": null,
+        "yawnToSleepVideo": null,
+        "videoCanvasScaleMultiplier": 1.25,
+        "pawRightAttachedToHead": true
+      },
+      "sidePeek": {
+        "image": "fish-dopey/side-peek/body.png",
+        "baseHeadBodyImage": "fish-dopey/side-peek/base-head-body.png",
+        "pawUpperImage": "fish-dopey/side-peek/paw-upper.png",
+        "pawLowerImage": "fish-dopey/side-peek/paw-lower.png",
+        "pawUpperPivot": {
+          "x": 0.6951,
+          "y": 0.3998
+        },
+        "pawLowerPivot": {
+          "x": 0.9039,
+          "y": 0.7004
+        },
+        "pawUpperMouthAction": true,
+        "baseWidthPt": 144,
+        "baseHeightPt": 144,
+        "wallAnchorNormalizedX": 0.9375,
+        "contentStartNormalizedX": 0.4531,
+        "pawOverhangMaxNormalizedX": 0.9375,
+        "eyes": {
+          "left": {
+            "centerX": 0.5254,
+            "centerY": 0.3277,
+            "radiusX": 0.0454,
+            "radiusY": 0.0454,
+            "outerCover": {
+              "scaleX": 1.72,
+              "scaleY": 1.82,
+              "offsetX": 0,
+              "offsetY": 0
+            }
+          },
+          "right": {
+            "centerX": 0.636,
+            "centerY": 0.2259,
+            "radiusX": 0.0454,
+            "radiusY": 0.0454,
+            "outerCover": {
+              "scaleX": 1.72,
+              "scaleY": 1.82,
+              "offsetX": 0,
+              "offsetY": 0
+            }
+          },
+          "maxOffsetRatio": 0.28,
+          "pupilColorHex": "#11100F",
+          "irisRingColorHex": "#1C1A18",
+          "highlightColorHex": "#FFFFFF",
+          "eyelidColorHex": "#B3B252",
+          "scleraColorHex": "#FBF9F6",
+          "irisRadiusRatio": 0.44,
+          "pupilRadiusRatio": 0.36
+        },
+        "headBaseTiltRadians": -0.744,
+        "pettingZone": {
+          "minX": 0.42,
+          "minY": 0.14,
+          "maxX": 0.86,
+          "maxY": 0.48
+        }
+      }
     }
   ]
 }

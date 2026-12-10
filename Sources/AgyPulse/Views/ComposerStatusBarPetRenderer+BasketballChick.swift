@@ -39,6 +39,7 @@ extension ComposerStatusBarPetRenderer {
         let shot = c.state.activeShot
         let isPrepCrouch = (shot?.elapsed ?? 99) < 0.28
         let crouchY: CGFloat = isCompact ? 1.8 : (isSleep ? 2.8 : (isPrepCrouch ? 1.6 : 0))
+        let holdsBallInsideBodyTransform = shot.map { $0.elapsed < 0.42 } ?? false
 
         c.ctx.saveGState()
         c.ctx.translateBy(x: 0, y: crouchY)
@@ -51,9 +52,14 @@ extension ComposerStatusBarPetRenderer {
         drawChickTorsoWithOveralls(c)
         drawChickHeadAndHair(c, isSleep: isSleep)
         drawChickWings(c)
+        if holdsBallInsideBodyTransform {
+            drawFloatingBasketball(c)
+        }
         c.ctx.restoreGState()
 
-        drawFloatingBasketball(c)
+        if !holdsBallInsideBodyTransform {
+            drawFloatingBasketball(c)
+        }
     }
 
     private static func drawChickLegs(_ c: ChickDrawCtx, isSleep: Bool) {

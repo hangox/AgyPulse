@@ -5,6 +5,7 @@ import SwiftUI
 struct ComposerStatusBarDrawerSparkBars: View {
     let values: [Double]
     let isDarkBackdrop: Bool
+    var kineticMetrics: DrawerKineticMetrics = .full
 
     var body: some View {
         let accentColor = SemanticTokens.accentSpec.color(isDark: isDarkBackdrop)
@@ -25,9 +26,12 @@ struct ComposerStatusBarDrawerSparkBars: View {
                 ForEach(Array(visible.enumerated()), id: \.offset) { idx, tps in
                     let isLatest = idx == visible.count - 1
                     let ratio = min(1.0, max(0.22, tps / maxVal))
+                    let fill = kineticMetrics.sparkBarFill(index: idx, count: visible.count)
+                    let height = 3 + (CGFloat(ratio) * 18 - 3) * fill
                     Capsule(style: .continuous)
                         .fill(isLatest ? accentColor : accentColor.opacity(0.45))
-                        .frame(width: 4, height: CGFloat(ratio) * 18)
+                        .frame(width: 4, height: height)
+                        .opacity(0.25 + 0.75 * Double(fill))
                 }
             }
         }
@@ -39,6 +43,7 @@ struct ComposerStatusBarDrawerSparkBars: View {
 struct ComposerStatusBarDrawerDiagnosticsRow: View {
     let diagnostics: ComposerStatusBarDrawerDiagnostics
     let isDarkBackdrop: Bool
+    var kineticMetrics: DrawerKineticMetrics = .full
 
     var body: some View {
         let dividerColor = ComposerStatusBarSharedStyle.dividerColor(isDarkBackdrop: isDarkBackdrop)
@@ -50,6 +55,7 @@ struct ComposerStatusBarDrawerDiagnosticsRow: View {
             Rectangle()
                 .fill(dividerColor)
                 .frame(width: 0.5, height: 92)
+                .scaleEffect(x: 1, y: max(0.01, kineticMetrics.verticalDividerScale), anchor: .top)
                 .padding(.top, 2)
 
             topDeltasColumn
@@ -104,6 +110,7 @@ struct ComposerStatusBarDrawerDiagnosticsRow: View {
                         }
                     }
                     .padding(.top, labelLayout.topOffsetPt)
+                    .opacity(Double(kineticMetrics.trajectoryThresholdDraw))
             }
 
             HStack(spacing: 6) {
@@ -152,8 +159,6 @@ struct ComposerStatusBarDrawerDiagnosticsRow: View {
             let insetY = ComposerStatusBarDrawerLayoutPlanner.trajectoryInsetY
             let drawableH = max(4, size.height - insetY * 2)
             let compactY = insetY + drawableH * CGFloat(1.0 - diagnostics.autoCompactLineYRatio)
-            drawThresholdLine(ctx: &ctx, width: size.width, compactY: compactY, dangerColor: dangerColor)
-
             let count = diagnostics.points.count
             let coords = diagnostics.points.enumerated().map { idx, pt in
                 CGPoint(
@@ -161,20 +166,23 @@ struct ComposerStatusBarDrawerDiagnosticsRow: View {
                     y: insetY + drawableH * CGFloat(1.0 - pt.ratioToScaleMax)
                 )
             }
-            drawTrajectoryAreaAndLine(ctx: &ctx, coords: coords, bottomY: size.height - insetY, accentColor: accentColor)
+            let drawCtx = TrajectoryDrawContext(size: size, coords: coords, bottomY: size.height - insetY, compactY: compactY)
+            drawThresholdLine(ctx: &ctx, drawCtx: drawCtx, dangerColor: dangerColor)
+            drawTrajectoryAreaAndLine(ctx: &ctx, drawCtx: drawCtx, accentColor: accentColor)
             drawTrajectoryDots(ctx: &ctx, coords: coords, dangerColor: dangerColor, accentColor: accentColor, compactColor: compactColor)
         }
     }
 
     private func drawThresholdLine(
         ctx: inout GraphicsContext,
-        width: CGFloat,
-        compactY: CGFloat,
+        drawCtx: TrajectoryDrawContext,
         dangerColor: Color
     ) {
+        let draw = kineticMetrics.trajectoryThresholdDraw
+        guard draw > 0.005 else { return }
         var thresholdPath = Path()
-        thresholdPath.move(to: CGPoint(x: 0, y: compactY))
-        thresholdPath.addLine(to: CGPoint(x: width, y: compactY))
+        thresholdPath.move(to: CGPoint(x: 0, y: drawCtx.compactY))
+        thresholdPath.addLine(to: CGPoint(x: drawCtx.size.width * draw, y: drawCtx.compactY))
         ctx.stroke(
             thresholdPath,
             with: .color(dangerColor.opacity(0.60)),
@@ -184,30 +192,37 @@ struct ComposerStatusBarDrawerDiagnosticsRow: View {
 
     private func drawTrajectoryAreaAndLine(
         ctx: inout GraphicsContext,
-        coords: [CGPoint],
-        bottomY: CGFloat,
+        drawCtx: TrajectoryDrawContext,
         accentColor: Color
     ) {
-        if let firstCoord = coords.first, let lastCoord = coords.last {
-            var areaPath = Path()
-            areaPath.move(to: CGPoint(x: firstCoord.x, y: bottomY))
-            coords.forEach { areaPath.addLine(to: $0) }
-            areaPath.addLine(to: CGPoint(x: lastCoord.x, y: bottomY))
-            areaPath.closeSubpath()
-            ctx.fill(
-                areaPath,
-                with: .linearGradient(
-                    Gradient(colors: [accentColor.opacity(0.18), accentColor.opacity(0.01)]),
-                    startPoint: CGPoint(x: 0, y: 4),
-                    endPoint: CGPoint(x: 0, y: bottomY)
-                )
-            )
-        }
+        let draw = kineticMetrics.trajectoryLineDraw
+        guard draw > 0.005 else { return }
         var linePath = Path()
-        for (idx, coord) in coords.enumerated() {
+        for (idx, coord) in drawCtx.coords.enumerated() {
             if idx == 0 { linePath.move(to: coord) } else { linePath.addLine(to: coord) }
         }
-        ctx.stroke(linePath, with: .color(accentColor), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+        let trimmedLine = linePath.trimmedPath(from: 0, to: draw)
+        let clipWidth = max(0, trimmedLine.currentPoint?.x ?? (drawCtx.size.width * draw))
+
+        if let firstCoord = drawCtx.coords.first, let lastCoord = drawCtx.coords.last {
+            var areaPath = Path()
+            areaPath.move(to: CGPoint(x: firstCoord.x, y: drawCtx.bottomY))
+            drawCtx.coords.forEach { areaPath.addLine(to: $0) }
+            areaPath.addLine(to: CGPoint(x: lastCoord.x, y: drawCtx.bottomY))
+            areaPath.closeSubpath()
+            ctx.drawLayer { layerCtx in
+                layerCtx.clip(to: Path(CGRect(x: 0, y: 0, width: clipWidth, height: drawCtx.size.height)))
+                layerCtx.fill(
+                    areaPath,
+                    with: .linearGradient(
+                        Gradient(colors: [accentColor.opacity(0.18), accentColor.opacity(0.01)]),
+                        startPoint: CGPoint(x: 0, y: 4),
+                        endPoint: CGPoint(x: 0, y: drawCtx.bottomY)
+                    )
+                )
+            }
+        }
+        ctx.stroke(trimmedLine, with: .color(accentColor), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
     }
 
     private func drawTrajectoryDots(
@@ -217,17 +232,37 @@ struct ComposerStatusBarDrawerDiagnosticsRow: View {
         accentColor: Color,
         compactColor: Color
     ) {
+        let count = diagnostics.points.count
         for (idx, pt) in diagnostics.points.enumerated() where pt.isCompactionDrop {
+            let normX = count > 1 ? CGFloat(idx) / CGFloat(count - 1) : 1.0
+            let pop = kineticMetrics.trajectoryPointPopScale(normalizedX: normX)
+            guard pop > 0.01 else { continue }
+            let radius = 3.0 * pop
             let coord = coords[idx]
-            ctx.fill(Path(ellipseIn: CGRect(x: coord.x - 3, y: coord.y - 3, width: 6, height: 6)), with: .color(compactColor))
+            ctx.fill(
+                Path(ellipseIn: CGRect(x: coord.x - radius, y: coord.y - radius, width: radius * 2, height: radius * 2)),
+                with: .color(compactColor)
+            )
         }
-        if let endCoord = coords.last {
+        let endPop = kineticMetrics.trajectoryEndDotScale
+        if endPop > 0.01, let endCoord = coords.last {
             let endColor = diagnostics.endTokens >= Int(Double(diagnostics.scaleMaxTokens) * 0.85)
                 ? dangerColor
                 : accentColor
-            ctx.fill(Path(ellipseIn: CGRect(x: endCoord.x - 2.8, y: endCoord.y - 2.8, width: 5.6, height: 5.6)), with: .color(endColor))
+            let radius = 2.8 * endPop
+            ctx.fill(
+                Path(ellipseIn: CGRect(x: endCoord.x - radius, y: endCoord.y - radius, width: radius * 2, height: radius * 2)),
+                with: .color(endColor)
+            )
         }
     }
+}
+
+private struct TrajectoryDrawContext {
+    let size: CGSize
+    let coords: [CGPoint]
+    let bottomY: CGFloat
+    let compactY: CGFloat
 }
 
 private extension ComposerStatusBarDrawerDiagnosticsRow {
@@ -262,9 +297,10 @@ private extension ComposerStatusBarDrawerDiagnosticsRow {
                     .frame(height: 68)
             } else {
                 VStack(alignment: .leading, spacing: 4.5) {
-                    ForEach(diagnostics.topDeltas) { item in
+                    ForEach(Array(diagnostics.topDeltas.enumerated()), id: \.element.id) { rowIndex, item in
                         topDeltaRow(
                             item: item,
+                            rowIndex: rowIndex,
                             secondaryText: secondaryText,
                             mutedText: mutedText,
                             trackFill: trackFill
@@ -277,6 +313,7 @@ private extension ComposerStatusBarDrawerDiagnosticsRow {
 
     func topDeltaRow(
         item: ComposerStatusBarDrawerStepDelta,
+        rowIndex: Int,
         secondaryText: Color,
         mutedText: Color,
         trackFill: Color
@@ -285,6 +322,8 @@ private extension ComposerStatusBarDrawerDiagnosticsRow {
             for: item.actionKind,
             isDarkBackdrop: isDarkBackdrop
         )
+        let rowReveal = kineticMetrics.topDeltaRowReveal(index: rowIndex)
+        let barFill = kineticMetrics.topDeltaBarFill(index: rowIndex)
 
         return HStack(spacing: 5) {
             Text("#\(item.stepIdx)")
@@ -312,9 +351,11 @@ private extension ComposerStatusBarDrawerDiagnosticsRow {
                     .fill(trackFill)
                     .frame(width: 44, height: 3.5)
 
-                Capsule(style: .continuous)
-                    .fill(badgeColor)
-                    .frame(width: max(4, 44 * CGFloat(item.ratioToMaxDelta)), height: 3.5)
+                if barFill > 0.001 {
+                    Capsule(style: .continuous)
+                        .fill(badgeColor)
+                        .frame(width: max(4 * barFill, 44 * CGFloat(item.ratioToMaxDelta) * barFill), height: 3.5)
+                }
             }
 
             Text(item.formattedDelta)
@@ -323,5 +364,7 @@ private extension ComposerStatusBarDrawerDiagnosticsRow {
                 .foregroundStyle(badgeColor)
                 .frame(minWidth: 42, alignment: .trailing)
         }
+        .opacity(Double(rowReveal))
+        .offset(y: (1 - rowReveal) * 4)
     }
 }

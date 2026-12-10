@@ -20,6 +20,8 @@ public struct ComposerStatusBarDrawerTransitionSpec: Equatable, Sendable {
 public enum ComposerStatusBarDrawerLayoutPlanner {
     /// 抽屉展开态顶部主圆角半径（与主视觉玻璃大面板保持流畅柔和弧度）
     public static let expandedCornerRadius: CGFloat = 20
+    /// 方案 1 展开态底缘收起微栏基础高度
+    public static let expandedFooterBarHeight: CGFloat = 22
     /// 抽屉无双栏诊断区时的基础理想总高度（含底缘状态条）
     public static let compactIdealTotalHeight: CGFloat = 216
     /// 抽屉含双栏上下文诊断区时的完整理想总高度（含底缘状态条）

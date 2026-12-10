@@ -14,6 +14,59 @@ extension OverlayViewModel {
     private static var idlePregenerationMinIntervalSec: TimeInterval { 60.0 }
     private static var perSessionRecapCooldownSec: TimeInterval { 180.0 }
 
+    /// 在后台线程提取切会话 Recap 上下文，避免主线程同步读取 SQLite 导致切换卡顿
+    func scheduleAsyncRecapExtraction(
+        snapshot fetched: TelemetrySnapshot,
+        sessionKey: String,
+        token: Int,
+        blankCompactTitle: String
+    ) {
+        let capMode = dropletPreferences.contextCapMode
+        let agyDir = telemetryService.sqliteReader.antigravityDir
+        let nowEpoch = Date().timeIntervalSince1970
+        let isExplicitSelection = selectedConversationId != "auto" && !selectedConversationId.isEmpty
+        let extractTask = Task.detached(priority: .userInitiated) {
+            SessionRecapContextExtractor.extract(
+                snapshot: fetched,
+                contextCapMode: capMode,
+                antigravityDir: agyDir,
+                nowEpochSec: nowEpoch
+            )
+        }
+        recapExtractionTask = Task { @MainActor [weak self] in
+            let context = await withTaskCancellationHandler {
+                await extractTask.value
+            } onCancel: {
+                extractTask.cancel()
+            }
+            guard !Task.isCancelled, let self, self.sessionSwitchToken == token else { return }
+            self.recapExtractionTask = nil
+            guard let context else {
+                self.taskHintFeed.triggerSessionSwitchHint(
+                    sessionKey: sessionKey,
+                    title: blankCompactTitle,
+                    token: token,
+                    nowSec: ProcessInfo.processInfo.systemUptime
+                )
+                self.syncTaskHintDisplay()
+                return
+            }
+            let allowAsync = fetched.stats.liveActivity.state == .idle
+                && (fetched.matchedByWindowTitle || isExplicitSelection)
+            self.presentInitialRecapOrFallback(
+                context: context,
+                request: SwitchRecapPresentationRequest(
+                    sessionKey: sessionKey,
+                    token: token,
+                    baselineStepIdx: max(context.lastStepIdx, fetched.stats.liveActivity.stepIdx ?? -1),
+                    nowEpoch: nowEpoch,
+                    allowAsyncGeneration: allowAsync
+                )
+            )
+            self.syncTaskHintDisplay()
+        }
+    }
+
     func performIdlePregeneration(for conversationId: String) async {
         let isExplicitSelection = selectedConversationId != "auto" && !selectedConversationId.isEmpty
         guard recapPreferences.isEnabled,

@@ -5,6 +5,8 @@ import SwiftUI
 struct ComposerStatusBarDrawerContextBand: View {
     let context: ComposerStatusBarDrawerContext
     let isDarkBackdrop: Bool
+    var kineticMetrics: DrawerKineticMetrics = .full
+    var hiddenMorphSlots: Set<DrawerMorphSlot> = []
     @Binding var hoveredCategory: ContextCompositionCategory?
     @Binding var isTrackHovered: Bool
 
@@ -44,6 +46,8 @@ struct ComposerStatusBarDrawerContextBand: View {
                 .font(.system(size: 27, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(severityColor)
+                .drawerMorphTargetAnchor(.context)
+                .opacity(hiddenMorphSlots.contains(.context) ? 0 : 1)
 
             Text(contextMetricSubtitle)
                 .font(.system(size: 11.5, weight: .medium, design: .monospaced))
@@ -119,15 +123,23 @@ struct ComposerStatusBarDrawerContextBand: View {
                     .fill(trackFill)
                     .frame(height: 8)
 
-                if context.hasComposition {
-                    compositionSegmentsTrack(totalWidth: width, seamColor: seamColor)
-                } else {
-                    fallbackCacheTrack(totalWidth: width, accentColor: accentColor, successColor: successColor)
+                Group {
+                    if context.hasComposition {
+                        compositionSegmentsTrack(totalWidth: width, seamColor: seamColor)
+                    } else {
+                        fallbackCacheTrack(totalWidth: width, accentColor: accentColor, successColor: successColor)
+                    }
+                }
+                .mask(alignment: .leading) {
+                    Rectangle()
+                        .frame(width: max(0, width * kineticMetrics.contextBarFill))
                 }
 
                 Rectangle()
                     .fill(dangerColor)
                     .frame(width: 1.5, height: 12)
+                    .scaleEffect(x: 1, y: max(0.01, kineticMetrics.compactLineScale), anchor: .center)
+                    .opacity(Double(kineticMetrics.compactLineScale))
                     .offset(x: markerX)
                     .allowsHitTesting(false)
             }

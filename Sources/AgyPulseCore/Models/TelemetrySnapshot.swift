@@ -111,6 +111,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
     public var quotas: [QuotaBucket]
     public var timestampMs: Int64
     public var cacheTTLProfile: CacheTTLProfileSnapshot
+    public var swarmSession: SwarmSessionSnapshot?
 
     public init(
         conversationId: String,
@@ -122,7 +123,8 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
         stats: ConversationStatsSnapshot,
         quotas: [QuotaBucket],
         timestampMs: Int64,
-        cacheTTLProfile: CacheTTLProfileSnapshot = .empty
+        cacheTTLProfile: CacheTTLProfileSnapshot = .empty,
+        swarmSession: SwarmSessionSnapshot? = nil
     ) {
         self.conversationId = conversationId
         self.conversationTitle = conversationTitle
@@ -134,6 +136,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
         self.quotas = quotas
         self.timestampMs = timestampMs
         self.cacheTTLProfile = cacheTTLProfile
+        self.swarmSession = swarmSession
     }
 
     public init(from decoder: Decoder) throws {
@@ -151,6 +154,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
             CacheTTLProfileSnapshot.self,
             forKey: .cacheTTLProfile
         ) ?? .empty
+        self.swarmSession = try container.decodeIfPresent(SwarmSessionSnapshot.self, forKey: .swarmSession)
     }
 
     /// 忽略单调时间戳比较实际业务展示内容是否完全一致（避免轮询无变化时误触发 SwiftUI 重绘）
@@ -164,6 +168,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
             && stats == other.stats
             && quotas == other.quotas
             && cacheTTLProfile == other.cacheTTLProfile
+            && swarmSession == other.swarmSession
     }
 }
 

@@ -2,12 +2,35 @@ import Foundation
 import SQLite3
 
 /// `conversation_summaries.db` 中的单会话全局运行态与新鲜度锚点
-struct ConversationSummaryRunStatus: Equatable, Sendable {
-    let status: String
-    let notFullyIdle: Bool
-    let killed: Bool
-    let stepCount: Int
-    let lastModifiedSec: Double
+public struct ConversationSummaryRunStatus: Equatable, Sendable {
+    public let status: String
+    public let notFullyIdle: Bool
+    public let killed: Bool
+    public let stepCount: Int
+    public let lastModifiedSec: Double
+    public let parentConversationId: String
+    public let agentName: String
+    public let nestingDepth: Int
+
+    public init(
+        status: String,
+        notFullyIdle: Bool,
+        killed: Bool,
+        stepCount: Int,
+        lastModifiedSec: Double,
+        parentConversationId: String = "",
+        agentName: String = "",
+        nestingDepth: Int = 0
+    ) {
+        self.status = status
+        self.notFullyIdle = notFullyIdle
+        self.killed = killed
+        self.stepCount = stepCount
+        self.lastModifiedSec = lastModifiedSec
+        self.parentConversationId = parentConversationId
+        self.agentName = agentName
+        self.nestingDepth = nestingDepth
+    }
 }
 
 extension SQLiteDatabaseHelper {
@@ -20,12 +43,27 @@ extension SQLiteDatabaseHelper {
         }
         defer { sqlite3_close(db) }
 
-        let sql = "SELECT conversation_id, status, not_fully_idle, killed, step_count, last_modified_time "
+        let extendedSQL = "SELECT conversation_id, status, not_fully_idle, killed, step_count, "
+            + "last_modified_time, parent_conversation_id, agent_name, nesting_depth "
             + "FROM conversation_summaries"
+        if let statuses = executeSummaryRunStatusQuery(db: db, sql: extendedSQL, hasHierarchyColumns: true) {
+            return statuses
+        }
+
+        let legacySQL = "SELECT conversation_id, status, not_fully_idle, killed, step_count, last_modified_time "
+            + "FROM conversation_summaries"
+        return executeSummaryRunStatusQuery(db: db, sql: legacySQL, hasHierarchyColumns: false) ?? [:]
+    }
+
+    private static func executeSummaryRunStatusQuery(
+        db: OpaquePointer,
+        sql: String,
+        hasHierarchyColumns: Bool
+    ) -> [String: ConversationSummaryRunStatus]? {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK,
               let validStmt = stmt else {
-            return [:]
+            return nil
         }
         defer { sqlite3_finalize(validStmt) }
 
@@ -40,13 +78,19 @@ extension SQLiteDatabaseHelper {
             let stepCount = Int(sqlite3_column_int64(validStmt, 4))
             let lastModifiedRaw = readTextColumn(validStmt, index: 5) ?? ""
             let lastModifiedSec = TelemetryCopyFormatter.parseISO8601Date(lastModifiedRaw)?.timeIntervalSince1970 ?? 0
+            let parentId = hasHierarchyColumns ? (readTextColumn(validStmt, index: 6) ?? "") : ""
+            let agentName = hasHierarchyColumns ? (readTextColumn(validStmt, index: 7) ?? "") : ""
+            let depth = hasHierarchyColumns ? Int(sqlite3_column_int64(validStmt, 8)) : 0
 
             statuses[convId] = ConversationSummaryRunStatus(
                 status: status,
                 notFullyIdle: notFullyIdle,
                 killed: killed,
                 stepCount: stepCount,
-                lastModifiedSec: lastModifiedSec
+                lastModifiedSec: lastModifiedSec,
+                parentConversationId: parentId,
+                agentName: agentName,
+                nestingDepth: depth
             )
         }
         return statuses

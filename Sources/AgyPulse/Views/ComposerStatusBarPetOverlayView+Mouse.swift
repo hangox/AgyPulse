@@ -54,6 +54,7 @@ extension PetRoofCALayerView {
         lastHoverCheckUptime = now
 
         let nearPet = abs(Double(local.x) - petState.x) <= 56.0 && Double(local.y) <= Double(config.roofHeight) + 6.0
+        let swarmHoverChanged = updateSwarmHoverMember(at: local, config: config)
         if nearPet || inside {
             let didStroke = petState.updateHoverStroke(
                 localX: Double(local.x),
@@ -65,11 +66,17 @@ extension PetRoofCALayerView {
                 emitInteraction(.strokePet)
             }
             updateTimerAndRenderIfNeeded()
+        } else if swarmHoverChanged {
+            renderCurrentFrame()
         }
     }
 
     override func mouseExited(with event: NSEvent) {
         isPointerInsidePet = false
+        if hoveredSwarmMemberName != nil {
+            hoveredSwarmMemberName = nil
+            renderCurrentFrame()
+        }
         if !isDraggingPet {
             NSCursor.arrow.set()
         }

@@ -10,7 +10,7 @@ extension ComposerStatusBarPetState {
         let hitHeight = (isWideSleighCanvas ? 34.0 : 30.0) * ps
         return CGRect(
             x: x - hitWidth * 0.5,
-            y: roofHeight - y * ps - hitHeight + 2.0 * ps,
+            y: roofHeight - totalElevationY * ps - hitHeight + 2.0 * ps,
             width: hitWidth,
             height: hitHeight
         )
@@ -204,6 +204,7 @@ extension ComposerStatusBarPetState {
         x = min(bounds.maxX, max(bounds.minX, nextX))
         y = min(maxLiftHeight, max(2.0, nextY))
         vy = 0; flipAngle = 0; pose = .dragged; isJumpingGap = false
+        drawerBounce = ComposerStatusBarPetDrawerBounceState()
         activeTreat = nil; eatTimer = 0; idleTimer = 0; stretchTimer = 0
         let delta = x - prevX
         dragSwing = max(-1.2, min(1.2, dragSwing * 0.72 + delta * 0.08))

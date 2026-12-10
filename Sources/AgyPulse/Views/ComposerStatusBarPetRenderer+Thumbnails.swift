@@ -147,7 +147,7 @@ extension ComposerStatusBarPetRenderer {
             state.x >= Double($0.gapMinXInBar) - 4.0 && state.x <= Double($0.gapMaxXInBar) + 4.0
         } ?? false
         guard !isOverSplitGap else { return }
-        let airFactor = max(0.35, 1.0 - state.y / 26.0)
+        let airFactor = max(0.35, 1.0 - state.totalElevationY / 26.0)
         ctx.saveGState()
         let shadowAlpha: CGFloat = isDark ? 0.52 : 0.17
         let shade: CGFloat = isDark ? 0 : 0.08

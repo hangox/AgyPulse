@@ -31,6 +31,44 @@ extension SettingsStatusBarPreviewView {
         )
     }
 
+    func swarmDemoPreviewChip(isDark: Bool) -> some View {
+        let active = swarmPetsEnabled && simulateSwarmDemo
+        let accent = SemanticTokens.accentSpec.color(isDark: isDark)
+        let chipBg = active
+            ? accent.opacity(isDark ? 0.24 : 0.14)
+            : (isDark ? SemanticTokens.bgSubtleSpec.dark.color.opacity(0.86) : Color.white.opacity(0.86))
+        let chipFg = active ? accent : SemanticTokens.textPrimarySpec.color(isDark: isDark)
+        let chipBorder = active
+            ? accent.opacity(0.45)
+            : (isDark ? SemanticTokens.darkCoolEdgeBase.color.opacity(0.16) : Color.black.opacity(0.10))
+
+        return Button {
+            guard swarmPetsEnabled else { return }
+            simulateSwarmDemo.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "paperplane.fill")
+                    .font(.system(size: 8.5, weight: .semibold))
+                Text(L10n.tr("模拟 Swarm", en: "Swarm Demo"))
+                    .font(.system(size: 9.5, weight: .medium))
+            }
+            .foregroundStyle(chipFg)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(Capsule(style: .continuous).fill(chipBg))
+            .overlay(Capsule(style: .continuous).strokeBorder(chipBorder, lineWidth: 0.6))
+        }
+        .buttonStyle(.plain)
+        .disabled(!swarmPetsEnabled)
+        .opacity(swarmPetsEnabled ? 1.0 : 0.45)
+        .help(
+            L10n.tr(
+                "在预览舞台纯内存演练 Swarm 多宠陪跑、丢纸飞机/传球、碰头与全员呼应（不读写磁盘）",
+                en: "Preview multi-pet Swarm companions, paper planes, ball passes, and cheers in memory"
+            )
+        )
+    }
+
     func mockScrollToBottomBall(isDark: Bool) -> some View {
         let fill = isDark ? SemanticTokens.bgCardSpec.dark.color : Color.white
         let stroke = isDark ? SemanticTokens.darkCoolEdgeBase.color.opacity(0.22) : Color.black.opacity(0.10)

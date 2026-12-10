@@ -23,6 +23,9 @@ struct ComposerStatusBarPetOverlayView: View {
     var conversationId: String = ""
     var petBeamSync: ComposerStatusBarPetBeamSync?
     var interactionBridge: ComposerStatusBarPetInteractionBridge?
+    var swarmSession: SwarmSessionSnapshot?
+    var swarmPetsEnabled: Bool = false
+    var swarmDemoDirectorEnabled: Bool = false
     var onInteractionEvent: ((ComposerStatusBarPetInteractionEvent) -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -45,7 +48,10 @@ struct ComposerStatusBarPetOverlayView: View {
             reactionToken: reactionToken,
             isDrawerExpanded: isDrawerExpanded,
             sessionSwitchToken: sessionSwitchToken,
-            conversationId: conversationId
+            conversationId: conversationId,
+            swarmSession: swarmSession,
+            swarmPetsEnabled: swarmPetsEnabled,
+            swarmDemoDirectorEnabled: swarmDemoDirectorEnabled
         )
         PetRoofHostView(
             config: config,
@@ -74,9 +80,16 @@ struct PetOverlayConfig: Equatable {
     let isDrawerExpanded: Bool
     let sessionSwitchToken: Int
     let conversationId: String
+    let swarmSession: SwarmSessionSnapshot?
+    let swarmPetsEnabled: Bool
+    let swarmDemoDirectorEnabled: Bool
 
     var isPetEnabled: Bool {
         petCompanion.isEnabled || customPet != nil
+    }
+
+    var isSwarmActive: Bool {
+        isPetEnabled && (swarmDemoDirectorEnabled || (swarmPetsEnabled && swarmSession != nil))
     }
 }
 
@@ -110,7 +123,9 @@ private struct PetRoofHostView: NSViewRepresentable {
 @MainActor
 final class PetRoofCALayerView: NSView {
     let groundShadowLayer = CALayer()
+    let stageContainerLayer = CALayer()
     let backEffectsLayer = PetWorldEffectsLayer()
+    let swarmGuestClipLayer = CALayer()
     let bodyLayer = CALayer()
     let frontEffectsLayer = PetWorldEffectsLayer()
     let bodyCache = PetBodySpriteCache()
@@ -137,6 +152,11 @@ final class PetRoofCALayerView: NSView {
     var isPointerInsidePet = false
     var isDraggingPet = false
     var lastHoverCheckUptime: TimeInterval = ProcessInfo.processInfo.systemUptime
+    var swarmState = ComposerStatusBarPetSwarmState()
+    var swarmDemoDirector = ComposerStatusBarPetSwarmDemoDirector()
+    var swarmGuestLayers: [String: SwarmGuestLayerPair] = [:]
+    var hoveredSwarmMemberName: String?
+    var wasSwarmDemoEnabled = false
 
     override var isFlipped: Bool { true }
 
@@ -203,18 +223,16 @@ final class PetRoofCALayerView: NSView {
     }
 
     func applyConfig(_ next: PetOverlayConfig) {
-        let wasEnabled = config?.isPetEnabled ?? false
-        let prevReaction = lastReactionToken
+        if config == next { return }
+        let prev = config
+        let wasEnabled = prev?.isPetEnabled ?? false
         config = next
         petBeamSync?.isExternalDriven = next.isPetEnabled
 
-        if next.reactionToken != prevReaction {
+        if next.reactionToken != lastReactionToken {
             lastReactionToken = next.reactionToken
-            if next.isPetEnabled {
-                petState.triggerHappyReaction()
-            }
+            if next.isPetEnabled { petState.triggerHappyReaction() }
         }
-
         if !wasEnabled && next.isPetEnabled {
             let initX = max(60.0, min(160.0, bounds.width * 0.25))
             petState = ComposerStatusBarPetState(initialX: initX)
@@ -224,29 +242,66 @@ final class PetRoofCALayerView: NSView {
         petState.activeCustomPet = next.customPet
         petState.aobaiPullMode = next.aobaiPullMode
         petState.gaitProfile = next.customPet?.behavior.gaitProfile ?? next.petCompanion.defaultGaitProfile
+        syncDrawerBounceForConfig(wasEnabled: wasEnabled, next: next)
 
-        if let prevExpanded = lastDrawerExpanded {
-            if prevExpanded != next.isDrawerExpanded {
-                lastDrawerExpanded = next.isDrawerExpanded
-                if wasEnabled && next.isPetEnabled {
-                    petState.triggerDrawerBounce(
-                        isExpanding: next.isDrawerExpanded,
-                        reduceMotion: next.reduceMotion
-                    )
-                }
-            }
-        } else {
-            lastDrawerExpanded = next.isDrawerExpanded
-        }
-
-        if !next.isPetEnabled {
+        guard next.isPetEnabled else {
             stopTimer()
             clearAllCompositeLayers()
             interactionBridge?.resetHitSurface()
             return
         }
-
+        syncSwarmStateForConfig(previous: prev, next: next)
         updateTimerAndRenderIfNeeded()
+    }
+
+    private func syncDrawerBounceForConfig(wasEnabled: Bool, next: PetOverlayConfig) {
+        if let prevExpanded = lastDrawerExpanded {
+            if prevExpanded != next.isDrawerExpanded {
+                lastDrawerExpanded = next.isDrawerExpanded
+                if wasEnabled && next.isPetEnabled {
+                    petState.triggerDrawerBounce(isExpanding: next.isDrawerExpanded, reduceMotion: next.reduceMotion)
+                }
+            }
+        } else {
+            lastDrawerExpanded = next.isDrawerExpanded
+        }
+    }
+
+    private func syncSwarmStateForConfig(previous prev: PetOverlayConfig?, next: PetOverlayConfig) {
+        if !next.swarmDemoDirectorEnabled && wasSwarmDemoEnabled {
+            clearAllSwarmLayers()
+        } else if !next.swarmPetsEnabled && !next.swarmDemoDirectorEnabled && hasActiveSwarmRenderables {
+            clearAllSwarmLayers()
+        } else if next.swarmDemoDirectorEnabled && !wasSwarmDemoEnabled {
+            stepSimulation(dt: 0.06)
+        } else {
+            stepImmediateSwarmTransitionIfNeeded(
+                next: next,
+                prevSwarmCoordId: prev?.swarmSession?.coordinatorConversationId,
+                prevSwarmNil: prev?.swarmSession == nil,
+                prevConvId: prev?.conversationId
+            )
+        }
+    }
+
+    private func stepImmediateSwarmTransitionIfNeeded(
+        next: PetOverlayConfig,
+        prevSwarmCoordId: String?,
+        prevSwarmNil: Bool,
+        prevConvId: String?
+    ) {
+        guard !next.reduceMotion, !next.swarmDemoDirectorEnabled, next.swarmPetsEnabled else {
+            return
+        }
+        let swarmChanged = prevSwarmCoordId != next.swarmSession?.coordinatorConversationId
+            || prevSwarmNil != (next.swarmSession == nil)
+            || prevConvId != next.conversationId
+        guard swarmChanged, bounds.width > 40 else {
+            return
+        }
+        // 切入/切出 Swarm 同帧立即推进 16ms 激活客宠钻出/钻回并拉起 60fps 定时器，消除 10fps 起步僵直
+        lastTickUptime = ProcessInfo.processInfo.systemUptime
+        stepSimulation(dt: 0.016)
     }
 
     func updateTimerAndRenderIfNeeded() {
@@ -260,7 +315,7 @@ final class PetRoofCALayerView: NSView {
             renderCurrentFrame()
             return
         }
-        let target = targetInterval(for: petState.preferredCadence)
+        let target = targetInterval(for: resolvedSwarmCadence)
         if timer == nil || abs(currentInterval - target) > 0.002 {
             scheduleTimer(interval: target)
         }
@@ -305,7 +360,7 @@ final class PetRoofCALayerView: NSView {
         stepSimulation(dt: dt)
         renderCurrentFrame()
 
-        let desiredInterval = targetInterval(for: petState.preferredCadence)
+        let desiredInterval = targetInterval(for: resolvedSwarmCadence)
         if abs(desiredInterval - currentInterval) > 0.002 {
             scheduleTimer(interval: desiredInterval)
         }
@@ -313,23 +368,7 @@ final class PetRoofCALayerView: NSView {
 
     private func stepSimulation(dt: Double) {
         guard let config, bounds.width > 40 else { return }
-        let input = ComposerStatusBarPetStepInput(
-            dt: dt,
-            barWidth: Double(bounds.width),
-            activityState: config.activityState,
-            streamTps: config.streamTps,
-            splitGap: config.splitGap,
-            isCriticalContext: config.isCriticalContext,
-            reduceMotion: config.reduceMotion,
-            sessionSwitchToken: config.sessionSwitchToken,
-            conversationId: config.conversationId,
-            celebrationStyle: config.celebrationStyle,
-            customPet: config.customPet,
-            companion: config.petCompanion,
-            petScale: Double(config.petScale),
-            aobaiPullMode: config.aobaiPullMode
-        )
-        petState.step(input)
+        stepSwarmOrSingleSimulation(dt: dt, config: config)
 
         let beamX = CGFloat(petState.syncedBeamCenterX(for: config.activityState))
         let beamAlpha = Float(petState.syncedBeamAlphaMultiplier(for: config.activityState))

@@ -35,6 +35,8 @@ struct ComposerStatusBarView: View {
             sessionSwitchToken: viewModel.sessionSwitchToken,
             conversationId: hostSnapshot.conversationId,
             streamTps: hostSnapshot.stats.summary.latestStreamTps,
+            swarmSession: hostSnapshot.swarmSession,
+            swarmPetsEnabled: viewModel.dropletPreferences.statusBarPetSwarmEnabled,
             showsExternalShadow: viewModel.statusBarExternalShadow(forHostWindowID: hostWindowID),
             splitGap: viewModel.statusBarSplitGap(forHostWindowID: hostWindowID),
             totalBarWidth: viewModel.statusBarAvailableWidth(forHostWindowID: hostWindowID),
@@ -74,6 +76,9 @@ struct ComposerStatusBarContentView: View {
     var sessionSwitchToken: Int = 0
     var conversationId: String = ""
     var streamTps: Double = 60.0
+    var swarmSession: SwarmSessionSnapshot?
+    var swarmPetsEnabled: Bool = false
+    var swarmDemoDirectorEnabled: Bool = false
     var showsExternalShadow: Bool = true
     var splitGap: ComposerStatusBarSplitGap?
     var totalBarWidth: CGFloat?
@@ -96,6 +101,7 @@ struct ComposerStatusBarContentView: View {
     @State var petReactionToken = 0
     @State var renderDrawerShell = false
     @State var drawerRevealProgress: CGFloat = 0
+    @State var drawerKineticProgress: CGFloat = 0
     @State var drawerContentPresented = false
     @State var drawerCollapseTask: Task<Void, Never>?
 
@@ -164,6 +170,7 @@ struct ComposerStatusBarContentView: View {
 
         return ComposerStatusBarSurfaceStageView(
             drawerRevealProgress: drawerRevealProgress,
+            drawerKineticProgress: drawerKineticProgress,
             collapsedHeight: collapsedHeight,
             expandedHeight: resolvedExpandedHeight,
             reduceMotion: reduceMotion,
@@ -261,6 +268,7 @@ struct LiquidBridgeAnimatedBarView: View, @MainActor Animatable {
     let petBeamSync: ComposerStatusBarPetBeamSync
     let showsExternalShadow: Bool
     let isHovered: Bool
+    let hiddenMorphSlots: Set<DrawerMorphSlot>
     let onHoverChange: (Bool) -> Void
     let onTogglePanel: (() -> Void)?
 

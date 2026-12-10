@@ -6,6 +6,7 @@ struct ComposerStatusBarDrawerHeaderRow: View {
     let header: ComposerStatusBarDrawerHeader
     let motionStyle: ComposerStatusBarMotionStyle
     let isDarkBackdrop: Bool
+    var hiddenMorphSlots: Set<DrawerMorphSlot> = []
 
     var body: some View {
         let primaryText = SemanticTokens.textPrimarySpec.color(isDark: isDarkBackdrop)
@@ -19,6 +20,8 @@ struct ComposerStatusBarDrawerHeaderRow: View {
                 isDarkBackdrop: isDarkBackdrop,
                 uiScale: 1.05
             )
+            .drawerMorphTargetAnchor(.activityDot)
+            .opacity(hiddenMorphSlots.contains(.activityDot) ? 0 : 1)
 
             Text(header.conversationTitle)
                 .font(.system(size: 12.5, weight: .semibold))
@@ -70,25 +73,29 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
     let quotaWeekly: ComposerStatusBarDrawerQuotaColumn
     let speed: ComposerStatusBarDrawerSpeedColumn
     let isDarkBackdrop: Bool
+    var kineticMetrics: DrawerKineticMetrics = .full
+    var hiddenMorphSlots: Set<DrawerMorphSlot> = []
 
     var body: some View {
         let dividerColor = ComposerStatusBarSharedStyle.dividerColor(isDarkBackdrop: isDarkBackdrop)
 
         HStack(alignment: .top, spacing: 14) {
-            quotaColumnView(quota5h)
+            quotaColumnView(quota5h, morphSlot: .quota5h, barFill: kineticMetrics.quota5hBarFill)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Rectangle()
                 .fill(dividerColor)
                 .frame(width: 0.5, height: 48)
+                .scaleEffect(x: 1, y: max(0.01, kineticMetrics.verticalDividerScale), anchor: .top)
                 .padding(.top, 2)
 
-            quotaColumnView(quotaWeekly)
+            quotaColumnView(quotaWeekly, morphSlot: .quotaWeekly, barFill: kineticMetrics.quotaWeeklyBarFill)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Rectangle()
                 .fill(dividerColor)
                 .frame(width: 0.5, height: 48)
+                .scaleEffect(x: 1, y: max(0.01, kineticMetrics.verticalDividerScale), anchor: .top)
                 .padding(.top, 2)
 
             speedColumnView
@@ -96,7 +103,11 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
         }
     }
 
-    private func quotaColumnView(_ column: ComposerStatusBarDrawerQuotaColumn) -> some View {
+    private func quotaColumnView(
+        _ column: ComposerStatusBarDrawerQuotaColumn,
+        morphSlot: DrawerMorphSlot,
+        barFill: CGFloat
+    ) -> some View {
         let secondaryText = SemanticTokens.textSecondarySpec.color(isDark: isDarkBackdrop)
         let mutedText = SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)
         let valueColor = column.hasData
@@ -128,6 +139,8 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
                 .monospacedDigit()
                 .foregroundStyle(valueColor)
                 .lineLimit(1)
+                .drawerMorphTargetAnchor(morphSlot)
+                .opacity(hiddenMorphSlots.contains(morphSlot) ? 0 : 1)
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -135,10 +148,10 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
                         .fill(trackFill)
                         .frame(height: 3)
 
-                    if fillRatio > 0 {
+                    if fillRatio > 0, barFill > 0.001 {
                         Capsule(style: .continuous)
                             .fill(valueColor)
-                            .frame(width: max(3, geo.size.width * CGFloat(fillRatio)), height: 3)
+                            .frame(width: max(3 * barFill, geo.size.width * CGFloat(fillRatio) * barFill), height: 3)
                     }
                 }
             }
@@ -179,6 +192,8 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
                         .monospacedDigit()
                         .foregroundStyle(speed.hasSteps ? accentColor : mutedText)
                         .lineLimit(1)
+                        .drawerMorphTargetAnchor(.speed)
+                        .opacity(hiddenMorphSlots.contains(.speed) ? 0 : 1)
 
                     Text("t/s")
                         .font(.system(size: 10, weight: .medium))
@@ -190,7 +205,8 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
 
                 ComposerStatusBarDrawerSparkBars(
                     values: speed.recentSparkValues,
-                    isDarkBackdrop: isDarkBackdrop
+                    isDarkBackdrop: isDarkBackdrop,
+                    kineticMetrics: kineticMetrics
                 )
             }
 

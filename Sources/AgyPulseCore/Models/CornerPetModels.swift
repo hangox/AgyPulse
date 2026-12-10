@@ -365,32 +365,3 @@ public struct CornerPetEyeSpec: Codable, Equatable, Sendable {
         irisRingColorHex = try container.decodeIfPresent(String.self, forKey: .irisRingColorHex)
     }
 }
-
-/// 双眼追踪限制与虹膜/瞳孔/高光/眼睑配色规格
-public struct CornerPetEyesSpec: Codable, Equatable, Sendable {
-    public var left: CornerPetEyeSpec
-    public var right: CornerPetEyeSpec
-    public var maxOffsetRatio: Double
-    public var pupilColorHex: String
-    public var irisRingColorHex: String
-    public var highlightColorHex: String
-    public var eyelidColorHex: String
-
-    public init(
-        left: CornerPetEyeSpec,
-        right: CornerPetEyeSpec,
-        maxOffsetRatio: Double,
-        pupilColorHex: String,
-        irisRingColorHex: String,
-        highlightColorHex: String,
-        eyelidColorHex: String
-    ) {
-        self.left = left
-        self.right = right
-        self.maxOffsetRatio = maxOffsetRatio
-        self.pupilColorHex = pupilColorHex
-        self.irisRingColorHex = irisRingColorHex
-        self.highlightColorHex = highlightColorHex
-        self.eyelidColorHex = eyelidColorHex
-    }
-}

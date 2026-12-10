@@ -83,6 +83,8 @@ public enum AgyMotion {
     public static let statusBarDrawerExpandDuration: Double = 0.36
     /// 状态条一体式抽屉展开弹簧弹性系数
     public static let statusBarDrawerExpandBounce: Double = 0.16
+    /// 状态条一体式抽屉内部线条与图表 120Hz 接力绘制时长（秒，520ms）
+    public static let statusBarDrawerKineticExpandDuration: Double = 0.52
     /// 状态条一体式抽屉失焦/点击收起曲线动画时长（秒，210ms）
     public static let statusBarDrawerCollapseDuration: Double = 0.21
     /// 减弱动态效果（Reduce Motion）下抽屉原地淡入淡出时长（秒，140ms）

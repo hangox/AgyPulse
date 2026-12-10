@@ -1,3 +1,4 @@
+import AgyPulseCore
 import AppKit
 import QuartzCore
 
@@ -25,13 +26,13 @@ extension CornerPetEyeLayerSet {
         lashArcLayer.strokeColor = CornerPetColorTools.lashColor(forBaseEyelid: base)
     }
 
-    func updateOuterEyelid(closure: Double, isHappySquint: Bool) {
+    func updateOuterEyelid(closure: Double, style: CornerPetEyelidStyle) {
         let clamped = min(max(closure, 0.0), 1.0)
-        if abs(lastOuterClosure - clamped) <= 0.002 && lastOuterIsHappy == isHappySquint {
+        if abs(lastOuterClosure - clamped) <= 0.002 && lastOuterEyelidStyle == style {
             return
         }
         lastOuterClosure = clamped
-        lastOuterIsHappy = isHappySquint
+        lastOuterEyelidStyle = style
 
         let outerBounds = eyelidOuterLayer.bounds
         guard outerBounds.width > 1, outerBounds.height > 1, clamped > 0.02 else {
@@ -50,10 +51,13 @@ extension CornerPetEyeLayerSet {
             ? outerInnerEyeRect
             : outerBounds.insetBy(dx: outerBounds.width * 0.14, dy: outerBounds.height * 0.14)
 
-        if isHappySquint {
+        switch style {
+        case .happyArc:
             applyHappySquintLids(closure: CGFloat(clamped), outerSize: outerBounds.size, innerRect: innerRect)
-        } else {
+        case .naturalBlink:
             applyNormalBlinkLids(closure: CGFloat(clamped), outerSize: outerBounds.size, innerRect: innerRect)
+        case .flatDeadpan:
+            applyFlatDeadpanLids(closure: CGFloat(clamped), outerSize: outerBounds.size, innerRect: innerRect)
         }
     }
 
@@ -130,6 +134,55 @@ extension CornerPetEyeLayerSet {
         )
         lashArcLayer.lineWidth = max(1.6, innerRect.width * 0.125)
         lashArcLayer.opacity = Float(min(1.0, t * 1.35))
+        lashArcLayer.isHidden = t <= 0.05
+    }
+
+    private func applyFlatDeadpanLids(closure: CGFloat, outerSize: CGSize, innerRect: CGRect) {
+        let t = min(max(closure, 0.0), 1.0)
+        let closedY = innerRect.minY + innerRect.height * 0.56
+        let upperStartY = innerRect.minY - innerRect.height * 0.10
+
+        if t < 0.85 {
+            // 厌世半眯态：仅上眼皮水平平直压下，不遮下方翻上去的眼球
+            let upperEdgeY = upperStartY + (closedY - upperStartY) * t
+            outerUpperEyelidLayer.path = makeLidShapePath(
+                outerSize: outerSize,
+                innerRect: innerRect,
+                edgeY: upperEdgeY,
+                ctrlY: upperEdgeY,
+                isUpper: true
+            )
+            outerLowerGradientLayer.isHidden = true
+            lashArcLayer.path = makeLashArcPath(
+                innerRect: innerRect,
+                endY: upperEdgeY,
+                ctrlY: upperEdgeY
+            )
+        } else {
+            // 一字平眼闭合态（— —）：上下平直合拢
+            let overlap: CGFloat = 1.2 * t
+            outerUpperEyelidLayer.path = makeLidShapePath(
+                outerSize: outerSize,
+                innerRect: innerRect,
+                edgeY: closedY + overlap,
+                ctrlY: closedY + overlap,
+                isUpper: true
+            )
+            outerLowerEyelidLayer.path = makeLidShapePath(
+                outerSize: outerSize,
+                innerRect: innerRect,
+                edgeY: closedY - overlap,
+                ctrlY: closedY - overlap,
+                isUpper: false
+            )
+            lashArcLayer.path = makeLashArcPath(
+                innerRect: innerRect,
+                endY: closedY,
+                ctrlY: closedY
+            )
+        }
+        lashArcLayer.lineWidth = max(1.4, innerRect.width * 0.105)
+        lashArcLayer.opacity = Float(min(1.0, t * 1.4))
         lashArcLayer.isHidden = t <= 0.05
     }
 

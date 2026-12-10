@@ -150,6 +150,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public var statusBarPetScale: Double
     /// 中国鳌拜拉雪橇牵引模式（默认 .beast 瑞兽拉车，可热切 .warrior 勇士亲拉）
     public var aobaiSleighPullMode: AobaiSleighPullMode
+    /// 是否在 Swarm / 子代理协同会话期间启用屋顶多宠编队互动（默认开启）
+    public var statusBarPetSwarmEnabled: Bool
 
     public static let defaultPreferences = DropletDisplayPreferences(
         contrastMode: .auto,
@@ -180,7 +182,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         backgroundAuditTokenThresholdK: defaultAuditTokenThresholdK,
         statusBarScale: defaultStatusBarScale,
         statusBarPetScale: defaultStatusBarPetScale,
-        aobaiSleighPullMode: .defaultMode
+        aobaiSleighPullMode: .defaultMode,
+        statusBarPetSwarmEnabled: true
     )
 
     public init(
@@ -212,7 +215,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         backgroundAuditTokenThresholdK: Int = DropletDisplayPreferences.defaultAuditTokenThresholdK,
         statusBarScale: Double = DropletDisplayPreferences.defaultStatusBarScale,
         statusBarPetScale: Double = DropletDisplayPreferences.defaultStatusBarPetScale,
-        aobaiSleighPullMode: AobaiSleighPullMode = .defaultMode
+        aobaiSleighPullMode: AobaiSleighPullMode = .defaultMode,
+        statusBarPetSwarmEnabled: Bool = true
     ) {
         self.contrastMode = contrastMode
         self.contextCapMode = contextCapMode
@@ -249,6 +253,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.statusBarScale = Self.clampStatusBarScale(statusBarScale)
         self.statusBarPetScale = Self.clampStatusBarPetScale(statusBarPetScale)
         self.aobaiSleighPullMode = aobaiSleighPullMode
+        self.statusBarPetSwarmEnabled = statusBarPetSwarmEnabled
     }
 
     /// 向后兼容解码：历史配置缺少新字段时安全回退默认值，避免丢失既有设置
@@ -289,7 +294,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
             backgroundAuditTokenThresholdK: try c.val(.backgroundAuditTokenThresholdK, Self.defaultAuditTokenThresholdK),
             statusBarScale: try c.val(.statusBarScale, Self.defaultStatusBarScale),
             statusBarPetScale: try c.val(.statusBarPetScale, Self.defaultStatusBarPetScale),
-            aobaiSleighPullMode: try c.val(.aobaiSleighPullMode, .defaultMode)
+            aobaiSleighPullMode: try c.val(.aobaiSleighPullMode, .defaultMode),
+            statusBarPetSwarmEnabled: try c.val(.statusBarPetSwarmEnabled, true)
         )
     }
 

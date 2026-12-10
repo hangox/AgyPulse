@@ -38,6 +38,12 @@ public struct CornerPetLayeredRigSpec: Codable, Equatable, Sendable {
     public var greetWaveVideo: String?
     public var yawnToSleepVideo: String?
     public var videoCanvasScaleMultiplier: Double
+    /// 右爪是否附着于头部图层组（如吸手手右臂绕嘴角微摆，脱离前景窗沿下移与投影）
+    public var pawRightAttachedToHead: Bool?
+
+    public var isPawRightAttachedToHead: Bool {
+        pawRightAttachedToHead ?? false
+    }
 
     public init(
         baseHeadBodyImage: String,
@@ -56,7 +62,8 @@ public struct CornerPetLayeredRigSpec: Codable, Equatable, Sendable {
         trotLoopVideo: String? = nil,
         greetWaveVideo: String? = nil,
         yawnToSleepVideo: String? = nil,
-        videoCanvasScaleMultiplier: Double = 1.25
+        videoCanvasScaleMultiplier: Double = 1.25,
+        pawRightAttachedToHead: Bool? = nil
     ) {
         self.baseHeadBodyImage = baseHeadBodyImage
         self.earLeftImage = earLeftImage
@@ -75,6 +82,7 @@ public struct CornerPetLayeredRigSpec: Codable, Equatable, Sendable {
         self.greetWaveVideo = greetWaveVideo
         self.yawnToSleepVideo = yawnToSleepVideo
         self.videoCanvasScaleMultiplier = videoCanvasScaleMultiplier
+        self.pawRightAttachedToHead = pawRightAttachedToHead
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -95,6 +103,7 @@ public struct CornerPetLayeredRigSpec: Codable, Equatable, Sendable {
         case greetWaveVideo
         case yawnToSleepVideo
         case videoCanvasScaleMultiplier
+        case pawRightAttachedToHead
     }
 
     public init(from decoder: Decoder) throws {
@@ -116,6 +125,7 @@ public struct CornerPetLayeredRigSpec: Codable, Equatable, Sendable {
         greetWaveVideo = try c.decodeIfPresent(String.self, forKey: .greetWaveVideo)
         yawnToSleepVideo = try c.decodeIfPresent(String.self, forKey: .yawnToSleepVideo)
         videoCanvasScaleMultiplier = try c.decodeIfPresent(Double.self, forKey: .videoCanvasScaleMultiplier) ?? 1.25
+        pawRightAttachedToHead = try c.decodeIfPresent(Bool.self, forKey: .pawRightAttachedToHead)
     }
 }
 
@@ -200,10 +210,17 @@ public struct CornerPetSidePeekSpec: Codable, Equatable, Sendable {
     public var liveEyesEnabled: Bool?
     public var headBaseTiltRadians: Double
     public var pettingZone: CornerPetNormalizedRect
+    /// 上侧斜爪是否为嘴边动作臂（如吸手手微摆，禁用大幅扶框拍打位移）
+    public var pawUpperMouthAction: Bool?
 
     /// 侧边专属图是否启用 120Hz 活眼与眼睑（未挖眼单图默认关闭，保留原画眼睛）
     public var isLiveEyesEnabled: Bool {
         liveEyesEnabled ?? true
+    }
+
+    /// 上侧斜爪是否绕嘴边枢纽做轻柔吮指微摆
+    public var isPawUpperMouthAction: Bool {
+        pawUpperMouthAction ?? false
     }
 
     public init(
@@ -221,7 +238,8 @@ public struct CornerPetSidePeekSpec: Codable, Equatable, Sendable {
         eyes: CornerPetEyesSpec,
         liveEyesEnabled: Bool? = nil,
         headBaseTiltRadians: Double = -0.50,
-        pettingZone: CornerPetNormalizedRect
+        pettingZone: CornerPetNormalizedRect,
+        pawUpperMouthAction: Bool? = nil
     ) {
         self.image = image
         self.baseHeadBodyImage = baseHeadBodyImage
@@ -238,6 +256,7 @@ public struct CornerPetSidePeekSpec: Codable, Equatable, Sendable {
         self.liveEyesEnabled = liveEyesEnabled
         self.headBaseTiltRadians = headBaseTiltRadians
         self.pettingZone = pettingZone
+        self.pawUpperMouthAction = pawUpperMouthAction
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -256,6 +275,7 @@ public struct CornerPetSidePeekSpec: Codable, Equatable, Sendable {
         case liveEyesEnabled
         case headBaseTiltRadians
         case pettingZone
+        case pawUpperMouthAction
     }
 
     public init(from decoder: Decoder) throws {
@@ -278,6 +298,7 @@ public struct CornerPetSidePeekSpec: Codable, Equatable, Sendable {
         headBaseTiltRadians = try c.decodeIfPresent(Double.self, forKey: .headBaseTiltRadians) ?? -0.50
         pettingZone = try c.decodeIfPresent(CornerPetNormalizedRect.self, forKey: .pettingZone)
             ?? CornerPetNormalizedRect(minX: 0.25, minY: 0.12, maxX: 0.85, maxY: 0.56)
+        pawUpperMouthAction = try c.decodeIfPresent(Bool.self, forKey: .pawUpperMouthAction)
     }
 
     /// 侧探图未显式标定眼眶坐标时的安全占位规格（此时默认关闭程序化活眼）

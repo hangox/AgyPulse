@@ -56,6 +56,9 @@ struct ComposerStatusBarSegmentView: View {
     let segment: ComposerStatusBarSegment
     let style: ComposerStatusBarStyleSpec
     let isDarkBackdrop: Bool
+    var morphSlot: DrawerMorphSlot?
+    var emitMorphSourceAnchor: Bool = false
+    var hideValueForMorph: Bool = false
 
     var body: some View {
         let labelColor = ComposerStatusBarSharedStyle.resolvedHexColor(
@@ -86,6 +89,8 @@ struct ComposerStatusBarSegmentView: View {
                 fontSize: style.fontSize,
                 color: valueColor
             )
+            .drawerMorphSourceAnchor(morphSlot, enabled: emitMorphSourceAnchor)
+            .opacity(hideValueForMorph ? 0 : 1)
 
             if let detail = segment.detail, !detail.isEmpty {
                 RollingDigitText(
@@ -100,7 +105,7 @@ struct ComposerStatusBarSegmentView: View {
     }
 }
 
-/// 折叠状态条与抽屉底缘锚点共用的单行容器视图
+/// 折叠状态条与抽屉底缘隐形探针共用的单行容器视图
 struct ComposerStatusBarRowContentView: View {
     let row: ComposerStatusBarRow
     let showDot: Bool
@@ -108,20 +113,21 @@ struct ComposerStatusBarRowContentView: View {
     let motionStyle: ComposerStatusBarMotionStyle
     let style: ComposerStatusBarStyleSpec
     let isDarkBackdrop: Bool
+    var emitMorphSourceAnchors: Bool = false
+    var hiddenMorphSlots: Set<DrawerMorphSlot> = []
+    var useLightweightDotPlaceholder: Bool = false
 
     var body: some View {
         let dividerFill = isDarkBackdrop
             ? SemanticTokens.darkCoolEdgeBase.color.opacity(0.14)
             : Color.black.opacity(0.09)
+        let matchedSlots = resolvedFirstSlotIndices()
 
         HStack(spacing: style.itemSpacing) {
             if showDot {
-                ComposerStatusBarActivityDotView(
-                    activityState: activityState,
-                    motionStyle: motionStyle,
-                    isDarkBackdrop: isDarkBackdrop,
-                    uiScale: style.uiScale
-                )
+                dotView
+                    .drawerMorphSourceAnchor(.activityDot, enabled: emitMorphSourceAnchors)
+                    .opacity(hiddenMorphSlots.contains(.activityDot) ? 0 : 1)
             }
 
             ForEach(Array(row.leading.enumerated()), id: \.element.id) { index, segment in
@@ -130,11 +136,7 @@ struct ComposerStatusBarRowContentView: View {
                         .fill(dividerFill)
                         .frame(width: 0.5, height: 11.0 * style.uiScale)
                 }
-                ComposerStatusBarSegmentView(
-                    segment: segment,
-                    style: style,
-                    isDarkBackdrop: isDarkBackdrop
-                )
+                segmentItemView(segment, slot: matchedSlots.leading[index])
             }
 
             Spacer(minLength: 6)
@@ -145,44 +147,105 @@ struct ComposerStatusBarRowContentView: View {
                         .fill(dividerFill)
                         .frame(width: 0.5, height: 11.0 * style.uiScale)
                 }
-                ComposerStatusBarSegmentView(
-                    segment: segment,
-                    style: style,
-                    isDarkBackdrop: isDarkBackdrop
-                )
-                .layoutPriority(2)
+                segmentItemView(segment, slot: matchedSlots.trailing[index])
+                    .layoutPriority(2)
             }
         }
         .frame(height: style.rowHeight)
     }
+
+    @ViewBuilder
+    private var dotView: some View {
+        if useLightweightDotPlaceholder {
+            let dotDiameter = ComposerStatusBarStyleSpec.activityDotBaseDiameter * style.uiScale
+            Color.clear
+                .frame(width: dotDiameter, height: dotDiameter)
+        } else {
+            ComposerStatusBarActivityDotView(
+                activityState: activityState,
+                motionStyle: motionStyle,
+                isDarkBackdrop: isDarkBackdrop,
+                uiScale: style.uiScale
+            )
+        }
+    }
+
+    private func segmentItemView(_ segment: ComposerStatusBarSegment, slot: DrawerMorphSlot?) -> some View {
+        let isHidden = slot.map { hiddenMorphSlots.contains($0) } ?? false
+        return ComposerStatusBarSegmentView(
+            segment: segment,
+            style: style,
+            isDarkBackdrop: isDarkBackdrop,
+            morphSlot: slot,
+            emitMorphSourceAnchor: emitMorphSourceAnchors && slot != nil,
+            hideValueForMorph: isHidden
+        )
+    }
+
+    private func resolvedFirstSlotIndices() -> (leading: [DrawerMorphSlot?], trailing: [DrawerMorphSlot?]) {
+        var seen: Set<DrawerMorphSlot> = []
+        let leadingSlots = row.leading.map { segment -> DrawerMorphSlot? in
+            guard let slot = DrawerMorphSlot.slot(forSegmentID: segment.id), seen.insert(slot).inserted else {
+                return nil
+            }
+            return slot
+        }
+        let trailingSlots = row.trailing.map { segment -> DrawerMorphSlot? in
+            guard let slot = DrawerMorphSlot.slot(forSegmentID: segment.id), seen.insert(slot).inserted else {
+                return nil
+            }
+            return slot
+        }
+        return (leadingSlots, trailingSlots)
+    }
 }
 
-/// 抽屉底缘融合状态条锚点（与折叠态状态条保持像素级语义与交互对齐，点击即收起）
+/// 方案 1 展开态底缘 22pt 极简收起微栏（隐藏已上移指标，左侧保留会话总计等低噪补充，居中极淡收起胶囊）
 struct ComposerStatusBarDrawerFooterBar: View {
     let displayModel: ComposerStatusBarDisplayModel
-    let motionStyle: ComposerStatusBarMotionStyle
     let isDarkBackdrop: Bool
+    var handleScale: CGFloat = 1.0
     let onTap: () -> Void
 
     @State private var isHovered = false
 
     var body: some View {
         let style = displayModel.style
-        let firstRow = displayModel.rows.first ?? ComposerStatusBarRow(id: "row-0", leading: [], trailing: [])
+        let footerScale = min(1.2, max(0.9, style.uiScale))
+        let footerHeight = ComposerStatusBarDrawerLayoutPlanner.expandedFooterBarHeight * footerScale
+        let remaining = ComposerStatusBarDrawerMorphPlanner.remainingFooterSegments(from: displayModel)
+        let mutedText = SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)
+        let secondaryText = SemanticTokens.textSecondarySpec.color(isDark: isDarkBackdrop)
         let hoverTint = isHovered
             ? (isDarkBackdrop ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
             : Color.clear
 
-        ComposerStatusBarRowContentView(
-            row: firstRow,
-            showDot: style.showActivityDot,
-            activityState: displayModel.activityState,
-            motionStyle: motionStyle,
-            style: style,
-            isDarkBackdrop: isDarkBackdrop
-        )
+        ZStack {
+            Capsule(style: .continuous)
+                .fill(mutedText.opacity(isHovered ? 0.52 : 0.24))
+                .frame(width: isHovered ? 34 : 28, height: 3)
+                .scaleEffect(x: max(0.01, handleScale), y: 1, anchor: .center)
+
+            HStack(spacing: 8) {
+                if !remaining.isEmpty {
+                    HStack(spacing: 8) {
+                        ForEach(remaining) { segment in
+                            footerSupplementView(segment, mutedText: mutedText, secondaryText: secondaryText)
+                        }
+                    }
+                }
+
+                Spacer(minLength: 16)
+
+                Text(L10n.tr("收起", en: "Collapse"))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(mutedText)
+                    .opacity(isHovered ? 0.85 : 0.0)
+                    .lineLimit(1)
+            }
+        }
         .padding(.horizontal, style.horizontalPadding)
-        .frame(height: style.rowHeight)
+        .frame(height: footerHeight)
         .frame(maxWidth: .infinity)
         .background(hoverTint)
         .contentShape(Rectangle())
@@ -191,6 +254,28 @@ struct ComposerStatusBarDrawerFooterBar: View {
             withAnimation(.easeOut(duration: 0.12)) {
                 isHovered = hovering
             }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(L10n.tr("收起状态抽屉", en: "Collapse status drawer"))
+    }
+
+    private func footerSupplementView(
+        _ segment: ComposerStatusBarSegment,
+        mutedText: Color,
+        secondaryText: Color
+    ) -> some View {
+        HStack(spacing: 3) {
+            if !segment.label.isEmpty {
+                Text(segment.label)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(mutedText)
+                    .lineLimit(1)
+            }
+            Text(segment.value)
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .monospacedDigit()
+                .foregroundStyle(secondaryText)
+                .lineLimit(1)
         }
     }
 }

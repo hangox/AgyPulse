@@ -77,6 +77,7 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
     public var talismanDetachedOffsetY: Double = 0
     public var lostBandageTimer: Double = 0
     var previousHopCycle: Int = 0
+    public var drawerBounce = ComposerStatusBarPetDrawerBounceState()
     public var basketballY: Double = 0
     public var basketballXOffset: Double = 8.0
     public var basketballSpinAngle: Double = 0
@@ -131,6 +132,7 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
     public var prefersLowPowerCadence: Bool {
         (pose == .sleep || pose == .sit)
             && !isJumpingGap
+            && !drawerBounce.isActive
             && happyTimer <= 0
             && hoverLookTimer <= 0
             && celebrationTimer <= 0
@@ -162,6 +164,7 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
             || pose == .falling
             || pose == .celebrate
             || isJumpingGap
+            || drawerBounce.isActive
             || isSleighLowFlying
             || abs(sleighLanternVelocity) > 0.35
             || activeShot != nil
@@ -212,8 +215,9 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
         if activityState == .tool || activityState == .compacting {
             alpha = 0.82 + 0.18 * abs(sin(gaitPhase * 0.5))
         }
-        if y > 0 {
-            alpha *= max(0.45, 1.0 - y / 34.0)
+        let totalY = y + drawerBounce.offsetY
+        if totalY > 0 {
+            alpha *= max(0.45, 1.0 - totalY / 34.0)
         }
         return min(1.0, max(0.0, alpha))
     }
@@ -233,6 +237,7 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
         stepSleighSecondaryPhysics(dt: dt, input: input)
         stepParticles(dt: dt)
         stepCelebrationParticles(dt: dt)
+        stepDrawerBounce(dt: dt, activity: input.activityState, reduceMotion: input.reduceMotion)
 
         if stepPriorityInteraction(dt: dt, minX: minX, maxX: maxX, input: input) { return }
         if stepActiveCelebration(dt: dt, minX: minX, maxX: maxX, input: input) { return }
@@ -242,6 +247,9 @@ public struct ComposerStatusBarPetState: Equatable, Sendable {
         }
         if isJumpingGap {
             stepActiveGapJump(dt: dt, activity: input.activityState)
+            return
+        }
+        if drawerBounce.isActive && drawerBounce.ownsJumpPose {
             return
         }
         if let gap = input.splitGap, checkInsideOpeningGap(gap: gap, minX: minX, maxX: maxX) {

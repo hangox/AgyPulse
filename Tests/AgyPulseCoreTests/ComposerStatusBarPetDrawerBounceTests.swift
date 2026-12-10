@@ -11,26 +11,28 @@ final class ComposerStatusBarPetDrawerBounceTests: XCTestCase {
 
         state.triggerDrawerBounce(isExpanding: true)
 
-        XCTAssertTrue(state.isJumpingGap)
+        XCTAssertTrue(state.isDrawerBouncing)
+        XCTAssertFalse(state.isJumpingGap)
         XCTAssertEqual(state.pose, .jump)
-        XCTAssertEqual(state.jumpStartX, 160)
-        XCTAssertEqual(state.jumpTargetX, 160)
+        XCTAssertGreaterThan(state.drawerBounceOffsetY, 0)
+        XCTAssertEqual(state.totalElevationY, state.y + state.drawerBounceOffsetY, accuracy: 0.001)
         XCTAssertTrue(state.floaters.contains { $0.kind == .heart })
         XCTAssertGreaterThan(state.happyTimer, 0)
         XCTAssertEqual(state.preferredCadence, .high)
 
         let roofHeight = Double(ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: 1.0))
-        var maxY = 0.0
+        var maxElevation = 0.0
         for _ in 0..<30 {
             state.step(makeInput(dt: 1.0 / 60.0))
-            maxY = max(maxY, state.y)
+            maxElevation = max(maxElevation, state.drawerBounceOffsetY)
             XCTAssertEqual(state.x, 160, accuracy: 0.001)
         }
 
-        XCTAssertGreaterThanOrEqual(maxY, 16.0)
-        XCTAssertLessThanOrEqual(maxY, 19.0)
-        XCTAssertLessThanOrEqual(maxY + 32.0, roofHeight)
-        XCTAssertFalse(state.isJumpingGap)
+        XCTAssertGreaterThanOrEqual(maxElevation, 16.0)
+        XCTAssertLessThanOrEqual(maxElevation, 19.0)
+        XCTAssertLessThanOrEqual(maxElevation + 32.0, roofHeight)
+        XCTAssertFalse(state.isDrawerBouncing)
+        XCTAssertEqual(state.drawerBounceOffsetY, 0, accuracy: 0.001)
         XCTAssertEqual(state.y, 0, accuracy: 0.001)
         XCTAssertEqual(state.pose, .sit)
         XCTAssertFalse(state.landingDust.isEmpty)
@@ -49,6 +51,7 @@ final class ComposerStatusBarPetDrawerBounceTests: XCTestCase {
 
         state.triggerDrawerBounce(isExpanding: true)
 
+        XCTAssertTrue(state.isDrawerBouncing)
         XCTAssertEqual(state.idleTimer, 0)
         XCTAssertEqual(state.stretchTimer, 0)
         XCTAssertFalse(state.floaters.contains { $0.kind == .zzz })
@@ -59,7 +62,8 @@ final class ComposerStatusBarPetDrawerBounceTests: XCTestCase {
             state.step(makeInput(dt: 1.0 / 60.0))
         }
 
-        XCTAssertFalse(state.isJumpingGap)
+        XCTAssertFalse(state.isDrawerBouncing)
+        XCTAssertEqual(state.drawerBounceOffsetY, 0, accuracy: 0.001)
         XCTAssertEqual(state.y, 0, accuracy: 0.001)
         XCTAssertEqual(state.pose, .sit)
     }
@@ -70,20 +74,21 @@ final class ComposerStatusBarPetDrawerBounceTests: XCTestCase {
 
         state.triggerDrawerBounce(isExpanding: false)
 
-        XCTAssertTrue(state.isJumpingGap)
+        XCTAssertTrue(state.isDrawerBouncing)
         XCTAssertEqual(state.pose, .jump)
         XCTAssertEqual(state.happyTimer, 0)
         XCTAssertFalse(state.floaters.contains { $0.kind == .heart })
 
-        var maxY = 0.0
+        var maxElevation = 0.0
         for _ in 0..<24 {
             state.step(makeInput(dt: 1.0 / 60.0))
-            maxY = max(maxY, state.y)
+            maxElevation = max(maxElevation, state.drawerBounceOffsetY)
         }
 
-        XCTAssertGreaterThanOrEqual(maxY, 9.5)
-        XCTAssertLessThanOrEqual(maxY, 11.5)
-        XCTAssertFalse(state.isJumpingGap)
+        XCTAssertGreaterThanOrEqual(maxElevation, 9.5)
+        XCTAssertLessThanOrEqual(maxElevation, 11.5)
+        XCTAssertFalse(state.isDrawerBouncing)
+        XCTAssertEqual(state.drawerBounceOffsetY, 0, accuracy: 0.001)
         XCTAssertEqual(state.y, 0, accuracy: 0.001)
         XCTAssertEqual(state.pose, .sit)
     }
@@ -95,43 +100,91 @@ final class ComposerStatusBarPetDrawerBounceTests: XCTestCase {
         for _ in 0..<10 {
             state.step(makeInput(dt: 1.0 / 60.0))
         }
-        let yBeforeCollapse = state.y
-        XCTAssertGreaterThan(yBeforeCollapse, 6.0)
+        let liftBeforeCollapse = state.drawerBounceOffsetY
+        XCTAssertGreaterThan(liftBeforeCollapse, 6.0)
 
         state.triggerDrawerBounce(isExpanding: false)
         XCTAssertEqual(state.x, 200, accuracy: 0.001)
-        XCTAssertGreaterThan(state.y, 0.5)
-        XCTAssertLessThan(abs(state.y - min(10.5 * 0.65, yBeforeCollapse)), 2.5)
+        XCTAssertGreaterThan(state.drawerBounceOffsetY, 0.5)
+        XCTAssertLessThan(abs(state.drawerBounceOffsetY - min(10.5 * 0.65, liftBeforeCollapse)), 2.5)
 
         for _ in 0..<30 {
             state.step(makeInput(dt: 1.0 / 60.0))
         }
 
-        XCTAssertFalse(state.isJumpingGap)
+        XCTAssertFalse(state.isDrawerBouncing)
         XCTAssertEqual(state.x, 200, accuracy: 0.001)
+        XCTAssertEqual(state.drawerBounceOffsetY, 0, accuracy: 0.001)
         XCTAssertEqual(state.y, 0, accuracy: 0.001)
     }
 
-    func testDrawerBounceRespectsPriorityInteractionsGapJumpAndReduceMotion() {
+    func testDrawerBounceDuringBasketballShotLiftsWholeStageWithoutInterruptingShot() {
+        var state = ComposerStatusBarPetState(initialX: 160)
+        state.direction = 1
+        _ = state.triggerThreePointShot(companion: .basketballChick, barWidth: 640, splitGap: nil)
+        XCTAssertEqual(state.pose, .shooting)
+        XCTAssertNotNil(state.activeShot)
+
+        // 前进 0.44s 到投篮刚出手离手空中阶段
+        for _ in 0..<22 {
+            state.step(makeInput(dt: 0.02, activity: .idle, companion: .basketballChick))
+        }
+        XCTAssertEqual(state.pose, .shooting)
+        XCTAssertGreaterThanOrEqual(state.activeShot?.elapsed ?? 0, 0.42)
+
+        let baselineHitY = state.petHitRectInBar(roofHeight: 82.0, petScale: 1.0).minY
+        state.triggerDrawerBounce(isExpanding: true)
+        XCTAssertTrue(state.isDrawerBouncing)
+        XCTAssertEqual(state.pose, .shooting)
+        XCTAssertNotNil(state.activeShot)
+
+        var maxStageBounce = 0.0
+        var sawElevatedHitRect = false
+        var sawSwish = false
+        for _ in 0..<90 {
+            state.step(makeInput(dt: 0.02, activity: .idle, companion: .basketballChick))
+            maxStageBounce = max(maxStageBounce, state.drawerBounceOffsetY)
+            if state.drawerBounceOffsetY > 8.0 {
+                let hitMinY = state.petHitRectInBar(roofHeight: 82.0, petScale: 1.0).minY
+                if hitMinY < baselineHitY - 4.0 {
+                    sawElevatedHitRect = true
+                }
+            }
+            if state.activeShot?.swishTriggered == true {
+                sawSwish = true
+            }
+        }
+
+        XCTAssertGreaterThanOrEqual(maxStageBounce, 16.0)
+        XCTAssertLessThanOrEqual(maxStageBounce, 19.0)
+        XCTAssertTrue(sawElevatedHitRect)
+        XCTAssertTrue(sawSwish)
+        XCTAssertFalse(state.isDrawerBouncing)
+        XCTAssertNil(state.activeShot)
+    }
+
+    func testDrawerBounceAppliesWholeStageToOtherInteractiveAndTreatStates() {
         for blockedPose in [
-            ComposerStatusBarPetPose.dragged,
-            .shooting,
-            .backflip,
+            ComposerStatusBarPetPose.backflip,
             .frozen,
             .falling,
+            .celebrate,
         ] {
-            var blocked = ComposerStatusBarPetState(initialX: 160)
-            blocked.pose = blockedPose
-            blocked.y = 4.0
-            blocked.triggerDrawerBounce(isExpanding: true)
-            XCTAssertEqual(blocked.pose, blockedPose)
-            XCTAssertFalse(blocked.isJumpingGap)
+            var special = ComposerStatusBarPetState(initialX: 160)
+            special.pose = blockedPose
+            special.y = 4.0
+            special.celebrationTimer = blockedPose == .celebrate ? 1.0 : 0
+            special.triggerDrawerBounce(isExpanding: true)
+            XCTAssertEqual(special.pose, blockedPose)
+            XCTAssertTrue(special.isDrawerBouncing)
+            XCTAssertGreaterThan(special.drawerBounceOffsetY, 0)
         }
 
         var treating = ComposerStatusBarPetState(initialX: 160)
         treating.activeTreat = ComposerStatusBarPetTreat(kind: .bone, x: 190, y: 0, landed: true)
         treating.triggerDrawerBounce(isExpanding: true)
-        XCTAssertFalse(treating.isJumpingGap)
+        XCTAssertTrue(treating.isDrawerBouncing)
+        XCTAssertNotNil(treating.activeTreat)
 
         var gapJumping = ComposerStatusBarPetState(initialX: 140)
         gapJumping.isJumpingGap = true
@@ -139,12 +192,20 @@ final class ComposerStatusBarPetDrawerBounceTests: XCTestCase {
         gapJumping.jumpTargetX = 240
         gapJumping.pose = .jump
         gapJumping.triggerDrawerBounce(isExpanding: false)
+        XCTAssertTrue(gapJumping.isDrawerBouncing)
         XCTAssertEqual(gapJumping.jumpStartX, 140)
         XCTAssertEqual(gapJumping.jumpTargetX, 240)
 
+        var dragged = ComposerStatusBarPetState(initialX: 160)
+        dragged.pose = .dragged
+        dragged.triggerDrawerBounce(isExpanding: true)
+        XCTAssertFalse(dragged.isDrawerBouncing)
+        XCTAssertEqual(dragged.drawerBounceOffsetY, 0)
+
         var reduced = ComposerStatusBarPetState(initialX: 160)
         reduced.triggerDrawerBounce(isExpanding: true, reduceMotion: true)
-        XCTAssertFalse(reduced.isJumpingGap)
+        XCTAssertFalse(reduced.isDrawerBouncing)
+        XCTAssertEqual(reduced.drawerBounceOffsetY, 0)
         XCTAssertEqual(reduced.y, 0)
     }
 
@@ -162,7 +223,8 @@ final class ComposerStatusBarPetDrawerBounceTests: XCTestCase {
             }
         }
         XCTAssertTrue(sawHairInertia)
-        XCTAssertFalse(chick.isJumpingGap)
+        XCTAssertFalse(chick.isDrawerBouncing)
+        XCTAssertEqual(chick.drawerBounceOffsetY, 0, accuracy: 0.001)
         XCTAssertEqual(chick.y, 0, accuracy: 0.001)
 
         var sleigh = ComposerStatusBarPetState(initialX: 240)
@@ -173,14 +235,15 @@ final class ComposerStatusBarPetDrawerBounceTests: XCTestCase {
         XCTAssertLessThan(sleigh.sleighLanternVelocity, 0)
         XCTAssertFalse(sleigh.ripples.isEmpty)
 
-        var sleighMaxY = 0.0
+        var sleighMaxLift = 0.0
         for _ in 0..<36 {
             sleigh.step(makeInput(dt: 1.0 / 60.0, companion: .westernSantaSleigh))
-            sleighMaxY = max(sleighMaxY, sleigh.y)
+            sleighMaxLift = max(sleighMaxLift, sleigh.drawerBounceOffsetY)
         }
-        XCTAssertGreaterThanOrEqual(sleighMaxY, 17.5)
-        XCTAssertLessThanOrEqual(sleighMaxY, 20.0)
-        XCTAssertFalse(sleigh.isJumpingGap)
+        XCTAssertGreaterThanOrEqual(sleighMaxLift, 17.5)
+        XCTAssertLessThanOrEqual(sleighMaxLift, 20.0)
+        XCTAssertFalse(sleigh.isDrawerBouncing)
+        XCTAssertEqual(sleigh.drawerBounceOffsetY, 0, accuracy: 0.001)
         XCTAssertEqual(sleigh.y, 0, accuracy: 0.001)
     }
 

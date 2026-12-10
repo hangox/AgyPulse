@@ -1,38 +1,62 @@
 import Foundation
 
+/// 抽屉展开/收起触发的屋顶整块舞台垂直弹跳状态（独立于宠物内部姿态与 y，保证宠物+篮筐+飞球+道具+特效一整块同步跳动）
+public struct ComposerStatusBarPetDrawerBounceState: Equatable, Sendable {
+    public var isActive: Bool = false
+    public var offsetY: Double = 0
+    public var progress: Double = 0
+    public var duration: Double = 0.42
+    public var arcHeight: Double = 0
+    var ownsJumpPose: Bool = false
+}
+
 /// 屋顶萌宠物理弹跳、自由落体、后空翻、小零食追逐与粒子系统步进扩展
 extension ComposerStatusBarPetState {
-    /// 触发状态条展开/收起抽屉联动原地跳跃（展开惊醒欢快跳起，收起轻盈浮空小颠）
+    public var drawerBounceOffsetY: Double { drawerBounce.offsetY }
+    public var isDrawerBouncing: Bool { drawerBounce.isActive }
+    public var totalElevationY: Double { y + drawerBounce.offsetY }
+
+    /// 触发状态条展开/收起抽屉联动原地跳跃（整块舞台垂直弹跳，高优交互/投篮/庆祝等不丢原动作）
     public mutating func triggerDrawerBounce(isExpanding: Bool, reduceMotion: Bool = false) {
         guard !reduceMotion else { return }
-        guard !isInteractingPose, activeTreat == nil else { return }
-        if isJumpingGap, abs(jumpTargetX - jumpStartX) > 1.0 {
-            return
-        }
+        guard pose != .dragged else { return }
 
         let wasSleeping = (pose == .sleep || pose == .stretch)
-        idleTimer = 0
-        stretchTimer = 0
-        pauseTimer = 0
-        floaters.removeAll { $0.kind == .zzz }
-
         let arcHeight: Double = isExpanding
             ? (isSleighProfileActive ? 19.0 : 17.5)
             : (isSleighProfileActive ? 12.0 : 10.5)
         let duration: Double = isExpanding
             ? (isSleighProfileActive ? 0.48 : 0.42)
             : (isSleighProfileActive ? 0.34 : 0.30)
-        let clampedRatio = y > 0.5 ? min(0.65, max(0.0, y / arcHeight)) : 0.0
+        let clampedRatio = drawerBounce.offsetY > 0.5
+            ? min(0.65, max(0.0, drawerBounce.offsetY / arcHeight))
+            : 0.0
         let initialProgress = clampedRatio > 0 ? asin(clampedRatio) / .pi : 0.0
+        let startOffset = initialProgress > 0 ? sin(initialProgress * .pi) * arcHeight : 0.5
+        let canOwnPose = !isInteractingPose && activeTreat == nil && pose != .celebrate && !isJumpingGap
 
-        isJumpingGap = true
-        jumpStartX = x
-        jumpTargetX = x
-        jumpArcHeight = arcHeight
-        jumpDuration = duration
-        jumpProgress = initialProgress
+        drawerBounce = ComposerStatusBarPetDrawerBounceState(
+            isActive: true,
+            offsetY: startOffset,
+            progress: initialProgress,
+            duration: duration,
+            arcHeight: arcHeight,
+            ownsJumpPose: canOwnPose
+        )
+
+        if canOwnPose {
+            applyOwnedDrawerBounceStart(isExpanding: isExpanding, wasSleeping: wasSleeping)
+        } else if isExpanding && isSleighProfileActive {
+            sleighLanternVelocity -= 1.8
+        }
+    }
+
+    private mutating func applyOwnedDrawerBounceStart(isExpanding: Bool, wasSleeping: Bool) {
+        idleTimer = 0
+        stretchTimer = 0
+        pauseTimer = 0
+        floaters.removeAll { $0.kind == .zzz }
         pose = .jump
-        y = initialProgress > 0 ? sin(initialProgress * .pi) * arcHeight : 0.5
 
         if isExpanding {
             squashX = 0.85
@@ -57,6 +81,72 @@ extension ComposerStatusBarPetState {
         } else {
             squashX = 0.91
             squashY = 1.10
+        }
+    }
+
+    /// 切换至新空闲会话时主宠立即进入安静打盹态（免去干坐等待）
+    mutating func applyIdleSleepOnSessionSwitchIfEligible(input: ComposerStatusBarPetStepInput) {
+        guard input.activityState == .idle,
+              !input.reduceMotion,
+              !isInteractingPose,
+              activeTreat == nil,
+              !isJumpingGap,
+              !drawerBounce.isActive else {
+            return
+        }
+        pose = .sleep
+        y = 0
+        vy = 0
+        speedCurrent = 0
+        stretchTimer = 0
+        idleTimer = Self.idleToSleepThresholdSec + Self.stretchDurationSec + 1.0
+        floaterSpawnTimer = 0.45
+    }
+
+    mutating func stepDrawerBounce(dt: Double, activity: LiveActivityState, reduceMotion: Bool) {
+        guard !reduceMotion, pose != .dragged else {
+            drawerBounce = ComposerStatusBarPetDrawerBounceState()
+            return
+        }
+        guard drawerBounce.isActive else {
+            drawerBounce.offsetY = 0
+            return
+        }
+        if drawerBounce.ownsJumpPose,
+           isInteractingPose || activeTreat != nil || pose == .celebrate || isJumpingGap {
+            drawerBounce.ownsJumpPose = false
+        }
+
+        drawerBounce.progress += dt / max(0.1, drawerBounce.duration)
+        if drawerBounce.progress >= 1.0 {
+            let owned = drawerBounce.ownsJumpPose
+            drawerBounce = ComposerStatusBarPetDrawerBounceState()
+            spawnLandingDust(at: x)
+            if owned {
+                sleighPitch = 0
+                pose = Self.landingPose(for: activity)
+                squashX = 1.20
+                squashY = 0.80
+                if isSleighProfileActive {
+                    sleighLanternVelocity += 3.2
+                    ripples.append(
+                        ComposerStatusBarPetRipple(x: x, radius: 6.0, maxRadius: 40.0, life: 0.55, maxLife: 0.55)
+                    )
+                }
+            }
+            return
+        }
+
+        let t = drawerBounce.progress
+        drawerBounce.offsetY = sin(t * .pi) * drawerBounce.arcHeight
+        if drawerBounce.ownsJumpPose {
+            pose = .jump
+            gaitPhase += dt * (isSleighProfileActive ? 9.0 : 8.0)
+            if isSleighProfileActive {
+                // 起跳车头上扬(-0.34) -> 顶点平飞 -> 落地微俯冲(+0.22)
+                sleighPitch = -0.34 * (1.0 - t) + 0.22 * t
+                emitSleighTrail(dt: dt, isJump: true)
+            }
         }
     }
 

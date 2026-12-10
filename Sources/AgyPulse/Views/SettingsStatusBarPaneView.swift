@@ -141,6 +141,8 @@ extension SettingsStatusBarPaneView {
             statusBarScale: viewModel.dropletPreferences.statusBarScale,
             petScale: viewModel.dropletPreferences.statusBarPetScale,
             streamTps: activePreviewSnapshot.stats.summary.latestStreamTps,
+            swarmSession: dataSource == .live ? viewModel.snapshot.swarmSession : nil,
+            swarmPetsEnabled: viewModel.dropletPreferences.statusBarPetSwarmEnabled,
             previewDarkHost: $previewDarkHost,
             showsExternalShadow: dataSource == .sample || viewModel.showsComposerStatusBarExternalShadow
         ) { event in

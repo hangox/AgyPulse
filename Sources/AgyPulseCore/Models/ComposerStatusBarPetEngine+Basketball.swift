@@ -17,7 +17,8 @@ extension ComposerStatusBarPetState {
     }
 
     mutating func stepBasketballSecondaryPhysics(dt: Double, activity: LiveActivityState) {
-        let jumpHairLag = pose == .jump ? cos(jumpProgress * .pi) * 0.24 : 0
+        let jumpPhase = (drawerBounce.isActive && drawerBounce.ownsJumpPose) ? drawerBounce.progress : jumpProgress
+        let jumpHairLag = pose == .jump ? cos(jumpPhase * .pi) * 0.24 : 0
         let hairTarget = max(
             -0.42,
             min(
@@ -106,7 +107,7 @@ extension ComposerStatusBarPetState {
             spawnPeriodicMusicNote(dt: dt, interval: 0.42)
             return
         }
-        if isJumpingGap {
+        if isJumpingGap || (drawerBounce.isActive && drawerBounce.ownsJumpPose) {
             basketballXOffset = 3.5
             basketballY = 6.5
             return

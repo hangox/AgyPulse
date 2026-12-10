@@ -46,6 +46,8 @@ public struct CornerPetRigEngine: Equatable, Sendable {
     var currentPupilScale: Double = 1.0
     var currentPeekSinkNormalizedY: Double = 0.0
     var currentEyelidClosure: Double = 0.0
+    var currentEyelidStyle: CornerPetEyelidStyle = .naturalBlink
+    var currentIsHappySquint: Bool = false
     var currentHeadTiltRadians: Double = 0.0
     var currentHeadLookOffset: CGPoint = .zero
     var currentParticleIntensity: Double = 0.0
@@ -223,7 +225,6 @@ public struct CornerPetRigEngine: Equatable, Sendable {
         videoState: (clip: CornerPetActiveVideoClip, token: Int)
     ) -> CornerPetRenderSnapshot {
         let isMultiState = input.spec.multiState != nil
-        let showHappy = state == .petted || (state == .celebrating && isCelebrationHappySquintActive)
         let activeEyes = input.spec.activeEyes(isSideEdgeDock: input.isSideEdgeDock)
         return CornerPetRenderSnapshot(
             behaviorState: state,
@@ -239,7 +240,7 @@ public struct CornerPetRigEngine: Equatable, Sendable {
             ),
             pupilScale: currentPupilScale,
             eyelidClosure: currentEyelidClosure,
-            isHappySquint: showHappy,
+            isHappySquint: currentIsHappySquint,
             breathingScaleX: 1.0 - sin(breathingPhase) * input.spec.breathingAmplitude * 0.35,
             breathingScaleY: 1.0 + sin(breathingPhase) * input.spec.breathingAmplitude,
             peekSinkNormalizedY: currentPeekSinkNormalizedY,
@@ -247,7 +248,7 @@ public struct CornerPetRigEngine: Equatable, Sendable {
             headTiltRadians: currentHeadTiltRadians,
             particlePulseCount: isMultiState ? 0 : particlePulseCount,
             particleIntensity: isMultiState ? 0.0 : currentParticleIntensity,
-            showHappyOverlay: showHappy,
+            showHappyOverlay: currentIsHappySquint,
             showSleepOverlay: state == .sleeping,
             activeSpriteKey: spriteResolution.key,
             activeLedgeAnchorNormalizedY: spriteResolution.ledgeAnchorNormalizedY,
@@ -268,7 +269,8 @@ public struct CornerPetRigEngine: Equatable, Sendable {
             activeVideoClip: videoState.clip,
             videoPlaybackToken: videoState.token,
             wallRetractProgress: currentWallRetractProgress,
-            topEdgeExtraPeekRatio: currentTopExtraPeekRatio
+            topEdgeExtraPeekRatio: currentTopExtraPeekRatio,
+            eyelidStyle: currentEyelidStyle
         )
     }
 }

@@ -7,6 +7,7 @@ extension ComposerStatusBarPetRenderer {
     static func drawBasketballHoopWorld(in ctx: CGContext, request: RenderRequest) {
         guard let shot = request.state.activeShot, shot.hoopAppearProgress > 0.01 else { return }
         let scale = CGFloat(min(1.12, max(0.01, shot.hoopAppearProgress)))
+        let ps = max(0.5, request.petScale)
         let alpha = CGFloat(min(1.0, max(0.0, shot.hoopAppearProgress)))
         let dir: CGFloat = shot.hoopX >= shot.shooterStartX ? 1.0 : -1.0
         let swishRatio = shot.swishTimer > 0 ? CGFloat(shot.swishTimer / 0.48) : 0
@@ -18,7 +19,7 @@ extension ComposerStatusBarPetRenderer {
         ctx.saveGState()
         ctx.setAlpha(alpha)
         ctx.translateBy(x: shot.hoopX, y: request.roofY)
-        ctx.scaleBy(x: dir * scale, y: scale)
+        ctx.scaleBy(x: dir * scale * ps, y: scale * ps)
         drawVectorBasketballHoop(
             in: ctx,
             isDark: request.isDark,
@@ -32,10 +33,12 @@ extension ComposerStatusBarPetRenderer {
         guard let shot = request.state.activeShot, shot.elapsed >= 0.42 else { return }
         drawShotAirTrail(in: ctx, shot: shot, request: request)
 
-        let ballCenterY = request.roofY - shot.ballWorldY
+        let ps = max(0.5, request.petScale)
+        let ballCenterY = request.roofY - shot.ballWorldY * Double(ps)
         let state = request.state
         ctx.saveGState()
-        ctx.translateBy(x: shot.ballWorldX, y: ballCenterY - 3.6)
+        ctx.translateBy(x: shot.ballWorldX, y: ballCenterY - 3.6 * ps)
+        ctx.scaleBy(x: ps, y: ps)
 
         let outline = request.isDark
             ? PetEmoji3DPalette.cgColor(0xE2E8F0, alpha: 0.72)
@@ -141,12 +144,13 @@ extension ComposerStatusBarPetRenderer {
         guard !shot.trailPoints.isEmpty else { return }
         ctx.saveGState()
         let color = PetEmoji3DPalette.cgColor(0xFB923C)
+        let ps = Double(max(0.5, request.petScale))
         for (idx, pt) in shot.trailPoints.enumerated() {
             let ratio = CGFloat(idx + 1) / CGFloat(shot.trailPoints.count + 1)
             ctx.setAlpha(ratio * 0.42)
             ctx.setFillColor(color)
-            let wy = request.roofY - Double(pt.y) - 3.6
-            let r = 1.0 + ratio * 0.9
+            let wy = request.roofY - Double(pt.y) * ps - 3.6 * ps
+            let r = (1.0 + ratio * 0.9) * ps
             ctx.fillEllipse(in: CGRect(x: Double(pt.x) - r, y: wy - r, width: r * 2, height: r * 2))
         }
         ctx.restoreGState()

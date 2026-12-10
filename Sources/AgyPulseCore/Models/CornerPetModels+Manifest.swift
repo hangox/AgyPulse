@@ -7,6 +7,7 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
     public var displayNameEn: String
     public var symbolName: String?
     public var eyeStyle: CornerPetEyeStyle?
+    public var personality: CornerPetPersonality?
     public var liveEyesEnabled: Bool?
     public var isCustomSkin: Bool = false
     public var bodyImage: String
@@ -41,6 +42,11 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
             return eyeStyle == .canine
         }
         return !id.lowercased().contains("cat")
+    }
+
+    /// 解析实际生效的角色性格（未配置时默认回退 `.cheerful`，保持既有猫狗行为不变）
+    public var resolvedPersonality: CornerPetPersonality {
+        personality ?? .cheerful
     }
 
     /// 是否启用 120Hz 程序化活眼与羽化眼睑（默认开启，自定义整图皮肤可显式设为 false 以保留原画眼睛）
@@ -78,6 +84,7 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
         displayNameEn: String,
         symbolName: String? = nil,
         eyeStyle: CornerPetEyeStyle? = nil,
+        personality: CornerPetPersonality? = nil,
         liveEyesEnabled: Bool? = nil,
         isCustomSkin: Bool = false,
         bodyImage: String,
@@ -101,6 +108,7 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
         self.displayNameEn = displayNameEn
         self.symbolName = symbolName
         self.eyeStyle = eyeStyle
+        self.personality = personality
         self.liveEyesEnabled = liveEyesEnabled
         self.isCustomSkin = isCustomSkin
         self.bodyImage = bodyImage
@@ -126,6 +134,7 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
         case displayNameEn
         case symbolName
         case eyeStyle
+        case personality
         case liveEyesEnabled
         case bodyImage
         case happyOverlayImage
@@ -151,6 +160,7 @@ public struct CornerPetRigSpec: Codable, Equatable, Sendable, Identifiable {
         displayNameEn = try container.decode(String.self, forKey: .displayNameEn)
         symbolName = try container.decodeIfPresent(String.self, forKey: .symbolName)
         eyeStyle = try container.decodeIfPresent(CornerPetEyeStyle.self, forKey: .eyeStyle)
+        personality = try container.decodeIfPresent(CornerPetPersonality.self, forKey: .personality)
         liveEyesEnabled = try container.decodeIfPresent(Bool.self, forKey: .liveEyesEnabled)
         isCustomSkin = false
         bodyImage = try container.decode(String.self, forKey: .bodyImage)
@@ -278,5 +288,73 @@ public extension CornerPetRigManifest {
             return decoded
         }
         return nil
+    }
+}
+
+/// 双眼追踪限制与虹膜/瞳孔/高光/眼睑配色规格
+public struct CornerPetEyesSpec: Codable, Equatable, Sendable {
+    public var left: CornerPetEyeSpec
+    public var right: CornerPetEyeSpec
+    public var maxOffsetRatio: Double
+    public var pupilColorHex: String
+    public var irisRingColorHex: String
+    public var highlightColorHex: String
+    public var eyelidColorHex: String
+    /// 可选自定义巩膜基色（用于土黄大球眼等非纯白巩膜角色，未配置时回退默认白巩膜）
+    public var scleraColorHex: String?
+    /// 可选自定义虹膜半径相对眼眶短半轴比例（未配置时回退犬科 0.86 / 猫科 0.96）
+    public var irisRadiusRatio: Double?
+    /// 可选自定义瞳孔半径相对眼眶短半轴比例（未配置时回退犬科 0.50 / 猫科 0.56）
+    public var pupilRadiusRatio: Double?
+
+    public init(
+        left: CornerPetEyeSpec,
+        right: CornerPetEyeSpec,
+        maxOffsetRatio: Double,
+        pupilColorHex: String,
+        irisRingColorHex: String,
+        highlightColorHex: String,
+        eyelidColorHex: String,
+        scleraColorHex: String? = nil,
+        irisRadiusRatio: Double? = nil,
+        pupilRadiusRatio: Double? = nil
+    ) {
+        self.left = left
+        self.right = right
+        self.maxOffsetRatio = maxOffsetRatio
+        self.pupilColorHex = pupilColorHex
+        self.irisRingColorHex = irisRingColorHex
+        self.highlightColorHex = highlightColorHex
+        self.eyelidColorHex = eyelidColorHex
+        self.scleraColorHex = scleraColorHex
+        self.irisRadiusRatio = irisRadiusRatio
+        self.pupilRadiusRatio = pupilRadiusRatio
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case left
+        case right
+        case maxOffsetRatio
+        case pupilColorHex
+        case irisRingColorHex
+        case highlightColorHex
+        case eyelidColorHex
+        case scleraColorHex
+        case irisRadiusRatio
+        case pupilRadiusRatio
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        left = try container.decode(CornerPetEyeSpec.self, forKey: .left)
+        right = try container.decode(CornerPetEyeSpec.self, forKey: .right)
+        maxOffsetRatio = try container.decode(Double.self, forKey: .maxOffsetRatio)
+        pupilColorHex = try container.decode(String.self, forKey: .pupilColorHex)
+        irisRingColorHex = try container.decode(String.self, forKey: .irisRingColorHex)
+        highlightColorHex = try container.decode(String.self, forKey: .highlightColorHex)
+        eyelidColorHex = try container.decode(String.self, forKey: .eyelidColorHex)
+        scleraColorHex = try container.decodeIfPresent(String.self, forKey: .scleraColorHex)
+        irisRadiusRatio = try container.decodeIfPresent(Double.self, forKey: .irisRadiusRatio)
+        pupilRadiusRatio = try container.decodeIfPresent(Double.self, forKey: .pupilRadiusRatio)
     }
 }

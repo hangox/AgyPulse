@@ -136,6 +136,7 @@ public final class OverlayViewModel {
     @ObservationIgnored var taskHintWakeTask: Task<Void, Never>?
     @ObservationIgnored var taskHintLayoutDebounceTask: Task<Void, Never>?
     @ObservationIgnored var composerFrameWindowID: Int?
+    @ObservationIgnored var recapExtractionTask: Task<Void, Never>?
     @ObservationIgnored var recapGenerationTask: Task<Void, Never>?
     @ObservationIgnored var recapIdlePregenTask: Task<Void, Never>?
     @ObservationIgnored var recapRuntimeState = RecapRuntimeState()
@@ -264,6 +265,7 @@ public final class OverlayViewModel {
         toastDismissTask?.cancel()
         taskHintWakeTask?.cancel()
         taskHintLayoutDebounceTask?.cancel()
+        recapExtractionTask?.cancel()
         recapGenerationTask?.cancel()
         recapIdlePregenTask?.cancel()
         recapModelFetchTasks.cancelAll()
