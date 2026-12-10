@@ -8,11 +8,11 @@
 
 **AgyPulse（反反重力）** 是一款专为 **Antigravity 2.0** 打造的**零修改、进程外伴随增强工具**。它不修改客户端任何文件或内存，只以轻量浮层的形式安静贴靠在 Antigravity 窗口旁，并随宿主窗口浅色 / 深色外观自动适配：
 
-- **窗口大宠物**：8 位官方桌面伙伴趴在窗边陪你开发，会自动躲开鼠标与窗口边界，各有鲜明脾气；
+- **窗口大宠物**：8 位官方桌面伙伴趴在窗边陪你开发，会自动躲开鼠标与窗口边界，各有鲜明脾气，还支持自由缩放与自定义皮肤导入导出；
 - **会话回顾（Recap）**：切回任意历史会话，自动浮出简洁的进度回顾卡片，立刻接上上下文；
 - **悬浮水滴 & 指标大面板**：随时查看生成速率（`tok/s`）、首字等待、缓存命中率与过期倒计时、配额余量及步骤时间轴；
 - **后台高耗提醒**：发现后台安检悄悄消耗过多 Token 时分级弹出提示，帮你在长会话里及时止损；
-- **输入框状态条 & 屋顶萌宠**：紧贴输入框展示核心指标，遇到按钮自动让位，自带 4 种流光动效与 13 只屋顶互动萌宠。
+- **输入框状态条 & 屋顶萌宠**：紧贴输入框展示核心指标，点击可展开一体式状态抽屉看清上下文构成与配额详情，遇到按钮自动让位，支持多宠协同、浅深双色自适应、4 种流光动效、13 只屋顶互动萌宠以及模板与脚本自定义。
 
 > **快速导航**：[窗口大宠物](#一窗口大宠物) · [会话回顾 Recap](#二会话回顾recap) · [实时指标大面板与高耗提醒](#三实时指标大面板与后台高耗提醒) · [输入框状态条与屋顶萌宠](#四输入框状态条与屋顶互动萌宠) · [为什么选择 AgyPulse](#为什么选择-agypulse) · [下载安装](#下载安装)
 
@@ -20,7 +20,7 @@
 
 ## 一、窗口大宠物
 
-趴在 Antigravity 窗边陪你干活的大宠物：移动或缩放窗口时自动隐身、停稳后重新探头；哪边空间充足就去哪边，尽量不挡视线；自由缩放大小，也支持导出或导入自定义皮肤。
+趴在 Antigravity 窗边陪你干活的大宠物：移动或缩放窗口时自动隐身、停稳后重新探头；哪边空间充足就去哪边，尽量不挡视线；除了内置 8 位角色，还支持自由调整显示比例，或导入分享自己喜欢的自定义皮肤。
 
 ### 自动换边避让（顶沿 → 右侧 → 左侧 → 左下角）
 
@@ -114,53 +114,63 @@
 
 ## 四、输入框状态条与屋顶互动萌宠
 
-紧贴在 Antigravity 输入框顶沿的小型伴随状态条：一眼看到当前模型、上下文占比、缓存与额度信息；遇到「滚到底部 ↓」按钮或弹层会自动裂开让位；点击状态条还能展开一体化抽屉查看上下文多段构成与配额详情，屋顶萌宠也会跟着起跳庆祝；支持 JSON 与脚本自定义显示内容。
+紧贴在 Antigravity 输入框顶沿的小型伴随状态条：一眼看到当前模型、上下文占比、缓存与额度信息；浅色与深色工作区自动适配，既可点击展开一体式状态抽屉深度查看，也可伴随多宠协同、流光动效与屋顶萌宠陪伴。
 
-### 自动避让与屋顶跑酷
+### 点击展开一体式状态抽屉
+
+![点击状态条展开一体式状态抽屉交互演示](docs/assets/statusbar-drawer-expand.webp)
+
+| 浅色外观 · 一体式状态抽屉 | 深色外观 · 一体式状态抽屉 |
+| :---: | :---: |
+| ![浅色状态抽屉](docs/assets/statusbar-drawer-light.webp) | ![深色状态抽屉](docs/assets/statusbar-drawer-dark.webp) |
+
+- **原地展开，无需切窗**：轻点状态条即可向下方/上方丝滑展开液态玻璃详情面板，再点收起即可继续输入；
+- **上下文一眼看透**：集中呈现上下文百分比与自动压缩警戒线、四大构成比例、单步净增 Top 4 与变化轨迹，鼠标悬停各分段即可查看精确 Token 与占用占比；
+- **额度与萌宠同步反馈**：同时追踪 5 小时 / 周配额与缓存、速率表现，展开瞬间屋顶萌宠还会原地起跳轻快回弹。
+
+### Swarm 屋顶多宠协同
+
+![多只屋顶萌宠在状态条上协同联动](docs/assets/statusbar-swarm-pets.webp)
+
+当多只 Agent 协作执行复杂任务时，状态条屋顶会同时入驻多只对应角色胶囊的萌宠伙伴：有的忙碌赶工，有的打盹休眠；传讯时放出纸飞机唤醒队友，`@all` 广播时亮起声波与音符，全员收工还会一起抛洒彩带庆祝，点击展开抽屉时所有伙伴齐齐起跳呼应。
+
+### 自动避让、屋顶跑酷与自定义
 
 ![状态条遇滚到底部按钮自动裂开避让](docs/assets/statusbar-split-husky.webp)
 
-### 4 种底缘流光样式
+- **智能让位与跑酷**：遇到「滚到底部 ↓」悬浮球或输入弹层时，状态条会平滑向左右裂开留出通道，屋顶萌宠也能灵活跨过或绕行；
+- **双轨自定义展示**：除了预设指标组合，也支持通过 JSON 模板或外部脚本按需定制状态条文字、颜色与分段字段。
 
-| 原版纯底线（Classic Hairline） | 底缘柔光扩散（Soft Bottom Glow） |
-| :---: | :---: |
-| ![原版纯底线](docs/assets/statusbar-motion-plain-line.webp) | ![底缘柔光扩散](docs/assets/statusbar-motion-soft-diffusion.webp) |
-| 细光束沿底缘平稳流动，简洁克制 | 柔和半椭圆光晕向上透出，温润自然 |
+### 4 种底缘流光样式（浅色 / 深色对照）
 
-| 柔光扩散 + 玻璃反射（Glow + Glass Reflection） | 极简微扩散（Subtle Micro Glow） |
-| :---: | :---: |
-| ![柔光扩散加玻璃反射](docs/assets/statusbar-motion-diffusion-reflect.webp) | ![极简微扩散](docs/assets/statusbar-motion-subtle-diffusion.webp) |
-| 柔和光晕叠加玻璃折光与顶缘亮丝，通透质感 | 低矮收敛微光，安静编码几乎零存在感 |
+| 样式名称与视觉特征 | 浅色外观（Light） | 深色外观（Dark） |
+| :--- | :---: | :---: |
+| **原版纯底线（Classic Hairline）**<br>细光束沿底缘平稳流动，简洁克制 | ![原版纯底线 浅色](docs/assets/statusbar-motion-plain-line.webp) | ![原版纯底线 深色](docs/assets/statusbar-motion-plain-line-dark.webp) |
+| **底缘柔光扩散（Soft Bottom Glow）**<br>柔和半椭圆光晕向上透出，温润自然 | ![底缘柔光扩散 浅色](docs/assets/statusbar-motion-soft-diffusion.webp) | ![底缘柔光扩散 深色](docs/assets/statusbar-motion-soft-diffusion-dark.webp) |
+| **柔光扩散 + 玻璃反射（Glow + Glass Reflection）**<br>柔和光晕叠加玻璃折光与顶缘亮丝，通透质感 | ![柔光扩散加玻璃反射 浅色](docs/assets/statusbar-motion-diffusion-reflect.webp) | ![柔光扩散加玻璃反射 深色](docs/assets/statusbar-motion-diffusion-reflect-dark.webp) |
+| **极简微扩散（Subtle Micro Glow）**<br>低矮收敛微光，安静编码几乎零存在感 | ![极简微扩散 浅色](docs/assets/statusbar-motion-subtle-diffusion.webp) | ![极简微扩散 深色](docs/assets/statusbar-motion-subtle-diffusion-dark.webp) |
 
-### 13 只屋顶互动萌宠全集
+### 13 只屋顶互动萌宠全集（浅色 / 深色对照）
 
-| 橘猫 · 虎斑纹晴海蓝项圈 | 布偶猫 · 珍珠白冰蓝眼 |
-| :---: | :---: |
-| ![橘猫](docs/assets/statusbar-pet-orange-cat.webp) | ![布偶猫](docs/assets/statusbar-pet-ragdoll-cat.webp) |
+| 萌宠角色与特色 | 浅色外观（Light） | 深色外观（Dark） |
+| :--- | :---: | :---: |
+| **橘猫 · 虎斑纹晴海蓝项圈** | ![橘猫 浅色](docs/assets/statusbar-pet-orange-cat.webp) | ![橘猫 深色](docs/assets/statusbar-pet-orange-cat-dark.webp) |
+| **布偶猫 · 珍珠白冰蓝眼** | ![布偶猫 浅色](docs/assets/statusbar-pet-ragdoll-cat.webp) | ![布偶猫 深色](docs/assets/statusbar-pet-ragdoll-cat-dark.webp) |
+| **黑猫 · 曜石黑琥珀金瞳** | ![黑猫 浅色](docs/assets/statusbar-pet-black-cat.webp) | ![黑猫 深色](docs/assets/statusbar-pet-black-cat-dark.webp) |
+| **三花猫 · 奶白暖橘斑块** | ![三花猫 浅色](docs/assets/statusbar-pet-calico-cat.webp) | ![三花猫 深色](docs/assets/statusbar-pet-calico-cat-dark.webp) |
+| **柯基 · 短腿小跑翡翠绿项圈** | ![柯基 浅色](docs/assets/statusbar-pet-corgi.webp) | ![柯基 深色](docs/assets/statusbar-pet-corgi-dark.webp) |
+| **柴犬 · 豆豆眉蓬松卷尾** | ![柴犬 浅色](docs/assets/statusbar-pet-shiba.webp) | ![柴犬 深色](docs/assets/statusbar-pet-shiba-dark.webp) |
+| **哈士奇 · 冷银灰面罩冰蓝眼** | ![哈士奇 浅色](docs/assets/statusbar-pet-husky.webp) | ![哈士奇 深色](docs/assets/statusbar-pet-husky-dark.webp) |
+| **金毛 · 奶油金温柔垂耳** | ![金毛 浅色](docs/assets/statusbar-pet-golden-retriever.webp) | ![金毛 深色](docs/assets/statusbar-pet-golden-retriever-dark.webp) |
+| **西方丧尸 · 创可贴蹒跚小碎步** | ![西方丧尸 浅色](docs/assets/statusbar-pet-western-zombie.webp) | ![西方丧尸 深色](docs/assets/statusbar-pet-western-zombie-dark.webp) |
+| **中国僵尸 · 小官帽并拢蹦跳** | ![中国僵尸 浅色](docs/assets/statusbar-pet-chinese-zombie.webp) | ![中国僵尸 深色](docs/assets/statusbar-pet-chinese-zombie-dark.webp) |
+| **中分篮球鸡 · 屋顶小篮球运球投篮** | ![中分篮球鸡 浅色](docs/assets/statusbar-pet-basketball-chick.webp) | ![中分篮球鸡 深色](docs/assets/statusbar-pet-basketball-chick-dark.webp) |
+| **西方圣诞老人拉雪橇 · 红鼻驯鹿前导** | ![西方圣诞老人拉雪橇 浅色](docs/assets/statusbar-pet-western-santa-sleigh.webp) | ![西方圣诞老人拉雪橇 深色](docs/assets/statusbar-pet-western-santa-sleigh-dark.webp) |
+| **中国鳌拜拉雪橇 · 红顶戴织金大氅与摆动灯笼** | ![中国鳌拜拉雪橇 浅色](docs/assets/statusbar-pet-aobai-sleigh.webp) | ![中国鳌拜拉雪橇 深色](docs/assets/statusbar-pet-aobai-sleigh-dark.webp) |
 
-| 黑猫 · 曜石黑琥珀金瞳 | 三花猫 · 奶白暖橘斑块 |
-| :---: | :---: |
-| ![黑猫](docs/assets/statusbar-pet-black-cat.webp) | ![三花猫](docs/assets/statusbar-pet-calico-cat.webp) |
-
-| 柯基 · 短腿小跑翡翠绿项圈 | 柴犬 · 豆豆眉蓬松卷尾 |
-| :---: | :---: |
-| ![柯基](docs/assets/statusbar-pet-corgi.webp) | ![柴犬](docs/assets/statusbar-pet-shiba.webp) |
-
-| 哈士奇 · 冷银灰面罩冰蓝眼 | 金毛 · 奶油金温柔垂耳 |
-| :---: | :---: |
-| ![哈士奇](docs/assets/statusbar-pet-husky.webp) | ![金毛](docs/assets/statusbar-pet-golden-retriever.webp) |
-
-| 西方丧尸 · 创可贴蹒跚小碎步 | 中国僵尸 · 小官帽并拢蹦跳 |
-| :---: | :---: |
-| ![西方丧尸](docs/assets/statusbar-pet-western-zombie.webp) | ![中国僵尸](docs/assets/statusbar-pet-chinese-zombie.webp) |
-
-| 中分篮球鸡 · 物理小篮球三分投篮 | 西方圣诞老人拉雪橇 · 红鼻驯鹿前导 |
-| :---: | :---: |
-| ![中分篮球鸡](docs/assets/statusbar-pet-basketball-chick.webp) | ![西方圣诞老人拉雪橇](docs/assets/statusbar-pet-western-santa-sleigh.webp) |
-
-| 中国鳌拜拉雪橇 · 红顶戴织金大氅与摆动灯笼 | 篮球鸡投篮特写 · 升起透明篮板三分空心 |
-| :---: | :---: |
-| ![中国鳌拜拉雪橇](docs/assets/statusbar-pet-aobai-sleigh.webp) | ![篮球鸡升起透明篮板投篮](docs/assets/statusbar-hoop-chick.webp) |
+> **篮球鸡投篮特写**：停下脚步后自动升起透明篮板，三分弧线空心入网。
+>
+> ![篮球鸡升起透明篮板投篮](docs/assets/statusbar-hoop-chick.webp)
 
 ### 设置页实时预览舞台
 
