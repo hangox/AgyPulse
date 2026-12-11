@@ -1,27 +1,29 @@
-# 参与贡献与快速排障提 PR（Contributing to AgyPulse）
+**English** | [简体中文](CONTRIBUTING.zh-CN.md)
 
-欢迎为 AgyPulse 贡献代码、反馈问题或提交 Pull Request！
+# Contributing to AgyPulse
 
-## 1. 一键采集脱敏现场
+Contributions, bug reports, and pull requests are welcome!
 
-若遇到配额数值、倒计时或窗口跟随与官方客户端不一致的问题：
+## 1. One-Click Sanitized Diagnostic Capture
 
-1. 在菜单栏点击 **AgyPulse → 复制 AI 诊断包（提 PR）**，或打开 **设置 → 权限与数据 → 问题诊断、AI 修复与提 PR**。
-2. AgyPulse 会仅读取白名单字段并自动剥离：
-   - `csrfToken` 等本地鉴权凭据
-   - 账号邮箱 / 用户名 / User ID
-   - 聊天对话内容与 `/Users/<username>` 本机绝对路径
-3. **如果你使用 AI 编程助手**（Antigravity / Claude Code / Codex）：点击 **「复制 AI 排障提 PR 提示词」** 或 **「去 Antigravity 排查」** 后粘贴，AI 会自动对比 `summaryBuckets`、`userStatusModelQuotas` 与 `cachedQuotas` 定位问题。
-4. **如果你不使用 AI**：可在设置页直接填写现象描述，点击 **「直接提 GitHub Issue」** 或 **「直接提 PR…」**（软件会自动复制含脱敏快照的正文模板并打开对应页面）。
+If quota numbers, reset countdowns, or window tracking disagree with the official Antigravity client:
 
-## 2. 本地开发与门禁
+1. Click **AgyPulse → Copy AI Diagnostic (PR)** from the menu bar, or open **Settings → Permissions & Data → Diagnostics, AI Fix & Pull Request**.
+2. AgyPulse reads allowlisted fields only and automatically strips:
+   - Local authentication credentials such as `csrfToken`
+   - Account email addresses, usernames, and User IDs
+   - Chat conversation content and local absolute paths under `/Users/<username>`
+3. **If you use an AI coding assistant** (Antigravity / Claude Code / Codex): click **Copy AI Fix/PR Prompt** or **Open in Antigravity** and paste it in. The assistant will compare `summaryBuckets`, `userStatusModelQuotas`, and `cachedQuotas` to pinpoint the cause.
+4. **If you prefer not to use AI**: describe what you observed right inside Settings and click **Open GitHub Issue** or **Open GitHub PR…** (AgyPulse automatically copies a report template containing the sanitized snapshot and opens the corresponding GitHub page).
+
+## 2. Local Development and Quality Gates
 
 ```bash
 swiftlint --strict --quiet
 swift test
 ```
 
-提交 PR 前请务必确认：
-- 已在 `Tests/AgyPulseCoreTests/` 或 `Tests/AgyPulseAppTests/` 补充最小复现或回归测试；
-- 上述 `swiftlint` 与 `swift test` 均 0 错误通过；
-- Diff 中不包含任何个人邮箱、内网 IP、密钥 Token、本机绝对路径或未公开的内部模型代号。
+Before opening a PR, please make sure:
+- Minimal reproduction or regression tests are added under `Tests/AgyPulseCoreTests/` or `Tests/AgyPulseAppTests/`;
+- Both `swiftlint` and `swift test` pass with 0 errors;
+- Your diff contains no personal email addresses, internal IP addresses, secret tokens, local absolute paths, or undisclosed internal model codenames.

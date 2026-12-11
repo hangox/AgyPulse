@@ -1,280 +1,282 @@
-# AgyPulse · 反反重力
+**English** | [简体中文](README.zh-CN.md)
 
-> 专为 **Antigravity 2.0** 打造的 macOS 原生液态玻璃伴随助手 —— 实时看清速度、缓存与配额，还有陪你写代码的桌面伙伴。
+# AgyPulse
+
+> A native macOS Liquid Glass companion for **Antigravity 2.0** — live token speed, cache, and quota visibility, plus desktop pets that keep you company while you code.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platform: macOS 14+](https://img.shields.io/badge/macOS-14.0%2B%20(Liquid%20Glass%20on%2026%2F27)-0B7AF0.svg)](#环境要求)
-[![Swift 6](https://img.shields.io/badge/Swift-6.0%2B-F05138.svg)](#从源码构建)
+[![Platform: macOS 14+](https://img.shields.io/badge/macOS-14.0%2B%20(Liquid%20Glass%20on%2026%2F27)-0B7AF0.svg)](#requirements)
+[![Swift 6](https://img.shields.io/badge/Swift-6.0%2B-F05138.svg)](#build-from-source)
 
-**AgyPulse（反反重力）** 是一款专为 **Antigravity 2.0** 打造的**零修改、进程外伴随增强工具**。它不修改客户端任何文件或内存，只以轻量浮层的形式安静贴靠在 Antigravity 窗口旁，并随宿主窗口浅色 / 深色外观自动适配：
+**AgyPulse** is a **zero-modification, out-of-process macOS 14+ companion** built for **Antigravity 2.0** (with native Liquid Glass on macOS 26 / 27). It never patches client files or injects into process memory, so Antigravity updates won't break it. Instead, it attaches quietly to Antigravity windows as lightweight overlays that automatically adapt to each host window's light or dark appearance:
 
-- **窗口大宠物**：8 位官方桌面伙伴趴在窗边陪你开发，会自动躲开鼠标与窗口边界，各有鲜明脾气，还支持自由缩放与自定义皮肤导入导出；
-- **会话回顾（Recap）**：切回任意历史会话，自动浮出简洁的进度回顾卡片，立刻接上上下文；
-- **悬浮水滴 & 指标大面板**：随时查看生成速率（`tok/s`）、首字等待、缓存命中率与过期倒计时、配额余量及步骤时间轴；
-- **后台高耗提醒**：发现后台安检悄悄消耗过多 Token 时分级弹出提示，帮你在长会话里及时止损；
-- **输入框状态条 & 屋顶萌宠**：紧贴输入框展示核心指标，点击可展开一体式状态抽屉看清上下文构成与配额详情，遇到按钮自动让位，支持多宠协同、浅深双色自适应、4 种流光动效、13 只屋顶互动萌宠以及模板与脚本自定义。
+- **Window Corner Pets**: 8 official desktop companions perched along your window edges, automatically dodging your cursor and screen boundaries, each with distinct personalities, free scaling, and custom skin import/export.
+- **Session Recap**: Switch back to any idle conversation and a concise progress card floats above the droplet so you can pick up context immediately.
+- **Floating Droplet & Metrics HUD**: Keep live generation speed (`tok/s`), time to first token (TTFT), Prompt Cache hit rate and TTL countdown, model pool quotas, and a per-step timeline within reach.
+- **Background Audit High-Usage Alerts**: Tiered notifications when background security reviews quietly burn through excess tokens in long sessions, helping you cut waste early.
+- **Composer Status Bar & Rooftop Pets**: Anchored flush above the composer to display core metrics, with a click-to-expand integrated status drawer for context breakdown and quota details. Automatically splits around floating buttons, adapts to light/dark themes, and supports Swarm multi-pet collaboration, 4 edge-glow styles, 13 interactive rooftop pets, and JSON template or script customization.
 
-> **快速导航**：[窗口大宠物](#一窗口大宠物) · [会话回顾 Recap](#二会话回顾recap) · [实时指标大面板与高耗提醒](#三实时指标大面板与后台高耗提醒) · [输入框状态条与屋顶萌宠](#四输入框状态条与屋顶互动萌宠) · [为什么选择 AgyPulse](#为什么选择-agypulse) · [下载安装](#下载安装)
+> **Quick Navigation**: [Window Corner Pets](#1-window-corner-pets) · [Session Recap](#2-session-recap) · [Live Metrics HUD & Audit Alerts](#3-live-metrics-hud-and-background-audit-alerts) · [Composer Status Bar & Rooftop Pets](#4-composer-status-bar-and-interactive-rooftop-pets) · [Why AgyPulse](#why-agypulse) · [Download & Install](#download-and-install)
 
 ---
 
-## 一、窗口大宠物
+## 1. Window Corner Pets
 
-趴在 Antigravity 窗边陪你干活的大宠物：移动或缩放窗口时自动隐身、停稳后重新探头；哪边空间充足就去哪边，尽量不挡视线；除了内置 8 位角色，还支持自由调整显示比例，或导入分享自己喜欢的自定义皮肤。
+Desktop companions that perch along your Antigravity window while you work: they tuck away automatically while you drag or resize the window and peek back out once it settles, shifting to whichever edge has room so they stay out of your way. Alongside the 8 built-in characters, you can freely adjust scale or import and share custom skins.
 
-### 自动换边避让（顶沿 → 右侧 → 左侧 → 左下角）
+### Automatic 4-Stage Edge Dodging (Top → Right → Left → Bottom-Left)
 
-![大宠物四级自动换边避让](docs/assets/corner-pet-husky-dodge.webp)
+![Four-stage automatic edge dodging](docs/assets/corner-pet-husky-dodge.webp)
 
-### 鲜明脾气与专属反应
+### Distinct Personalities and Reactions
 
-不同伙伴各有性格，摸头、完成任务、警觉与打盹时表现各不相同：
+Each companion reacts differently when you pet it, finish a task, hit an alert, or leave it idle:
 
-**红鱼打工人** —— 一身厌世打工人气质：摸头时嫌弃翻白眼、沉头晃胡须，任务完成也只是佛系一字眼点点头。
+**Red Sweater Fish** — Peak burnt-out office worker energy: rolls its eyes in mild disdain and droops its head while twitching its whiskers when petted, and gives a deadpan flat-eyed nod when a task completes.
 
-![红鱼打工人互动效果](docs/assets/corner-pet-fish-red-sweater.webp)
+![Red Sweater Fish interactions](docs/assets/corner-pet-fish-red-sweater.webp)
 
-**棕鱼打工人** —— 自带社畜受惊体质：一摸就像被老板拍肩，瞬间瞳孔地震、慌张抬起双鳍微颤。
+**Brown Polo Fish** — Perpetually startled office reflexes: one pat feels like a surprise tap on the shoulder from the boss—instant wide-eyed panic with nervously raised, trembling fins.
 
-![棕鱼打工人互动效果](docs/assets/corner-pet-fish-brown-polo.webp)
+![Brown Polo Fish interactions](docs/assets/corner-pet-fish-brown-polo.webp)
 
-**呆呆鱼** —— 呆萌社恐嘬手党：平时放空嘬手指，打字单爪盲打也不松嘴；摸头瞬间社恐缩头、半眯着眼贪恋嘬手。
+**Dopey Fish** — Shy thumb-sucking goofball: zones out sucking its finger at idle and even hunts-and-pecks one-handed while typing without letting go; shrinks back shyly with half-closed eyes when petted, still clinging to its thumb.
 
-![呆呆鱼互动效果](docs/assets/corner-pet-fish-dopey.webp)
+![Dopey Fish interactions](docs/assets/corner-pet-fish-dopey.webp)
 
-### 日常互动与贴心避让
+### Everyday Interactions and Smart Avoidance
 
-| 鼠标靠近缩回避让 | 轻抚摸头互动 |
+| Cursor-Proximity Retreat | Head-Pat Interactions |
 | :---: | :---: |
-| ![鼠标靠近只露耳朵](docs/assets/corner-pet-shy-ears.webp) | ![摸头开心眯眼吐舌](docs/assets/corner-pet-petting.webp) |
-| 光标接近窗角或宠物时自动缩回并完全穿透点击，不误触任何按钮 | 点击或轻抚头顶即可触发微笑、翻白眼或受惊等专属反馈 |
+| ![Retreats behind edge showing only ears when cursor nears](docs/assets/corner-pet-shy-ears.webp) | ![Happy squint and blep when petted](docs/assets/corner-pet-petting.webp) |
+| Automatically ducks behind the window edge with 100% click-through when your cursor approaches, so you never misclick a button | Click or stroke the top of its head for character-specific reactions—happy squints, eye rolls, or startled double-takes |
 
-| 侧边自由拖调高度 | 久置打盹与一键哄睡 |
+| Vertical Side-Edge Dragging | Idle Napping and One-Click Sleep |
 | :---: | :---: |
-| ![侧边垂直拖拽调整高度](docs/assets/corner-pet-side-drag.webp) | ![侧边闭眼打盹](docs/assets/corner-pet-sleep.webp) |
-| 停在左/右外侧时按住上下拖动，左右两边分别记住你顺手的高度 | 闲置片刻或右键哄睡自动闭眼打盹，敲键盘或点击立刻醒来 |
+| ![Dragging vertically along the side edge to adjust height](docs/assets/corner-pet-side-drag.webp) | ![Dozing off along the side edge](docs/assets/corner-pet-sleep.webp) |
+| Drag up or down while perched on the left or right edge; each side independently remembers your preferred height | Dozes off automatically when idle (or via right-click to tuck it in) and wakes immediately when you type or click |
 
-### 8 位官方桌面伙伴
+### 8 Official Desktop Companions
 
-| <img src="docs/assets/pet-avatar-golden-cat.webp" width="96" alt="金渐层大猫" /> | <img src="docs/assets/pet-avatar-corgi-red-scarf.webp" width="96" alt="红围巾柯基" /> | <img src="docs/assets/pet-avatar-corgi-caramel-bowtie.webp" width="96" alt="焦糖领结柯基" /> | <img src="docs/assets/pet-avatar-husky.webp" width="96" alt="戏精异瞳二哈" /> |
+| <img src="docs/assets/pet-avatar-golden-cat.webp" width="96" alt="Golden Cat" /> | <img src="docs/assets/pet-avatar-corgi-red-scarf.webp" width="96" alt="Red Scarf Corgi" /> | <img src="docs/assets/pet-avatar-corgi-caramel-bowtie.webp" width="96" alt="Caramel Bowtie Corgi" /> | <img src="docs/assets/pet-avatar-husky.webp" width="96" alt="Cheeky Husky" /> |
 | :---: | :---: | :---: | :---: |
-| **金渐层大猫** | **红围巾柯基** | **焦糖领结柯基** | **戏精异瞳二哈** |
-| 圆润呼噜系大猫，动作丰富 | 节日红围巾短腿元气柯基 | 格子领结绅士范小柯基 | 蓝棕异瞳、歪头吐舌小调皮 |
+| **Golden Cat** | **Red Scarf Corgi** | **Caramel Bowtie Corgi** | **Cheeky Husky** |
+| Plump, purring golden tabby with rich animations | Energetic short-legged corgi in a festive red scarf | Dapper little corgi sporting a plaid bowtie | Blue-and-brown eyes with a playful tilt and blep |
 
-| <img src="docs/assets/pet-avatar-samoyed.webp" width="96" alt="微笑萨摩耶" /> | <img src="docs/assets/pet-avatar-fish-red-sweater.webp" width="96" alt="红鱼打工人" /> | <img src="docs/assets/pet-avatar-fish-brown-polo.webp" width="96" alt="棕鱼打工人" /> | <img src="docs/assets/pet-avatar-fish-dopey.webp" width="96" alt="呆呆鱼" /> |
+| <img src="docs/assets/pet-avatar-samoyed.webp" width="96" alt="Samoyed" /> | <img src="docs/assets/pet-avatar-fish-red-sweater.webp" width="96" alt="Red Sweater Fish" /> | <img src="docs/assets/pet-avatar-fish-brown-polo.webp" width="96" alt="Brown Polo Fish" /> | <img src="docs/assets/pet-avatar-fish-dopey.webp" width="96" alt="Dopey Fish" /> |
 | :---: | :---: | :---: | :---: |
-| **微笑萨摩耶** | **红鱼打工人** | **棕鱼打工人** | **呆呆鱼** |
-| 浅蓝铃铛项圈，招牌治愈笑脸 | 厌世死鱼眼，摸头嫌弃翻白眼 | 呆滞受惊脸，一摸就瞳孔地震 | 呆萌嘬手党，社恐缩头单爪盲打 |
+| **Samoyed** | **Red Sweater Fish** | **Brown Polo Fish** | **Dopey Fish** |
+| Sky-blue bell collar and signature cheerful smile | Deadpan office fish that rolls its eyes when petted | Perpetually startled look—instant pupil tremor on contact | Shy thumb-sucker that types one-handed |
 
 ---
 
-## 二、会话回顾（Recap）
+## 2. Session Recap
 
-同时开着多个会话来回切，经常忘记刚才做到哪？切回任意空闲的历史会话时，水滴上方会自动浮出一张简洁的**会话回顾卡**，直接告诉你**刚完成了什么、下一步需要确认什么**，并高亮提示当前上下文水位（达到较高占用时自动变橙色或红色提醒）。
+Juggling several conversations and losing track of where you left off? When you switch back to any idle session, a concise **Session Recap** card floats above the droplet to show **what was just completed and what needs confirmation next**, while highlighting current context usage (shifting to amber or red as utilization climbs).
 
-### 切会话动态回顾
+### Live Recap on Session Switch
 
-![切会话弹出回顾卡片并无缝更新](docs/assets/recap-session-switch.webp)
+![Recap card popping up and updating seamlessly on session switch](docs/assets/en/recap-session-switch.webp)
 
-### 浅色 / 深色自动适配 & 零等待体验
+### Automatic Light/Dark Adaptation and Zero-Wait Experience
 
-| 浅色窗口下的「回顾」卡片 | 深色窗口下的「回顾」卡片 |
+| Recap Card on Light Windows | Recap Card on Dark Windows |
 | :---: | :---: |
-| ![浅色回顾卡片](docs/assets/recap-light-card.webp) | ![深色回顾卡片](docs/assets/recap-dark-card.webp) |
-| 自动适配浅色背景，上下文占用偏高时呈琥珀色提示 | 深色环境下自动切为暗色高对比玻璃质感，柔和不刺眼 |
+| ![Light mode recap card](docs/assets/en/recap-light-card.webp) | ![Dark mode recap card](docs/assets/en/recap-dark-card.webp) |
+| Adapts automatically to light backdrops; highlights elevated context usage in amber | Switches to high-contrast dark frosted glass on dark workspaces without glare |
 
-| 刚切入未总结会话：先看最近问答 | 后台总结就绪：原地无缝升级 |
+| Unsummarized Session: Instant Last Q&A | Background Summary Ready: Seamless Upgrade |
 | :---: | :---: |
-| ![切换会话先展示最近问答并提示整理回顾中](docs/assets/recap-fallback-loading.webp) | ![整理完成后原地无缝变为简洁回顾](docs/assets/recap-upgraded-dark.webp) |
-| 零等待先展示最后一次「问」与「答」，右上角提示正在整理 | 生成完成后原地刷新为精炼摘要并缓存，下次切回瞬间弹出 |
+| ![Instant last Q&A fallback while summarizing in background](docs/assets/en/recap-fallback-loading.webp) | ![Refreshes in place into a concise cached summary](docs/assets/en/recap-upgraded-dark.webp) |
+| Shows the latest prompt and reply immediately with zero wait while a summary is prepared | Refreshes in place into a concise summary and caches it for instant display next time |
 
-- **总结方式随心选**：可复用本机 `Antigravity` 或 `Codex` 额度，也可接入 OpenAI 兼容接口 / 本地模型（Ollama、LM Studio、MLX 等），或选择纯本地问答摘要（不消耗任何模型额度）。
-- **克制不打扰**：默认常驻到你在该会话发出新消息为止，也可改为固定几秒自动淡出，或随时点击右上角 `×` 手动收起。
+- **Flexible Summary Backends**: Reuse your local `Antigravity` or `Codex` quota, connect any OpenAI-compatible API or local model server (Ollama, LM Studio, MLX, etc.), or stick with the pure local Q&A fallback (zero tokens consumed).
+- **Quiet by Design**: Remains visible until you send a new message in that session by default, or switch to a timed auto-fade—and dismiss anytime with the top-right `×`.
 
 ---
 
-## 三、实时指标大面板与后台高耗提醒
+## 3. Live Metrics HUD and Background Audit Alerts
 
-### 悬浮水滴 & 指标大面板
+### Floating Droplet and Metrics HUD
 
-平时收敛为桌面角落一颗 `42×42` 半透明液态水滴，直观显示实时速率与上下文环；悬停或点击即可展开全量仪表盘，随时核对生成速率、首字等待、缓存命中与过期倒计时、多模型池配额以及每一步耗时详情（支持图钉固定与悬停一键复制命令）。
+At rest, AgyPulse collapses to a `42×42` translucent liquid droplet in the window corner displaying live generation speed and a context ring. Hover or click to expand the full HUD for generation speed (`tok/s`), TTFT, Prompt Cache hit rate and TTL countdown, multi-pool model quotas, and per-step timing details (with pin-to-stay and one-click hover command copy).
 
-![悬浮水滴与展开大面板指标全景](docs/assets/feature-panel-annotated.webp)
+![Floating droplet and expanded metrics HUD overview](docs/assets/en/feature-panel-annotated.webp)
 
-### 后台安检高耗提醒
+### Background Audit High-Usage Alerts
 
-遇到长会话里后台复审反复触发、悄悄吃掉大量 Token 与配额时，AgyPulse 会在水滴旁分级给出轻/重提醒，标明额外消耗总量、占当前会话比例与配额折算，方便你及时点击「查看详情」排查，或开启新会话避免浪费。
+When background security audits trigger repeatedly in long sessions and quietly burn substantial tokens and quota, AgyPulse displays tiered warning or critical alerts beside the droplet—showing extra token usage, share of the current session, and estimated quota impact so you can inspect triggering steps or start a fresh session before wasting more quota.
 
-| 浅色外观 · 安检高耗提醒 | 深色外观 · 持续高耗警示 |
+| Light Appearance · Audit High-Usage Warning | Dark Appearance · Sustained High-Usage Alert |
 | :---: | :---: |
-| ![浅色安检高耗琥珀色提醒](docs/assets/audit-alert-light.webp) | ![深色安检高耗珊瑚红警示](docs/assets/audit-alert-dark.webp) |
-| 达到预警阈值时以琥珀色提示最近触发动作与占比 | 达到高危阈值时切为珊瑚红强提醒，建议拆分短会话 |
+| ![Light mode amber audit high-usage warning](docs/assets/en/audit-alert-light.webp) | ![Dark mode coral-red sustained high-usage alert](docs/assets/en/audit-alert-dark.webp) |
+| Amber warning showing recent triggering actions and session share | Coral-red alert at critical thresholds recommending splitting into shorter sessions |
 
 ---
 
-## 四、输入框状态条与屋顶互动萌宠
+## 4. Composer Status Bar and Interactive Rooftop Pets
 
-紧贴在 Antigravity 输入框顶沿的小型伴随状态条：一眼看到当前模型、上下文占比、缓存与额度信息；浅色与深色工作区自动适配，既可点击展开一体式状态抽屉深度查看，也可伴随多宠协同、流光动效与屋顶萌宠陪伴。
+A compact companion bar anchored along the top edge of Antigravity's composer—giving you the active model, context percentage, cache hit rate, and quota status at a glance. It adapts automatically to light and dark workspaces, expands into an integrated status drawer on click, and pairs with Swarm multi-pet collaboration, ambient edge glows, and rooftop pets.
 
-### 点击展开一体式状态抽屉
+### Click-to-Expand Integrated Status Drawer
 
-![点击状态条展开一体式状态抽屉交互演示](docs/assets/statusbar-drawer-expand.webp)
+![Click status bar to expand the integrated status drawer](docs/assets/en/statusbar-drawer-expand.webp)
 
-| 浅色外观 · 一体式状态抽屉 | 深色外观 · 一体式状态抽屉 |
+| Light Appearance · Integrated Status Drawer | Dark Appearance · Integrated Status Drawer |
 | :---: | :---: |
-| ![浅色状态抽屉](docs/assets/statusbar-drawer-light.webp) | ![深色状态抽屉](docs/assets/statusbar-drawer-dark.webp) |
+| ![Light mode integrated status drawer](docs/assets/en/statusbar-drawer-light.webp) | ![Dark mode integrated status drawer](docs/assets/en/statusbar-drawer-dark.webp) |
 
-- **原地展开，无需切窗**：轻点状态条即可向下方/上方丝滑展开液态玻璃详情面板，再点收起即可继续输入；
-- **上下文一眼看透**：集中呈现上下文百分比与自动压缩警戒线、四大构成比例、单步净增 Top 4 与变化轨迹，鼠标悬停各分段即可查看精确 Token 与占用占比；
-- **额度与萌宠同步反馈**：同时追踪 5 小时 / 周配额与缓存、速率表现，展开瞬间屋顶萌宠还会原地起跳轻快回弹。
+- **In-Place Expansion, No Window Switching**: Click the status bar to smoothly expand the Liquid Glass detail drawer downward or upward; click again to collapse and keep typing.
+- **Full Context Breakdown**: Shows context percentage alongside the auto-compaction threshold, 4-category context composition, Top 4 single-step net deltas, and growth trajectory—hover any segment for exact token counts and percentages.
+- **Synced Quotas and Pet Reactions**: Tracks 5-hour and weekly quotas alongside cache hit rate and speed, while your rooftop pet hops in sync when the drawer opens.
 
-### Swarm 屋顶多宠协同
+### Swarm Multi-Pet Collaboration
 
-![多只屋顶萌宠在状态条上协同联动](docs/assets/statusbar-swarm-pets.webp)
+![Multiple rooftop pets collaborating along the status bar](docs/assets/statusbar-swarm-pets.webp)
 
-当多只 Agent 协作执行复杂任务时，状态条屋顶会同时入驻多只对应角色胶囊的萌宠伙伴：有的忙碌赶工，有的打盹休眠；传讯时放出纸飞机唤醒队友，`@all` 广播时亮起声波与音符，全员收工还会一起抛洒彩带庆祝，点击展开抽屉时所有伙伴齐齐起跳呼应。
+When multiple agents collaborate on a task, the status bar rooftop hosts one pet per active role capsule: busy agents hustle across the roof while idle ones nap; direct messages launch paper airplanes to wake teammates, `@all` broadcasts pulse soundwaves and musical notes, finishing together throws celebratory confetti, and opening the drawer gets the whole crew jumping in unison.
 
-### 自动避让、屋顶跑酷与自定义
+### Auto-Avoidance, Rooftop Parkour, and Customization
 
-![状态条遇滚到底部按钮自动裂开避让](docs/assets/statusbar-split-husky.webp)
+![Status bar automatically splitting around the scroll-to-bottom button](docs/assets/statusbar-split-husky.webp)
 
-- **智能让位与跑酷**：遇到「滚到底部 ↓」悬浮球或输入弹层时，状态条会平滑向左右裂开留出通道，屋顶萌宠也能灵活跨过或绕行；
-- **双轨自定义展示**：除了预设指标组合，也支持通过 JSON 模板或外部脚本按需定制状态条文字、颜色与分段字段。
+- **Smart Yielding and Parkour**: When Antigravity's "Scroll to bottom ↓" button or an input popover appears, the status bar smoothly splits left and right to clear a lane, and rooftop pets hurdle or weave right past it.
+- **Dual-Track Customization**: Beyond built-in metric presets, tailor bar text, colors, and segments using JSON templates or external scripts.
 
-### 4 种底缘流光样式（浅色 / 深色对照）
+### 4 Bottom-Edge Glow Styles (Light vs. Dark)
 
-| 样式名称与视觉特征 | 浅色外观（Light） | 深色外观（Dark） |
+| Style and Visual Character | Light Appearance | Dark Appearance |
 | :--- | :---: | :---: |
-| **原版纯底线（Classic Hairline）**<br>细光束沿底缘平稳流动，简洁克制 | ![原版纯底线 浅色](docs/assets/statusbar-motion-plain-line.webp) | ![原版纯底线 深色](docs/assets/statusbar-motion-plain-line-dark.webp) |
-| **底缘柔光扩散（Soft Bottom Glow）**<br>柔和半椭圆光晕向上透出，温润自然 | ![底缘柔光扩散 浅色](docs/assets/statusbar-motion-soft-diffusion.webp) | ![底缘柔光扩散 深色](docs/assets/statusbar-motion-soft-diffusion-dark.webp) |
-| **柔光扩散 + 玻璃反射（Glow + Glass Reflection）**<br>柔和光晕叠加玻璃折光与顶缘亮丝，通透质感 | ![柔光扩散加玻璃反射 浅色](docs/assets/statusbar-motion-diffusion-reflect.webp) | ![柔光扩散加玻璃反射 深色](docs/assets/statusbar-motion-diffusion-reflect-dark.webp) |
-| **极简微扩散（Subtle Micro Glow）**<br>低矮收敛微光，安静编码几乎零存在感 | ![极简微扩散 浅色](docs/assets/statusbar-motion-subtle-diffusion.webp) | ![极简微扩散 深色](docs/assets/statusbar-motion-subtle-diffusion-dark.webp) |
+| **Classic Hairline**<br>Clean 1.5pt gradient beam gliding steadily along the bottom edge | ![Classic Hairline Light](docs/assets/statusbar-motion-plain-line.webp) | ![Classic Hairline Dark](docs/assets/statusbar-motion-plain-line-dark.webp) |
+| **Soft Bottom Glow**<br>Gentle upward elliptical glow layered softly above the bottom beam | ![Soft Bottom Glow Light](docs/assets/statusbar-motion-soft-diffusion.webp) | ![Soft Bottom Glow Dark](docs/assets/statusbar-motion-soft-diffusion-dark.webp) |
+| **Glow + Glass Reflection**<br>Soft diffusion paired with internal glass refraction and a top-edge highlight | ![Glow + Glass Reflection Light](docs/assets/statusbar-motion-diffusion-reflect.webp) | ![Glow + Glass Reflection Dark](docs/assets/statusbar-motion-diffusion-reflect-dark.webp) |
+| **Subtle Micro Glow**<br>Low-profile ambient halo designed for quiet, distraction-free coding | ![Subtle Micro Glow Light](docs/assets/statusbar-motion-subtle-diffusion.webp) | ![Subtle Micro Glow Dark](docs/assets/statusbar-motion-subtle-diffusion-dark.webp) |
 
-### 13 只屋顶互动萌宠全集（浅色 / 深色对照）
+### All 13 Interactive Rooftop Pets (Light vs. Dark)
 
-| 萌宠角色与特色 | 浅色外观（Light） | 深色外观（Dark） |
+| Companion and Details | Light Appearance | Dark Appearance |
 | :--- | :---: | :---: |
-| **橘猫 · 虎斑纹晴海蓝项圈** | ![橘猫 浅色](docs/assets/statusbar-pet-orange-cat.webp) | ![橘猫 深色](docs/assets/statusbar-pet-orange-cat-dark.webp) |
-| **布偶猫 · 珍珠白冰蓝眼** | ![布偶猫 浅色](docs/assets/statusbar-pet-ragdoll-cat.webp) | ![布偶猫 深色](docs/assets/statusbar-pet-ragdoll-cat-dark.webp) |
-| **黑猫 · 曜石黑琥珀金瞳** | ![黑猫 浅色](docs/assets/statusbar-pet-black-cat.webp) | ![黑猫 深色](docs/assets/statusbar-pet-black-cat-dark.webp) |
-| **三花猫 · 奶白暖橘斑块** | ![三花猫 浅色](docs/assets/statusbar-pet-calico-cat.webp) | ![三花猫 深色](docs/assets/statusbar-pet-calico-cat-dark.webp) |
-| **柯基 · 短腿小跑翡翠绿项圈** | ![柯基 浅色](docs/assets/statusbar-pet-corgi.webp) | ![柯基 深色](docs/assets/statusbar-pet-corgi-dark.webp) |
-| **柴犬 · 豆豆眉蓬松卷尾** | ![柴犬 浅色](docs/assets/statusbar-pet-shiba.webp) | ![柴犬 深色](docs/assets/statusbar-pet-shiba-dark.webp) |
-| **哈士奇 · 冷银灰面罩冰蓝眼** | ![哈士奇 浅色](docs/assets/statusbar-pet-husky.webp) | ![哈士奇 深色](docs/assets/statusbar-pet-husky-dark.webp) |
-| **金毛 · 奶油金温柔垂耳** | ![金毛 浅色](docs/assets/statusbar-pet-golden-retriever.webp) | ![金毛 深色](docs/assets/statusbar-pet-golden-retriever-dark.webp) |
-| **西方丧尸 · 创可贴蹒跚小碎步** | ![西方丧尸 浅色](docs/assets/statusbar-pet-western-zombie.webp) | ![西方丧尸 深色](docs/assets/statusbar-pet-western-zombie-dark.webp) |
-| **中国僵尸 · 小官帽并拢蹦跳** | ![中国僵尸 浅色](docs/assets/statusbar-pet-chinese-zombie.webp) | ![中国僵尸 深色](docs/assets/statusbar-pet-chinese-zombie-dark.webp) |
-| **中分篮球鸡 · 屋顶小篮球运球投篮** | ![中分篮球鸡 浅色](docs/assets/statusbar-pet-basketball-chick.webp) | ![中分篮球鸡 深色](docs/assets/statusbar-pet-basketball-chick-dark.webp) |
-| **西方圣诞老人拉雪橇 · 红鼻驯鹿前导** | ![西方圣诞老人拉雪橇 浅色](docs/assets/statusbar-pet-western-santa-sleigh.webp) | ![西方圣诞老人拉雪橇 深色](docs/assets/statusbar-pet-western-santa-sleigh-dark.webp) |
-| **中国鳌拜拉雪橇 · 红顶戴织金大氅与摆动灯笼** | ![中国鳌拜拉雪橇 浅色](docs/assets/statusbar-pet-aobai-sleigh.webp) | ![中国鳌拜拉雪橇 深色](docs/assets/statusbar-pet-aobai-sleigh-dark.webp) |
+| **Orange Tabby · Striped coat & sky-blue collar** | ![Orange Tabby Light](docs/assets/statusbar-pet-orange-cat.webp) | ![Orange Tabby Dark](docs/assets/statusbar-pet-orange-cat-dark.webp) |
+| **Ragdoll Cat · Pearl white & icy blue eyes** | ![Ragdoll Cat Light](docs/assets/statusbar-pet-ragdoll-cat.webp) | ![Ragdoll Cat Dark](docs/assets/statusbar-pet-ragdoll-cat-dark.webp) |
+| **Black Cat · Obsidian coat & amber-gold eyes** | ![Black Cat Light](docs/assets/statusbar-pet-black-cat.webp) | ![Black Cat Dark](docs/assets/statusbar-pet-black-cat-dark.webp) |
+| **Calico Cat · Cream-white with warm orange patches** | ![Calico Cat Light](docs/assets/statusbar-pet-calico-cat.webp) | ![Calico Cat Dark](docs/assets/statusbar-pet-calico-cat-dark.webp) |
+| **Corgi · Short-legged trot & emerald collar** | ![Corgi Light](docs/assets/statusbar-pet-corgi.webp) | ![Corgi Dark](docs/assets/statusbar-pet-corgi-dark.webp) |
+| **Shiba Inu · Dot eyebrows & curly fluffy tail** | ![Shiba Inu Light](docs/assets/statusbar-pet-shiba.webp) | ![Shiba Inu Dark](docs/assets/statusbar-pet-shiba-dark.webp) |
+| **Husky · Cool silver-gray mask & icy blue eyes** | ![Husky Light](docs/assets/statusbar-pet-husky.webp) | ![Husky Dark](docs/assets/statusbar-pet-husky-dark.webp) |
+| **Golden Retriever · Creamy gold & gentle floppy ears** | ![Golden Retriever Light](docs/assets/statusbar-pet-golden-retriever.webp) | ![Golden Retriever Dark](docs/assets/statusbar-pet-golden-retriever-dark.webp) |
+| **Western Zombie · Band-Aid & cute shuffling steps** | ![Western Zombie Light](docs/assets/statusbar-pet-western-zombie.webp) | ![Western Zombie Dark](docs/assets/statusbar-pet-western-zombie-dark.webp) |
+| **Chinese Jiangshi · Qing official cap & twin-foot hops** | ![Chinese Jiangshi Light](docs/assets/statusbar-pet-chinese-zombie.webp) | ![Chinese Jiangshi Dark](docs/assets/statusbar-pet-chinese-zombie-dark.webp) |
+| **Hoop Chick · Center-part hair, rooftop dribbling & jump shots** | ![Hoop Chick Light](docs/assets/statusbar-pet-basketball-chick.webp) | ![Hoop Chick Dark](docs/assets/statusbar-pet-basketball-chick-dark.webp) |
+| **Santa's Sleigh · Red-nosed Rudolph leading a gilded sleigh** | ![Santa's Sleigh Light](docs/assets/statusbar-pet-western-santa-sleigh.webp) | ![Santa's Sleigh Dark](docs/assets/statusbar-pet-western-santa-sleigh-dark.webp) |
+| **Aobai's Sleigh · Crimson official cap, gold-brocade cloak & swaying lantern** | ![Aobai's Sleigh Light](docs/assets/statusbar-pet-aobai-sleigh.webp) | ![Aobai's Sleigh Dark](docs/assets/statusbar-pet-aobai-sleigh-dark.webp) |
 
-> **篮球鸡投篮特写**：停下脚步后自动升起透明篮板，三分弧线空心入网。
+> **Hoop Chick Shot Close-Up**: Stops mid-run to raise a transparent backboard and swish a three-pointer.
 >
-> ![篮球鸡升起透明篮板投篮](docs/assets/statusbar-hoop-chick.webp)
+> ![Hoop Chick raising a transparent backboard to sink a shot](docs/assets/statusbar-hoop-chick.webp)
 
-### 设置页实时预览舞台
+### Live Settings Preview Stage
 
-在设置窗口内无需切回编辑器即可实时调节液态玻璃透明档位、深浅底对照与屋顶萌宠样式：
+Preview Liquid Glass translucency tiers, light/dark backdrop contrast, and rooftop pet styles directly inside Settings without switching back to your editor:
 
-| 四档液态玻璃质感预览 | 浅底与深底双外观自适应 | 状态条与屋顶萌宠直选 |
+| 4 Liquid Glass Material Tiers | Dual Light/Dark Backdrop Preview | Status Bar & Rooftop Pet Picker |
 | :---: | :---: | :---: |
-| ![四档液态玻璃质感](docs/assets/settings-panel-stage.png) | ![浅底与深底双外观](docs/assets/settings-droplet-stage.png) | ![状态条与屋顶萌宠预览](docs/assets/settings-pet-stage.png) |
+| ![Four Liquid Glass material tiers](docs/assets/en/settings-panel-stage.png) | ![Light and dark backdrop preview](docs/assets/en/settings-droplet-stage.png) | ![Status bar and rooftop pet preview](docs/assets/en/settings-pet-stage.png) |
 
 ---
 
-## 为什么选择 AgyPulse
+## Why AgyPulse
 
-1. **不修改客户端，升级无感**：独立进程运行，不拆包、不注入任何程序文件；Antigravity 频繁更新也能持续稳定工作，自身退出绝不影响正在运行的对话。
-2. **浅深外观自动随宿主切换**：系统开启浅色时使用深色版 Antigravity，悬浮窗也能自动切为深色磨砂，告别亮白浮窗刺眼的割裂感；透明区域点击 100% 穿透不挡操作。
-3. **数据全透明，及时止损防浪费**：生成速度、首字耗时、Prompt Cache 命中率与失效倒计时、各模型配额以及后台高耗提醒一目了然。
-4. **两套桌面萌宠，好玩更克制**：屋顶宠与窗口大宠物各司其职，工作专注时安静陪伴，窗口变化或被遮挡时自动隐藏不抢戏。
-5. **纯本地运行，隐私有边界**：只读取本机状态数据，不上传对话与代码内容；模型与自定义密钥仅保存在本机。
-
----
-
-## 下载安装
-
-前往 [GitHub Releases](https://github.com/hangox/AgyPulse/releases) 下载最新公证通用版 `AgyPulse-macOS-universal.zip`（同时支持 Apple Silicon 与 Intel Mac），解压后将 `AgyPulse.app` 拖入 `/Applications` 目录运行即可。
-
-应用内置基于 [Sparkle 2](https://sparkle-project.org/)（EdDSA 验签）的自动检查更新能力。
+1. **Zero Client Modification, Update-Safe**: Runs as an independent out-of-process app without unpacking binaries or injecting into Antigravity. Frequent Antigravity updates won't break it, and quitting AgyPulse never interrupts an active conversation.
+2. **Host-Matched Light and Dark Appearance**: Using dark-mode Antigravity on a light macOS desktop? Overlays switch automatically to dark frosted glass instead of harsh white panels, with 100% click-through across transparent areas.
+3. **Full Metric Visibility to Prevent Waste**: Generation speed, TTFT, Prompt Cache hit rate and TTL countdown, per-pool quotas, and background audit high-usage alerts are always clear at a glance.
+4. **Two Companion Layers, Playful Yet Restrained**: Rooftop pets and Window Corner Pets each stay in their lane—quiet company while you focus, automatically hiding when windows move or become occluded.
+5. **Local-First with Clear Privacy Boundaries**: Reads local state read-only and never uploads prompts or source code; model settings and custom API keys stay strictly on your Mac.
 
 ---
 
-## 环境要求
+## Download and Install
 
-- **操作系统**：macOS 14.0 (Sonoma) 及以上（Universal Binary：支持 Apple Silicon 与 Intel；在 macOS 26 / 27 上自动启用完整原生液态玻璃质感）
-- **开发与构建工具**：Xcode 26 / 27+（含 macOS 26+ SDK）/ Swift 6.2+，可选 [Bun](https://bun.sh/)（运行 `.app` 打包脚本）与 [SwiftLint](https://github.com/realm/SwiftLint)
+Download the latest notarized Universal Binary `AgyPulse-macOS-universal.zip` (supports both Apple Silicon and Intel Macs) from [GitHub Releases](https://github.com/hangox/AgyPulse/releases), unzip it, and drag `AgyPulse.app` into `/Applications`.
+
+Built-in automatic update checks are powered by [Sparkle 2](https://sparkle-project.org/) with EdDSA signature verification.
 
 ---
 
-## 从源码构建
+## Requirements
+
+- **OS**: macOS 14.0 (Sonoma) or later (Universal Binary for Apple Silicon & Intel; automatically enables full native Liquid Glass rendering on macOS 26 / 27)
+- **Build & Dev Tools**: Xcode 26 / 27+ (with macOS 26+ SDK) / Swift 6.2+, plus optional [Bun](https://bun.sh/) (for the `.app` packaging script) and [SwiftLint](https://github.com/realm/SwiftLint)
+
+---
+
+## Build from Source
 
 ```bash
-# 1. 调试构建
+# 1. Debug build
 swift build
 
-# 2. 运行全量单元测试
+# 2. Run the full test suite
 swift test
 
-# 3. 严格静态检查
+# 3. Strict linting
 swiftlint --strict
 
-# 4. 直接运行调试版可执行文件
+# 4. Run the debug executable directly
 swift run AgyPulse
 
-# 5. 编译 Release 并组装 Universal (arm64 + x86_64) dist/AgyPulse.app（使用本地 Ad-hoc 签名）
-#    如需仅编译单架构，可附加 --arch arm64 或 --arch x86_64
+# 5. Build Release and assemble Universal (arm64 + x86_64) dist/AgyPulse.app with local ad-hoc signing
+#    Append --arch arm64 or --arch x86_64 to build a single architecture
 bun scripts/build-app.ts --adhoc --no-install
 ```
 
-> 提示：若本机已安装 Apple Developer ID 或 Apple Development 证书，可省略 `--adhoc`，脚本会自动选用稳定证书签名（或在环境变量 `AGYPULSE_SIGN_IDENTITY` 中显式指定），避免每次重编后重新授予系统辅助功能权限。
+> Tip: If you have an Apple Developer ID or Apple Development certificate installed locally, omit `--adhoc` so the script signs with a stable identity (or specify one via `AGYPULSE_SIGN_IDENTITY`). This avoids having to re-grant macOS Accessibility permission after each rebuild.
 
 ---
 
-## 系统权限与隐私说明
+## System Permissions and Privacy
 
-AgyPulse 严格遵循最小权限与纯本地原则（详见 [SECURITY.md](SECURITY.md)）：
+AgyPulse follows least-privilege and local-first principles (see [SECURITY.md](SECURITY.md) for full details):
 
-| 权限 | 用途 | 降级策略 |
+| Permission | Purpose | Fallback Behavior |
 |---|---|---|
-| **辅助功能（Accessibility）** | 监听 Antigravity 窗口移动与缩放、定位输入框、匹配当前会话与大宠物智能避让 | 未授予时自动降级为低频窗口查询，基础水滴与面板仍可用 |
-| **屏幕录制（Screen Recording，可选）** | 读取窗口背景明暗，实现跨浅/深窗口自动反色 | 未授予时自动回退至 Antigravity 主题配置与系统深浅色 |
+| **Accessibility** | Track Antigravity window moves/resizes, locate the composer input box, match the active conversation, and drive smart pet avoidance | Falls back to low-frequency window polling; core droplet and HUD remain usable |
+| **Screen Recording (Optional)** | Sample window backdrop luminance for automatic light/dark appearance matching | Falls back to Antigravity's theme configuration and system appearance |
 
-### 匿名安装与版本统计（无日常心跳）
+### Anonymous Install and Upgrade Telemetry (No Daily Heartbeats)
 
-为评估版本覆盖情况，官方公证发布的 AgyPulse 仅在**首次安装**（`app_installed`）和**版本升级**（`app_upgraded`，附带 `from_version` 与 `to_version`）时各发送一次纯技术匿名统计，**同一版本日常启动与运行期间 0 网络请求，彻底不做每日心跳**：
+To understand version adoption, official notarized builds of AgyPulse send a single anonymous technical event only on **first install** (`app_installed`) and **version upgrade** (`app_upgraded`, including `from_version` and `to_version`). **Routine launches and everyday usage on the same version make 0 network requests—strictly no daily heartbeats:**
 
-- **仅含 7 项纯技术匿名字段 + 禁用 IP**：
-  - `distinct_id`（本地随机生成的 UUID v4，不采集硬件 UUID / MAC / 主机名 / 用户名）、`app_id`（固定 `"agypulse"`）、`app_version`、`build`、`arch`（`arm64` / `x86_64`）、`os_major`（macOS 主版本号）、`locale`（系统语言地区标识），并在请求体显式写入 `"$ip": null` 禁用服务端 IP 采集。
-- **开源自编译默认不上报**：源码 `Resources/Info.plist` 中统计配置占位键默认为空，且所有调试构建在策略层自动禁用。
-- **随时关闭与重置**：可在「设置 → 通用 → 隐私与统计」中关闭 **「发送匿名安装与版本统计」**，或点击 **「重置匿名统计 ID」**。
+- **Only 7 purely technical fields + IP collection disabled**:
+  - `distinct_id` (locally generated random UUID v4; never collects hardware UUID, MAC address, hostname, or username), `app_id` (fixed `"agypulse"`), `app_version`, `build`, `arch` (`arm64` / `x86_64`), `os_major` (macOS major version), and `locale` (system locale identifier), with `"$ip": null` explicitly set in the payload to disable server-side IP logging.
+- **Disabled by default in self-compiled builds**: Telemetry keys in `Resources/Info.plist` are left empty by default, and all `#if DEBUG` builds are automatically disabled in code.
+- **Opt out or reset anytime**: Turn off **Send Anonymous Install & Version Analytics** or click **Reset Anonymous Analytics ID** under **Settings → General → Privacy & Analytics**.
 
 ---
 
-## 模块结构
+## Module Structure
 
 ```text
-├── Package.swift                 # SwiftPM 清单（AgyPulseCore + AgyPulse + Sparkle）
+├── Package.swift                 # SwiftPM manifest (AgyPulseCore + AgyPulse + Sparkle)
 ├── Sources/
-│   ├── AgyPulseCore/             # 无 UI 核心引擎（数据解析、指标估算、状态机与动效逻辑）
-│   └── AgyPulse/                 # macOS App 入口、MenuBarExtra、伴随浮窗与界面层
+│   ├── AgyPulseCore/             # Headless core engine (parsers, metric estimators, state machines & motion logic)
+│   └── AgyPulse/                 # macOS app entry point, MenuBarExtra, companion overlays & SwiftUI views
 ├── Tests/
-│   ├── AgyPulseCoreTests/        # 核心引擎单元测试
-│   └── AgyPulseAppTests/         # 窗口跟随、面板池与外观调度测试
-├── Resources/                    # 应用图标、清单与 8 大窗口大宠物视觉资源
+│   ├── AgyPulseCoreTests/        # Core engine unit tests
+│   └── AgyPulseAppTests/         # Window tracking, panel pool & appearance scheduler tests
+├── Resources/                    # App icon, Info.plist & visual assets for the 8 Window Corner Pets
 ├── scripts/
-│   └── build-app.ts              # 通用 Release 构建与打包脚本
+│   └── build-app.ts              # Universal Release build & .app bundling script
 └── docs/
-    ├── architecture.md           # 系统架构与实现细节说明
-    ├── assets/                   # README 展示图片与动图资源
-    └── product/                  # 产品功能与界面指标说明文档（水滴、面板、时间轴与缓存命中）
+    ├── architecture.md           # System architecture & implementation notes
+    ├── assets/                   # Images and animated WebPs used in README
+    └── product/                  # Product features & UI metrics documentation (droplet, HUD, timeline & cache)
 ```
 
-- 产品功能与界面指标速查：[docs/product/README.md](docs/product/README.md)（含 [步骤时间轴与缓存命中说明](docs/product/timeline-and-cache.md)）
-- 工程协作细节与架构说明：[CONTRIBUTING.md](CONTRIBUTING.md) 与 [docs/architecture.md](docs/architecture.md)
+- Product features & UI metrics reference (Chinese): [docs/product/README.md](docs/product/README.md) (including [Step Timeline & Cache Hit Guide](docs/product/timeline-and-cache.md))
+- Contribution guide & architecture notes: [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/architecture.md](docs/architecture.md) (Chinese)
 
 ---
 
-## 开源协议
+## License
 
-本项目基于 [MIT License](LICENSE) 开源。自动更新框架 [Sparkle](https://github.com/sparkle-project/Sparkle) 同样遵循 MIT 协议。
+Released under the [MIT License](LICENSE). The auto-update framework [Sparkle](https://github.com/sparkle-project/Sparkle) is also licensed under the MIT License.
