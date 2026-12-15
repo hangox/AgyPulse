@@ -36,8 +36,6 @@ public struct ComposerStatusBarDrawerHeader: Equatable, Sendable {
 
 /// 抽屉主视觉上下文带宽模型（100% 源自本地 SQLite 真实读取的 cachedTokens 与 inputTokens）
 public struct ComposerStatusBarDrawerContext: Equatable, Sendable {
-    public static let autoCompactLineRatio: Double = 0.85
-
     public let hasSteps: Bool
     public let usagePercent: Int
     public let severity: ContextRingSeverity
@@ -57,6 +55,16 @@ public struct ComposerStatusBarDrawerContext: Equatable, Sendable {
 
     public var hasComposition: Bool {
         !compositionSegments.isEmpty
+    }
+
+    /// 真实自动压缩线在当前进度条分母（capTokens）中的归一化位置（0.0 ... 1.0）
+    public var autoCompactLineRatio: Double {
+        min(1.0, max(0.0, Double(autoCompactLineTokens) / Double(max(1, capTokens))))
+    }
+
+    /// 自动压缩线极简刻度文案（如 "500k" / "200k"）
+    public var autoCompactLineShortLabel: String {
+        TelemetryCopyFormatter.formatCompactThresholdTokens(autoCompactLineTokens)
     }
 
     public init(
@@ -208,7 +216,7 @@ public struct ComposerStatusBarDrawerStepDelta: Equatable, Sendable, Identifiabl
     }
 }
 
-/// 轨迹图 85% 自动压缩线标签的智能避让槽位
+/// 轨迹图自动压缩线标签的智能避让槽位
 public enum TrajectoryThresholdLabelPlacement: String, Equatable, Sendable {
     case topTrailing
     case bottomTrailing
@@ -216,7 +224,7 @@ public enum TrajectoryThresholdLabelPlacement: String, Equatable, Sendable {
     case bottomLeading
 }
 
-/// 轨迹图 85% 自动压缩线标签计算结果（保证在 54pt 画布内零压线、零遮挡）
+/// 轨迹图自动压缩线标签计算结果（保证在 54pt 画布内零压线、零遮挡）
 public struct TrajectoryThresholdLabelLayout: Equatable, Sendable {
     public let placement: TrajectoryThresholdLabelPlacement
     public let topOffsetPt: CGFloat
@@ -244,6 +252,7 @@ public struct ComposerStatusBarDrawerDiagnostics: Equatable, Sendable {
 
     public let points: [ComposerStatusBarDrawerTrajectoryPoint]
     public let scaleMaxTokens: Int
+    public let autoCompactLineTokens: Int
     public let autoCompactLineYRatio: Double
     public let startStepIdx: Int
     public let endStepIdx: Int
@@ -253,9 +262,15 @@ public struct ComposerStatusBarDrawerDiagnostics: Equatable, Sendable {
     public let topDeltas: [ComposerStatusBarDrawerStepDelta]
     public let thresholdLabelLayout: TrajectoryThresholdLabelLayout
 
+    /// 轨迹图自动压缩虚线的极简刻度标签（如 "500k" / "200k"）
+    public var autoCompactLineShortLabel: String {
+        TelemetryCopyFormatter.formatCompactThresholdTokens(autoCompactLineTokens)
+    }
+
     public init(
         points: [ComposerStatusBarDrawerTrajectoryPoint],
         scaleMaxTokens: Int,
+        autoCompactLineTokens: Int = MiniDotRingEvaluator.practicalCapTokens,
         autoCompactLineYRatio: Double,
         startStepIdx: Int,
         endStepIdx: Int,
@@ -267,6 +282,7 @@ public struct ComposerStatusBarDrawerDiagnostics: Equatable, Sendable {
     ) {
         self.points = points
         self.scaleMaxTokens = scaleMaxTokens
+        self.autoCompactLineTokens = autoCompactLineTokens
         self.autoCompactLineYRatio = autoCompactLineYRatio
         self.startStepIdx = startStepIdx
         self.endStepIdx = endStepIdx

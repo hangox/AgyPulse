@@ -3,7 +3,7 @@ import Foundation
 /// StepRowParser 实时活动状态推断与压缩全链路识别扩展
 extension StepRowParser {
     private static let nonRunningStatuses: Set<Int> = [3, 4, 5, 6, 7]
-    private static let autoCompactContextThresholdTokens = 500_000
+    private static let autoCompactContextThresholdTokens = MiniDotRingEvaluator.practicalCapTokens
     private static let autoCompactMinDelaySec = 3.0
     private static let compactWindowLimitSec = 150.0
     private static let postAutoCompactThinkingSec = 25.0

@@ -67,6 +67,14 @@ public enum MiniDotRingEvaluator {
         }
     }
 
+    /// 按模型返回 Antigravity 真实自动压缩触发水位（1M 窗口模型约 500k，Claude 200k 窗口约 200k）
+    public static func autoCompactTokens(for modelName: String, capTokens: Int) -> Int {
+        let safeCap = max(1, capTokens)
+        let lower = modelName.lowercased()
+        let threshold = lower.contains("claude") ? standardWindowCapTokens : practicalCapTokens
+        return min(safeCap, threshold)
+    }
+
     /// 评估生成当前步数、实时活动及偏好对应的水滴展示模型
     public static func evaluate(
         stats: ConversationStatsSnapshot,

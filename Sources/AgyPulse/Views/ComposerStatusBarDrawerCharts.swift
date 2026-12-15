@@ -100,7 +100,7 @@ struct ComposerStatusBarDrawerDiagnosticsRow: View {
                 )
                 .frame(height: ComposerStatusBarDrawerLayoutPlanner.trajectoryCanvasHeight)
 
-                Text("85%")
+                Text(diagnostics.autoCompactLineShortLabel)
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
                     .foregroundStyle(dangerColor.opacity(0.92))
                     .padding(.horizontal, labelLayout.needsBackdropShield ? 3 : 0)
@@ -246,7 +246,7 @@ struct ComposerStatusBarDrawerDiagnosticsRow: View {
         }
         let endPop = kineticMetrics.trajectoryEndDotScale
         if endPop > 0.01, let endCoord = coords.last {
-            let endColor = diagnostics.endTokens >= Int(Double(diagnostics.scaleMaxTokens) * 0.85)
+            let endColor = diagnostics.endTokens >= Int(Double(diagnostics.autoCompactLineTokens) * 0.85)
                 ? dangerColor
                 : accentColor
             let radius = 2.8 * endPop

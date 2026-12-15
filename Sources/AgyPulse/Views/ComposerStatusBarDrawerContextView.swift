@@ -1,7 +1,7 @@
 import AgyPulseCore
 import SwiftUI
 
-/// 抽屉主视觉上下文带：大号百分比 + 已用/上限/85%压缩线余量 + 真实上下文组成多段胶囊槽（无明细自动回退缓存/新增）
+/// 抽屉主视觉上下文带：大号百分比 + 已用/上限/自动压缩线余量 + 真实上下文组成多段胶囊槽（无明细自动回退缓存/新增）
 struct ComposerStatusBarDrawerContextBand: View {
     let context: ComposerStatusBarDrawerContext
     let isDarkBackdrop: Bool
@@ -95,14 +95,14 @@ struct ComposerStatusBarDrawerContextBand: View {
         if context.exceededCompactTokens > 0 {
             let overText = TelemetryCopyFormatter.formatCompactTokens(context.exceededCompactTokens)
             return L10n.tr(
-                "\(usedText) / \(capText) · 已超 85% 自动压缩线 \(overText)",
-                en: "\(usedText) / \(capText) · \(overText) past 85% compact line"
+                "\(usedText) / \(capText) · 已超自动压缩线 \(overText)",
+                en: "\(usedText) / \(capText) · \(overText) past auto-compact"
             )
         }
         let remText = TelemetryCopyFormatter.formatCompactTokens(context.remainingToCompactTokens)
         return L10n.tr(
-            "\(usedText) / \(capText) · 距 85% 自动压缩线余 \(remText)",
-            en: "\(usedText) / \(capText) · \(remText) to 85% compact line"
+            "\(usedText) / \(capText) · 距自动压缩线余 \(remText)",
+            en: "\(usedText) / \(capText) · \(remText) to auto-compact"
         )
     }
 
@@ -116,7 +116,7 @@ struct ComposerStatusBarDrawerContextBand: View {
 
         return GeometryReader { geo in
             let width = max(1, geo.size.width)
-            let markerX = min(width - 1.5, max(0, width * CGFloat(ComposerStatusBarDrawerContext.autoCompactLineRatio)))
+            let markerX = min(width - 1.5, max(0, width * CGFloat(context.autoCompactLineRatio)))
 
             ZStack(alignment: .leading) {
                 Capsule(style: .continuous)
@@ -282,7 +282,8 @@ private extension ComposerStatusBarDrawerContextBand {
     }
 
     func compactLineCaption(dangerColor: Color) -> some View {
-        Text(L10n.tr("85% 自动压缩线", en: "85% Auto-Compact"))
+        let label = context.autoCompactLineShortLabel
+        return Text(L10n.tr("\(label) 自动压缩线", en: "\(label) Auto-Compact"))
             .font(.system(size: 10.5, weight: .medium))
             .foregroundStyle(dangerColor)
             .lineLimit(1)

@@ -24,8 +24,10 @@ final class ComposerStatusBarDrawerTests: XCTestCase {
         XCTAssertEqual(model.context.cachedTokens, 312_000)
         XCTAssertEqual(model.context.inputTokens, 33_000)
         XCTAssertEqual(model.context.usedTokens, 345_000)
-        XCTAssertEqual(model.context.autoCompactLineTokens, 425_000)
-        XCTAssertEqual(model.context.remainingToCompactTokens, 80_000)
+        XCTAssertEqual(model.context.autoCompactLineTokens, 500_000)
+        XCTAssertEqual(model.context.autoCompactLineRatio, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(model.context.autoCompactLineShortLabel, "500k")
+        XCTAssertEqual(model.context.remainingToCompactTokens, 155_000)
         XCTAssertEqual(model.context.exceededCompactTokens, 0)
         XCTAssertEqual(model.context.remainingTokens, 155_000)
         XCTAssertEqual(model.context.cachedRatio, 312_000.0 / 500_000.0, accuracy: 0.0001)
@@ -143,6 +145,98 @@ final class ComposerStatusBarDrawerTests: XCTestCase {
         XCTAssertEqual(model.quota5h.resetCountdownText, L10n.tr("即将重置", en: "Resets soon"))
         XCTAssertFalse(model.quota5h.resetCountdownText.contains("即将 后重置"))
         XCTAssertEqual(model.quotaWeekly.resetCountdownText, L10n.tr("<1m 后重置", en: "Resets in <1m"))
+    }
+
+    func testAutoCompactLinePractical500kAndOverThreshold() throws {
+        let now = Date(timeIntervalSince1970: 1_795_400_000)
+        var practicalPrefs = DropletDisplayPreferences.defaultPreferences
+        practicalPrefs.contextCapMode = .practical500k
+
+        let geminiSteps = [
+            makeStep(idx: 1, input: 100_000, cached: 310_000, displayTps: 20.0),
+            makeStep(idx: 2, input: 2_400, cached: 450_000, displayTps: 17.1),
+        ]
+        let practicalModel = ComposerStatusBarDrawerEvaluator.evaluate(
+            snapshot: makeSnapshot(title: "长会话接近压缩", model: "Gemini 2.5 Pro", steps: geminiSteps, compactCount: 0, now: now),
+            preferences: practicalPrefs,
+            now: now
+        )
+        XCTAssertEqual(practicalModel.context.capTokens, 500_000)
+        XCTAssertEqual(practicalModel.context.usagePercent, 90)
+        XCTAssertEqual(practicalModel.context.severity, .critical)
+        XCTAssertEqual(practicalModel.context.autoCompactLineTokens, 500_000)
+        XCTAssertEqual(practicalModel.context.autoCompactLineRatio, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(practicalModel.context.autoCompactLineShortLabel, "500k")
+        XCTAssertEqual(practicalModel.context.remainingToCompactTokens, 47_600)
+        XCTAssertEqual(practicalModel.context.exceededCompactTokens, 0)
+
+        let practicalDiag = try XCTUnwrap(practicalModel.contextDiagnostics)
+        XCTAssertEqual(practicalDiag.scaleMaxTokens, 600_000)
+        XCTAssertEqual(practicalDiag.autoCompactLineTokens, 500_000)
+        XCTAssertEqual(practicalDiag.autoCompactLineShortLabel, "500k")
+        XCTAssertEqual(practicalDiag.autoCompactLineYRatio, 500_000.0 / 600_000.0, accuracy: 0.0001)
+
+        let overSteps = [
+            makeStep(idx: 1, input: 100_000, cached: 350_000, displayTps: 20.0),
+            makeStep(idx: 2, input: 12_000, cached: 500_000, displayTps: 18.0),
+        ]
+        let overModel = ComposerStatusBarDrawerEvaluator.evaluate(
+            snapshot: makeSnapshot(title: "冲破自动压缩线", model: "Gemini 2.5 Pro", steps: overSteps, compactCount: 0, now: now),
+            preferences: practicalPrefs,
+            now: now
+        )
+        XCTAssertEqual(overModel.context.remainingToCompactTokens, 0)
+        XCTAssertEqual(overModel.context.exceededCompactTokens, 12_000)
+    }
+
+    func testAutoCompactLineModelWindowAndClaude200k() throws {
+        let now = Date(timeIntervalSince1970: 1_795_400_000)
+        var practicalPrefs = DropletDisplayPreferences.defaultPreferences
+        practicalPrefs.contextCapMode = .practical500k
+        var nativePrefs = DropletDisplayPreferences.defaultPreferences
+        nativePrefs.contextCapMode = .modelWindow
+
+        let geminiSteps = [
+            makeStep(idx: 1, input: 100_000, cached: 310_000, displayTps: 20.0),
+            makeStep(idx: 2, input: 2_400, cached: 450_000, displayTps: 17.1),
+        ]
+        let nativeModel = ComposerStatusBarDrawerEvaluator.evaluate(
+            snapshot: makeSnapshot(title: "原生窗口", model: "Gemini 2.5 Pro", steps: geminiSteps, compactCount: 0, now: now),
+            preferences: nativePrefs,
+            now: now
+        )
+        XCTAssertEqual(nativeModel.context.capTokens, 1_000_000)
+        XCTAssertEqual(nativeModel.context.autoCompactLineTokens, 500_000)
+        XCTAssertEqual(nativeModel.context.autoCompactLineRatio, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(nativeModel.context.remainingToCompactTokens, 47_600)
+        XCTAssertEqual(nativeModel.context.remainingTokens, 547_600)
+        let nativeDiag = try XCTUnwrap(nativeModel.contextDiagnostics)
+        XCTAssertEqual(nativeDiag.scaleMaxTokens, 1_000_000)
+        XCTAssertEqual(nativeDiag.autoCompactLineYRatio, 0.5, accuracy: 0.0001)
+
+        let claudeSteps = [makeStep(idx: 1, input: 20_000, cached: 120_000, displayTps: 45.0)]
+        let claudeSnapshot = makeSnapshot(
+            title: "Claude 200k 窗口",
+            model: "Claude Opus 4 (High)",
+            steps: claudeSteps,
+            compactCount: 0,
+            now: now
+        )
+        let claudePractical = ComposerStatusBarDrawerEvaluator.evaluate(
+            snapshot: claudeSnapshot,
+            preferences: practicalPrefs,
+            now: now
+        )
+        XCTAssertEqual(claudePractical.context.capTokens, 500_000)
+        XCTAssertEqual(claudePractical.context.autoCompactLineTokens, 200_000)
+        XCTAssertEqual(claudePractical.context.autoCompactLineRatio, 0.4, accuracy: 0.0001)
+        XCTAssertEqual(claudePractical.context.autoCompactLineShortLabel, "200k")
+
+        let claudeNative = ComposerStatusBarDrawerEvaluator.evaluate(snapshot: claudeSnapshot, preferences: nativePrefs, now: now)
+        XCTAssertEqual(claudeNative.context.capTokens, 200_000)
+        XCTAssertEqual(claudeNative.context.autoCompactLineTokens, 200_000)
+        XCTAssertEqual(claudeNative.context.autoCompactLineRatio, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(claudeNative.context.autoCompactLineShortLabel, "200k")
     }
 }
 

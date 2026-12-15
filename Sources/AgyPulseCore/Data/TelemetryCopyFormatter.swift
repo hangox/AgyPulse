@@ -284,3 +284,17 @@ public enum TelemetryCopyFormatter {
         return nil
     }
 }
+
+public extension TelemetryCopyFormatter {
+    /// 将整千/整百万阈值格式化为极简刻度标签（如 500_000 -> "500k"、200_000 -> "200k"、1_000_000 -> "1M"）
+    static func formatCompactThresholdTokens(_ count: Int) -> String {
+        guard count > 0 else { return "0" }
+        if count >= 1_000_000, count % 1_000_000 == 0 {
+            return "\(count / 1_000_000)M"
+        }
+        if count >= 1_000, count % 1_000 == 0 {
+            return "\(count / 1_000)k"
+        }
+        return formatCompactTokens(count)
+    }
+}

@@ -20,9 +20,11 @@ public enum ComposerStatusBarDrawerEvaluator {
             quotas: snapshot.quotas
         )
 
+        let contextModel = buildContext(stats: stats, miniDisplay: miniDisplay, modelName: activeModel)
+
         return ComposerStatusBarDrawerModel(
             header: buildHeader(snapshot: snapshot, activeModel: activeModel),
-            context: buildContext(stats: stats, miniDisplay: miniDisplay),
+            context: contextModel,
             quota5h: buildQuotaColumn(
                 title: L10n.tr("5h 额度", en: "5h Quota"),
                 bucket: matchedQuotas.bucket5h,
@@ -38,7 +40,8 @@ public enum ComposerStatusBarDrawerEvaluator {
             speed: buildSpeedColumn(stats: stats),
             contextDiagnostics: buildContextDiagnostics(
                 trendSteps: stats.trendSteps,
-                capTokens: miniDisplay.contextCapTokens
+                capTokens: miniDisplay.contextCapTokens,
+                autoCompactLineTokens: contextModel.autoCompactLineTokens
             )
         )
     }
@@ -64,7 +67,8 @@ public enum ComposerStatusBarDrawerEvaluator {
 
     private static func buildContext(
         stats: ConversationStatsSnapshot,
-        miniDisplay: MiniDotRingDisplay
+        miniDisplay: MiniDotRingDisplay,
+        modelName: String
     ) -> ComposerStatusBarDrawerContext {
         let capTokens = max(1, miniDisplay.contextCapTokens)
         let latestStep = (stats.trendSteps + stats.steps).max(by: { $0.idx < $1.idx })
@@ -72,7 +76,10 @@ public enum ComposerStatusBarDrawerEvaluator {
         let cachedTokens = hasSteps ? max(0, latestStep?.cachedTokens ?? 0) : 0
         let inputTokens = hasSteps ? max(0, latestStep?.inputTokens ?? 0) : 0
         let usedTokens = hasSteps ? max(0, latestStep?.contextTokens ?? stats.summary.latestContextTokens) : 0
-        let autoCompactLineTokens = Int((Double(capTokens) * ComposerStatusBarDrawerContext.autoCompactLineRatio).rounded())
+        let autoCompactLineTokens = MiniDotRingEvaluator.autoCompactTokens(
+            for: modelName,
+            capTokens: capTokens
+        )
         let remainingToCompact = max(0, autoCompactLineTokens - usedTokens)
         let exceededCompact = max(0, usedTokens - autoCompactLineTokens)
         let remainingTokens = max(0, capTokens - usedTokens)
@@ -197,7 +204,8 @@ private extension ComposerStatusBarDrawerEvaluator {
     /// 仅基于有效 contextTokens 趋势步计算上下文爬坡轨迹、压缩断崖与单步净增 Top 4（< 2 步返回 nil）
     static func buildContextDiagnostics(
         trendSteps: [StepMetrics],
-        capTokens: Int
+        capTokens: Int,
+        autoCompactLineTokens: Int
     ) -> ComposerStatusBarDrawerDiagnostics? {
         let validSteps = trendSteps.filter { $0.contextTokens > 0 }
         guard validSteps.count >= 2, let first = validSteps.first, let last = validSteps.last else {
@@ -206,9 +214,9 @@ private extension ComposerStatusBarDrawerEvaluator {
 
         let safeCap = max(1, capTokens)
         let maxStepTokens = validSteps.map(\.contextTokens).max() ?? safeCap
-        let scaleMaxTokens = max(safeCap, maxStepTokens)
-        let autoCompactLineTokens = Double(safeCap) * ComposerStatusBarDrawerContext.autoCompactLineRatio
-        let autoCompactYRatio = min(1.0, max(0.0, autoCompactLineTokens / Double(scaleMaxTokens)))
+        let thresholdHeadroomTokens = Int((Double(autoCompactLineTokens) * 1.20).rounded())
+        let scaleMaxTokens = max(safeCap, maxStepTokens, thresholdHeadroomTokens)
+        let autoCompactYRatio = min(1.0, max(0.0, Double(autoCompactLineTokens) / Double(scaleMaxTokens)))
 
         let analysis = analyzeTrajectorySteps(validSteps: validSteps, scaleMaxTokens: scaleMaxTokens)
         let topDeltas = buildTopDeltas(from: analysis.rawDeltas)
@@ -216,6 +224,7 @@ private extension ComposerStatusBarDrawerEvaluator {
         return ComposerStatusBarDrawerDiagnostics(
             points: analysis.points,
             scaleMaxTokens: scaleMaxTokens,
+            autoCompactLineTokens: autoCompactLineTokens,
             autoCompactLineYRatio: autoCompactYRatio,
             startStepIdx: first.idx,
             endStepIdx: last.idx,

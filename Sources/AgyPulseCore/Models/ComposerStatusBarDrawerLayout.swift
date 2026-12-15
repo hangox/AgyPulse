@@ -196,7 +196,7 @@ public extension ComposerStatusBarDrawerLayoutPlanner {
         let clearance: CGFloat
     }
 
-    /// 智能求解 85% 压缩线标签槽位，避开爬坡折线与末端高点（优先右上 → 左上 → 右下 → 左下）
+    /// 智能求解自动压缩线标签槽位，避开爬坡折线与末端高点（优先右上 → 左上 → 右下 → 左下）
     static func resolveThresholdLabelLayout(
         points: [ComposerStatusBarDrawerTrajectoryPoint],
         autoCompactLineYRatio: Double,
