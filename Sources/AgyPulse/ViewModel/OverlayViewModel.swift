@@ -82,6 +82,8 @@ public final class OverlayViewModel {
     public internal(set) var isAuditCardExpandedInHUD: Bool = false
     /// 每个会话用户已点「查看详情」暂离弹窗的告警级别（同级别不复弹，升级到更高级别可再弹）
     public internal(set) var dismissedAuditPopupLevelBySession: [String: BackgroundAuditAlertLevel] = [:]
+    /// 当前宿主进程组 SSD 异常写入汇总与预览态
+    public internal(set) var diskWriteAlertState = DiskWriteAlertRuntimeState()
     /// 语言切换时递增的刷新令牌，驱动 SwiftUI 视图树无重启即时重绘
     public internal(set) var languageRevision: Int = 0
     /// 屋顶萌宠每日温柔陪伴计数（仅正向记录摸头与投喂次数，跨天自动归零）
@@ -166,6 +168,8 @@ public final class OverlayViewModel {
     @ObservationIgnored var lastAuditEvalKey: String?
     @ObservationIgnored var mutedAuditSessionIds: Set<String> = []
     @ObservationIgnored var lastAuditExpandedSessionKey: String?
+    @ObservationIgnored var diskWriteMonitor = DiskWriteMonitor()
+    @ObservationIgnored var diskWritePollRuntime = DiskWritePollRuntime()
     @ObservationIgnored var pendingStarThanksTask: Task<Void, Never>?
 
     public init(
@@ -229,10 +233,11 @@ public final class OverlayViewModel {
         syncDerivedHudSlices()
     }
 
-    /// 3D 透明水滴 MiniDot 当前计算出的发丝弧占比与球心读数（叠加后台安检预警外环联动）
+    /// 3D 透明水滴 MiniDot 当前计算出的发丝弧占比与球心读数（叠加后台安检与 SSD 写入预警外环联动）
     public var miniDotDisplay: MiniDotRingDisplay {
         let base = MiniDotRingEvaluator.evaluate(stats: snapshot.stats, preferences: dropletPreferences)
-        return applyingAuditSeverityIfNeeded(to: base)
+        let withAudit = applyingAuditSeverityIfNeeded(to: base)
+        return applyingDiskWriteSeverityIfNeeded(to: withAudit)
     }
 
     /// 系统屏幕采样权限是否已开启（仅读取状态，不触发弹窗）
@@ -276,16 +281,7 @@ public final class OverlayViewModel {
         telemetryService.setBackgroundQuotaRefreshedHandler(nil)
         telemetryService.setBackgroundCacheTTLRefreshedHandler(nil)
         telemetryService.setBackgroundDailyUsageRefreshedHandler(nil)
-        toastDismissTask?.cancel()
-        taskHintWakeTask?.cancel()
-        taskHintLayoutDebounceTask?.cancel()
-        recapExtractionTask?.cancel()
-        recapGenerationTask?.cancel()
-        recapIdlePregenTask?.cancel()
-        recapModelFetchTasks.cancelAll()
-        backdropSampling.sampleTask?.cancel()
-        pendingStarThanksTask?.cancel()
-        pendingStarThanksTask = nil
+        cancelBackgroundTasksOnStop()
         if let themeObserver {
             DistributedNotificationCenter.default().removeObserver(themeObserver)
             self.themeObserver = nil
@@ -294,6 +290,23 @@ public final class OverlayViewModel {
         tearDownCompanionPoolsOnStop()
         stopComposerStatusBarConfigCoordinator()
         stopCustomPetCatalogCoordinator()
+    }
+}
+
+/// 停用与重置辅助（拆出保持主类体积精简）
+private extension OverlayViewModel {
+    func cancelBackgroundTasksOnStop() {
+        toastDismissTask?.cancel()
+        taskHintWakeTask?.cancel()
+        taskHintLayoutDebounceTask?.cancel()
+        recapExtractionTask?.cancel()
+        recapGenerationTask?.cancel()
+        recapIdlePregenTask?.cancel()
+        recapModelFetchTasks.cancelAll()
+        backdropSampling.sampleTask?.cancel()
+        diskWritePollRuntime.reset()
+        pendingStarThanksTask?.cancel()
+        pendingStarThanksTask = nil
     }
 }
 

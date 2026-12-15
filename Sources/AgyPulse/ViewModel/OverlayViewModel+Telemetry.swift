@@ -242,6 +242,7 @@ extension OverlayViewModel {
         observeActivityForRecapPregeneration(snapshot: fetched)
         recordAuditQuotaObservation(fetched.quotas)
         pollBackgroundAuditLogIfNeeded()
+        pollDiskWriteMonitorIfNeeded()
 
         // 将微条显隐动画与当前帧水滴快照/切换令牌解耦至下一主队列周期，避免同帧隐式事务串扰
         DispatchQueue.main.async { [weak self] in

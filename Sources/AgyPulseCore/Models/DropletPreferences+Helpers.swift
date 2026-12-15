@@ -11,6 +11,19 @@ public extension DropletDisplayPreferences {
         )
     }
 
+    /// 导出给 SSD 异常写入监控器的配置结构
+    var diskWriteAlertConfig: DiskWriteAlertConfig {
+        DiskWriteAlertConfig(
+            isEnabled: diskWriteAlertEnabled,
+            warningRateMBps: Double(Self.clampDiskWriteWarningRateMBps(diskWriteWarningRateMBps))
+        )
+    }
+
+    /// 将 SSD 异常写入预警红线安全夹紧在 5 ... 500（MB/s）区间内
+    static func clampDiskWriteWarningRateMBps(_ rateMBps: Int) -> Int {
+        min(max(rateMBps, 5), 500)
+    }
+
     /// 将安检占比红线安全夹紧在 5 ... 80 区间内
     static func clampAuditShareThreshold(_ percent: Int) -> Int {
         min(max(percent, 5), 80)

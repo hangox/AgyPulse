@@ -52,6 +52,7 @@ struct SettingsDropletPaneView: View {
             switchAnimationSection
             SettingsRecapSectionView(viewModel: viewModel)
             SettingsAuditAlertSectionView(viewModel: viewModel)
+            SettingsDiskWriteAlertSectionView(viewModel: viewModel)
             displayAndContrastSection
         }
         .formStyle(.grouped)

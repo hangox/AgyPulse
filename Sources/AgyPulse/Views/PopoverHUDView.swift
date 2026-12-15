@@ -62,6 +62,11 @@ private struct PopoverHUDScrollBodyView: View {
                 HUDHeroSliceContainer(viewModel: viewModel, isDark: isDark)
                     .padding(.bottom, 10)
 
+                if viewModel.effectiveDiskWriteSummary.level != .none {
+                    HUDDiskWriteAlertSliceContainer(viewModel: viewModel, isDark: isDark)
+                        .padding(.bottom, 10)
+                }
+
                 if viewModel.effectiveAuditSummary.level != .none {
                     HUDAuditAlertSliceContainer(viewModel: viewModel, isDark: isDark)
                         .padding(.bottom, 10)
@@ -135,6 +140,23 @@ private struct HUDAuditAlertSliceContainer: View {
             isDarkBackdrop: isDark,
             onToggleExpand: { viewModel.toggleAuditCardExpandedInHUD() },
             onToggleMute: { viewModel.toggleMuteAuditAlertForCurrentSession() }
+        )
+        .equatable()
+    }
+}
+
+private struct HUDDiskWriteAlertSliceContainer: View {
+    let viewModel: OverlayViewModel
+    let isDark: Bool
+
+    var body: some View {
+        HUDDiskWriteAlertCardView(
+            summary: viewModel.effectiveDiskWriteSummary,
+            isExpanded: viewModel.isDiskWriteCardExpandedInHUD,
+            isDarkBackdrop: isDark,
+            onToggleExpand: { viewModel.toggleDiskWriteCardExpandedInHUD() },
+            onRevealLog: { viewModel.revealSuspectDiskWriteLogInFinder() },
+            onSnooze: { viewModel.snoozeDiskWriteAlert() }
         )
         .equatable()
     }

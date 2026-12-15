@@ -182,6 +182,105 @@ struct SettingsAuditAlertPreviewStageView: View {
     }
 }
 
+/// 设置页「SSD 异常写入守护」分组内嵌实时预览舞台（支持琥珀预警 / 珊瑚高危与浅深底切换）
+struct SettingsDiskWriteAlertPreviewStageView: View {
+    let preferences: DropletDisplayPreferences
+
+    @Environment(\.colorScheme) private var systemColorScheme
+    @State private var useDarkCanvasOverride: Bool?
+    @State private var previewLevel: DiskWriteAlertLevel = .critical
+
+    var body: some View {
+        let isDarkCanvas = useDarkCanvasOverride ?? (systemColorScheme == .dark)
+        let resolvedDark = resolveBackdropIsDark(preferences: preferences, forDarkCanvas: isDarkCanvas)
+        let isCritical = previewLevel == .critical
+        let summary = OverlayViewModel.makeDiskWritePreviewSummary(level: previewLevel)
+        let display = MiniDotRingDisplay(
+            contextRatio: isCritical ? 0.88 : 0.74,
+            contextCapTokens: 500_000,
+            severity: isCritical ? .critical : .elevated,
+            primaryText: isCritical ? "186M" : "29M",
+            unitText: "B/s",
+            activityState: .streaming,
+            isAnimatedPulse: false
+        )
+
+        SettingsFeatureStageShell(
+            title: L10n.tr("效果预览", en: "Live Preview"),
+            isDarkCanvas: isDarkCanvas,
+            stageHeight: 248,
+            onToggleTheme: { useDarkCanvasOverride = !isDarkCanvas },
+            leadingToolbar: {
+                levelToolbar(isCritical: isCritical, isDarkCanvas: isDarkCanvas)
+            },
+            content: {
+                VStack(alignment: .trailing, spacing: 8) {
+                    DropletDiskWriteAlertCardView(
+                        summary: summary,
+                        isDarkBackdrop: resolvedDark,
+                        onViewDetails: {},
+                        onSnooze: {}
+                    )
+                    .allowsHitTesting(false)
+
+                    MiniDotView(
+                        display: display,
+                        isDarkBackdrop: resolvedDark,
+                        hairlineWidth: CGFloat(preferences.outerHairlineWidth),
+                        ringGlowStyle: preferences.ringGlowStyle
+                    )
+                    .allowsHitTesting(false)
+                }
+            }
+        )
+        .environment(\.liquidGlassIntensity, preferences.glassIntensity)
+    }
+
+    private func levelToolbar(isCritical: Bool, isDarkCanvas: Bool) -> some View {
+        HStack(spacing: 4) {
+            stageAlertPill(
+                title: L10n.tr("琥珀预警", en: "Amber Alert"),
+                isSelected: !isCritical,
+                isDarkCanvas: isDarkCanvas
+            ) {
+                previewLevel = .warning
+            }
+            stageAlertPill(
+                title: L10n.tr("珊瑚高危", en: "Critical Alert"),
+                isSelected: isCritical,
+                isDarkCanvas: isDarkCanvas
+            ) {
+                previewLevel = .critical
+            }
+        }
+    }
+}
+
+@MainActor
+private func stageAlertPill(
+    title: String,
+    isSelected: Bool,
+    isDarkCanvas: Bool,
+    action: @escaping () -> Void
+) -> some View {
+    let fg: Color = isSelected
+        ? (isDarkCanvas ? Color.white : Color.black)
+        : (isDarkCanvas ? Color.white.opacity(0.62) : Color.black.opacity(0.50))
+    let bg: Color = isSelected
+        ? (isDarkCanvas ? Color.white.opacity(0.18) : Color.black.opacity(0.10))
+        : (isDarkCanvas ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
+
+    return Button(action: action) {
+        Text(title)
+            .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+            .foregroundStyle(fg)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(Capsule(style: .continuous).fill(bg))
+    }
+    .buttonStyle(.plain)
+}
+
 /// 共用设置页内嵌预览舞台外壳（提供纯色宿主画布、极淡代码纹理与深浅背景切换）
 private struct SettingsFeatureStageShell<LeadingToolbar: View, Content: View>: View {
     let title: String

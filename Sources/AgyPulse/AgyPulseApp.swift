@@ -168,6 +168,24 @@ final class AppCoordinator {
             self?.openSettings(section: .cornerPet)
         }
         updateManager.markOnboardingCompletedAndScheduleStart()
+        triggerLaunchDiskWritePreviewIfRequested()
+    }
+
+    private func triggerLaunchDiskWritePreviewIfRequested() {
+        let args = CommandLine.arguments
+        let level: DiskWriteAlertLevel?
+        if args.contains("--preview-disk-write-alert=critical") {
+            level = .critical
+        } else if args.contains("--preview-disk-write-alert=warning") {
+            level = .warning
+        } else {
+            level = nil
+        }
+        guard let level else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            self?.viewModel.presentDiskWriteAlertPreview(level: level)
+        }
     }
 
     private func configureUpdateManagerHooks() {

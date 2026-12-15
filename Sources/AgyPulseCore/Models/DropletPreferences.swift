@@ -98,6 +98,10 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public static let auditTokenThresholdKPresets: [Int] = [200, 300, 500]
     /// 后台安检默认绝对量红线（300K tokens）
     public static let defaultAuditTokenThresholdK: Int = 300
+    /// SSD 异常写入预警红线预设档位（MB/s）
+    public static let diskWriteWarningRatePresetsMBps: [Int] = [10, 20, 50]
+    /// SSD 异常写入默认预警红线（20 MB/s）
+    public static let defaultDiskWriteWarningRateMBps: Int = 20
 
     public var contrastMode: DropletContrastMode
     public var contextCapMode: ContextRingCapMode
@@ -144,6 +148,10 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public var backgroundAuditShareThresholdPercent: Int
     /// 后台安检累计估算 token 红线（单位 K：200 / 300 / 500）
     public var backgroundAuditTokenThresholdK: Int
+    /// 是否启用 SSD 异常高频写入监控与小球弹窗提醒
+    public var diskWriteAlertEnabled: Bool
+    /// SSD 异常写入预警红线（MB/s：10 / 20 / 50）
+    public var diskWriteWarningRateMBps: Int
     /// 输入框顶部状态条整体缩放倍率（0.85 ... 1.50，默认 1.0）
     public var statusBarScale: Double
     /// 屋顶萌宠独立缩放倍率（0.75 ... 2.00，默认 1.0，实际渲染与状态条缩放相乘并安全夹紧）
@@ -180,6 +188,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         backgroundAuditAlertEnabled: true,
         backgroundAuditShareThresholdPercent: defaultAuditShareThresholdPercent,
         backgroundAuditTokenThresholdK: defaultAuditTokenThresholdK,
+        diskWriteAlertEnabled: true,
+        diskWriteWarningRateMBps: defaultDiskWriteWarningRateMBps,
         statusBarScale: defaultStatusBarScale,
         statusBarPetScale: defaultStatusBarPetScale,
         aobaiSleighPullMode: .defaultMode,
@@ -213,6 +223,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         backgroundAuditAlertEnabled: Bool = true,
         backgroundAuditShareThresholdPercent: Int = DropletDisplayPreferences.defaultAuditShareThresholdPercent,
         backgroundAuditTokenThresholdK: Int = DropletDisplayPreferences.defaultAuditTokenThresholdK,
+        diskWriteAlertEnabled: Bool = true,
+        diskWriteWarningRateMBps: Int = DropletDisplayPreferences.defaultDiskWriteWarningRateMBps,
         statusBarScale: Double = DropletDisplayPreferences.defaultStatusBarScale,
         statusBarPetScale: Double = DropletDisplayPreferences.defaultStatusBarPetScale,
         aobaiSleighPullMode: AobaiSleighPullMode = .defaultMode,
@@ -250,6 +262,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.backgroundAuditAlertEnabled = backgroundAuditAlertEnabled
         self.backgroundAuditShareThresholdPercent = Self.clampAuditShareThreshold(backgroundAuditShareThresholdPercent)
         self.backgroundAuditTokenThresholdK = Self.clampAuditTokenThresholdK(backgroundAuditTokenThresholdK)
+        self.diskWriteAlertEnabled = diskWriteAlertEnabled
+        self.diskWriteWarningRateMBps = Self.clampDiskWriteWarningRateMBps(diskWriteWarningRateMBps)
         self.statusBarScale = Self.clampStatusBarScale(statusBarScale)
         self.statusBarPetScale = Self.clampStatusBarPetScale(statusBarPetScale)
         self.aobaiSleighPullMode = aobaiSleighPullMode
@@ -292,6 +306,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
                 .backgroundAuditShareThresholdPercent, Self.defaultAuditShareThresholdPercent
             ),
             backgroundAuditTokenThresholdK: try c.val(.backgroundAuditTokenThresholdK, Self.defaultAuditTokenThresholdK),
+            diskWriteAlertEnabled: try c.val(.diskWriteAlertEnabled, true),
+            diskWriteWarningRateMBps: try c.val(.diskWriteWarningRateMBps, Self.defaultDiskWriteWarningRateMBps),
             statusBarScale: try c.val(.statusBarScale, Self.defaultStatusBarScale),
             statusBarPetScale: try c.val(.statusBarPetScale, Self.defaultStatusBarPetScale),
             aobaiSleighPullMode: try c.val(.aobaiSleighPullMode, .defaultMode),

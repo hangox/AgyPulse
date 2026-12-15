@@ -23,7 +23,7 @@ private struct InteractiveHitZonesPreferenceKey: PreferenceKey {
 }
 
 /// 上报水滴头顶浮层卡片在 OverlayRoot 坐标系中的实时矩形（用于窄屏鼠标靠近自动淡出避让）
-private struct TaskHintFramePreferenceKey: PreferenceKey {
+struct TaskHintFramePreferenceKey: PreferenceKey {
     static let defaultValue: CGRect? = nil
 
     static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
@@ -71,7 +71,7 @@ public struct OverlayRootView: View {
 
     public let viewModel: OverlayViewModel
     public let hostWindowID: Int?
-    @ObservedObject private var panelController: FloatingPanelController
+    @ObservedObject var panelController: FloatingPanelController
 
     @Namespace private var morphNamespace
     @State private var dragStartMouseScreenPoint: CGPoint?
@@ -103,6 +103,7 @@ public struct OverlayRootView: View {
             morphingContainerContent(direction: direction)
             taskHintOverlay(direction: direction)
             auditAlertOverlay(direction: direction)
+            diskWriteAlertOverlay(direction: direction)
         }
         .environment(\.liquidGlassIntensity, viewModel.dropletPreferences.glassIntensity)
         .environment(\.colorScheme, viewModel.resolvedDarkBackdrop ? .dark : .light)
@@ -153,73 +154,6 @@ public struct OverlayRootView: View {
             }
         }
         .padding(DockAnchorCalculator.panelShadowBleed)
-    }
-
-    // MARK: - 水滴头顶极简任务微条浮层（独立于 GlassEffectContainer 避免粘连且全穿透）
-
-    @ViewBuilder
-    private func taskHintOverlay(direction: HUDExpandDirection) -> some View {
-        if !panelController.stateMachine.isExpanded,
-           viewModel.isInteractiveHost(forHostWindowID: hostWindowID),
-           !viewModel.shouldShowDropletAuditPopup,
-           panelController.stateMachine.toastMessage == nil,
-           let hint = viewModel.displayedTaskHint {
-            let upward = growsUpward(direction)
-            let anchorTrailing = horizontalAlignment(for: direction) == .trailing
-            let bleed = DockAnchorCalculator.panelShadowBleed
-            let verticalOffset = bleed + DockAnchorCalculator.miniDotSize.height + 6
-
-            let hasRecapPayload = hint.recapPayload != nil
-
-            DropletTaskHintPillView(
-                hint: hint,
-                isDarkBackdrop: viewModel.resolvedDarkBackdrop,
-                layoutSpec: viewModel.taskHintLayoutSpec,
-                isGhosted: viewModel.shouldGhostTaskHint,
-                onDismissRecap: hasRecapPayload ? { viewModel.dismissDisplayedRecapHint() } : nil
-            )
-            .background(
-                GeometryReader { proxy in
-                    Color.clear.preference(
-                        key: TaskHintFramePreferenceKey.self,
-                        value: proxy.frame(in: .named(OverlayRootView.coordinateSpaceName))
-                    )
-                }
-            )
-            .padding(.leading, anchorTrailing ? 0 : bleed)
-            .padding(.trailing, anchorTrailing ? bleed : 0)
-            .padding(.top, upward ? 0 : verticalOffset)
-            .padding(.bottom, upward ? verticalOffset : 0)
-            .transition(.opacity.combined(with: .offset(y: upward ? 3 : -3)))
-            .allowsHitTesting(hasRecapPayload)
-        }
-    }
-
-    // MARK: - 水滴上方后台安检高耗警示卡（零焦点可点击，周围空白穿透）
-
-    @ViewBuilder
-    private func auditAlertOverlay(direction: HUDExpandDirection) -> some View {
-        if viewModel.isInteractiveHost(forHostWindowID: hostWindowID),
-           viewModel.shouldShowDropletAuditPopup,
-           panelController.stateMachine.toastMessage == nil {
-            let upward = growsUpward(direction)
-            let anchorTrailing = horizontalAlignment(for: direction) == .trailing
-            let bleed = DockAnchorCalculator.panelShadowBleed
-            let verticalOffset = bleed + DockAnchorCalculator.miniDotSize.height + 10
-
-            DropletAuditAlertCardView(
-                summary: viewModel.effectiveAuditSummary,
-                isDarkBackdrop: viewModel.resolvedDarkBackdrop,
-                onViewDetails: { viewModel.openAuditDetailsFromDropletPopup() },
-                onMuteSession: { viewModel.muteAuditAlertForCurrentSession() }
-            )
-            .reportInteractiveHitZone(role: .overlay)
-            .padding(.leading, anchorTrailing ? 0 : bleed)
-            .padding(.trailing, anchorTrailing ? bleed : 0)
-            .padding(.top, upward ? 0 : verticalOffset)
-            .padding(.bottom, upward ? verticalOffset : 0)
-            .transition(.scale(scale: 0.96).combined(with: .opacity))
-        }
     }
 
     // MARK: - 3 态子槽位组装（Toast / 完整详情大面板 / Hover Bridge / 42×42 3D 水滴）
@@ -362,32 +296,5 @@ private extension OverlayRootView {
                 lastDragScreenDelta = .zero
                 viewModel.endDrag(screenDelta: finalDelta, clickCount: clickCount, forHostWindowID: hostWindowID)
             }
-    }
-    // MARK: - 四角生长方向布局对齐映射
-
-    func growsUpward(_ direction: HUDExpandDirection) -> Bool {
-        direction == .topLeft || direction == .topRight
-    }
-
-    func stackAlignment(for direction: HUDExpandDirection) -> Alignment {
-        switch direction {
-        case .topLeft:
-            return .bottomTrailing
-        case .topRight:
-            return .bottomLeading
-        case .bottomLeft:
-            return .topTrailing
-        case .bottomRight:
-            return .topLeading
-        }
-    }
-
-    func horizontalAlignment(for direction: HUDExpandDirection) -> HorizontalAlignment {
-        switch direction {
-        case .topLeft, .bottomLeft:
-            return .trailing
-        case .topRight, .bottomRight:
-            return .leading
-        }
     }
 }
