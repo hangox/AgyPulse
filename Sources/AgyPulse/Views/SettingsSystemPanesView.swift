@@ -366,6 +366,7 @@ struct SettingsPermissionsPaneView: View {
             }
 
             SettingsDiagnosticsSectionView(viewModel: viewModel)
+            SettingsCrashDiagnosticsSectionView()
         }
         .formStyle(.grouped)
         .onAppear {

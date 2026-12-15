@@ -204,6 +204,32 @@ public enum HostWindowCandidateEvaluator: Sendable {
             .map(\.index)
     }
 
+    /// 将基础窗口对按 `orderedHostCandidateIndices` 安全重排并合并丰富描述符（按 `desc.index` 键查找，避免前置无效窗口被跳过后下标错位或越界）
+    public static func resolveOrderedHostPairs<Element>(
+        basePairs: [(element: Element, desc: HostAXWindowDescriptor)],
+        enriched: [HostAXWindowDescriptor]
+    ) -> [(element: Element, desc: HostAXWindowDescriptor)] {
+        var pairsByIndex: [Int: (element: Element, desc: HostAXWindowDescriptor)] = [:]
+        pairsByIndex.reserveCapacity(basePairs.count)
+        for pair in basePairs where pairsByIndex[pair.desc.index] == nil {
+            pairsByIndex[pair.desc.index] = pair
+        }
+
+        var enrichedByIndex: [Int: HostAXWindowDescriptor] = [:]
+        enrichedByIndex.reserveCapacity(enriched.count)
+        for desc in enriched where enrichedByIndex[desc.index] == nil {
+            enrichedByIndex[desc.index] = desc
+        }
+
+        let orderedIndices = orderedHostCandidateIndices(from: enriched)
+        return orderedIndices.compactMap { idx in
+            guard let pair = pairsByIndex[idx] else {
+                return nil
+            }
+            return (pair.element, enrichedByIndex[idx] ?? pair.desc)
+        }
+    }
+
     private static func webAreaPriorityRank(_ desc: HostAXWindowDescriptor) -> Int {
         switch desc.webAreaMatch {
         case .primaryHost:

@@ -12,6 +12,7 @@ final class AppCoordinator {
     let launchAtLoginManager: LaunchAtLoginManager
     let updateManager: AppUpdateManager
     let analyticsReporter: InstallAnalyticsReporter
+    let crashReportCoordinator: CrashReportCoordinator
     private let onboardingStore = OnboardingStore()
     private var hasStartedOverlay = false
     private lazy var settingsWindowController: SettingsWindowController = {
@@ -51,6 +52,7 @@ final class AppCoordinator {
         self.launchAtLoginManager = LaunchAtLoginManager.shared
         self.updateManager = AppUpdateManager.shared
         self.analyticsReporter = InstallAnalyticsReporter.shared
+        self.crashReportCoordinator = CrashReportCoordinator.shared
         configureUpdateManagerHooks()
     }
 
@@ -98,6 +100,8 @@ final class AppCoordinator {
 
         // 启动流程就绪后，以低优先级异步执行档位 2 匿名安装与升级检查（绝不阻塞首帧 UI）
         analyticsReporter.reportLaunchIfNeeded()
+        // 同步扫描系统原生 .ips 崩溃报告（受同一隐私开关保护，零进程内信号拦截开销）
+        crashReportCoordinator.scanAndReportOnLaunchIfNeeded(isAnalyticsEnabled: analyticsReporter.isEnabled)
     }
 
     func openSettings(section: SettingsNavigationSection? = nil) {
@@ -132,6 +136,7 @@ final class AppCoordinator {
 
     func stop() {
         analyticsReporter.stop()
+        crashReportCoordinator.stop()
         updateManager.stop()
         menuBarController.tearDown()
         onboardingWindowController.closeForTermination()

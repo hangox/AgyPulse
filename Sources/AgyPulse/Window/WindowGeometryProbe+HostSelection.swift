@@ -70,10 +70,12 @@ extension WindowGeometryProbe {
         }
 
         let enriched = enrichEligibleDescriptors(from: basePairs, requireOnScreenMatch: requireOnScreenMatch)
-        let orderedIndices = HostWindowCandidateEvaluator.orderedHostCandidateIndices(from: enriched)
-        return orderedIndices.compactMap { idx in
-            let pair = basePairs[idx]
-            let desc = enriched.first(where: { $0.index == idx }) ?? pair.desc
+        let orderedPairs = HostWindowCandidateEvaluator.resolveOrderedHostPairs(
+            basePairs: basePairs,
+            enriched: enriched
+        )
+        return orderedPairs.compactMap { pair in
+            let desc = pair.desc
             let zIdx = desc.windowID.flatMap { wid in onScreenWindows.firstIndex { $0.windowID == wid } }
             if requireOnScreenMatch && (desc.windowID == nil || zIdx == nil) {
                 return nil
@@ -88,21 +90,25 @@ extension WindowGeometryProbe {
         deduplicateWindowIDs: Bool
     ) -> [(element: AXUIElement, desc: HostAXWindowDescriptor)] {
         var usedWindowIDs: Set<Int> = []
-        return rawWindows.enumerated().compactMap { index, element in
+        var result: [(element: AXUIElement, desc: HostAXWindowDescriptor)] = []
+        result.reserveCapacity(rawWindows.count)
+        for element in rawWindows {
+            // 使用压缩后数组的连续下标 result.count，避免跳过无 frame 窗口后出现越界与错位
             guard let desc = buildAXWindowDescriptor(
                 element,
-                index: index,
+                index: result.count,
                 context: context,
                 probeWebArea: false,
                 excludingWindowIDs: deduplicateWindowIDs ? usedWindowIDs : []
             ) else {
-                return nil
+                continue
             }
             if deduplicateWindowIDs, let wid = desc.windowID {
                 usedWindowIDs.insert(wid)
             }
-            return (element, desc)
+            result.append((element, desc))
         }
+        return result
     }
 
     private static func enrichEligibleDescriptors(

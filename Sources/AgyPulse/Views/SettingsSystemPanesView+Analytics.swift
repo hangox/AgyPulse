@@ -6,7 +6,10 @@ extension SettingsGeneralPaneView {
     var analyticsSection: some View {
         Section {
             Toggle(
-                L10n.tr("发送匿名安装与版本统计", en: "Send Anonymous Install & Version Analytics"),
+                L10n.tr(
+                    "发送匿名安装、版本与崩溃摘要统计",
+                    en: "Send Anonymous Install, Version & Crash Analytics"
+                ),
                 isOn: analyticsEnabledBinding
             )
 
@@ -38,10 +41,10 @@ extension SettingsGeneralPaneView {
         } footer: {
             Text(
                 L10n.tr(
-                    "仅在首次安装或版本升级时上报一次纯技术元数据（版本、架构、系统主版本与语言），"
-                        + "不含对话、代码、IP 或硬件标识，无日常心跳；开源自编译构建默认不上报。",
-                    en: "Sends technical metadata (version, arch, OS major version, locale) once on install or upgrade—"
-                        + "no prompts, code, IP, hardware IDs, or daily heartbeats. Self-compiled builds do not report."
+                    "仅在首次安装、版本升级或发生崩溃时上报纯技术元数据与脱敏栈摘要（仅异常类型与匿名函数栈），"
+                        + "不含用户路径、对话、代码、IP 或硬件标识，无日常心跳；开源自编译构建默认不上报。",
+                    en: "Sends technical metadata on install/upgrade and sanitized crash stack summaries (exception type & symbols only)—"
+                        + "no user paths, prompts, code, IP, hardware IDs, or daily heartbeats. Self-compiled builds do not report."
                 )
             )
         }
@@ -50,7 +53,12 @@ extension SettingsGeneralPaneView {
     private var analyticsEnabledBinding: Binding<Bool> {
         Binding(
             get: { analyticsReporter.isEnabled },
-            set: { analyticsReporter.setEnabled($0) }
+            set: { newValue in
+                analyticsReporter.setEnabled(newValue)
+                if newValue {
+                    CrashReportCoordinator.shared.scanAndReportOnLaunchIfNeeded(isAnalyticsEnabled: true)
+                }
+            }
         )
     }
 }
