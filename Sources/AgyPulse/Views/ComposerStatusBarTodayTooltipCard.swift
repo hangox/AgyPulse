@@ -17,12 +17,18 @@ struct ComposerStatusBarTodayTooltipCard: View {
         let borderCol = SemanticTokens.borderDefaultSpec.color(isDark: isDarkBackdrop)
         let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
 
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 6) {
             headerRow(primaryText: primaryText, secondaryText: secondaryText)
 
-            Rectangle().fill(dividerColor).frame(height: 0.5)
+            if today.totalTokens > 0 {
+                Rectangle().fill(dividerColor).frame(height: 0.5)
+                tokenBreakdownSection(primaryText: primaryText, mutedText: mutedText)
+            }
 
-            tokenBreakdownSection(primaryText: primaryText, mutedText: mutedText)
+            if today.recentSevenDaysTotalTokens > 0 && !today.recentDays.isEmpty {
+                Rectangle().fill(dividerColor).frame(height: 0.5)
+                sevenDaysTrendSection(primaryText: primaryText, secondaryText: secondaryText, mutedText: mutedText)
+            }
 
             if !today.modelBreakdowns.isEmpty {
                 Rectangle().fill(dividerColor).frame(height: 0.5)
@@ -55,10 +61,21 @@ struct ComposerStatusBarTodayTooltipCard: View {
     }
 
     private func headerRow(primaryText: Color, secondaryText: Color) -> some View {
-        let titleText = L10n.tr(
-            "今日消耗 · 总计 \(today.totalTokensText)",
-            en: "Today · Total \(today.totalTokensText)"
-        )
+        let titleText: String = {
+            if today.hasData {
+                return L10n.tr(
+                    "今日消耗 · 总计 \(today.totalTokensText)",
+                    en: "Today · Total \(today.totalTokensText)"
+                )
+            }
+            if today.isShowingYesterdayFallback {
+                return L10n.tr(
+                    "今日暂无 · 昨日 \(today.totalTokensText)",
+                    en: "0 Today · Yest \(today.totalTokensText)"
+                )
+            }
+            return L10n.tr("近 7 天消耗", en: "Last 7 Days")
+        }()
         let shareSuffix: String = today.sessionSharePct.map { pct in
             let formatted = String(format: "%.0f%%", pct)
             return L10n.tr(" · 本会话 \(formatted)", en: " · Sess \(formatted)")
@@ -99,7 +116,10 @@ struct ComposerStatusBarTodayTooltipCard: View {
             )
             breakdownRow(
                 dotColor: accentColor, label: L10n.tr("缓存读取", en: "Cached"),
-                value: cacheText, detail: L10n.tr("今日命中率 \(today.cacheHitText)", en: "Hit rate \(today.cacheHitText)"),
+                value: cacheText,
+                detail: today.isShowingYesterdayFallback
+                    ? L10n.tr("昨日命中率 \(today.cacheHitText)", en: "Yest hit \(today.cacheHitText)")
+                    : L10n.tr("今日命中率 \(today.cacheHitText)", en: "Hit rate \(today.cacheHitText)"),
                 colors: (primaryText, mutedText)
             )
             breakdownRow(
@@ -182,8 +202,10 @@ struct ComposerStatusBarTodayTooltipCard: View {
         .accessibilityElement(children: .combine)
         .foregroundStyle(mutedText)
     }
+}
 
-    private func deviceBreakdownSection(
+private extension ComposerStatusBarTodayTooltipCard {
+    func deviceBreakdownSection(
         primaryText: Color,
         secondaryText: Color,
         mutedText: Color

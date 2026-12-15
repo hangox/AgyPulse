@@ -1,34 +1,5 @@
 import Foundation
 
-/// 单个自然日在单设备分片中的压缩摘要（用于 7 天滑动窗口自淘汰历史记录）
-public struct DailyUsageDayBrief: Codable, Equatable, Sendable {
-    public var dateKey: String
-    public var totalTokens: Int
-    public var inputTokens: Int
-    public var cachedTokens: Int
-    public var outputTokens: Int
-    public var stepCount: Int
-    public var conversationCount: Int
-
-    public init(
-        dateKey: String,
-        totalTokens: Int,
-        inputTokens: Int,
-        cachedTokens: Int,
-        outputTokens: Int,
-        stepCount: Int,
-        conversationCount: Int
-    ) {
-        self.dateKey = dateKey
-        self.totalTokens = totalTokens
-        self.inputTokens = inputTokens
-        self.cachedTokens = cachedTokens
-        self.outputTokens = outputTokens
-        self.stepCount = stepCount
-        self.conversationCount = conversationCount
-    }
-}
-
 /// 按设备固定的 iCloud Drive 单文件同步分片（零日期目录，10 年也只保留 N 台设备的 N 个文件）
 struct DailyUsageDeviceShard: Codable, Equatable, Sendable {
     static let maxRecentDaysCount = 7
@@ -71,10 +42,9 @@ enum DailyUsageSyncEngine {
         try? data.write(to: targetURL, options: .atomic)
     }
 
-    static func loadRemoteShards(
+    static func loadAllRemoteShards(
         in directoryURL: URL,
-        excludingDeviceId: String,
-        expectedDateKey: String
+        excludingDeviceId: String
     ) -> [DailyUsageDeviceShard] {
         let fm = FileManager.default
         guard let names = try? fm.contentsOfDirectory(atPath: directoryURL.path) else {
@@ -95,13 +65,21 @@ enum DailyUsageSyncEngine {
             let fileURL = directoryURL.appendingPathComponent(name, isDirectory: false)
             guard let data = try? Data(contentsOf: fileURL),
                   let shard = try? decoder.decode(DailyUsageDeviceShard.self, from: data),
-                  shard.deviceId != excludingDeviceId,
-                  shard.dateKey == expectedDateKey else {
+                  shard.deviceId != excludingDeviceId else {
                 continue
             }
             result.append(shard)
         }
         return result
+    }
+
+    static func loadRemoteShards(
+        in directoryURL: URL,
+        excludingDeviceId: String,
+        expectedDateKey: String
+    ) -> [DailyUsageDeviceShard] {
+        loadAllRemoteShards(in: directoryURL, excludingDeviceId: excludingDeviceId)
+            .filter { $0.dateKey == expectedDateKey }
     }
 
     static func mergeRecentDays(

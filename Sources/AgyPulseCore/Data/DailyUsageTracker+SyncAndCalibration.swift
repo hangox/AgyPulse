@@ -11,6 +11,7 @@ struct QuotaCalibrationAnchor: Codable, Equatable {
 
 struct DailyUsageSyncExchangeResult {
     let remoteShards: [DailyUsageDeviceShard]
+    let allRemoteShards: [DailyUsageDeviceShard]
     let recentDays: [DailyUsageDayBrief]
     let didWrite: Bool
 }
@@ -49,34 +50,29 @@ extension DailyUsageTracker {
     ) -> DailyUsageSyncExchangeResult {
         let prefs = working.syncPreferences
         guard prefs.isEnabled else {
-            return DailyUsageSyncExchangeResult(remoteShards: [], recentDays: working.recentDays, didWrite: false)
+            return DailyUsageSyncExchangeResult(
+                remoteShards: [],
+                allRemoteShards: [],
+                recentDays: working.recentDays,
+                didWrite: false
+            )
         }
 
         let dirURL = prefs.resolvedSyncDirectoryURL()
         let localConvs = localActiveConversationMap(from: working.fileRecords)
-        let localTotals = localConvs.values.reduce(into: DailyUsageSessionAccumulator()) { $0.merge($1) }
-        let localTotalTokens = localTotals.inputTokens + localTotals.cachedTokens + localTotals.outputTokens
-
-        let todayBrief = DailyUsageDayBrief(
-            dateKey: dateKey,
-            totalTokens: localTotalTokens,
-            inputTokens: localTotals.inputTokens,
-            cachedTokens: localTotals.cachedTokens,
-            outputTokens: localTotals.outputTokens,
-            stepCount: localTotals.stepCount,
-            conversationCount: localConvs.count
+        let localTotalTokens = Self.sumLocalTokens(localConvs)
+        let todayBrief = Self.makeTodayBrief(dateKey: dateKey, totalTokens: localTotalTokens, conversations: localConvs)
+        let updatedRecentDays = buildLocalRecentSevenDaysForShard(
+            working: working,
+            localToday: todayBrief,
+            now: Date(timeIntervalSince1970: nowSec)
         )
-        let updatedRecentDays = DailyUsageSyncEngine.mergeRecentDays(
-            existing: working.recentDays,
-            todayBrief: todayBrief
+        let shouldWrite = Self.shouldWriteShard(
+            forceWrite: forceWrite,
+            working: working,
+            localTotalTokens: localTotalTokens,
+            nowSec: nowSec
         )
-
-        let elapsed = nowSec - working.lastShardWriteAtSec
-        let tokenDelta = abs(localTotalTokens - working.lastWrittenLocalTokens)
-        let shouldWrite = forceWrite
-            || working.lastShardWriteAtSec <= 0
-            || elapsed >= Self.shardWriteIntervalSec
-            || tokenDelta >= Self.shardWriteTokenThreshold
 
         if shouldWrite {
             let shard = DailyUsageDeviceShard(
@@ -90,12 +86,53 @@ extension DailyUsageTracker {
             DailyUsageSyncEngine.writeShardAtomically(shard, to: dirURL)
         }
 
-        let remoteShards = DailyUsageSyncEngine.loadRemoteShards(
+        let allRemote = DailyUsageSyncEngine.loadAllRemoteShards(
             in: dirURL,
-            excludingDeviceId: prefs.deviceId,
-            expectedDateKey: dateKey
+            excludingDeviceId: prefs.deviceId
         )
-        return DailyUsageSyncExchangeResult(remoteShards: remoteShards, recentDays: updatedRecentDays, didWrite: shouldWrite)
+        return DailyUsageSyncExchangeResult(
+            remoteShards: allRemote.filter { $0.dateKey == dateKey },
+            allRemoteShards: allRemote,
+            recentDays: updatedRecentDays,
+            didWrite: shouldWrite
+        )
+    }
+
+    private static func sumLocalTokens(_ conversations: [String: DailyUsageSessionAccumulator]) -> Int {
+        conversations.values.reduce(0) { $0 + $1.inputTokens + $1.cachedTokens + $1.outputTokens }
+    }
+
+    private static func makeTodayBrief(
+        dateKey: String,
+        totalTokens: Int,
+        conversations: [String: DailyUsageSessionAccumulator]
+    ) -> DailyUsageDayBrief {
+        let totals = conversations.values.reduce(into: DailyUsageSessionAccumulator()) { $0.merge($1) }
+        return DailyUsageDayBrief(
+            dateKey: dateKey,
+            totalTokens: totalTokens,
+            inputTokens: totals.inputTokens,
+            cachedTokens: totals.cachedTokens,
+            outputTokens: totals.outputTokens,
+            thinkingTokens: totals.thinkingTokens,
+            candidateTokens: totals.candidateTokens,
+            stepCount: totals.stepCount,
+            conversationCount: conversations.count
+        )
+    }
+
+    private static func shouldWriteShard(
+        forceWrite: Bool,
+        working: DailyUsageMemoryState,
+        localTotalTokens: Int,
+        nowSec: Double
+    ) -> Bool {
+        let elapsed = nowSec - working.lastShardWriteAtSec
+        let tokenDelta = abs(localTotalTokens - working.lastWrittenLocalTokens)
+        return forceWrite
+            || working.lastShardWriteAtSec <= 0
+            || elapsed >= Self.shardWriteIntervalSec
+            || tokenDelta >= Self.shardWriteTokenThreshold
     }
 
     func localActiveConversationMap(

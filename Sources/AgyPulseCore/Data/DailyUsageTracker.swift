@@ -92,6 +92,8 @@ public final class DailyUsageTracker: Sendable {
             return state.rolledOverForNewDay(todayKey)
         }
 
+        scanLocalPastSixDaysIfNeeded(now: now, todayKey: todayKey, working: &working)
+
         for item in candidates {
             if let updated = scanSingleDatabaseIfChanged(
                 dbPath: item.dbPath,
@@ -111,6 +113,7 @@ public final class DailyUsageTracker: Sendable {
             forceWrite: force
         )
         working.remoteShards = syncResult.remoteShards
+        working.allRemoteShards = syncResult.allRemoteShards
         working.recentDays = syncResult.recentDays
         if syncResult.didWrite {
             working.lastShardWriteAtSec = nowSec
@@ -175,6 +178,7 @@ public final class DailyUsageTracker: Sendable {
         let syncOut = performSyncExchangeIfEnabled(working: nextState, dateKey: todayKey, nowSec: nowSec, forceWrite: false)
         let syncedState = stateLock.withLock { state -> DailyUsageMemoryState in
             state.remoteShards = syncOut.remoteShards
+            state.allRemoteShards = syncOut.allRemoteShards
             state.recentDays = syncOut.recentDays
             if syncOut.didWrite {
                 state.lastShardWriteAtSec = nowSec
@@ -226,7 +230,10 @@ private extension DailyUsageTracker {
             return DailyUsageMemoryState(
                 dateKey: envelope.dateKey,
                 lastFullScanAtSec: envelope.lastFullScanAtSec,
+                historyScannedDateKey: envelope.historyScannedDateKey,
                 fileRecords: envelope.fileRecords,
+                localPastDaysByDate: envelope.localPastDaysByDate,
+                localPastEpochHours: envelope.localPastEpochHours,
                 quotaDropByGroup: envelope.quotaDropByGroup,
                 burnRateObservations: envelope.burnRateObservations,
                 burnRateProfile: rebuiltProfile,
@@ -247,10 +254,13 @@ private extension DailyUsageTracker {
         let dir = url.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let envelope = DailyUsageDiskEnvelope(
-            version: 2,
+            version: 3,
             dateKey: state.dateKey,
             lastFullScanAtSec: state.lastFullScanAtSec,
+            historyScannedDateKey: state.historyScannedDateKey,
             fileRecords: state.fileRecords,
+            localPastDaysByDate: state.localPastDaysByDate,
+            localPastEpochHours: state.localPastEpochHours,
             quotaDropByGroup: state.quotaDropByGroup,
             burnRateObservations: state.burnRateObservations,
             burnRateProfile: state.burnRateProfile,

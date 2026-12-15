@@ -44,6 +44,7 @@ public enum ComposerStatusBarDrawerEvaluator {
             today: Self.buildTodayColumn(
                 snapshot: snapshot,
                 groupPrefix: matchedQuotas.groupPrefix,
+                weeklyResetISO: matchedQuotas.bucketWeekly?.resetTime,
                 weeklyDropCopy: weeklyDropCopy,
                 now: now
             ),

@@ -261,7 +261,7 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
 
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 4) {
-                Text(L10n.tr("今日消耗", en: "Today"))
+                Text(today.columnTitle)
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(isTodayHovered ? primaryText : secondaryText)
                     .lineLimit(1)
@@ -279,7 +279,11 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
                 Text(today.totalTokensText)
                     .font(.system(size: 20, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(today.hasData ? primaryText : mutedText)
+                    .foregroundStyle(
+                        today.hasData
+                            ? primaryText
+                            : (today.isShowingYesterdayFallback ? secondaryText : mutedText)
+                    )
                     .lineLimit(1)
                     .drawerMorphTargetAnchor(.today)
                     .opacity(hiddenMorphSlots.contains(.today) ? 0 : 1)

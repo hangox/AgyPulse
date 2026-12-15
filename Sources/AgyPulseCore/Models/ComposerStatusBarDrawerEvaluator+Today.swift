@@ -52,9 +52,19 @@ extension ComposerStatusBarDrawerEvaluator {
         return WeeklyDailyDropCopy(columnText: nil, detailText: nil)
     }
 
+    private struct TodaySharedMetrics {
+        let weeklyDropCopy: WeeklyDailyDropCopy
+        let estText: String?
+        let sampleCount: Int
+        let recentDays: [DailyUsageDayBrief]
+        let sevenDaysTotal: Int
+        let cycleTokensText: String?
+    }
+
     static func buildTodayColumn(
         snapshot: TelemetrySnapshot,
         groupPrefix: String,
+        weeklyResetISO: String?,
         weeklyDropCopy: WeeklyDailyDropCopy,
         now: Date
     ) -> ComposerStatusBarDrawerTodayColumn {
@@ -69,29 +79,30 @@ extension ComposerStatusBarDrawerEvaluator {
             ? String(format: "~%.1f%%", sessionEst?.pct ?? 0)
             : nil
         let sampleCount = sessionEst?.estimate.sampleCount ?? 0
-
-        guard daily.hasData else {
-            return makeEmptyTodayColumn(
-                weeklyDropCopy: weeklyDropCopy,
-                estText: estText,
-                sampleCount: sampleCount,
-                devices: daily.deviceBreakdowns
-            )
-        }
-        return makePopulatedTodayColumn(
-            snapshot: snapshot,
+        let recentDays = daily.recentDays
+        let sevenDaysTotal = recentDays.reduce(0) { $0 + max(0, $1.totalTokens) }
+        let cycleTotal = daily.cycleTotalTokens(weeklyResetISO: weeklyResetISO, now: now)
+        let shared = TodaySharedMetrics(
             weeklyDropCopy: weeklyDropCopy,
             estText: estText,
             sampleCount: sampleCount,
-            now: now
+            recentDays: recentDays,
+            sevenDaysTotal: sevenDaysTotal,
+            cycleTokensText: cycleTotal.map { TelemetryCopyFormatter.formatCompactTokens($0) }
         )
+
+        if daily.hasData {
+            return makePopulatedTodayColumn(snapshot: snapshot, shared: shared, now: now)
+        }
+        if let yesterday = daily.yesterdayBrief {
+            return makeYesterdayFallbackColumn(yesterday: yesterday, daily: daily, shared: shared)
+        }
+        return makeEmptyTodayColumn(shared: shared, devices: daily.deviceBreakdowns)
     }
 
     private static func makePopulatedTodayColumn(
         snapshot: TelemetrySnapshot,
-        weeklyDropCopy: WeeklyDailyDropCopy,
-        estText: String?,
-        sampleCount: Int,
+        shared: TodaySharedMetrics,
         now: Date
     ) -> ComposerStatusBarDrawerTodayColumn {
         let daily = snapshot.dailyUsage
@@ -118,6 +129,8 @@ extension ComposerStatusBarDrawerEvaluator {
 
         return ComposerStatusBarDrawerTodayColumn(
             hasData: true,
+            columnTitle: L10n.tr("今日消耗", en: "Today"),
+            isShowingYesterdayFallback: false,
             totalTokens: daily.totalTokens, inputTokens: daily.inputTokens,
             cachedTokens: daily.cachedTokens, outputTokens: daily.outputTokens,
             thinkingTokens: daily.thinkingTokens, candidateTokens: daily.candidateTokens,
@@ -130,30 +143,74 @@ extension ComposerStatusBarDrawerEvaluator {
             hourlySparkValues: sparkValues,
             modelBreakdowns: Array(daily.modelBreakdowns.prefix(3)),
             deviceBreakdowns: daily.deviceBreakdowns,
-            quotaDailyDropWeeklyText: weeklyDropCopy.columnText,
-            weeklyResetDetailText: weeklyDropCopy.detailText,
-            estimatedSessionWeeklyPctText: estText,
-            calibrationSampleCount: sampleCount
+            quotaDailyDropWeeklyText: shared.weeklyDropCopy.columnText,
+            weeklyResetDetailText: shared.weeklyDropCopy.detailText,
+            estimatedSessionWeeklyPctText: shared.estText,
+            calibrationSampleCount: shared.sampleCount,
+            recentDays: shared.recentDays,
+            recentSevenDaysTotalTokens: shared.sevenDaysTotal,
+            currentCycleTokensText: shared.cycleTokensText
+        )
+    }
+
+    private static func makeYesterdayFallbackColumn(
+        yesterday: DailyUsageDayBrief,
+        daily: DailyUsageSnapshot,
+        shared: TodaySharedMetrics
+    ) -> ComposerStatusBarDrawerTodayColumn {
+        let inText = TelemetryCopyFormatter.formatCompactTokens(yesterday.inputTokens)
+        let outText = TelemetryCopyFormatter.formatCompactTokens(yesterday.outputTokens)
+        let cacheDenom = yesterday.inputTokens + yesterday.cachedTokens
+        let cacheHit = cacheDenom > 0 ? (Double(yesterday.cachedTokens) * 100.0 / Double(cacheDenom)) : 0
+        let sparkValues = shared.recentDays.suffix(6).map { Double(max(0, $0.totalTokens)) }
+
+        return ComposerStatusBarDrawerTodayColumn(
+            hasData: false,
+            columnTitle: L10n.tr("昨日消耗", en: "Yesterday"),
+            isShowingYesterdayFallback: true,
+            totalTokens: yesterday.totalTokens, inputTokens: yesterday.inputTokens,
+            cachedTokens: yesterday.cachedTokens, outputTokens: yesterday.outputTokens,
+            thinkingTokens: yesterday.thinkingTokens, candidateTokens: yesterday.candidateTokens,
+            stepCount: yesterday.stepCount, conversationCount: yesterday.conversationCount,
+            totalTokensText: TelemetryCopyFormatter.formatCompactTokens(yesterday.totalTokens),
+            metaBadgeText: L10n.tr("今日暂无", en: "0 today"),
+            subtitleText: L10n.tr("净入 \(inText) · 输出 \(outText)", en: "In \(inText) · Out \(outText)"),
+            cacheHitText: String(format: "%.1f%%", cacheHit),
+            sessionSharePct: nil,
+            hourlySparkValues: sparkValues,
+            modelBreakdowns: [],
+            deviceBreakdowns: daily.deviceBreakdowns,
+            quotaDailyDropWeeklyText: shared.weeklyDropCopy.columnText,
+            weeklyResetDetailText: shared.weeklyDropCopy.detailText,
+            estimatedSessionWeeklyPctText: shared.estText,
+            calibrationSampleCount: shared.sampleCount,
+            recentDays: shared.recentDays,
+            recentSevenDaysTotalTokens: shared.sevenDaysTotal,
+            currentCycleTokensText: shared.cycleTokensText
         )
     }
 
     private static func makeEmptyTodayColumn(
-        weeklyDropCopy: WeeklyDailyDropCopy,
-        estText: String?,
-        sampleCount: Int,
+        shared: TodaySharedMetrics,
         devices: [DailyUsageDeviceBreakdown]
     ) -> ComposerStatusBarDrawerTodayColumn {
         ComposerStatusBarDrawerTodayColumn(
-            hasData: false, totalTokens: 0, inputTokens: 0, cachedTokens: 0, outputTokens: 0,
+            hasData: false,
+            columnTitle: L10n.tr("今日消耗", en: "Today"),
+            isShowingYesterdayFallback: false,
+            totalTokens: 0, inputTokens: 0, cachedTokens: 0, outputTokens: 0,
             thinkingTokens: 0, candidateTokens: 0, stepCount: 0, conversationCount: 0,
             totalTokensText: "-", metaBadgeText: "-",
             subtitleText: L10n.tr("等待今日记录", en: "No usage yet"), cacheHitText: "-",
             sessionSharePct: nil, hourlySparkValues: [], modelBreakdowns: [],
             deviceBreakdowns: devices,
-            quotaDailyDropWeeklyText: weeklyDropCopy.columnText,
-            weeklyResetDetailText: weeklyDropCopy.detailText,
-            estimatedSessionWeeklyPctText: estText,
-            calibrationSampleCount: sampleCount
+            quotaDailyDropWeeklyText: shared.weeklyDropCopy.columnText,
+            weeklyResetDetailText: shared.weeklyDropCopy.detailText,
+            estimatedSessionWeeklyPctText: shared.estText,
+            calibrationSampleCount: shared.sampleCount,
+            recentDays: shared.recentDays,
+            recentSevenDaysTotalTokens: shared.sevenDaysTotal,
+            currentCycleTokensText: shared.cycleTokensText
         )
     }
 }

@@ -134,6 +134,76 @@ public struct DailyUsageDeviceBreakdown: Codable, Equatable, Sendable, Identifia
     }
 }
 
+/// 单个自然日在单设备或聚合视图中的紧凑消耗摘要（用于最近 7 天趋势与昨日回退）
+public struct DailyUsageDayBrief: Codable, Equatable, Sendable, Identifiable {
+    public var id: String { dateKey }
+    public var dateKey: String
+    public var totalTokens: Int
+    public var inputTokens: Int
+    public var cachedTokens: Int
+    public var outputTokens: Int
+    public var thinkingTokens: Int
+    public var candidateTokens: Int
+    public var stepCount: Int
+    public var conversationCount: Int
+
+    public var hasData: Bool { stepCount > 0 || totalTokens > 0 }
+
+    public var cacheHitRate: Double {
+        let promptTotal = max(0, inputTokens) + max(0, cachedTokens)
+        guard promptTotal > 0 else { return 0 }
+        return ProtobufWireDecoder.roundTo1(Double(max(0, cachedTokens)) * 100.0 / Double(promptTotal))
+    }
+
+    public init(
+        dateKey: String,
+        totalTokens: Int,
+        inputTokens: Int,
+        cachedTokens: Int,
+        outputTokens: Int,
+        thinkingTokens: Int = 0,
+        candidateTokens: Int = 0,
+        stepCount: Int,
+        conversationCount: Int
+    ) {
+        self.dateKey = dateKey
+        self.totalTokens = totalTokens
+        self.inputTokens = inputTokens
+        self.cachedTokens = cachedTokens
+        self.outputTokens = outputTokens
+        self.thinkingTokens = thinkingTokens
+        self.candidateTokens = candidateTokens
+        self.stepCount = stepCount
+        self.conversationCount = conversationCount
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.dateKey = try c.decode(String.self, forKey: .dateKey)
+        self.totalTokens = try c.decodeIfPresent(Int.self, forKey: .totalTokens) ?? 0
+        self.inputTokens = try c.decodeIfPresent(Int.self, forKey: .inputTokens) ?? 0
+        self.cachedTokens = try c.decodeIfPresent(Int.self, forKey: .cachedTokens) ?? 0
+        self.outputTokens = try c.decodeIfPresent(Int.self, forKey: .outputTokens) ?? 0
+        self.thinkingTokens = try c.decodeIfPresent(Int.self, forKey: .thinkingTokens) ?? 0
+        self.candidateTokens = try c.decodeIfPresent(Int.self, forKey: .candidateTokens) ?? 0
+        self.stepCount = try c.decodeIfPresent(Int.self, forKey: .stepCount) ?? 0
+        self.conversationCount = try c.decodeIfPresent(Int.self, forKey: .conversationCount) ?? 0
+    }
+}
+
+/// 按 Unix 小时索引（floor(sec / 3600)）聚合的非零小时消耗桶，用于精确裁剪当前周配额周期总量
+public struct DailyUsageEpochHourTotal: Codable, Equatable, Sendable {
+    public var epochHour: Int
+    public var totalTokens: Int
+    public var netTokens: Int
+
+    public init(epochHour: Int, totalTokens: Int, netTokens: Int = 0) {
+        self.epochHour = epochHour
+        self.totalTokens = totalTokens
+        self.netTokens = netTokens
+    }
+}
+
 /// 今日全本机（或跨设备汇总）Antigravity 会话聚合消耗快照
 public struct DailyUsageSnapshot: Codable, Equatable, Sendable {
     public var dateKey: String
@@ -150,6 +220,8 @@ public struct DailyUsageSnapshot: Codable, Equatable, Sendable {
     public var quotaDropByGroup: [String: DailyQuotaDropRecord]
     public var deviceBreakdowns: [DailyUsageDeviceBreakdown]
     public var burnRateProfile: QuotaBurnRateProfile
+    public var recentDays: [DailyUsageDayBrief]
+    public var recentEpochHours: [DailyUsageEpochHourTotal]
     public var updatedAtSec: Double
 
     public static let empty = DailyUsageSnapshot(
@@ -167,11 +239,20 @@ public struct DailyUsageSnapshot: Codable, Equatable, Sendable {
         quotaDropByGroup: [:],
         deviceBreakdowns: [],
         burnRateProfile: .empty,
+        recentDays: [],
+        recentEpochHours: [],
         updatedAtSec: 0
     )
 
     public var hasData: Bool {
         stepCount > 0
+    }
+
+    /// 昨日摘要（取最近 7 日切片中今日之前最近一天，仅在有实际数据时返回）
+    public var yesterdayBrief: DailyUsageDayBrief? {
+        guard recentDays.count >= 2 else { return nil }
+        let candidate = recentDays[recentDays.count - 2]
+        return candidate.hasData ? candidate : nil
     }
 
     /// 参与今日汇总的设备数量（至少为 1）
@@ -206,6 +287,8 @@ public struct DailyUsageSnapshot: Codable, Equatable, Sendable {
         quotaDropByGroup: [String: DailyQuotaDropRecord] = [:],
         deviceBreakdowns: [DailyUsageDeviceBreakdown] = [],
         burnRateProfile: QuotaBurnRateProfile = .empty,
+        recentDays: [DailyUsageDayBrief] = [],
+        recentEpochHours: [DailyUsageEpochHourTotal] = [],
         updatedAtSec: Double = 0
     ) {
         self.dateKey = dateKey
@@ -222,6 +305,8 @@ public struct DailyUsageSnapshot: Codable, Equatable, Sendable {
         self.quotaDropByGroup = quotaDropByGroup
         self.deviceBreakdowns = deviceBreakdowns
         self.burnRateProfile = burnRateProfile
+        self.recentDays = recentDays
+        self.recentEpochHours = recentEpochHours
         self.updatedAtSec = updatedAtSec
     }
 
@@ -241,6 +326,8 @@ public struct DailyUsageSnapshot: Codable, Equatable, Sendable {
         self.quotaDropByGroup = try c.decodeIfPresent([String: DailyQuotaDropRecord].self, forKey: .quotaDropByGroup) ?? [:]
         self.deviceBreakdowns = try c.decodeIfPresent([DailyUsageDeviceBreakdown].self, forKey: .deviceBreakdowns) ?? []
         self.burnRateProfile = try c.decodeIfPresent(QuotaBurnRateProfile.self, forKey: .burnRateProfile) ?? .empty
+        self.recentDays = try c.decodeIfPresent([DailyUsageDayBrief].self, forKey: .recentDays) ?? []
+        self.recentEpochHours = try c.decodeIfPresent([DailyUsageEpochHourTotal].self, forKey: .recentEpochHours) ?? []
         self.updatedAtSec = try c.decodeIfPresent(Double.self, forKey: .updatedAtSec) ?? 0
     }
 
@@ -266,24 +353,5 @@ public struct DailyUsageSnapshot: Codable, Equatable, Sendable {
     public func quotaDrop(forGroupPrefix prefix: String) -> DailyQuotaDropRecord? {
         let key = Self.normalizedQuotaGroupKey(from: prefix)
         return quotaDropByGroup[key]
-    }
-
-    /// 返回截至当前小时的最近 `limit` 个小时窗口（用于第 4 列 6 根迷你消耗柱）
-    public func recentSparkBuckets(limit: Int = 6, currentHour: Int) -> [DailyUsageHourlyBucket] {
-        guard limit > 0, !hourlyBuckets.isEmpty else { return [] }
-        let clampedHour = min(23, max(0, currentHour))
-        let byHour = Dictionary(uniqueKeysWithValues: hourlyBuckets.map { ($0.hour, $0) })
-        let startHour = max(0, clampedHour - limit + 1)
-        let windowRange = startHour...clampedHour
-        let windowBuckets = windowRange.map { hour in
-            byHour[hour] ?? DailyUsageHourlyBucket(hour: hour, totalTokens: 0, netTokens: 0, stepCount: 0)
-        }
-        if windowBuckets.contains(where: { $0.totalTokens > 0 }) {
-            return windowBuckets
-        }
-        let activeSorted = hourlyBuckets
-            .filter { $0.totalTokens > 0 }
-            .sorted { $0.hour < $1.hour }
-        return Array(activeSorted.suffix(limit))
     }
 }

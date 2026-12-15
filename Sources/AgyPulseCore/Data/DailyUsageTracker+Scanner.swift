@@ -20,11 +20,15 @@ extension DailyUsageTracker {
     }
 
     func listTodayCandidateDatabases(startOfDaySec: Double) -> [CandidateDatabaseFile] {
+        listCandidateDatabases(modifiedSinceSec: startOfDaySec, limit: Self.maxScannedFiles)
+    }
+
+    func listCandidateDatabases(modifiedSinceSec: Double, limit: Int) -> [CandidateDatabaseFile] {
         let convDir = antigravityDir.appendingPathComponent("conversations", isDirectory: true)
         guard let files = try? FileManager.default.contentsOfDirectory(atPath: convDir.path) else {
             return []
         }
-        let cutoffSec = startOfDaySec - 5.0
+        let cutoffSec = modifiedSinceSec - 5.0
         var candidates: [CandidateDatabaseFile] = []
         for fileName in files where fileName.hasSuffix(".db") {
             let convId = String(fileName.dropLast(3))
@@ -37,7 +41,7 @@ extension DailyUsageTracker {
             candidates.append(CandidateDatabaseFile(conversationId: convId, dbPath: dbPath, mtimeSec: latestMtime))
         }
         candidates.sort { $0.mtimeSec > $1.mtimeSec }
-        return Array(candidates.prefix(Self.maxScannedFiles))
+        return Array(candidates.prefix(limit))
     }
 
     func scanSingleDatabaseIfChanged(
@@ -122,6 +126,13 @@ extension DailyUsageTracker {
         let hourlyBuckets = makeHourlyBuckets(from: total)
 
         let totalTokens = total.inputTokens + total.cachedTokens + total.outputTokens
+        let sevenDaysAndEpoch = buildRecentSevenDaysAndEpochHours(
+            state: state,
+            mergedToday: total,
+            todayConvCount: activeConversations,
+            todayKey: dateKey,
+            now: Date(timeIntervalSince1970: updatedAtSec > 0 ? updatedAtSec : nowProvider().timeIntervalSince1970)
+        )
         return DailyUsageSnapshot(
             dateKey: dateKey,
             totalTokens: totalTokens,
@@ -137,6 +148,8 @@ extension DailyUsageTracker {
             quotaDropByGroup: state.quotaDropByGroup,
             deviceBreakdowns: mergeOutcome.deviceBreakdowns,
             burnRateProfile: state.burnRateProfile,
+            recentDays: sevenDaysAndEpoch.days,
+            recentEpochHours: sevenDaysAndEpoch.epochHours,
             updatedAtSec: updatedAtSec
         )
     }
@@ -315,6 +328,7 @@ extension DailyUsageTracker {
             isTerminal: StepRowParser.isTerminalStatus(status),
             modelId: modelId,
             hour: hour,
+            epochHour: Int(floor(eventSec / 3600.0)),
             inputTokens: max(0, usage.getVarint(2)),
             cachedTokens: max(0, usage.getVarint(5)),
             outputTokens: max(0, usage.getVarint(3)),

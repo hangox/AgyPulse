@@ -29,10 +29,14 @@ struct ComposerStatusBarDrawerView: View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let dividerColor = ComposerStatusBarSharedStyle.dividerColor(isDarkBackdrop: isDarkBackdrop)
         let fillColor = CompactGlassCardStyle.fillColor(intensity: intensity, isDarkBackdrop: isDarkBackdrop)
-        let fallbackTodaySegment: ComposerStatusBarSegment? = (!showsTodayColumn && drawerModel.today.hasData)
+        let fallbackTodaySegment: ComposerStatusBarSegment? = (
+            !showsTodayColumn && (drawerModel.today.hasData || drawerModel.today.isShowingYesterdayFallback)
+        )
             ? ComposerStatusBarSegment(
                 id: "today",
-                label: L10n.tr("今日", en: "Today"),
+                label: drawerModel.today.isShowingYesterdayFallback
+                    ? L10n.tr("昨日", en: "Yest")
+                    : L10n.tr("今日", en: "Today"),
                 value: drawerModel.today.totalTokensText,
                 tone: .neutral
             )
@@ -89,7 +93,7 @@ struct ComposerStatusBarDrawerView: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if isPresented, drawerModel.today.hasData, isTodayHovered {
+            if isPresented, drawerModel.today.hasAnyDisplayData, isTodayHovered {
                 ComposerStatusBarTodayTooltipCard(
                     today: drawerModel.today,
                     isDarkBackdrop: isDarkBackdrop
