@@ -114,14 +114,14 @@ When background security audits trigger repeatedly in long sessions and quietly 
 
 ### SSD Write Guard (Anti-SSD-Burn Real-Time Monitor)
 
-To protect your drive from runaway background log rewrites (such as the `2.36–2.40` task-log rewrite issue or any unexpected future disk spike), AgyPulse samples Antigravity's process group (`language_server`, main app, helpers) directly via macOS kernel `proc_pid_rusage` deltas on a background utility queue—zero subprocesses, zero main-thread blocking, and zero idle redraws:
+To protect your drive from runaway background log rewrites (such as the task-log rewrite issue or any unexpected future disk spike), AgyPulse samples Antigravity's process group (`language_server`, main app, helpers) directly via macOS kernel `proc_pid_rusage` deltas on a background utility queue—zero subprocesses, zero main-thread blocking, and zero idle redraws:
 
 | Light Appearance · SSD Write Guard Alert | Dark Appearance · SSD Write Guard Alert |
 | :---: | :---: |
 | ![Light mode SSD write spike alert above droplet](docs/assets/en/disk-write-alert-light.webp) | ![Dark mode SSD write spike alert above droplet](docs/assets/en/disk-write-alert-dark.webp) |
 | Real-time MB/s & total GB written with per-process breakdown | Auto-detects active large `.log` files and staged `2.41+` fixes |
 
-- **Universal Fallback + Early Guard**: Alerts any Antigravity build on sustained high disk writes (`10 / 20 / 50 MB/s` configurable threshold, `80+ MB/s` critical, `200+ MB/s` instant spike), and automatically lowers the warning bar to `5 MB/s` on known affected builds (`2.36–2.40.x`).
+- **Universal Fallback + Early Guard**: Alerts any Antigravity build on sustained high disk writes (`10 / 20 / 50 MB/s` configurable threshold, `80+ MB/s` critical, `200+ MB/s` instant spike), and automatically lowers the warning bar to `5 MB/s` on at-risk App builds through `2.41.0`, except stable `2.40.1`. Google notes reduced background writes in `2.40.1` and `2.41.1`; the current recommendation is `2.41.1`. Rate-based alerts still apply.
 - **Actionable One-Click Tools**: Jump into the expanded HUD to inspect physical vs. logical rates, reveal the growing `.log` file directly in Finder, or snooze for 30 minutes (auto-resumes if severity escalates).
 
 ---

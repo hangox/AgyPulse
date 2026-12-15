@@ -210,7 +210,7 @@ public struct DiskWriteAlertSummary: Codable, Equatable, Sendable {
     }
 }
 
-/// 语义化版本号解析与 Antigravity 已知异常写入区间匹配（2.36.0 <= v < 2.41.0）
+/// 语义化版本解析与 Antigravity App 后台写入预警策略
 public enum DiskWriteVersionMatcher {
     public struct Semver: Comparable, Equatable, Sendable {
         public let major: Int
@@ -231,7 +231,9 @@ public enum DiskWriteVersionMatcher {
     }
 
     private static let affectedLowerBound = Semver(major: 2, minor: 36, patch: 0)
-    private static let fixedLowerBound = Semver(major: 2, minor: 41, patch: 0)
+    private static let earlierMitigation = Semver(major: 2, minor: 40, patch: 1)
+    private static let regressionVersion = Semver(major: 2, minor: 41, patch: 0)
+    private static let recommendedUpdate = Semver(major: 2, minor: 41, patch: 1)
 
     /// 从版本字符串中解析主次修订三段版本号（兼容前缀 `v` 与后缀 `-rc.1` / `+build`）
     public static func parseSemver(_ raw: String?) -> Semver? {
@@ -255,16 +257,21 @@ public enum DiskWriteVersionMatcher {
         return Semver(major: major, minor: minor, patch: patch)
     }
 
-    /// 是否处于已知日志全量重写烧盘区间（2.36.0 <= v < 2.41.0）
+    /// 是否启用更敏感的预警阈值；其他版本继续使用实测速率兜底
     public static func isKnownAffectedVersion(_ raw: String?) -> Bool {
         guard let version = parseSemver(raw) else { return false }
-        return version >= affectedLowerBound && version < fixedLowerBound
+        let stableEarlierMitigation = version == earlierMitigation && !isPrerelease(raw)
+        return version >= affectedLowerBound && version <= regressionVersion && !stableEarlierMitigation
     }
 
-    /// 是否已达到官方修复版本（>= 2.41.0）
+    /// 是否是更新日志明确列出的当前推荐更新，不把未验证版本标为已修复
     public static func isFixedVersion(_ raw: String?) -> Bool {
         guard let version = parseSemver(raw) else { return false }
-        return version >= fixedLowerBound
+        return version == recommendedUpdate && !isPrerelease(raw)
+    }
+
+    private static func isPrerelease(_ raw: String?) -> Bool {
+        raw?.split(separator: "+", maxSplits: 1).first?.contains("-") == true
     }
 }
 

@@ -211,14 +211,14 @@ private extension HUDDiskWriteAlertCardView {
             if version.hasFixedUpdateReady, let staged = version.stagedUpdateVersion {
                 let current = version.installedVersion ?? "2.x"
                 return L10n.tr(
-                    "当前 v\(current)（受影响版本）· 修复版 v\(staged) 已下载就绪，重启 Antigravity 即可升级",
-                    en: "Running v\(current) (affected) · Fix v\(staged) is ready. Restart Antigravity to apply."
+                    "当前 v\(current) · 减少后台写入的 v\(staged) 已就绪，重启 Antigravity 即可升级",
+                    en: "Running v\(current) · Update v\(staged) reduces background writes and is ready to apply on restart."
                 )
             }
             if version.isAffectedVersion, let current = version.installedVersion {
                 return L10n.tr(
-                    "当前 v\(current) 处于 2.36–2.40 日志重写已知风险区间，建议升级至 2.41.0+",
-                    en: "v\(current) is in the 2.36–2.40 affected range. Upgrade to 2.41.0+."
+                    "当前 v\(current) 可能出现任务日志反复写入，建议升级至 2.41.1",
+                    en: "v\(current) may repeatedly rewrite task logs. Upgrade to 2.41.1."
                 )
             }
             return nil

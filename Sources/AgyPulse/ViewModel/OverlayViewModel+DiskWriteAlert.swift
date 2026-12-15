@@ -217,7 +217,7 @@ extension OverlayViewModel {
 
     private static func makeCriticalDiskWritePreview() -> DiskWriteAlertSummary {
         let hostVersion = DiskWriteHostVersionInfo(
-            installedVersion: "2.40.1",
+            installedVersion: "2.41.0",
             isAffectedVersion: true,
             stagedUpdateVersion: "2.41.1",
             hasFixedUpdateReady: true
@@ -266,7 +266,7 @@ extension OverlayViewModel {
 
     private static func makeWarningDiskWritePreview() -> DiskWriteAlertSummary {
         let hostVersion = DiskWriteHostVersionInfo(
-            installedVersion: "2.40.1",
+            installedVersion: "2.41.0",
             isAffectedVersion: true,
             stagedUpdateVersion: nil,
             hasFixedUpdateReady: false

@@ -50,8 +50,8 @@ struct SettingsDiskWriteAlertSectionView: View {
         } footer: {
             Text(
                 L10n.tr(
-                    "实时监测 Antigravity 进程组磁盘物理写入增量（已知 2.36–2.40 风险版本降至 5 MB/s 提前预警），仅持续超标时弹出小球警示卡。",
-                    en: "Monitors Antigravity disk write deltas (5 MB/s early guard on 2.36–2.40 builds) and pops up on sustained spikes."
+                    "实时监测 Antigravity 进程组磁盘物理写入增量（风险版本降至 5 MB/s 提前预警），仅持续超标时弹出小球警示卡。",
+                    en: "Monitors Antigravity disk write deltas (5 MB/s early guard on at-risk builds) and pops up on sustained spikes."
                 )
             )
         }

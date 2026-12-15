@@ -194,13 +194,13 @@ private extension DropletDiskWriteAlertCardView {
         let text: String
         if version.hasFixedUpdateReady, let staged = version.stagedUpdateVersion {
             text = L10n.tr(
-                "修复版 v\(staged) 已下载就绪，重启 Antigravity 即可应用修复",
-                en: "Fix v\(staged) is staged. Restart Antigravity to apply."
+                "减少后台写入的 v\(staged) 已就绪，重启 Antigravity 即可升级",
+                en: "Update v\(staged) reduces background writes and is ready to apply on restart."
             )
         } else if version.isAffectedVersion {
             text = L10n.tr(
-                "当前版本存在后台日志持续重写问题，建议升级至 2.41.0+ 或停掉长任务",
-                en: "Affected build may rewrite task logs continuously. Update to 2.41.0+ or stop long tasks."
+                "当前版本可能持续重写任务日志，建议升级至 2.41.1 或停止长任务",
+                en: "Affected build may rewrite task logs continuously. Update to 2.41.1 or stop long tasks."
             )
         } else {
             text = L10n.tr(
