@@ -13,10 +13,10 @@
 - **Window Corner Pets**: 8 official desktop companions perched along your window edges, automatically dodging your cursor and screen boundaries, each with distinct personalities, free scaling, and custom skin import/export.
 - **Session Recap**: Switch back to any idle conversation and a concise progress card floats above the droplet so you can pick up context immediately.
 - **Floating Droplet & Metrics HUD**: Keep live generation speed (`tok/s`), time to first token (TTFT), Prompt Cache hit rate and TTL countdown, model pool quotas, and a per-step timeline within reach.
-- **Background Audit High-Usage Alerts**: Tiered notifications when background security reviews quietly burn through excess tokens in long sessions, helping you cut waste early.
-- **Composer Status Bar & Rooftop Pets**: Anchored flush above the composer to display core metrics, with a click-to-expand integrated status drawer for context breakdown and quota details. Automatically splits around floating buttons, adapts to light/dark themes, and supports Swarm multi-pet collaboration, 4 edge-glow styles, 13 interactive rooftop pets, and JSON template or script customization.
+- **Background Audit Alerts & SSD Write Guard**: Tiered alerts when background security reviews quietly burn extra tokens, plus real-time `proc_pid_rusage` disk I/O monitoring that warns above the droplet if Antigravity starts thrashing your SSD (including early protection for affected builds).
+- **Composer Status Bar & Rooftop Pets**: Anchored flush above the composer to display core metrics, with a click-to-expand integrated status drawer covering context breakdown, quotas, and **Daily Usage** (7-day trend, weekly reset cycle breakdown, dynamic quota calibration, and optional iCloud multi-Mac sync). Automatically splits around floating buttons, adapts to light/dark themes, and supports Swarm multi-pet collaboration, 4 edge-glow styles, 13 interactive rooftop pets, and JSON template or script customization.
 
-> **Quick Navigation**: [Window Corner Pets](#1-window-corner-pets) · [Session Recap](#2-session-recap) · [Live Metrics HUD & Audit Alerts](#3-live-metrics-hud-and-background-audit-alerts) · [Composer Status Bar & Rooftop Pets](#4-composer-status-bar-and-interactive-rooftop-pets) · [Why AgyPulse](#why-agypulse) · [Download & Install](#download-and-install)
+> **Quick Navigation**: [Window Corner Pets](#1-window-corner-pets) · [Session Recap](#2-session-recap) · [Live Metrics HUD, Audit Alerts & SSD Guard](#3-live-metrics-hud-audit-alerts-and-ssd-write-guard) · [Composer Status Bar & Daily Usage](#4-composer-status-bar-daily-usage-and-rooftop-pets) · [Why AgyPulse](#why-agypulse) · [Download & Install](#download-and-install)
 
 ---
 
@@ -95,7 +95,7 @@ Juggling several conversations and losing track of where you left off? When you 
 
 ---
 
-## 3. Live Metrics HUD and Background Audit Alerts
+## 3. Live Metrics HUD, Audit Alerts, and SSD Write Guard
 
 ### Floating Droplet and Metrics HUD
 
@@ -112,9 +112,21 @@ When background security audits trigger repeatedly in long sessions and quietly 
 | ![Light mode amber audit high-usage warning](docs/assets/en/audit-alert-light.webp) | ![Dark mode coral-red sustained high-usage alert](docs/assets/en/audit-alert-dark.webp) |
 | Amber warning showing recent triggering actions and session share | Coral-red alert at critical thresholds recommending splitting into shorter sessions |
 
+### SSD Write Guard (Anti-SSD-Burn Real-Time Monitor)
+
+To protect your drive from runaway background log rewrites (such as the `2.36–2.40` task-log rewrite issue or any unexpected future disk spike), AgyPulse samples Antigravity's process group (`language_server`, main app, helpers) directly via macOS kernel `proc_pid_rusage` deltas on a background utility queue—zero subprocesses, zero main-thread blocking, and zero idle redraws:
+
+| Light Appearance · SSD Write Guard Alert | Dark Appearance · SSD Write Guard Alert |
+| :---: | :---: |
+| ![Light mode SSD write spike alert above droplet](docs/assets/en/disk-write-alert-light.webp) | ![Dark mode SSD write spike alert above droplet](docs/assets/en/disk-write-alert-dark.webp) |
+| Real-time MB/s & total GB written with per-process breakdown | Auto-detects active large `.log` files and staged `2.41+` fixes |
+
+- **Universal Fallback + Early Guard**: Alerts any Antigravity build on sustained high disk writes (`10 / 20 / 50 MB/s` configurable threshold, `80+ MB/s` critical, `200+ MB/s` instant spike), and automatically lowers the warning bar to `5 MB/s` on known affected builds (`2.36–2.40.x`).
+- **Actionable One-Click Tools**: Jump into the expanded HUD to inspect physical vs. logical rates, reveal the growing `.log` file directly in Finder, or snooze for 30 minutes (auto-resumes if severity escalates).
+
 ---
 
-## 4. Composer Status Bar and Interactive Rooftop Pets
+## 4. Composer Status Bar, Daily Usage, and Rooftop Pets
 
 A compact companion bar anchored along the top edge of Antigravity's composer—giving you the active model, context percentage, cache hit rate, and quota status at a glance. It adapts automatically to light and dark workspaces, expands into an integrated status drawer on click, and pairs with Swarm multi-pet collaboration, ambient edge glows, and rooftop pets.
 
@@ -129,6 +141,19 @@ A compact companion bar anchored along the top edge of Antigravity's composer—
 - **In-Place Expansion, No Window Switching**: Click the status bar to smoothly expand the Liquid Glass detail drawer downward or upward; click again to collapse and keep typing.
 - **Full Context Breakdown**: Shows context percentage alongside the auto-compaction threshold, 4-category context composition, Top 4 single-step net deltas, and growth trajectory—hover any segment for exact token counts and percentages.
 - **Synced Quotas and Pet Reactions**: Tracks 5-hour and weekly quotas alongside cache hit rate and speed, while your rooftop pet hops in sync when the drawer opens.
+
+### Daily Usage, 7-Day Trend & Multi-Mac Sync
+
+Hover the **Today** column inside the integrated drawer (or pin it on the status bar) to inspect your daily token budget across every Antigravity session:
+
+| Light Appearance · Daily Usage & 7-Day Trend | Dark Appearance · Daily Usage & 7-Day Trend |
+| :---: | :---: |
+| ![Light mode daily usage and 7-day trend card](docs/assets/en/daily-usage-card-light.webp) | ![Dark mode daily usage and 7-day trend card](docs/assets/en/daily-usage-card-dark.webp) |
+| Full input / cached / output breakdown, 7-day bars & cycle total | Multi-Mac iCloud breakdown and dynamic quota calibration |
+
+- **7-Day History & Weekly Cycle Breakdown**: Visualizes the past 7 days side by side with your current weekly quota cycle total, plus split tracking across weekly quota resets (pre-reset vs. post-reset drop).
+- **Dynamic Quota Calibration**: Learns from real measured quota drops to estimate each session's weekly quota percentage impact (`Est. session weekly`).
+- **Conflict-Free iCloud Multi-Mac Sync (Optional)**: Toggle on in **Settings → General → Multi-Mac Daily Sync** so each Mac writes a single per-device JSON shard to iCloud Drive—merging today's totals across machines with zero file conflicts.
 
 ### Swarm Multi-Pet Collaboration
 
@@ -188,9 +213,9 @@ Preview Liquid Glass translucency tiers, light/dark backdrop contrast, and rooft
 
 1. **Zero Client Modification, Update-Safe**: Runs as an independent out-of-process app without unpacking binaries or injecting into Antigravity. Frequent Antigravity updates won't break it, and quitting AgyPulse never interrupts an active conversation.
 2. **Host-Matched Light and Dark Appearance**: Using dark-mode Antigravity on a light macOS desktop? Overlays switch automatically to dark frosted glass instead of harsh white panels, with 100% click-through across transparent areas.
-3. **Full Metric Visibility to Prevent Waste**: Generation speed, TTFT, Prompt Cache hit rate and TTL countdown, per-pool quotas, and background audit high-usage alerts are always clear at a glance.
+3. **Full Metric Visibility & Hardware Protection**: Generation speed, TTFT, Prompt Cache hit rate and TTL countdown, per-pool quotas, daily/7-day usage trends, background audit alerts, and real-time SSD write-spike protection are always clear at a glance.
 4. **Two Companion Layers, Playful Yet Restrained**: Rooftop pets and Window Corner Pets each stay in their lane—quiet company while you focus, automatically hiding when windows move or become occluded.
-5. **Local-First with Clear Privacy Boundaries**: Reads local state read-only and never uploads prompts or source code; model settings and custom API keys stay strictly on your Mac.
+5. **Local-First with Clear Privacy Boundaries**: Reads local state read-only and never uploads prompts or source code; model settings, custom API keys, and optional iCloud daily token shards stay under your own control.
 
 ---
 
