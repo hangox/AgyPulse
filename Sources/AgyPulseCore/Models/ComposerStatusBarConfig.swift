@@ -61,6 +61,7 @@ public enum ComposerStatusBarItemType: String, Codable, Equatable, Sendable {
     case cache
     case compact
     case session
+    case today
     case duration
     case model
     case speed

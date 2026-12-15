@@ -6,7 +6,9 @@ import XCTest
 /// 状态条 ⇄ 抽屉 Spatial Morph（方案 1 真搬家零重复）纯逻辑与几何采样单测
 final class ComposerStatusBarDrawerMorphTests: XCTestCase {
     func testResolvableMorphSlotsMatchesStandardAndSkipsMissingCustomSlots() {
-        let standardDisplay = makeDisplayModel(segmentIDs: ["context", "quota_5h", "quota_weekly", "session", "speed"])
+        let standardDisplay = makeDisplayModel(
+            segmentIDs: ["context", "quota_5h", "quota_weekly", "session", "today", "speed"]
+        )
         let fullSlots = ComposerStatusBarDrawerMorphPlanner.resolvableMorphSlots(
             displayModel: standardDisplay,
             needsScrollFallback: false

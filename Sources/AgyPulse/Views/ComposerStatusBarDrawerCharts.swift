@@ -1,14 +1,15 @@
 import AgyPulseCore
 import SwiftUI
 
-/// 摘要流第 3 列迷你速率波形柱（最多展示最近 6 步真实 displayTps，无数据静默留空）
+/// 摘要流第 3/4 列迷你波形柱（默认取最近 6 项，无数据静默留空，支持自定义主色）
 struct ComposerStatusBarDrawerSparkBars: View {
     let values: [Double]
     let isDarkBackdrop: Bool
+    var barColor: Color?
     var kineticMetrics: DrawerKineticMetrics = .full
 
     var body: some View {
-        let accentColor = SemanticTokens.accentSpec.color(isDark: isDarkBackdrop)
+        let accentColor = barColor ?? SemanticTokens.accentSpec.color(isDark: isDarkBackdrop)
         let mutedFill = isDarkBackdrop
             ? SemanticTokens.darkCoolEdgeBase.color.opacity(0.14)
             : Color.black.opacity(0.10)

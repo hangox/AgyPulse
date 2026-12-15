@@ -67,40 +67,50 @@ struct ComposerStatusBarDrawerHeaderRow: View {
     }
 }
 
-/// 开放式 3 列摘要流：5h 额度 | 周用量 | 生成速率（仅两道 0.5pt 竖线分隔，零内部方框）
+/// 开放式 3/4 列摘要流：5h 额度 | 周用量 | 生成速率 (| 今日消耗)（仅 0.5pt 竖线分隔，零内部方框）
 struct ComposerStatusBarDrawerSummaryColumns: View {
     let quota5h: ComposerStatusBarDrawerQuotaColumn
     let quotaWeekly: ComposerStatusBarDrawerQuotaColumn
     let speed: ComposerStatusBarDrawerSpeedColumn
+    var today: ComposerStatusBarDrawerTodayColumn = .empty
+    var showsTodayColumn: Bool = false
     let isDarkBackdrop: Bool
     var kineticMetrics: DrawerKineticMetrics = .full
     var hiddenMorphSlots: Set<DrawerMorphSlot> = []
+    @Binding var isTodayHovered: Bool
 
     var body: some View {
         let dividerColor = ComposerStatusBarSharedStyle.dividerColor(isDarkBackdrop: isDarkBackdrop)
 
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .top, spacing: showsTodayColumn ? 12 : 14) {
             quotaColumnView(quota5h, morphSlot: .quota5h, barFill: kineticMetrics.quota5hBarFill)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Rectangle()
-                .fill(dividerColor)
-                .frame(width: 0.5, height: 48)
-                .scaleEffect(x: 1, y: max(0.01, kineticMetrics.verticalDividerScale), anchor: .top)
-                .padding(.top, 2)
+            summaryVerticalDivider(color: dividerColor)
 
             quotaColumnView(quotaWeekly, morphSlot: .quotaWeekly, barFill: kineticMetrics.quotaWeeklyBarFill)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Rectangle()
-                .fill(dividerColor)
-                .frame(width: 0.5, height: 48)
-                .scaleEffect(x: 1, y: max(0.01, kineticMetrics.verticalDividerScale), anchor: .top)
-                .padding(.top, 2)
+            summaryVerticalDivider(color: dividerColor)
 
             speedColumnView
                 .frame(maxWidth: .infinity, alignment: .leading)
+
+            if showsTodayColumn {
+                summaryVerticalDivider(color: dividerColor)
+
+                todayColumnView
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
+    }
+
+    private func summaryVerticalDivider(color: Color) -> some View {
+        Rectangle()
+            .fill(color)
+            .frame(width: 0.5, height: 54)
+            .scaleEffect(x: 1, y: max(0.01, kineticMetrics.verticalDividerScale), anchor: .top)
+            .padding(.top, 2)
     }
 
     private func quotaColumnView(
@@ -156,6 +166,14 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
                 }
             }
             .frame(height: 3)
+
+            if let dailyDropText = column.dailyDropText {
+                Text(dailyDropText)
+                    .font(.system(size: 10, weight: .regular, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(mutedText)
+                    .lineLimit(1)
+            }
         }
     }
 
@@ -227,6 +245,70 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
                     .foregroundStyle(mutedText)
                     .lineLimit(1)
             }
+        }
+    }
+
+    private var todayColumnView: some View {
+        let primaryText = SemanticTokens.textPrimarySpec.color(isDark: isDarkBackdrop)
+        let secondaryText = SemanticTokens.textSecondarySpec.color(isDark: isDarkBackdrop)
+        let mutedText = SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)
+        let sparkTint = isDarkBackdrop
+            ? SemanticTokens.textSecondarySpec.color(isDark: true)
+            : Color(red: 0x47 / 255.0, green: 0x55 / 255.0, blue: 0x69 / 255.0)
+        let hoverBg = isTodayHovered
+            ? (isDarkBackdrop ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
+            : Color.clear
+
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 4) {
+                Text(L10n.tr("今日消耗", en: "Today"))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(isTodayHovered ? primaryText : secondaryText)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                Text(today.metaBadgeText)
+                    .font(.system(size: 10, weight: .regular, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(mutedText)
+                    .lineLimit(1)
+            }
+
+            HStack(alignment: .bottom, spacing: 6) {
+                Text(today.totalTokensText)
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(today.hasData ? primaryText : mutedText)
+                    .lineLimit(1)
+                    .drawerMorphTargetAnchor(.today)
+                    .opacity(hiddenMorphSlots.contains(.today) ? 0 : 1)
+
+                Spacer(minLength: 4)
+
+                ComposerStatusBarDrawerSparkBars(
+                    values: today.hourlySparkValues,
+                    isDarkBackdrop: isDarkBackdrop,
+                    barColor: sparkTint,
+                    kineticMetrics: kineticMetrics
+                )
+            }
+
+            Text(today.subtitleText)
+                .font(.system(size: 10, weight: .regular, design: .monospaced))
+                .monospacedDigit()
+                .foregroundStyle(mutedText)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 3)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hoverBg))
+        .padding(.horizontal, -5)
+        .padding(.vertical, -3)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            isTodayHovered = hovering
         }
     }
 }

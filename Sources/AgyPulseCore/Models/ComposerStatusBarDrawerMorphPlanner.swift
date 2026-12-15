@@ -8,6 +8,7 @@ public enum DrawerMorphSlot: String, CaseIterable, Hashable, Sendable {
     case quota5h
     case quotaWeekly
     case speed
+    case today
 
     /// 将状态条分段 ID 映射到对应的抽屉主角槽位
     public static func slot(forSegmentID id: String) -> DrawerMorphSlot? {
@@ -20,6 +21,8 @@ public enum DrawerMorphSlot: String, CaseIterable, Hashable, Sendable {
             return .quotaWeekly
         case "speed":
             return .speed
+        case "today":
+            return .today
         default:
             return nil
         }
@@ -120,6 +123,7 @@ public enum ComposerStatusBarDrawerMorphPlanner {
         "speed",
         "cache",
         "compact",
+        "today",
     ]
 
     /// 各主角槽位的错落起飞/落位相位窗口（反向收起时自然呈镜像对称）
@@ -135,6 +139,8 @@ public enum ComposerStatusBarDrawerMorphPlanner {
             return (0.07, 0.98)
         case .speed:
             return (0.10, 1.00)
+        case .today:
+            return (0.12, 1.00)
         }
     }
 
@@ -233,14 +239,18 @@ public enum ComposerStatusBarDrawerMorphPlanner {
         )
     }
 
-    /// 过滤出未上移至抽屉上方、可在 22pt 收起微栏左侧保留的补充分段（如会话总计或自定义段）
+    /// 过滤出未上移至抽屉上方、可在 22pt 收起微栏左侧保留的补充分段（如会话总计、窄窗回退今日总计或自定义段）
     public static func remainingFooterSegments(
         from displayModel: ComposerStatusBarDisplayModel,
+        showsTodayInSummary: Bool = true,
         limit: Int = 2
     ) -> [ComposerStatusBarSegment] {
         guard limit > 0, let firstRow = displayModel.rows.first else { return [] }
+        let covered = showsTodayInSummary
+            ? drawerCoveredSegmentIDs
+            : drawerCoveredSegmentIDs.subtracting(["today"])
         let candidates = (firstRow.leading + firstRow.trailing).filter {
-            !drawerCoveredSegmentIDs.contains($0.id)
+            !covered.contains($0.id)
         }
         return Array(candidates.prefix(limit))
     }

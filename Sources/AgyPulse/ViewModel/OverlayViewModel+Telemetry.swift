@@ -370,22 +370,12 @@ public extension OverlayViewModel {
             ? .critical
             : (contextRatio >= 0.70 ? .elevated : .normal)
 
-        let nextHero = HUDHeroRenderSlice.build(
-            from: stats,
-            contextRatio: contextRatio,
-            contextSeverity: contextSeverity
-        )
-        if hudHeroSlice != nextHero {
-            hudHeroSlice = nextHero
-        }
+        let nextHero = HUDHeroRenderSlice.build(from: stats, contextRatio: contextRatio, contextSeverity: contextSeverity)
+        if hudHeroSlice != nextHero { hudHeroSlice = nextHero }
 
         let nextTrend = HUDTrendRenderSlice.build(from: stats)
-        if hudTrendSlice != nextTrend {
-            hudTrendSlice = nextTrend
-        }
+        if hudTrendSlice != nextTrend { hudTrendSlice = nextTrend }
 
-        if hudQuotas != snapshot.quotas {
-            hudQuotas = snapshot.quotas
-        }
+        if hudQuotas != snapshot.quotas { hudQuotas = snapshot.quotas }
     }
 }

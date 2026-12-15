@@ -3,12 +3,15 @@ import os
 
 /// AgyPulse 核心遥测门面服务：聚合模型目录同步、活跃会话解析、SQLite 增量统计与异步 LS 配额拉取
 public final class TelemetryService: Sendable {
-    private struct BackgroundSyncState {
+    struct BackgroundSyncState {
         var isQuotaSyncRunning: Bool = false
         var onQuotaRefreshed: (@Sendable ([QuotaBucket]) -> Void)?
         var isCacheTTLScanRunning: Bool = false
         var lastIncrementalFingerprintByConv: [String: String] = [:]
         var onCacheTTLRefreshed: (@Sendable (CacheTTLProfileSnapshot) -> Void)?
+        var isDailyUsageScanRunning: Bool = false
+        var lastDailyFingerprintByConv: [String: String] = [:]
+        var onDailyUsageRefreshed: (@Sendable (DailyUsageSnapshot) -> Void)?
     }
 
     public let sqliteReader: ConversationSQLiteReader
@@ -16,10 +19,11 @@ public final class TelemetryService: Sendable {
     public let quotaClient: LanguageServerQuotaClient
     public let modelCatalog: ModelCatalog
     public let cacheTTLTracker: CacheTTLProfileTracker
+    public let dailyUsageTracker: DailyUsageTracker
     private let antigravityDir: URL
     private let swarmDetector = SwarmSessionDetector()
     private let nowProvider: @Sendable () -> Date
-    private let syncStateLock = OSAllocatedUnfairLock(initialState: BackgroundSyncState())
+    let syncStateLock = OSAllocatedUnfairLock(initialState: BackgroundSyncState())
 
     public init(
         antigravityDir: URL = FileManager.default.homeDirectoryForCurrentUser
@@ -29,6 +33,7 @@ public final class TelemetryService: Sendable {
         sessionResolver: ActiveSessionResolver? = nil,
         quotaClient: LanguageServerQuotaClient? = nil,
         cacheTTLTracker: CacheTTLProfileTracker? = nil,
+        dailyUsageTracker: DailyUsageTracker? = nil,
         nowProvider: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.antigravityDir = antigravityDir
@@ -51,6 +56,11 @@ public final class TelemetryService: Sendable {
             antigravityDir: antigravityDir,
             nowProvider: nowProvider
         )
+        self.dailyUsageTracker = dailyUsageTracker ?? DailyUsageTracker(
+            antigravityDir: antigravityDir,
+            modelCatalog: modelCatalog,
+            nowProvider: nowProvider
+        )
     }
 
     /// 注册后台异步配额刷新完成后的回调（不阻塞本地会话与 SQLite 主读取）
@@ -65,6 +75,13 @@ public final class TelemetryService: Sendable {
         _ handler: (@Sendable (CacheTTLProfileSnapshot) -> Void)?
     ) {
         syncStateLock.withLock { $0.onCacheTTLRefreshed = handler }
+    }
+
+    /// 注册后台今日消耗快照刷新完成后的回调
+    public func setBackgroundDailyUsageRefreshedHandler(
+        _ handler: (@Sendable (DailyUsageSnapshot) -> Void)?
+    ) {
+        syncStateLock.withLock { $0.onDailyUsageRefreshed = handler }
     }
 
     /// 异步拉取完整遥测快照（默认热路径零阻塞本地直出，过期配额改由后台异步同步；支持强制刷新配额）
@@ -120,6 +137,10 @@ public final class TelemetryService: Sendable {
             activeConversationId: snapshot.conversationId,
             statsFingerprint: snapshot.stats.stepsFingerprint
         )
+        triggerBackgroundDailyUsageRefreshIfNeeded(
+            activeConversationId: snapshot.conversationId,
+            statsFingerprint: snapshot.stats.stepsFingerprint
+        )
         return snapshot
     }
 }
@@ -167,6 +188,7 @@ private extension TelemetryService {
             quotas: quotas,
             timestampMs: Int64((nowProvider().timeIntervalSince1970 * 1000.0).rounded()),
             cacheTTLProfile: cacheTTLTracker.currentProfile(),
+            dailyUsage: dailyUsageTracker.currentSnapshot(),
             swarmSession: swarmSession
         )
     }
@@ -203,7 +225,8 @@ private extension TelemetryService {
             stats: emptyStats,
             quotas: quotas,
             timestampMs: timestampMs,
-            cacheTTLProfile: cacheTTLTracker.currentProfile()
+            cacheTTLProfile: cacheTTLTracker.currentProfile(),
+            dailyUsage: dailyUsageTracker.currentSnapshot()
         )
     }
 
@@ -257,17 +280,21 @@ private extension TelemetryService {
     }
 
     func resolveQuotas(waitForRemoteQuota: Bool, forceRefreshQuota: Bool) async -> [QuotaBucket] {
+        let quotas: [QuotaBucket]
         if forceRefreshQuota {
-            let quotas = await quotaClient.fetchQuotaSummary(forceRefresh: true)
+            quotas = await quotaClient.fetchQuotaSummary(forceRefresh: true)
             if await quotaClient.isModelCatalogStale() {
                 _ = await quotaClient.syncModelCatalog()
             }
-            return quotas
+        } else if waitForRemoteQuota {
+            quotas = await quotaClient.fetchQuotaSummary()
+        } else {
+            quotas = await quotaClient.cachedQuotaSnapshot()
         }
-        if waitForRemoteQuota {
-            return await quotaClient.fetchQuotaSummary()
+        if !quotas.isEmpty {
+            _ = dailyUsageTracker.recordQuotas(quotas)
         }
-        return await quotaClient.cachedQuotaSnapshot()
+        return quotas
     }
 
     func triggerBackgroundQuotaRefreshIfNeeded() async {
@@ -284,6 +311,7 @@ private extension TelemetryService {
 
         let client = quotaClient
         let lock = syncStateLock
+        let dailyTracker = dailyUsageTracker
         Task.detached(priority: .utility) {
             defer {
                 lock.withLock { $0.isQuotaSyncRunning = false }
@@ -298,6 +326,10 @@ private extension TelemetryService {
             if !refreshed.isEmpty {
                 let callback = lock.withLock { $0.onQuotaRefreshed }
                 callback?(refreshed)
+                if let dailySnapshot = dailyTracker.recordQuotas(refreshed) {
+                    let dailyCallback = lock.withLock { $0.onDailyUsageRefreshed }
+                    dailyCallback?(dailySnapshot)
+                }
             }
             if modelStale {
                 _ = await client.syncModelCatalog()

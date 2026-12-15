@@ -86,6 +86,8 @@ public final class OverlayViewModel {
     public internal(set) var languageRevision: Int = 0
     /// 屋顶萌宠每日温柔陪伴计数（仅正向记录摸头与投喂次数，跨天自动归零）
     public internal(set) var petDailyStats: ComposerStatusBarPetDailyStats
+    /// 多设备今日消耗同步偏好设置（默认关闭，开启后通过 iCloud Drive 单文件分片同步）
+    public internal(set) var dailyUsageSyncPreferences: DailyUsageSyncPreferences
     /// ~/.config/agypulse/pets/ 目录热重载出来的开放式自定义宠物列表
     public internal(set) var customPets: [CustomPetDefinition] = []
     public internal(set) var customPetIssues: [CustomPetLoadIssue] = []
@@ -95,6 +97,7 @@ public final class OverlayViewModel {
     @ObservationIgnored public let windowTracker: AntigravityWindowTracker
     @ObservationIgnored public let anchorStore: DockAnchorStore
     @ObservationIgnored public let preferencesStore: DropletPreferencesStore
+    @ObservationIgnored public let dailyUsageSyncStore: DailyUsageSyncPreferencesStore
     @ObservationIgnored public let petStatsStore = ComposerStatusBarPetStatsStore()
     @ObservationIgnored let petInteractionBridge = ComposerStatusBarPetInteractionBridge()
     @ObservationIgnored var statusBarPetBridgesByHost: [Int: ComposerStatusBarPetInteractionBridge] = [:]
@@ -170,6 +173,7 @@ public final class OverlayViewModel {
         windowTracker: AntigravityWindowTracker = AntigravityWindowTracker(),
         anchorStore: DockAnchorStore = DockAnchorStore(),
         preferencesStore: DropletPreferencesStore = DropletPreferencesStore(),
+        dailyUsageSyncStore: DailyUsageSyncPreferencesStore = DailyUsageSyncPreferencesStore(),
         recapPreferencesStore: SessionRecapPreferencesStore = SessionRecapPreferencesStore(),
         recapCacheStore: SessionRecapCacheStore = SessionRecapCacheStore(),
         recapSecretStore: SessionRecapSecretStore = SessionRecapSecretStore(),
@@ -179,6 +183,7 @@ public final class OverlayViewModel {
         let initialState = OverlayStateMachine()
         let initialPreferences = preferencesStore.load()
         L10n.setPreferredLanguage(initialPreferences.appLanguage)
+        let initialSyncPrefs = dailyUsageSyncStore.load()
         let initialRecapPrefs = recapPreferencesStore.load()
         let sysDark = Self.currentSystemIsDark()
         let reader = AntigravityThemeReader(antigravityDir: telemetryService.sqliteReader.antigravityDir)
@@ -187,6 +192,7 @@ public final class OverlayViewModel {
         self.windowTracker = windowTracker
         self.anchorStore = anchorStore
         self.preferencesStore = preferencesStore
+        self.dailyUsageSyncStore = dailyUsageSyncStore
         self.recapPreferencesStore = recapPreferencesStore
         self.recapCacheStore = recapCacheStore
         self.recapSecretStore = recapSecretStore
@@ -196,6 +202,8 @@ public final class OverlayViewModel {
         self.anchorPosition = initialAnchor
         self.stateMachine = initialState
         self.dropletPreferences = initialPreferences
+        self.dailyUsageSyncPreferences = initialSyncPrefs
+        telemetryService.dailyUsageTracker.updateSyncPreferences(initialSyncPrefs)
         self.petDailyStats = petStatsStore.load()
         self.recapPreferences = initialRecapPrefs
         self.recapOpenAIAPIKey = recapSecretStore.loadOpenAIAPIKey()
@@ -250,6 +258,7 @@ public final class OverlayViewModel {
         installThemeObserver()
         installBackgroundQuotaHandler()
         installBackgroundCacheTTLHandler()
+        installBackgroundDailyUsageHandler()
         configureWindowTrackerCallbacks()
         bindWindowTrackerElevationCallbacks()
         startComposerStatusBarConfigCoordinator()
@@ -266,6 +275,7 @@ public final class OverlayViewModel {
         stopStateFileWatcher()
         telemetryService.setBackgroundQuotaRefreshedHandler(nil)
         telemetryService.setBackgroundCacheTTLRefreshedHandler(nil)
+        telemetryService.setBackgroundDailyUsageRefreshedHandler(nil)
         toastDismissTask?.cancel()
         taskHintWakeTask?.cancel()
         taskHintLayoutDebounceTask?.cancel()

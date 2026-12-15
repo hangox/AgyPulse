@@ -21,6 +21,8 @@ public enum ComposerStatusBarDrawerEvaluator {
         )
 
         let contextModel = buildContext(stats: stats, miniDisplay: miniDisplay, modelName: activeModel)
+        let dailyDropRecord = snapshot.dailyUsage.quotaDrop(forGroupPrefix: matchedQuotas.groupPrefix)
+        let weeklyDropCopy = Self.formatWeeklyDailyDropCopy(record: dailyDropRecord)
 
         return ComposerStatusBarDrawerModel(
             header: buildHeader(snapshot: snapshot, activeModel: activeModel),
@@ -35,9 +37,16 @@ public enum ComposerStatusBarDrawerEvaluator {
                 title: L10n.tr("周用量", en: "Weekly"),
                 bucket: matchedQuotas.bucketWeekly,
                 showDecimals: preferences.showQuotaDecimals,
+                dailyDropText: weeklyDropCopy.columnText,
                 now: now
             ),
             speed: buildSpeedColumn(stats: stats),
+            today: Self.buildTodayColumn(
+                snapshot: snapshot,
+                groupPrefix: matchedQuotas.groupPrefix,
+                weeklyDropCopy: weeklyDropCopy,
+                now: now
+            ),
             contextDiagnostics: buildContextDiagnostics(
                 trendSteps: stats.trendSteps,
                 capTokens: miniDisplay.contextCapTokens,
@@ -121,6 +130,7 @@ public enum ComposerStatusBarDrawerEvaluator {
         title: String,
         bucket: QuotaBucket?,
         showDecimals: Bool,
+        dailyDropText: String? = nil,
         now: Date
     ) -> ComposerStatusBarDrawerQuotaColumn {
         guard let bucket else {
@@ -130,7 +140,8 @@ public enum ComposerStatusBarDrawerEvaluator {
                 remainingPct: 0,
                 percentText: "-",
                 resetCountdownText: "-",
-                tone: .neutral
+                tone: .neutral,
+                dailyDropText: dailyDropText
             )
         }
         let clampedPct = max(0.0, min(100.0, bucket.remainingPct))
@@ -153,7 +164,8 @@ public enum ComposerStatusBarDrawerEvaluator {
             remainingPct: clampedPct,
             percentText: pctText,
             resetCountdownText: resetText,
-            tone: ComposerStatusBarEvaluator.quotaTone(for: clampedPct)
+            tone: ComposerStatusBarEvaluator.quotaTone(for: clampedPct),
+            dailyDropText: dailyDropText
         )
     }
 

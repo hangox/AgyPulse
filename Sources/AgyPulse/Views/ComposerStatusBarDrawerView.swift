@@ -9,6 +9,7 @@ struct ComposerStatusBarDrawerView: View {
     let intensity: LiquidGlassIntensity
     let motionStyle: ComposerStatusBarMotionStyle
     let showsExternalShadow: Bool
+    let drawerWidth: CGFloat
     let shellHeight: CGFloat
     let contentHeight: CGFloat
     let cornerRadius: CGFloat
@@ -21,14 +22,24 @@ struct ComposerStatusBarDrawerView: View {
 
     @State private var hoveredContextCategory: ContextCompositionCategory?
     @State private var isContextTrackHovered = false
+    @State private var isTodayHovered = false
 
     var body: some View {
+        let showsTodayColumn = drawerWidth >= ComposerStatusBarDrawerLayoutPlanner.fourColumnMinWidth
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let dividerColor = ComposerStatusBarSharedStyle.dividerColor(isDarkBackdrop: isDarkBackdrop)
         let fillColor = CompactGlassCardStyle.fillColor(intensity: intensity, isDarkBackdrop: isDarkBackdrop)
+        let fallbackTodaySegment: ComposerStatusBarSegment? = (!showsTodayColumn && drawerModel.today.hasData)
+            ? ComposerStatusBarSegment(
+                id: "today",
+                label: L10n.tr("今日", en: "Today"),
+                value: drawerModel.today.totalTokensText,
+                tone: .neutral
+            )
+            : nil
 
         VStack(spacing: 0) {
-            scrollableOrDirectBody(dividerColor: dividerColor)
+            scrollableOrDirectBody(dividerColor: dividerColor, showsTodayColumn: showsTodayColumn)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .contentShape(Rectangle())
                 // 抽屉内容区拦截点击防止穿透收起；仅底缘状态条与抽屉外部失焦触发收起
@@ -43,6 +54,11 @@ struct ComposerStatusBarDrawerView: View {
             ComposerStatusBarDrawerFooterBar(
                 displayModel: barDisplayModel,
                 isDarkBackdrop: isDarkBackdrop,
+                showsTodayInSummary: showsTodayColumn,
+                fallbackTodaySegment: fallbackTodaySegment,
+                onTodayHoverChange: { hovering in
+                    isTodayHovered = hovering
+                },
                 handleScale: kineticMetrics.footerHandleScale,
                 onTap: onDismissByBarTap
             )
@@ -72,12 +88,26 @@ struct ComposerStatusBarDrawerView: View {
                 .transition(.opacity)
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if isPresented, drawerModel.today.hasData, isTodayHovered {
+                ComposerStatusBarTodayTooltipCard(
+                    today: drawerModel.today,
+                    isDarkBackdrop: isDarkBackdrop
+                )
+                .padding(.top, 12)
+                .padding(.trailing, 14)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
+        }
         .animation(.easeOut(duration: 0.14), value: isContextTrackHovered)
         .animation(.easeOut(duration: 0.14), value: hoveredContextCategory)
+        .animation(.easeOut(duration: 0.14), value: isTodayHovered)
         .onChange(of: isPresented) { _, presented in
             if !presented {
                 isContextTrackHovered = false
                 hoveredContextCategory = nil
+                isTodayHovered = false
             }
         }
         .overlay {
@@ -100,64 +130,50 @@ struct ComposerStatusBarDrawerView: View {
     }
 
     @ViewBuilder
-    private func scrollableOrDirectBody(dividerColor: Color) -> some View {
+    private func scrollableOrDirectBody(dividerColor: Color, showsTodayColumn: Bool) -> some View {
         if needsScrollFallback {
             ScrollView(.vertical) {
-                drawerSections(dividerColor: dividerColor)
+                drawerSections(dividerColor: dividerColor, showsTodayColumn: showsTodayColumn)
             }
             .scrollIndicators(.hidden)
         } else {
-            drawerSections(dividerColor: dividerColor)
+            drawerSections(dividerColor: dividerColor, showsTodayColumn: showsTodayColumn)
         }
     }
 
-    private func drawerSections(dividerColor: Color) -> some View {
+    private func drawerSections(dividerColor: Color, showsTodayColumn: Bool) -> some View {
         VStack(alignment: .leading, spacing: 11) {
             ComposerStatusBarDrawerHeaderRow(
-                header: drawerModel.header,
-                motionStyle: motionStyle,
-                isDarkBackdrop: isDarkBackdrop,
-                hiddenMorphSlots: hiddenMorphSlots
+                header: drawerModel.header, motionStyle: motionStyle,
+                isDarkBackdrop: isDarkBackdrop, hiddenMorphSlots: hiddenMorphSlots
             )
             .opacity(stageOpacities.headerOpacity)
 
             ComposerStatusBarDrawerContextBand(
-                context: drawerModel.context,
-                isDarkBackdrop: isDarkBackdrop,
-                kineticMetrics: kineticMetrics,
-                hiddenMorphSlots: hiddenMorphSlots,
-                hoveredCategory: $hoveredContextCategory,
-                isTrackHovered: $isContextTrackHovered
+                context: drawerModel.context, isDarkBackdrop: isDarkBackdrop,
+                kineticMetrics: kineticMetrics, hiddenMorphSlots: hiddenMorphSlots,
+                hoveredCategory: $hoveredContextCategory, isTrackHovered: $isContextTrackHovered
             )
             .opacity(stageOpacities.contextOpacity)
 
-            Rectangle()
-                .fill(dividerColor)
-                .frame(height: 0.5)
-                .scaleEffect(x: max(0.001, kineticMetrics.horizontalDividerScale), y: 1, anchor: .center)
+            drawerHorizontalDivider(color: dividerColor)
                 .opacity(stageOpacities.summaryOpacity)
 
             ComposerStatusBarDrawerSummaryColumns(
-                quota5h: drawerModel.quota5h,
-                quotaWeekly: drawerModel.quotaWeekly,
-                speed: drawerModel.speed,
-                isDarkBackdrop: isDarkBackdrop,
-                kineticMetrics: kineticMetrics,
-                hiddenMorphSlots: hiddenMorphSlots
+                quota5h: drawerModel.quota5h, quotaWeekly: drawerModel.quotaWeekly,
+                speed: drawerModel.speed, today: drawerModel.today,
+                showsTodayColumn: showsTodayColumn, isDarkBackdrop: isDarkBackdrop,
+                kineticMetrics: kineticMetrics, hiddenMorphSlots: hiddenMorphSlots,
+                isTodayHovered: $isTodayHovered
             )
             .opacity(stageOpacities.summaryOpacity)
 
             if let diagnostics = drawerModel.contextDiagnostics {
-                Rectangle()
-                    .fill(dividerColor)
-                    .frame(height: 0.5)
-                    .scaleEffect(x: max(0.001, kineticMetrics.horizontalDividerScale), y: 1, anchor: .center)
+                drawerHorizontalDivider(color: dividerColor)
                     .opacity(stageOpacities.diagnosticsOpacity)
 
                 ComposerStatusBarDrawerDiagnosticsRow(
-                    diagnostics: diagnostics,
-                    isDarkBackdrop: isDarkBackdrop,
-                    kineticMetrics: kineticMetrics
+                    diagnostics: diagnostics, isDarkBackdrop: isDarkBackdrop, kineticMetrics: kineticMetrics
                 )
                 .opacity(stageOpacities.diagnosticsOpacity)
             }
@@ -165,6 +181,13 @@ struct ComposerStatusBarDrawerView: View {
         .padding(.horizontal, 14)
         .padding(.top, 12)
         .padding(.bottom, 10)
+    }
+
+    private func drawerHorizontalDivider(color: Color) -> some View {
+        Rectangle()
+            .fill(color)
+            .frame(height: 0.5)
+            .scaleEffect(x: max(0.001, kineticMetrics.horizontalDividerScale), y: 1, anchor: .center)
     }
 
     private func topCatchlightEdge(shape: RoundedRectangle) -> some View {
@@ -301,6 +324,7 @@ struct ComposerStatusBarSurfaceStageView<PetOverlay: View>: View, @MainActor Ani
                     intensity: intensity,
                     motionStyle: motionStyle,
                     showsExternalShadow: showsExternalShadow,
+                    drawerWidth: resolvedWidth,
                     shellHeight: reduceMotion ? expandedHeight : max(collapsedHeight, currentHeight),
                     contentHeight: expandedHeight,
                     cornerRadius: activeRadius,

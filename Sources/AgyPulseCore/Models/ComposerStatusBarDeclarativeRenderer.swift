@@ -40,6 +40,7 @@ public enum ComposerStatusBarDeclarativeRenderer {
         if builtRows.isEmpty {
             let input = ComposerStatusBarEvaluator.AssemblyInput(
                 stats: snapshot.stats,
+                dailyUsage: snapshot.dailyUsage,
                 miniDisplay: context.miniDisplay,
                 matchedQuotas: context.matchedQuotas,
                 availableWidth: availableWidth,
@@ -277,6 +278,8 @@ extension ComposerStatusBarDeclarativeRenderer {
             return buildCompactItem(item: item, stats: stats)
         case .session:
             return ComposerStatusBarEvaluator.buildSessionSegment(stats: stats)
+        case .today:
+            return ComposerStatusBarEvaluator.buildTodaySegment(dailyUsage: context.snapshot.dailyUsage)
         case .duration:
             let dur = stats.totalSteps > 0
                 ? TelemetryCopyFormatter.formatCompactDuration(seconds: stats.summary.totalDurationSec)

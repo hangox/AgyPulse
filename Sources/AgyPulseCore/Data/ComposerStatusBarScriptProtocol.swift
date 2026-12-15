@@ -42,6 +42,23 @@ public struct ComposerStatusBarScriptSessionPayload: Encodable, Sendable {
     }
 }
 
+public struct ComposerStatusBarScriptTodayPayload: Encodable, Sendable {
+    public let dateKey: String
+    public let totalTokens: Int
+    public let inputTokens: Int
+    public let cachedTokens: Int
+    public let outputTokens: Int
+    public let netTokens: Int
+    public let stepCount: Int
+    public let conversationCount: Int
+    private enum CodingKeys: String, CodingKey {
+        case dateKey = "date_key"; case totalTokens = "total_tokens"
+        case inputTokens = "input_tokens"; case cachedTokens = "cached_tokens"
+        case outputTokens = "output_tokens"; case netTokens = "net_tokens"
+        case stepCount = "step_count"; case conversationCount = "conversation_count"
+    }
+}
+
 public struct ComposerStatusBarScriptSpeedPayload: Encodable, Sendable {
     public let latestTps: Double
     public let avgTps: Double
@@ -71,6 +88,7 @@ public struct ComposerStatusBarScriptInput: Encodable, Sendable {
     public typealias CompactPayload = ComposerStatusBarScriptCompactPayload
     public typealias CachePayload = ComposerStatusBarScriptCachePayload
     public typealias SessionPayload = ComposerStatusBarScriptSessionPayload
+    public typealias TodayPayload = ComposerStatusBarScriptTodayPayload
     public typealias SpeedPayload = ComposerStatusBarScriptSpeedPayload
     public typealias QuotaPayload = ComposerStatusBarScriptQuotaPayload
 
@@ -87,6 +105,7 @@ public struct ComposerStatusBarScriptInput: Encodable, Sendable {
     public let compact: CompactPayload
     public let cache: CachePayload
     public let session: SessionPayload
+    public let today: TodayPayload
     public let speed: SpeedPayload
     public let quotas: [QuotaPayload]
 
@@ -94,7 +113,7 @@ public struct ComposerStatusBarScriptInput: Encodable, Sendable {
         case schemaVersion = "schema_version"; case timestampMs = "timestamp_ms"; case availableWidth = "available_width"
         case isDark = "is_dark"; case conversationId = "conversation_id"; case conversationTitle = "conversation_title"
         case activeModel = "active_model"; case preselectedModel = "preselected_model"
-        case activityState = "activity_state"; case context, compact, cache, session, speed, quotas
+        case activityState = "activity_state"; case context, compact, cache, session, today, speed, quotas
     }
 
     public static func make(
@@ -135,6 +154,16 @@ public struct ComposerStatusBarScriptInput: Encodable, Sendable {
             session: SessionPayload(
                 totalTokens: totalTok, inputTokens: summary.sumInput, cachedTokens: summary.sumCached,
                 outputTokens: summary.sumOutput, durationSec: summary.totalDurationSec, stepCount: stats.totalSteps
+            ),
+            today: TodayPayload(
+                dateKey: snapshot.dailyUsage.dateKey,
+                totalTokens: snapshot.dailyUsage.totalTokens,
+                inputTokens: snapshot.dailyUsage.inputTokens,
+                cachedTokens: snapshot.dailyUsage.cachedTokens,
+                outputTokens: snapshot.dailyUsage.outputTokens,
+                netTokens: snapshot.dailyUsage.netTokens,
+                stepCount: snapshot.dailyUsage.stepCount,
+                conversationCount: snapshot.dailyUsage.conversationCount
             ),
             speed: SpeedPayload(latestTps: summary.latestStreamTps, avgTps: summary.avgStreamTps, peakTps: summary.peakStreamTps),
             quotas: quotasPayload

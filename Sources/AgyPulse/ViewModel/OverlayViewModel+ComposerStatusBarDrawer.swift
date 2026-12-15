@@ -50,6 +50,43 @@ extension OverlayViewModel {
         refreshComposerStatusBarDisplayModel(forHostWindowID: targetHostID)
         expandedDrawerHostWindowID = targetHostID
         composerStatusBarControllers[targetHostID]?.setDrawerExpanded(true)
+        triggerDailyUsageRefreshOnDrawerOpenIfNeeded()
+    }
+
+    private func triggerDailyUsageRefreshOnDrawerOpenIfNeeded() {
+        let tracker = telemetryService.dailyUsageTracker
+        guard tracker.currentSnapshot().updatedAtSec <= 0 || tracker.isFullScanStale() else {
+            return
+        }
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let nextDaily = tracker.refreshFullScan()
+            await MainActor.run { [weak self] in
+                self?.applyDailyUsageUpdate(nextDaily)
+            }
+        }
+    }
+
+    func installBackgroundDailyUsageHandler() {
+        telemetryService.setBackgroundDailyUsageRefreshedHandler { [weak self] nextDaily in
+            Task { @MainActor [weak self] in
+                self?.applyDailyUsageUpdate(nextDaily)
+            }
+        }
+    }
+
+    func applyDailyUsageUpdate(_ nextDaily: DailyUsageSnapshot) {
+        var didChange = false
+        if snapshot.dailyUsage != nextDaily {
+            snapshot.dailyUsage = nextDaily
+            didChange = true
+        }
+        for hostID in snapshotsByHostWindowID.keys where snapshotsByHostWindowID[hostID]?.dailyUsage != nextDaily {
+            snapshotsByHostWindowID[hostID]?.dailyUsage = nextDaily
+            didChange = true
+        }
+        guard didChange else { return }
+        lastStatusBarDisplayRefreshUptime = ProcessInfo.processInfo.systemUptime
+        refreshComposerStatusBarDisplayModel()
     }
 
     /// 收起指定宿主窗口的状态条展开抽屉
@@ -148,5 +185,50 @@ extension OverlayViewModel {
             maxBarWidth: nextState.displayModel.style.maxWidth,
             extraTopBleed: extraTop
         )
+    }
+
+    // MARK: - 多设备今日消耗同步设置与手动触发
+
+    public func setDailyUsageSyncEnabled(_ enabled: Bool) {
+        var next = dailyUsageSyncPreferences
+        next.isEnabled = enabled
+        applyDailyUsageSyncPreferences(next, triggerSync: true)
+    }
+
+    public func setDailyUsageSyncDeviceName(_ rawName: String) {
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        var next = dailyUsageSyncPreferences
+        next.deviceDisplayName = trimmed.isEmpty ? DailyUsageSyncPreferences.defaultDeviceDisplayName() : trimmed
+        applyDailyUsageSyncPreferences(next, triggerSync: next.isEnabled)
+    }
+
+    public func triggerManualDailyUsageSync() {
+        let tracker = telemetryService.dailyUsageTracker
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let nextDaily = tracker.syncNow()
+            await MainActor.run { [weak self] in
+                self?.applyDailyUsageUpdate(nextDaily)
+            }
+        }
+    }
+
+    public func openDailyUsageSyncDirectory() {
+        let dirURL = dailyUsageSyncPreferences.resolvedSyncDirectoryURL()
+        try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(dirURL)
+    }
+
+    private func applyDailyUsageSyncPreferences(
+        _ next: DailyUsageSyncPreferences,
+        triggerSync: Bool
+    ) {
+        dailyUsageSyncPreferences = next
+        dailyUsageSyncStore.save(next)
+        telemetryService.dailyUsageTracker.updateSyncPreferences(next)
+        if triggerSync {
+            triggerManualDailyUsageSync()
+        } else {
+            applyDailyUsageUpdate(telemetryService.dailyUsageTracker.currentSnapshot())
+        }
     }
 }

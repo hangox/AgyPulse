@@ -1,0 +1,208 @@
+import Foundation
+
+/// 单个自然日在单设备分片中的压缩摘要（用于 7 天滑动窗口自淘汰历史记录）
+public struct DailyUsageDayBrief: Codable, Equatable, Sendable {
+    public var dateKey: String
+    public var totalTokens: Int
+    public var inputTokens: Int
+    public var cachedTokens: Int
+    public var outputTokens: Int
+    public var stepCount: Int
+    public var conversationCount: Int
+
+    public init(
+        dateKey: String,
+        totalTokens: Int,
+        inputTokens: Int,
+        cachedTokens: Int,
+        outputTokens: Int,
+        stepCount: Int,
+        conversationCount: Int
+    ) {
+        self.dateKey = dateKey
+        self.totalTokens = totalTokens
+        self.inputTokens = inputTokens
+        self.cachedTokens = cachedTokens
+        self.outputTokens = outputTokens
+        self.stepCount = stepCount
+        self.conversationCount = conversationCount
+    }
+}
+
+/// 按设备固定的 iCloud Drive 单文件同步分片（零日期目录，10 年也只保留 N 台设备的 N 个文件）
+struct DailyUsageDeviceShard: Codable, Equatable, Sendable {
+    static let maxRecentDaysCount = 7
+
+    var version: Int = 1
+    var deviceId: String
+    var deviceName: String
+    var dateKey: String
+    var updatedAtSec: Double
+    var conversations: [String: DailyUsageSessionAccumulator]
+    var recentDays: [DailyUsageDayBrief]
+}
+
+struct DailyUsageMergeOutcome {
+    let merged: DailyUsageSessionAccumulator
+    let activeConversationCount: Int
+    let deviceBreakdowns: [DailyUsageDeviceBreakdown]
+}
+
+/// iCloud Drive 按设备单文件同步引擎与多机去重聚合器
+enum DailyUsageSyncEngine {
+    static func shardFileURL(in directoryURL: URL, deviceId: String) -> URL {
+        let safeId = sanitizedFileToken(deviceId)
+        return directoryURL.appendingPathComponent("\(safeId).json", isDirectory: false)
+    }
+
+    static func sanitizedFileToken(_ raw: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        let cleaned = raw.unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" }
+        let joined = String(cleaned).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        return joined.isEmpty ? "mac-device" : String(joined.prefix(64))
+    }
+
+    static func writeShardAtomically(_ shard: DailyUsageDeviceShard, to directoryURL: URL) {
+        try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        let targetURL = shardFileURL(in: directoryURL, deviceId: shard.deviceId)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(shard) else { return }
+        try? data.write(to: targetURL, options: .atomic)
+    }
+
+    static func loadRemoteShards(
+        in directoryURL: URL,
+        excludingDeviceId: String,
+        expectedDateKey: String
+    ) -> [DailyUsageDeviceShard] {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: directoryURL.path) else {
+            return []
+        }
+
+        let localFileName = shardFileURL(in: directoryURL, deviceId: excludingDeviceId).lastPathComponent
+        var result: [DailyUsageDeviceShard] = []
+        let decoder = JSONDecoder()
+
+        for name in names {
+            if name.hasSuffix(".icloud") {
+                let placeholderURL = directoryURL.appendingPathComponent(name, isDirectory: false)
+                try? fm.startDownloadingUbiquitousItem(at: placeholderURL)
+                continue
+            }
+            guard name.hasSuffix(".json"), name != localFileName else { continue }
+            let fileURL = directoryURL.appendingPathComponent(name, isDirectory: false)
+            guard let data = try? Data(contentsOf: fileURL),
+                  let shard = try? decoder.decode(DailyUsageDeviceShard.self, from: data),
+                  shard.deviceId != excludingDeviceId,
+                  shard.dateKey == expectedDateKey else {
+                continue
+            }
+            result.append(shard)
+        }
+        return result
+    }
+
+    static func mergeRecentDays(
+        existing: [DailyUsageDayBrief],
+        todayBrief: DailyUsageDayBrief
+    ) -> [DailyUsageDayBrief] {
+        var byDate = Dictionary(uniqueKeysWithValues: existing.map { ($0.dateKey, $0) })
+        if todayBrief.stepCount > 0 {
+            byDate[todayBrief.dateKey] = todayBrief
+        }
+        let sorted = byDate.values.sorted { $0.dateKey > $1.dateKey }
+        return Array(sorted.prefix(DailyUsageDeviceShard.maxRecentDaysCount))
+    }
+
+    static func mergeConversations(
+        local: [String: DailyUsageSessionAccumulator],
+        remoteShards: [DailyUsageDeviceShard],
+        localDeviceId: String,
+        localDeviceName: String
+    ) -> DailyUsageMergeOutcome {
+        var dedupedByConv: [String: DailyUsageSessionAccumulator] = [:]
+        var breakdowns: [DailyUsageDeviceBreakdown] = []
+
+        let localSummary = summarizeDevice(
+            conversations: local,
+            deviceId: localDeviceId,
+            deviceName: localDeviceName,
+            isCurrentDevice: true,
+            dedupedByConv: &dedupedByConv
+        )
+        if localSummary.stepCount > 0 || !remoteShards.isEmpty {
+            breakdowns.append(localSummary)
+        }
+
+        for shard in remoteShards {
+            let remoteSummary = summarizeDevice(
+                conversations: shard.conversations,
+                deviceId: shard.deviceId,
+                deviceName: shard.deviceName,
+                isCurrentDevice: false,
+                dedupedByConv: &dedupedByConv
+            )
+            if remoteSummary.stepCount > 0 {
+                breakdowns.append(remoteSummary)
+            }
+        }
+
+        var merged = DailyUsageSessionAccumulator()
+        var activeCount = 0
+        for acc in dedupedByConv.values where acc.stepCount > 0 {
+            activeCount += 1
+            merged.merge(acc)
+        }
+
+        breakdowns.sort { lhs, rhs in
+            if lhs.totalTokens != rhs.totalTokens { return lhs.totalTokens > rhs.totalTokens }
+            return lhs.isCurrentDevice && !rhs.isCurrentDevice
+        }
+        return DailyUsageMergeOutcome(
+            merged: merged,
+            activeConversationCount: activeCount,
+            deviceBreakdowns: breakdowns
+        )
+    }
+
+    private static func summarizeDevice(
+        conversations: [String: DailyUsageSessionAccumulator],
+        deviceId: String,
+        deviceName: String,
+        isCurrentDevice: Bool,
+        dedupedByConv: inout [String: DailyUsageSessionAccumulator]
+    ) -> DailyUsageDeviceBreakdown {
+        var devTotals = DailyUsageSessionAccumulator()
+        var convCount = 0
+        for (convId, acc) in conversations where acc.stepCount > 0 {
+            convCount += 1
+            devTotals.merge(acc)
+            if let existing = dedupedByConv[convId] {
+                if acc.stepCount > existing.stepCount
+                    || (acc.stepCount == existing.stepCount && accTotal(acc) > accTotal(existing)) {
+                    dedupedByConv[convId] = acc
+                }
+            } else {
+                dedupedByConv[convId] = acc
+            }
+        }
+        let cleanName = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return DailyUsageDeviceBreakdown(
+            deviceId: deviceId,
+            deviceName: cleanName.isEmpty ? deviceId : cleanName,
+            isCurrentDevice: isCurrentDevice,
+            totalTokens: accTotal(devTotals),
+            inputTokens: devTotals.inputTokens,
+            cachedTokens: devTotals.cachedTokens,
+            outputTokens: devTotals.outputTokens,
+            stepCount: devTotals.stepCount,
+            conversationCount: convCount
+        )
+    }
+
+    private static func accTotal(_ acc: DailyUsageSessionAccumulator) -> Int {
+        acc.inputTokens + acc.cachedTokens + acc.outputTokens
+    }
+}

@@ -204,6 +204,9 @@ struct ComposerStatusBarRowContentView: View {
 struct ComposerStatusBarDrawerFooterBar: View {
     let displayModel: ComposerStatusBarDisplayModel
     let isDarkBackdrop: Bool
+    var showsTodayInSummary: Bool = true
+    var fallbackTodaySegment: ComposerStatusBarSegment?
+    var onTodayHoverChange: ((Bool) -> Void)?
     var handleScale: CGFloat = 1.0
     let onTap: () -> Void
 
@@ -213,7 +216,13 @@ struct ComposerStatusBarDrawerFooterBar: View {
         let style = displayModel.style
         let footerScale = min(1.2, max(0.9, style.uiScale))
         let footerHeight = ComposerStatusBarDrawerLayoutPlanner.expandedFooterBarHeight * footerScale
-        let remaining = ComposerStatusBarDrawerMorphPlanner.remainingFooterSegments(from: displayModel)
+        let remaining = ComposerStatusBarDrawerMorphPlanner.remainingFooterSegments(
+            from: displayModel,
+            showsTodayInSummary: showsTodayInSummary
+        )
+        let showFallbackToday = !showsTodayInSummary
+            && fallbackTodaySegment != nil
+            && !remaining.contains(where: { $0.id == "today" })
         let mutedText = SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)
         let secondaryText = SemanticTokens.textSecondarySpec.color(isDark: isDarkBackdrop)
         let hoverTint = isHovered
@@ -227,10 +236,25 @@ struct ComposerStatusBarDrawerFooterBar: View {
                 .scaleEffect(x: max(0.01, handleScale), y: 1, anchor: .center)
 
             HStack(spacing: 8) {
-                if !remaining.isEmpty {
+                if !remaining.isEmpty || showFallbackToday {
                     HStack(spacing: 8) {
                         ForEach(remaining) { segment in
                             footerSupplementView(segment, mutedText: mutedText, secondaryText: secondaryText)
+                                .onHover { hovering in
+                                    if segment.id == "today" {
+                                        onTodayHoverChange?(hovering)
+                                    }
+                                }
+                        }
+                        if showFallbackToday, let fallbackTodaySegment {
+                            footerSupplementView(
+                                fallbackTodaySegment,
+                                mutedText: mutedText,
+                                secondaryText: secondaryText
+                            )
+                            .onHover { hovering in
+                                onTodayHoverChange?(hovering)
+                            }
                         }
                     }
                 }

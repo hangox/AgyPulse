@@ -39,6 +39,7 @@ struct SettingsGeneralPaneView: View {
         Form {
             languageSection
             windowFollowSection
+            SettingsDailyUsageSyncSectionView(viewModel: viewModel)
             launchAtLoginSection
             softwareUpdateSection
             analyticsSection

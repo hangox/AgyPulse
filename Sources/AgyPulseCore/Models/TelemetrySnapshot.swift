@@ -111,6 +111,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
     public var quotas: [QuotaBucket]
     public var timestampMs: Int64
     public var cacheTTLProfile: CacheTTLProfileSnapshot
+    public var dailyUsage: DailyUsageSnapshot
     public var swarmSession: SwarmSessionSnapshot?
 
     public init(
@@ -124,6 +125,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
         quotas: [QuotaBucket],
         timestampMs: Int64,
         cacheTTLProfile: CacheTTLProfileSnapshot = .empty,
+        dailyUsage: DailyUsageSnapshot = .empty,
         swarmSession: SwarmSessionSnapshot? = nil
     ) {
         self.conversationId = conversationId
@@ -136,6 +138,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
         self.quotas = quotas
         self.timestampMs = timestampMs
         self.cacheTTLProfile = cacheTTLProfile
+        self.dailyUsage = dailyUsage
         self.swarmSession = swarmSession
     }
 
@@ -154,6 +157,10 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
             CacheTTLProfileSnapshot.self,
             forKey: .cacheTTLProfile
         ) ?? .empty
+        self.dailyUsage = try container.decodeIfPresent(
+            DailyUsageSnapshot.self,
+            forKey: .dailyUsage
+        ) ?? .empty
         self.swarmSession = try container.decodeIfPresent(SwarmSessionSnapshot.self, forKey: .swarmSession)
     }
 
@@ -168,6 +175,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
             && stats == other.stats
             && quotas == other.quotas
             && cacheTTLProfile == other.cacheTTLProfile
+            && dailyUsage == other.dailyUsage
             && swarmSession == other.swarmSession
     }
 }

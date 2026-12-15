@@ -29,6 +29,7 @@ extension ComposerStatusBarEvaluator {
 
         appendQuotaTooltipLines(quotas: snapshot.quotas, showDecimals: showQuotaDecimals, now: now, into: &lines)
         appendSessionTooltipLines(stats: stats, cacheFreshness: cacheFreshness, into: &lines)
+        appendDailyUsageTooltipLine(dailyUsage: snapshot.dailyUsage, into: &lines)
         lines.append(L10n.tr("单击展开/收起 AgyPulse 详情面板", en: "Click to expand/collapse AgyPulse details"))
         return lines.joined(separator: "\n")
     }
@@ -78,6 +79,20 @@ extension ComposerStatusBarEvaluator {
                 en: "Session total: \(totalStr) (In \(inStr) / Cache \(cacheStr) / Out \(outStr))\(compactPart)\(durationPart)"
             )
         )
+    }
+
+    static func appendDailyUsageTooltipLine(
+        dailyUsage: DailyUsageSnapshot,
+        into lines: inout [String]
+    ) {
+        guard dailyUsage.hasData else { return }
+        let totalStr = TelemetryCopyFormatter.formatCompactTokens(dailyUsage.totalTokens)
+        let inStr = TelemetryCopyFormatter.formatCompactTokens(dailyUsage.inputTokens)
+        let outStr = TelemetryCopyFormatter.formatCompactTokens(dailyUsage.outputTokens)
+        let zhLine = "今日累计消耗：\(totalStr)（\(dailyUsage.conversationCount) 会话 / \(dailyUsage.stepCount) 步，净入 \(inStr) / 输出 \(outStr)）"
+        let enLine = "Today total: \(totalStr) (\(dailyUsage.conversationCount) sess / "
+            + "\(dailyUsage.stepCount) steps, In \(inStr) / Out \(outStr))"
+        lines.append(L10n.tr(zhLine, en: enLine))
     }
 
     static func formatTooltipCompactPart(summary: ConversationSummaryMetrics) -> String {

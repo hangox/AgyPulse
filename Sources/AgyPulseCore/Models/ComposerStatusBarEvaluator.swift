@@ -33,6 +33,7 @@ public enum ComposerStatusBarEvaluator {
         )
         let input = AssemblyInput(
             stats: stats,
+            dailyUsage: snapshot.dailyUsage,
             miniDisplay: miniDisplay,
             matchedQuotas: matchedQuotas,
             availableWidth: availableWidth,
@@ -61,6 +62,7 @@ public enum ComposerStatusBarEvaluator {
 
 extension ComposerStatusBarEvaluator {
     private struct NarrowFitTier {
+        let includeToday: Bool
         let includeSession: Bool
         let includeCompact: Bool
         let includeContextDetail: Bool
@@ -71,6 +73,7 @@ extension ComposerStatusBarEvaluator {
         let includeWeeklyQuota: Bool
 
         init(
+            _ today: Bool,
             _ sess: Bool,
             _ cmp: Bool,
             _ ctxD: Bool,
@@ -80,6 +83,7 @@ extension ComposerStatusBarEvaluator {
             _ prefix: Bool,
             _ weekly: Bool
         ) {
+            includeToday = today
             includeSession = sess
             includeCompact = cmp
             includeContextDetail = ctxD
@@ -92,19 +96,21 @@ extension ComposerStatusBarEvaluator {
     }
 
     private static let fitTiers: [NarrowFitTier] = [
-        NarrowFitTier(true, true, true, true, true, true, true, true),
-        NarrowFitTier(false, true, true, true, true, true, true, true),
-        NarrowFitTier(false, false, true, true, true, true, true, true),
-        NarrowFitTier(false, false, false, true, true, true, true, true),
-        NarrowFitTier(false, false, false, false, true, true, true, true),
-        NarrowFitTier(false, false, false, false, false, true, true, true),
-        NarrowFitTier(false, false, false, false, false, false, true, true),
-        NarrowFitTier(false, false, false, false, false, false, false, true),
-        NarrowFitTier(false, false, false, false, false, false, false, false),
+        NarrowFitTier(true, true, true, true, true, true, true, true, true),
+        NarrowFitTier(false, true, true, true, true, true, true, true, true),
+        NarrowFitTier(false, false, true, true, true, true, true, true, true),
+        NarrowFitTier(false, false, false, true, true, true, true, true, true),
+        NarrowFitTier(false, false, false, false, true, true, true, true, true),
+        NarrowFitTier(false, false, false, false, false, true, true, true, true),
+        NarrowFitTier(false, false, false, false, false, false, true, true, true),
+        NarrowFitTier(false, false, false, false, false, false, false, true, true),
+        NarrowFitTier(false, false, false, false, false, false, false, false, true),
+        NarrowFitTier(false, false, false, false, false, false, false, false, false),
     ]
 
     struct AssemblyInput {
         let stats: ConversationStatsSnapshot
+        let dailyUsage: DailyUsageSnapshot
         let miniDisplay: MiniDotRingDisplay
         let matchedQuotas: MatchedQuotaPair
         let availableWidth: CGFloat
@@ -191,6 +197,9 @@ extension ComposerStatusBarEvaluator {
         }
         if tier.includeSession {
             segments.append(buildSessionSegment(stats: input.stats))
+        }
+        if tier.includeToday, input.dailyUsage.hasData {
+            segments.append(buildTodaySegment(dailyUsage: input.dailyUsage))
         }
         segments.append(buildSpeedSegment(stats: input.stats, miniDisplay: input.miniDisplay))
         return segments
@@ -332,6 +341,27 @@ extension ComposerStatusBarEvaluator {
         return ComposerStatusBarSegment(
             id: "session",
             label: sessionLabel,
+            value: value,
+            detail: nil,
+            tone: .neutral
+        )
+    }
+
+    static func buildTodaySegment(dailyUsage: DailyUsageSnapshot) -> ComposerStatusBarSegment {
+        let todayLabel = L10n.tr("今日", en: "Today")
+        guard dailyUsage.hasData else {
+            return ComposerStatusBarSegment(
+                id: "today",
+                label: todayLabel,
+                value: "-",
+                detail: nil,
+                tone: .neutral
+            )
+        }
+        let value = TelemetryCopyFormatter.formatCompactTokens(dailyUsage.totalTokens)
+        return ComposerStatusBarSegment(
+            id: "today",
+            label: todayLabel,
             value: value,
             detail: nil,
             tone: .neutral

@@ -26,6 +26,8 @@ public enum ComposerStatusBarDrawerLayoutPlanner {
     public static let compactIdealTotalHeight: CGFloat = 216
     /// 抽屉含双栏上下文诊断区时的完整理想总高度（含底缘状态条）
     public static let fullIdealTotalHeight: CGFloat = 344
+    /// 抽屉中段摘要流允许展示 4 列（含「今日消耗」）的最小状态条宽度阈值
+    public static let fourColumnMinWidth: CGFloat = 620
     /// 空间受限下仍允许打开的最小抽屉高度阈值（包含底缘状态条与可滚动回退区）
     public static let minimumReadableTotalHeight: CGFloat = 132
 

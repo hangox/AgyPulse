@@ -104,7 +104,7 @@ public struct ComposerStatusBarDrawerContext: Equatable, Sendable {
     }
 }
 
-/// 抽屉 3 列摘要流中的单个配额列模型（5h 额度 / 周用量）
+/// 抽屉 3/4 列摘要流中的单个配额列模型（5h 额度 / 周用量）
 public struct ComposerStatusBarDrawerQuotaColumn: Equatable, Sendable {
     public let title: String
     public let hasData: Bool
@@ -112,6 +112,7 @@ public struct ComposerStatusBarDrawerQuotaColumn: Equatable, Sendable {
     public let percentText: String
     public let resetCountdownText: String
     public let tone: ComposerStatusBarTone
+    public let dailyDropText: String?
 
     public init(
         title: String,
@@ -119,7 +120,8 @@ public struct ComposerStatusBarDrawerQuotaColumn: Equatable, Sendable {
         remainingPct: Double,
         percentText: String,
         resetCountdownText: String,
-        tone: ComposerStatusBarTone
+        tone: ComposerStatusBarTone,
+        dailyDropText: String? = nil
     ) {
         self.title = title
         self.hasData = hasData
@@ -127,6 +129,66 @@ public struct ComposerStatusBarDrawerQuotaColumn: Equatable, Sendable {
         self.percentText = percentText
         self.resetCountdownText = resetCountdownText
         self.tone = tone
+        self.dailyDropText = dailyDropText
+    }
+}
+
+/// 抽屉摘要流第 4 列：今日消耗模型（主数字总 Token + 时段迷你柱 + 悬停明细载荷）
+public struct ComposerStatusBarDrawerTodayColumn: Equatable, Sendable {
+    public static let empty = ComposerStatusBarDrawerTodayColumn(
+        hasData: false, totalTokens: 0, inputTokens: 0, cachedTokens: 0, outputTokens: 0,
+        thinkingTokens: 0, candidateTokens: 0, stepCount: 0, conversationCount: 0,
+        totalTokensText: "-", metaBadgeText: "-",
+        subtitleText: L10n.tr("等待今日记录", en: "No usage yet"), cacheHitText: "-",
+        sessionSharePct: nil, hourlySparkValues: [], modelBreakdowns: [],
+        quotaDailyDropWeeklyText: nil
+    )
+
+    public let hasData: Bool
+    public let totalTokens: Int
+    public let inputTokens: Int
+    public let cachedTokens: Int
+    public let outputTokens: Int
+    public let thinkingTokens: Int
+    public let candidateTokens: Int
+    public let stepCount: Int
+    public let conversationCount: Int
+    public let totalTokensText: String
+    public let metaBadgeText: String
+    public let subtitleText: String
+    public let cacheHitText: String
+    public let sessionSharePct: Double?
+    public let hourlySparkValues: [Double]
+    public let modelBreakdowns: [DailyUsageModelBreakdown]
+    public let deviceBreakdowns: [DailyUsageDeviceBreakdown]
+    public let quotaDailyDropWeeklyText: String?
+    public let weeklyResetDetailText: String?
+    public let estimatedSessionWeeklyPctText: String?
+    public let calibrationSampleCount: Int
+
+    public init(
+        hasData: Bool, totalTokens: Int, inputTokens: Int, cachedTokens: Int,
+        outputTokens: Int, thinkingTokens: Int, candidateTokens: Int,
+        stepCount: Int, conversationCount: Int, totalTokensText: String,
+        metaBadgeText: String, subtitleText: String, cacheHitText: String,
+        sessionSharePct: Double?, hourlySparkValues: [Double],
+        modelBreakdowns: [DailyUsageModelBreakdown],
+        deviceBreakdowns: [DailyUsageDeviceBreakdown] = [],
+        quotaDailyDropWeeklyText: String?,
+        weeklyResetDetailText: String? = nil,
+        estimatedSessionWeeklyPctText: String? = nil,
+        calibrationSampleCount: Int = 0
+    ) {
+        self.hasData = hasData; self.totalTokens = totalTokens; self.inputTokens = inputTokens
+        self.cachedTokens = cachedTokens; self.outputTokens = outputTokens; self.thinkingTokens = thinkingTokens
+        self.candidateTokens = candidateTokens; self.stepCount = stepCount; self.conversationCount = conversationCount
+        self.totalTokensText = totalTokensText; self.metaBadgeText = metaBadgeText; self.subtitleText = subtitleText
+        self.cacheHitText = cacheHitText; self.sessionSharePct = sessionSharePct; self.hourlySparkValues = hourlySparkValues
+        self.modelBreakdowns = modelBreakdowns; self.deviceBreakdowns = deviceBreakdowns
+        self.quotaDailyDropWeeklyText = quotaDailyDropWeeklyText
+        self.weeklyResetDetailText = weeklyResetDetailText
+        self.estimatedSessionWeeklyPctText = estimatedSessionWeeklyPctText
+        self.calibrationSampleCount = calibrationSampleCount
     }
 }
 
@@ -305,6 +367,7 @@ public struct ComposerStatusBarDrawerModel: Equatable, Sendable {
     public let quota5h: ComposerStatusBarDrawerQuotaColumn
     public let quotaWeekly: ComposerStatusBarDrawerQuotaColumn
     public let speed: ComposerStatusBarDrawerSpeedColumn
+    public let today: ComposerStatusBarDrawerTodayColumn
     public let contextDiagnostics: ComposerStatusBarDrawerDiagnostics?
 
     public var hasDiagnostics: Bool {
@@ -317,6 +380,7 @@ public struct ComposerStatusBarDrawerModel: Equatable, Sendable {
         quota5h: ComposerStatusBarDrawerQuotaColumn,
         quotaWeekly: ComposerStatusBarDrawerQuotaColumn,
         speed: ComposerStatusBarDrawerSpeedColumn,
+        today: ComposerStatusBarDrawerTodayColumn = .empty,
         contextDiagnostics: ComposerStatusBarDrawerDiagnostics?
     ) {
         self.header = header
@@ -324,6 +388,7 @@ public struct ComposerStatusBarDrawerModel: Equatable, Sendable {
         self.quota5h = quota5h
         self.quotaWeekly = quotaWeekly
         self.speed = speed
+        self.today = today
         self.contextDiagnostics = contextDiagnostics
     }
 }
