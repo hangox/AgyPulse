@@ -104,7 +104,7 @@ private extension SettingsGeneralPaneView {
 
     var launchAtLoginSection: some View {
         Section {
-            Toggle(L10n.tr("开机自动启动 AgyPulse", en: "Launch AgyPulse at Login"), isOn: launchAtLoginBinding)
+            Toggle(L10n.tr("开机自动启动反反重力条", en: "Launch AgyPulse at Login"), isOn: launchAtLoginBinding)
                 .disabled(!launchAtLoginManager.isRunningInsideAppBundle)
 
             if launchAtLoginManager.state == .requiresApproval {
@@ -117,7 +117,7 @@ private extension SettingsGeneralPaneView {
                     Text(L10n.tr("系统登录项批准", en: "Login Item Approval"))
                     Text(
                         L10n.tr(
-                            "请在系统设置中允许 AgyPulse 在后台运行",
+                            "请在系统设置中允许反反重力条在后台运行",
                             en: "Allow AgyPulse to run in background in System Settings"
                         )
                     )
@@ -223,7 +223,7 @@ private extension SettingsGeneralPaneView {
                 Text(L10n.tr("在 GitHub 上点亮 Star", en: "Star on GitHub"))
                 Text(
                     L10n.tr(
-                        "AgyPulse 完全开源免费，如果它帮到了你的开发工作，欢迎点颗星支持",
+                        "反反重力条完全开源免费，如果它帮到了你的开发工作，欢迎点颗星支持",
                         en: "AgyPulse is free and open source. If it helps your workflow, a GitHub Star means a lot."
                     )
                 )

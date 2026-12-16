@@ -96,7 +96,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     /// 刷新设置窗口的本地化标题
     func refreshLocalizedWindowTitle() {
-        window?.title = L10n.tr("AgyPulse 设置", en: "AgyPulse Settings")
+        window?.title = L10n.tr("反反重力条设置", en: "AgyPulse Settings")
     }
 
     /// 若设置窗口处于打开或最小化状态，将其唤回前台并激活
@@ -188,7 +188,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         newWindow.minSize = SettingsWindowSize.minSize.cgSize
         newWindow.maxSize = SettingsWindowSize.maxSize.cgSize
         newWindow.setContentSize(initialSize.cgSize)
-        newWindow.title = L10n.tr("AgyPulse 设置", en: "AgyPulse Settings")
+        newWindow.title = L10n.tr("反反重力条设置", en: "AgyPulse Settings")
         newWindow.toolbarStyle = .unified
         newWindow.collectionBehavior.insert(.fullScreenNone)
         newWindow.standardWindowButton(.zoomButton)?.isEnabled = false

@@ -78,7 +78,7 @@ private extension SettingsCrashDiagnosticsSectionView {
             Text(L10n.tr("最近 14 天崩溃记录", en: "Crashes in Last 14 Days"))
             Text(
                 count == 0
-                    ? L10n.tr("未检测到 AgyPulse 崩溃报告", en: "No AgyPulse crash reports detected")
+                    ? L10n.tr("未检测到反反重力条崩溃报告", en: "No AgyPulse crash reports detected")
                     : L10n.tr(
                         "共检测到 \(count) 条原生 `.ips` 崩溃报告",
                         en: "Detected \(count) native `.ips` crash report(s)"

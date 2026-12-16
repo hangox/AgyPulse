@@ -135,7 +135,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
     /// 刷新引导窗口的本地化标题
     func refreshLocalizedWindowTitle() {
-        window?.title = L10n.tr("欢迎使用 AgyPulse", en: "Welcome to AgyPulse")
+        window?.title = L10n.tr("欢迎使用反反重力条", en: "Welcome to AgyPulse")
     }
 
     /// 进程退出时程序化收起窗口，保留当前持久化状态以便重启续接
@@ -196,7 +196,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         newWindow.setContentSize(Self.windowSize)
         newWindow.minSize = Self.windowSize
         newWindow.maxSize = Self.windowSize
-        newWindow.title = L10n.tr("欢迎使用 AgyPulse", en: "Welcome to AgyPulse")
+        newWindow.title = L10n.tr("欢迎使用反反重力条", en: "Welcome to AgyPulse")
         newWindow.titleVisibility = .hidden
         newWindow.titlebarAppearsTransparent = true
         newWindow.collectionBehavior.insert(.fullScreenNone)

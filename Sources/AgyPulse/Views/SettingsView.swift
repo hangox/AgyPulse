@@ -73,7 +73,7 @@ private extension SettingsView {
             .help(
                 updateManager.status.bannerTitle
                     ?? L10n.tr(
-                        "AgyPulse 当前版本 \(AgyPulseCoreInfo.currentVersion.fullDisplayText)",
+                        "反反重力条当前版本 \(AgyPulseCoreInfo.currentVersion.fullDisplayText)",
                         en: "AgyPulse Version \(AgyPulseCoreInfo.currentVersion.fullDisplayText)"
                     )
             )
@@ -95,7 +95,7 @@ private extension SettingsView {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.tr("在 GitHub 上点亮 Star", en: "Star AgyPulse on GitHub"))
-            .help(L10n.tr("在 GitHub 上支持 AgyPulse", en: "Star AgyPulse on GitHub"))
+            .help(L10n.tr("在 GitHub 上支持反反重力条", en: "Star AgyPulse on GitHub"))
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 10)

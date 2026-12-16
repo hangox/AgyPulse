@@ -150,7 +150,7 @@ struct ComposerStatusBarContentView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: showsExternalShadow)
         .help(isDrawerExpanded ? "" : displayModel.tooltipText)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(L10n.tr("AgyPulse 输入框状态条", en: "AgyPulse Composer Status Bar"))
+        .accessibilityLabel(L10n.tr("反反重力条输入框状态条", en: "AgyPulse Composer Status Bar"))
     }
 
     private func stageView(

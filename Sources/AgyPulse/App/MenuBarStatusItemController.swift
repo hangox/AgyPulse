@@ -27,7 +27,7 @@ final class MenuBarStatusItemController: NSObject, NSPopoverDelegate {
         if let button = item.button {
             button.target = self
             button.action = #selector(togglePopover(_:))
-            button.toolTip = AgyPulseCoreInfo.appName
+            button.toolTip = AgyPulseCoreInfo.localizedDisplayName
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         statusItem = item
@@ -41,10 +41,17 @@ final class MenuBarStatusItemController: NSObject, NSPopoverDelegate {
         guard let button = statusItem?.button else { return }
         let image = NSImage(
             systemSymbolName: symbolName,
-            accessibilityDescription: AgyPulseCoreInfo.appName
+            accessibilityDescription: AgyPulseCoreInfo.localizedDisplayName
         )
         image?.isTemplate = true
         button.image = image
+    }
+
+    /// 应用显示语言切换后立即刷新状态栏按钮悬停提示与无障碍名称
+    func refreshLocalizedLabels() {
+        let displayName = AgyPulseCoreInfo.localizedDisplayName
+        statusItem?.button?.toolTip = displayName
+        statusItem?.button?.image?.accessibilityDescription = displayName
     }
 
     /// 卸载状态栏图标、关闭弹窗并清理全部临时监听器

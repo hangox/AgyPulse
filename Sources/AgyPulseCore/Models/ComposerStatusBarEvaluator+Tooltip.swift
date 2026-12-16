@@ -30,7 +30,7 @@ extension ComposerStatusBarEvaluator {
         appendQuotaTooltipLines(quotas: snapshot.quotas, showDecimals: showQuotaDecimals, now: now, into: &lines)
         appendSessionTooltipLines(stats: stats, cacheFreshness: cacheFreshness, into: &lines)
         appendDailyUsageTooltipLine(dailyUsage: snapshot.dailyUsage, into: &lines)
-        lines.append(L10n.tr("单击展开/收起 AgyPulse 详情面板", en: "Click to expand/collapse AgyPulse details"))
+        lines.append(L10n.tr("单击展开/收起反反重力条详情面板", en: "Click to expand/collapse AgyPulse details"))
         return lines.joined(separator: "\n")
     }
 

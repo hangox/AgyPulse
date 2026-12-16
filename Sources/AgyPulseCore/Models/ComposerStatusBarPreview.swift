@@ -65,7 +65,7 @@ public enum ComposerStatusBarPreviewFixtures {
         activityState: LiveActivityState = .streaming
     ) -> TelemetrySnapshot {
         let tsMs = Int64(now.timeIntervalSince1970 * 1000)
-        let title = L10n.tr("AgyPulse 状态条预览", en: "AgyPulse Status Bar Preview")
+        let title = L10n.tr("反反重力条状态条预览", en: "AgyPulse Status Bar Preview")
         return TelemetrySnapshot(
             conversationId: "preview-status-bar",
             conversationTitle: title,

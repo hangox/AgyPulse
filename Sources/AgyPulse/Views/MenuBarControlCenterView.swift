@@ -66,7 +66,7 @@ private extension MenuBarControlCenterView {
     func headerSection(summary: MenuBarConsoleSummary) -> some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("AgyPulse")
+                Text(AgyPulseCoreInfo.localizedDisplayName)
                     .font(.system(size: 13, weight: .semibold))
                 HStack(spacing: 5) {
                     Circle()
@@ -312,7 +312,7 @@ private extension MenuBarControlCenterView {
                 .padding(.horizontal, 2)
                 .padding(.vertical, 3)
 
-            ControlCenterFooterRow(title: L10n.tr("退出 AgyPulse", en: "Quit AgyPulse"), shortcutText: "⌘Q") {
+            ControlCenterFooterRow(title: L10n.tr("退出反反重力条", en: "Quit AgyPulse"), shortcutText: "⌘Q") {
                 AppCoordinator.shared.stop()
                 NSApplication.shared.terminate(nil)
             }

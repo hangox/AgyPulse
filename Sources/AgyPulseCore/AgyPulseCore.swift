@@ -8,6 +8,10 @@ public enum AgyPulseCoreInfo {
     public static let fallbackBuildNumber = "25"
     /// 应用显示名称
     public static let appName = "AgyPulse"
+    /// 面向界面展示的本地化应用名称（简体中文为「反反重力条」，英文保持「AgyPulse」）
+    public static var localizedDisplayName: String {
+        L10n.tr("反反重力条", en: appName)
+    }
     /// 开源主仓地址
     public static let repositoryURL = "https://github.com/hangox/AgyPulse"
     /// 问题反馈与功能建议页面地址

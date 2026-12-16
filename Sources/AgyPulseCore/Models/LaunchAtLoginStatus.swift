@@ -70,14 +70,14 @@ public enum LaunchAtLoginEvaluator {
         switch state {
         case .enabled:
             return L10n.tr(
-                "登录 macOS 时自动在后台启动 AgyPulse",
+                "登录 macOS 时自动在后台启动反反重力条",
                 en: "Automatically starts AgyPulse in the background at login"
             )
         case .disabled:
             return L10n.tr("未开启开机自动启动", en: "Launch at login is disabled")
         case .requiresApproval:
             return L10n.tr(
-                "请在「系统设置 -> 通用 -> 登录项」中允许 AgyPulse",
+                "请在「系统设置 -> 通用 -> 登录项」中允许反反重力条",
                 en: "Allow AgyPulse in System Settings -> General -> Login Items"
             )
         case .unavailableInDevMode:

@@ -208,7 +208,7 @@ private extension SettingsPanelLivePreviewStage {
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(L10n.tr("AgyPulse · 实时伴随", en: "AgyPulse · Live Companion"))
+                Text(L10n.tr("反反重力条 · 实时伴随", en: "AgyPulse · Live Companion"))
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(secondaryText)
                 Spacer()

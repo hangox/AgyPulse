@@ -4,14 +4,14 @@ import AppKit
 /// FloatingPanelController 原生右键菜单构建与动作分发扩展（精简聚焦浮窗即时上下文 + 快捷深浅色切换）
 extension FloatingPanelController {
     func buildAnchorContextMenu() -> NSMenu {
-        let menu = NSMenu(title: L10n.tr("AgyPulse 快捷操作", en: "AgyPulse Quick Actions"))
+        let menu = NSMenu(title: L10n.tr("反反重力条快捷操作", en: "AgyPulse Quick Actions"))
         appendPanelActionItems(to: menu)
         menu.addItem(.separator())
         appendSettingsAndPositionItems(to: menu)
         menu.addItem(.separator())
         menu.addItem(
             makeMenuItem(
-                title: L10n.tr("退出 AgyPulse", en: "Quit AgyPulse"),
+                title: L10n.tr("退出反反重力条", en: "Quit AgyPulse"),
                 symbolName: "power",
                 action: #selector(onMenuQuitApp),
                 keyEquivalent: "q"

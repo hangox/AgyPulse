@@ -62,6 +62,7 @@ final class AppCoordinator {
             self?.menuBarController.updateIcon(symbolName: symbolName)
         }
         viewModel.onAppLanguageChanged = { [weak self] in
+            self?.menuBarController.refreshLocalizedLabels()
             self?.settingsWindowController.refreshLocalizedWindowTitle()
             self?.onboardingWindowController.refreshLocalizedWindowTitle()
         }

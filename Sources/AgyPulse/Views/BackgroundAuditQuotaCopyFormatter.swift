@@ -72,7 +72,7 @@ enum BackgroundAuditQuotaCopyFormatter {
     static func hudTooltip(for impact: BackgroundAuditQuotaImpact) -> String {
         if impact.state == .historicalUnobserved {
             return L10n.tr(
-                "以上事件发生于 AgyPulse 开始采样之前，因此仅基于当前上下文大小计算等效完整重跑轮次。",
+                "以上事件发生于反反重力条开始采样之前，因此仅基于当前上下文大小计算等效完整重跑轮次。",
                 en: "Events occurred before AgyPulse started sampling quotas; showing equivalent context re-runs only."
             )
         }

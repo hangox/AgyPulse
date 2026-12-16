@@ -89,7 +89,7 @@ private extension OnboardingWelcomeStepView {
                 .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                 .shadow(color: Color.black.opacity(0.14), radius: 8, x: 0, y: 3)
 
-            Text(L10n.tr("欢迎使用 AgyPulse", en: "Welcome to AgyPulse"))
+            Text(L10n.tr("欢迎使用反反重力条", en: "Welcome to AgyPulse"))
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(.primary)
 

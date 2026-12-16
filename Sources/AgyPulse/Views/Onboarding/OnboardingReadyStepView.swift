@@ -42,7 +42,7 @@ private extension OnboardingReadyStepView {
         OnboardingGroupedSection {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.tr("开机自动启动 AgyPulse", en: "Launch AgyPulse at Login"))
+                    Text(L10n.tr("开机自动启动反反重力条", en: "Launch AgyPulse at Login"))
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(.primary)
 

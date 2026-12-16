@@ -35,6 +35,27 @@ final class AppLocalizationTests: XCTestCase {
         )
     }
 
+    func testLocalizedAppDisplayName() throws {
+        XCTAssertEqual(AgyPulseCoreInfo.appName, "AgyPulse")
+        L10n.withLanguage(.zhHans) {
+            XCTAssertEqual(AgyPulseCoreInfo.localizedDisplayName, "反反重力条")
+            XCTAssertTrue(LaunchAtLoginEvaluator.statusDetail(for: .enabled).contains("反反重力条"))
+            XCTAssertTrue(LaunchAtLoginEvaluator.statusDetail(for: .requiresApproval).contains("反反重力条"))
+            XCTAssertTrue(
+                ComposerStatusBarPreviewFixtures.makeSampleSnapshot().conversationTitle.contains("反反重力条")
+            )
+        }
+        L10n.withLanguage(.english) {
+            XCTAssertEqual(AgyPulseCoreInfo.localizedDisplayName, "AgyPulse")
+            let enabledDetail = LaunchAtLoginEvaluator.statusDetail(for: .enabled)
+            let approvalDetail = LaunchAtLoginEvaluator.statusDetail(for: .requiresApproval)
+            let previewTitle = ComposerStatusBarPreviewFixtures.makeSampleSnapshot().conversationTitle
+            assertNoCJK(enabledDetail)
+            assertNoCJK(approvalDetail)
+            assertNoCJK(previewTitle)
+        }
+    }
+
     func testStatusBarAndMenuBarLocalizationWithCtxFix() throws {
         let snapshot = makeSampleSnapshot()
         let zhMenu = L10n.withLanguage(.zhHans) {

@@ -125,7 +125,7 @@ private extension OnboardingCustomizeStepView {
         let alignment: Alignment = dropletOnRight ? .topLeading : .topTrailing
 
         return VStack(alignment: .leading, spacing: 3) {
-            Text("AgyPulse · \(viewModel.dropletPreferences.glassIntensity.shortTitle)")
+            Text("\(AgyPulseCoreInfo.localizedDisplayName) · \(viewModel.dropletPreferences.glassIntensity.shortTitle)")
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(secondary)
                 .lineLimit(1)
