@@ -78,6 +78,7 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
     var kineticMetrics: DrawerKineticMetrics = .full
     var hiddenMorphSlots: Set<DrawerMorphSlot> = []
     @Binding var isTodayHovered: Bool
+    @Binding var isWeeklyHovered: Bool
 
     var body: some View {
         let dividerColor = ComposerStatusBarSharedStyle.dividerColor(isDarkBackdrop: isDarkBackdrop)
@@ -88,7 +89,7 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
 
             summaryVerticalDivider(color: dividerColor)
 
-            quotaColumnView(quotaWeekly, morphSlot: .quotaWeekly, barFill: kineticMetrics.quotaWeeklyBarFill)
+            weeklyQuotaColumnView
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             summaryVerticalDivider(color: dividerColor)
@@ -104,8 +105,10 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
             }
         }
     }
+}
 
-    private func summaryVerticalDivider(color: Color) -> some View {
+private extension ComposerStatusBarDrawerSummaryColumns {
+    func summaryVerticalDivider(color: Color) -> some View {
         Rectangle()
             .fill(color)
             .frame(width: 0.5, height: 54)
@@ -113,26 +116,47 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
             .padding(.top, 2)
     }
 
-    private func quotaColumnView(
+    var weeklyQuotaColumnView: some View {
+        let hoverBg = isWeeklyHovered
+            ? (isDarkBackdrop ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
+            : Color.clear
+
+        return quotaColumnView(
+            quotaWeekly,
+            morphSlot: .quotaWeekly,
+            barFill: kineticMetrics.quotaWeeklyBarFill,
+            isTitleHighlighted: isWeeklyHovered
+        )
+        .padding(.horizontal, 5)
+        .padding(.vertical, 3)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hoverBg))
+        .padding(.horizontal, -5)
+        .padding(.vertical, -3)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            isWeeklyHovered = hovering
+        }
+    }
+
+    func quotaColumnView(
         _ column: ComposerStatusBarDrawerQuotaColumn,
         morphSlot: DrawerMorphSlot,
-        barFill: CGFloat
+        barFill: CGFloat,
+        isTitleHighlighted: Bool = false
     ) -> some View {
+        let primaryText = SemanticTokens.textPrimarySpec.color(isDark: isDarkBackdrop)
         let secondaryText = SemanticTokens.textSecondarySpec.color(isDark: isDarkBackdrop)
         let mutedText = SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)
         let valueColor = column.hasData
             ? ComposerStatusBarSharedStyle.toneColor(for: column.tone, isDarkBackdrop: isDarkBackdrop)
             : mutedText
-        let trackFill = isDarkBackdrop
-            ? SemanticTokens.darkCoolEdgeBase.color.opacity(0.11)
-            : Color.black.opacity(0.075)
         let fillRatio = column.hasData ? max(0.02, min(1.0, column.remainingPct / 100.0)) : 0
 
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 4) {
                 Text(column.title)
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(secondaryText)
+                    .foregroundStyle(isTitleHighlighted ? primaryText : secondaryText)
                     .lineLimit(1)
 
                 Spacer(minLength: 4)
@@ -144,28 +168,28 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
                     .lineLimit(1)
             }
 
-            Text(column.percentText)
-                .font(.system(size: 20, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(valueColor)
-                .lineLimit(1)
-                .drawerMorphTargetAnchor(morphSlot)
-                .opacity(hiddenMorphSlots.contains(morphSlot) ? 0 : 1)
+            HStack(alignment: .bottom, spacing: 6) {
+                Text(column.percentText)
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(valueColor)
+                    .lineLimit(1)
+                    .drawerMorphTargetAnchor(morphSlot)
+                    .opacity(hiddenMorphSlots.contains(morphSlot) ? 0 : 1)
 
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule(style: .continuous)
-                        .fill(trackFill)
-                        .frame(height: 3)
+                if let cycle = column.weeklyCycle, !cycle.days.isEmpty {
+                    Spacer(minLength: 4)
 
-                    if fillRatio > 0, barFill > 0.001 {
-                        Capsule(style: .continuous)
-                            .fill(valueColor)
-                            .frame(width: max(3 * barFill, geo.size.width * CGFloat(fillRatio) * barFill), height: 3)
-                    }
+                    ComposerStatusBarWeeklySparkBars(
+                        days: cycle.days,
+                        accentColor: valueColor,
+                        isDarkBackdrop: isDarkBackdrop,
+                        kineticMetrics: kineticMetrics
+                    )
                 }
             }
-            .frame(height: 3)
+
+            quotaProgressBar(fillRatio: fillRatio, barFill: barFill, valueColor: valueColor)
 
             if let dailyDropText = column.dailyDropText {
                 Text(dailyDropText)
@@ -177,7 +201,27 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
         }
     }
 
-    private var speedColumnView: some View {
+    func quotaProgressBar(fillRatio: Double, barFill: CGFloat, valueColor: Color) -> some View {
+        let trackFill = isDarkBackdrop
+            ? SemanticTokens.darkCoolEdgeBase.color.opacity(0.11)
+            : Color.black.opacity(0.075)
+        return GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous)
+                    .fill(trackFill)
+                    .frame(height: 3)
+
+                if fillRatio > 0, barFill > 0.001 {
+                    Capsule(style: .continuous)
+                        .fill(valueColor)
+                        .frame(width: max(3 * barFill, geo.size.width * CGFloat(fillRatio) * barFill), height: 3)
+                }
+            }
+        }
+        .frame(height: 3)
+    }
+
+    var speedColumnView: some View {
         let secondaryText = SemanticTokens.textSecondarySpec.color(isDark: isDarkBackdrop)
         let mutedText = SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)
         let accentColor = SemanticTokens.accentSpec.color(isDark: isDarkBackdrop)
@@ -248,7 +292,7 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
         }
     }
 
-    private var todayColumnView: some View {
+    var todayColumnView: some View {
         let primaryText = SemanticTokens.textPrimarySpec.color(isDark: isDarkBackdrop)
         let secondaryText = SemanticTokens.textSecondarySpec.color(isDark: isDarkBackdrop)
         let mutedText = SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)

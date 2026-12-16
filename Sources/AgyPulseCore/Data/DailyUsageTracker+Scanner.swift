@@ -125,13 +125,19 @@ extension DailyUsageTracker {
         let modelBreakdowns = makeModelBreakdowns(from: total)
         let hourlyBuckets = makeHourlyBuckets(from: total)
 
+        let effectiveUpdatedAtSec = updatedAtSec > 0 ? updatedAtSec : nowProvider().timeIntervalSince1970
         let totalTokens = total.inputTokens + total.cachedTokens + total.outputTokens
         let sevenDaysAndEpoch = buildRecentSevenDaysAndEpochHours(
             state: state,
             mergedToday: total,
             todayConvCount: activeConversations,
             todayKey: dateKey,
-            now: Date(timeIntervalSince1970: updatedAtSec > 0 ? updatedAtSec : nowProvider().timeIntervalSince1970)
+            now: Date(timeIntervalSince1970: effectiveUpdatedAtSec)
+        )
+        let mergedQuotaHistory = mergeQuotaHistory(
+            state: state,
+            dateKey: dateKey,
+            updatedAtSec: effectiveUpdatedAtSec
         )
         return DailyUsageSnapshot(
             dateKey: dateKey,
@@ -150,8 +156,27 @@ extension DailyUsageTracker {
             burnRateProfile: state.burnRateProfile,
             recentDays: sevenDaysAndEpoch.days,
             recentEpochHours: sevenDaysAndEpoch.epochHours,
+            quotaHistoryByGroup: mergedQuotaHistory,
             updatedAtSec: updatedAtSec
         )
+    }
+
+    private func mergeQuotaHistory(
+        state: DailyUsageMemoryState,
+        dateKey: String,
+        updatedAtSec: Double
+    ) -> [String: [DailyQuotaHistoryEntry]] {
+        var merged = DailyUsageMemoryState.archivedQuotaHistory(
+            merging: state.quotaDropByGroup,
+            dateKey: dateKey,
+            into: state.quotaHistoryByGroup,
+            updatedAtSec: updatedAtSec
+        )
+        guard state.syncPreferences.isEnabled else { return merged }
+        for shard in state.allRemoteShards where !shard.quotaHistoryByGroup.isEmpty {
+            merged = DailyQuotaHistoryMerger.merge(local: merged, incoming: shard.quotaHistoryByGroup)
+        }
+        return merged
     }
 
     private func makeModelBreakdowns(from total: DailyUsageSessionAccumulator) -> [DailyUsageModelBreakdown] {

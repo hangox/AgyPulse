@@ -11,6 +11,42 @@ struct DailyUsageDeviceShard: Codable, Equatable, Sendable {
     var updatedAtSec: Double
     var conversations: [String: DailyUsageSessionAccumulator]
     var recentDays: [DailyUsageDayBrief]
+    var quotaHistoryByGroup: [String: [DailyQuotaHistoryEntry]] = [:]
+
+    init(
+        version: Int = 1,
+        deviceId: String,
+        deviceName: String,
+        dateKey: String,
+        updatedAtSec: Double,
+        conversations: [String: DailyUsageSessionAccumulator],
+        recentDays: [DailyUsageDayBrief],
+        quotaHistoryByGroup: [String: [DailyQuotaHistoryEntry]] = [:]
+    ) {
+        self.version = version
+        self.deviceId = deviceId
+        self.deviceName = deviceName
+        self.dateKey = dateKey
+        self.updatedAtSec = updatedAtSec
+        self.conversations = conversations
+        self.recentDays = recentDays
+        self.quotaHistoryByGroup = quotaHistoryByGroup
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        self.deviceId = try c.decode(String.self, forKey: .deviceId)
+        self.deviceName = try c.decode(String.self, forKey: .deviceName)
+        self.dateKey = try c.decode(String.self, forKey: .dateKey)
+        self.updatedAtSec = try c.decode(Double.self, forKey: .updatedAtSec)
+        self.conversations = try c.decodeIfPresent([String: DailyUsageSessionAccumulator].self, forKey: .conversations) ?? [:]
+        self.recentDays = try c.decodeIfPresent([DailyUsageDayBrief].self, forKey: .recentDays) ?? []
+        self.quotaHistoryByGroup = try c.decodeIfPresent(
+            [String: [DailyQuotaHistoryEntry]].self,
+            forKey: .quotaHistoryByGroup
+        ) ?? [:]
+    }
 }
 
 struct DailyUsageMergeOutcome {

@@ -75,15 +75,13 @@ extension DailyUsageTracker {
         )
 
         if shouldWrite {
-            let shard = DailyUsageDeviceShard(
-                deviceId: prefs.deviceId,
-                deviceName: prefs.effectiveDeviceDisplayName,
+            Self.writeLocalShard(
+                working: working,
                 dateKey: dateKey,
-                updatedAtSec: nowSec,
+                nowSec: nowSec,
                 conversations: localConvs,
                 recentDays: updatedRecentDays
             )
-            DailyUsageSyncEngine.writeShardAtomically(shard, to: dirURL)
         }
 
         let allRemote = DailyUsageSyncEngine.loadAllRemoteShards(
@@ -100,6 +98,32 @@ extension DailyUsageTracker {
 
     private static func sumLocalTokens(_ conversations: [String: DailyUsageSessionAccumulator]) -> Int {
         conversations.values.reduce(0) { $0 + $1.inputTokens + $1.cachedTokens + $1.outputTokens }
+    }
+
+    private static func writeLocalShard(
+        working: DailyUsageMemoryState,
+        dateKey: String,
+        nowSec: Double,
+        conversations: [String: DailyUsageSessionAccumulator],
+        recentDays: [DailyUsageDayBrief]
+    ) {
+        let prefs = working.syncPreferences
+        let localQuotaHistory = DailyUsageMemoryState.archivedQuotaHistory(
+            merging: working.quotaDropByGroup,
+            dateKey: dateKey,
+            into: working.quotaHistoryByGroup,
+            updatedAtSec: nowSec
+        )
+        let shard = DailyUsageDeviceShard(
+            deviceId: prefs.deviceId,
+            deviceName: prefs.effectiveDeviceDisplayName,
+            dateKey: dateKey,
+            updatedAtSec: nowSec,
+            conversations: conversations,
+            recentDays: recentDays,
+            quotaHistoryByGroup: localQuotaHistory
+        )
+        DailyUsageSyncEngine.writeShardAtomically(shard, to: prefs.resolvedSyncDirectoryURL())
     }
 
     private static func makeTodayBrief(

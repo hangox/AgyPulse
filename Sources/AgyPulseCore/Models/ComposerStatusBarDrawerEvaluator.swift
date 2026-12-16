@@ -33,11 +33,17 @@ public enum ComposerStatusBarDrawerEvaluator {
                 showDecimals: preferences.showQuotaDecimals,
                 now: now
             ),
-            quotaWeekly: buildQuotaColumn(
-                title: L10n.tr("周用量", en: "Weekly"),
+            quotaWeekly: Self.attachWeeklyCycle(
+                to: buildQuotaColumn(
+                    title: L10n.tr("周用量", en: "Weekly"),
+                    bucket: matchedQuotas.bucketWeekly,
+                    showDecimals: preferences.showQuotaDecimals,
+                    dailyDropText: weeklyDropCopy.columnText,
+                    now: now
+                ),
                 bucket: matchedQuotas.bucketWeekly,
-                showDecimals: preferences.showQuotaDecimals,
-                dailyDropText: weeklyDropCopy.columnText,
+                groupPrefix: matchedQuotas.groupPrefix,
+                dailyUsage: snapshot.dailyUsage,
                 now: now
             ),
             speed: buildSpeedColumn(stats: stats),

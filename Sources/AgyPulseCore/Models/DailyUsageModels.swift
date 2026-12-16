@@ -222,6 +222,7 @@ public struct DailyUsageSnapshot: Codable, Equatable, Sendable {
     public var burnRateProfile: QuotaBurnRateProfile
     public var recentDays: [DailyUsageDayBrief]
     public var recentEpochHours: [DailyUsageEpochHourTotal]
+    public var quotaHistoryByGroup: [String: [DailyQuotaHistoryEntry]]
     public var updatedAtSec: Double
 
     public static let empty = DailyUsageSnapshot(
@@ -241,6 +242,7 @@ public struct DailyUsageSnapshot: Codable, Equatable, Sendable {
         burnRateProfile: .empty,
         recentDays: [],
         recentEpochHours: [],
+        quotaHistoryByGroup: [:],
         updatedAtSec: 0
     )
 
@@ -289,6 +291,7 @@ public struct DailyUsageSnapshot: Codable, Equatable, Sendable {
         burnRateProfile: QuotaBurnRateProfile = .empty,
         recentDays: [DailyUsageDayBrief] = [],
         recentEpochHours: [DailyUsageEpochHourTotal] = [],
+        quotaHistoryByGroup: [String: [DailyQuotaHistoryEntry]] = [:],
         updatedAtSec: Double = 0
     ) {
         self.dateKey = dateKey
@@ -307,6 +310,7 @@ public struct DailyUsageSnapshot: Codable, Equatable, Sendable {
         self.burnRateProfile = burnRateProfile
         self.recentDays = recentDays
         self.recentEpochHours = recentEpochHours
+        self.quotaHistoryByGroup = quotaHistoryByGroup
         self.updatedAtSec = updatedAtSec
     }
 
@@ -328,6 +332,10 @@ public struct DailyUsageSnapshot: Codable, Equatable, Sendable {
         self.burnRateProfile = try c.decodeIfPresent(QuotaBurnRateProfile.self, forKey: .burnRateProfile) ?? .empty
         self.recentDays = try c.decodeIfPresent([DailyUsageDayBrief].self, forKey: .recentDays) ?? []
         self.recentEpochHours = try c.decodeIfPresent([DailyUsageEpochHourTotal].self, forKey: .recentEpochHours) ?? []
+        self.quotaHistoryByGroup = try c.decodeIfPresent(
+            [String: [DailyQuotaHistoryEntry]].self,
+            forKey: .quotaHistoryByGroup
+        ) ?? [:]
         self.updatedAtSec = try c.decodeIfPresent(Double.self, forKey: .updatedAtSec) ?? 0
     }
 
@@ -353,5 +361,11 @@ public struct DailyUsageSnapshot: Codable, Equatable, Sendable {
     public func quotaDrop(forGroupPrefix prefix: String) -> DailyQuotaDropRecord? {
         let key = Self.normalizedQuotaGroupKey(from: prefix)
         return quotaDropByGroup[key]
+    }
+
+    /// 按配额组前缀获取近 14 天每日周额度历史明细（已按账号去重并升序排列）
+    public func quotaHistory(forGroupPrefix prefix: String) -> [DailyQuotaHistoryEntry] {
+        let key = Self.normalizedQuotaGroupKey(from: prefix)
+        return quotaHistoryByGroup[key] ?? []
     }
 }

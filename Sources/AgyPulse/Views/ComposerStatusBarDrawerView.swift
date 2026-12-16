@@ -23,6 +23,7 @@ struct ComposerStatusBarDrawerView: View {
     @State private var hoveredContextCategory: ContextCompositionCategory?
     @State private var isContextTrackHovered = false
     @State private var isTodayHovered = false
+    @State private var isWeeklyHovered = false
 
     var body: some View {
         let showsTodayColumn = drawerWidth >= ComposerStatusBarDrawerLayoutPlanner.fourColumnMinWidth
@@ -92,6 +93,19 @@ struct ComposerStatusBarDrawerView: View {
                 .transition(.opacity)
             }
         }
+        .overlay(alignment: .bottomLeading) {
+            if isPresented, let weeklyCycle = drawerModel.quotaWeekly.weeklyCycle, isWeeklyHovered {
+                ComposerStatusBarWeeklyTooltipCard(
+                    cycle: weeklyCycle,
+                    tone: drawerModel.quotaWeekly.tone,
+                    isDarkBackdrop: isDarkBackdrop
+                )
+                .padding(.bottom, 34)
+                .padding(.leading, 14)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
+        }
         .overlay(alignment: .topTrailing) {
             if isPresented, drawerModel.today.hasAnyDisplayData, isTodayHovered {
                 ComposerStatusBarTodayTooltipCard(
@@ -107,11 +121,13 @@ struct ComposerStatusBarDrawerView: View {
         .animation(.easeOut(duration: 0.14), value: isContextTrackHovered)
         .animation(.easeOut(duration: 0.14), value: hoveredContextCategory)
         .animation(.easeOut(duration: 0.14), value: isTodayHovered)
+        .animation(.easeOut(duration: 0.14), value: isWeeklyHovered)
         .onChange(of: isPresented) { _, presented in
             if !presented {
                 isContextTrackHovered = false
                 hoveredContextCategory = nil
                 isTodayHovered = false
+                isWeeklyHovered = false
             }
         }
         .overlay {
@@ -168,7 +184,7 @@ struct ComposerStatusBarDrawerView: View {
                 speed: drawerModel.speed, today: drawerModel.today,
                 showsTodayColumn: showsTodayColumn, isDarkBackdrop: isDarkBackdrop,
                 kineticMetrics: kineticMetrics, hiddenMorphSlots: hiddenMorphSlots,
-                isTodayHovered: $isTodayHovered
+                isTodayHovered: $isTodayHovered, isWeeklyHovered: $isWeeklyHovered
             )
             .opacity(stageOpacities.summaryOpacity)
 

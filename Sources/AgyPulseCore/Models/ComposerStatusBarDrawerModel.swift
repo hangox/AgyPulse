@@ -113,6 +113,7 @@ public struct ComposerStatusBarDrawerQuotaColumn: Equatable, Sendable {
     public let resetCountdownText: String
     public let tone: ComposerStatusBarTone
     public let dailyDropText: String?
+    public let weeklyCycle: WeeklyQuotaCycleBreakdown?
 
     public init(
         title: String,
@@ -121,7 +122,8 @@ public struct ComposerStatusBarDrawerQuotaColumn: Equatable, Sendable {
         percentText: String,
         resetCountdownText: String,
         tone: ComposerStatusBarTone,
-        dailyDropText: String? = nil
+        dailyDropText: String? = nil,
+        weeklyCycle: WeeklyQuotaCycleBreakdown? = nil
     ) {
         self.title = title
         self.hasData = hasData
@@ -130,6 +132,7 @@ public struct ComposerStatusBarDrawerQuotaColumn: Equatable, Sendable {
         self.resetCountdownText = resetCountdownText
         self.tone = tone
         self.dailyDropText = dailyDropText
+        self.weeklyCycle = weeklyCycle
     }
 }
 

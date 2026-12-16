@@ -157,9 +157,9 @@ struct DailyParsedStepUsage {
     }
 }
 
-/// 磁盘持久化缓存信封（保留跨自然日持续积累的动态汇率观测与最近 7 天摘要）
+/// 磁盘持久化缓存信封（保留跨自然日持续积累的动态汇率观测、最近 7 天摘要与 14 天配额历史）
 struct DailyUsageDiskEnvelope: Codable {
-    var version: Int = 3
+    var version: Int = 4
     var dateKey: String = ""
     var lastFullScanAtSec: Double = 0
     var historyScannedDateKey: String = ""
@@ -167,6 +167,7 @@ struct DailyUsageDiskEnvelope: Codable {
     var localPastDaysByDate: [String: DailyUsageDayBrief] = [:]
     var localPastEpochHours: [Int: DailyUsageHourTotals] = [:]
     var quotaDropByGroup: [String: DailyQuotaDropRecord] = [:]
+    var quotaHistoryByGroup: [String: [DailyQuotaHistoryEntry]] = [:]
     var burnRateObservations: [QuotaBurnRateObservation] = []
     var burnRateProfile: QuotaBurnRateProfile = .empty
     var calibrationAnchors: [String: QuotaCalibrationAnchor] = [:]
@@ -174,12 +175,13 @@ struct DailyUsageDiskEnvelope: Codable {
     var snapshot: DailyUsageSnapshot = .empty
 
     init(
-        version: Int = 3, dateKey: String = "", lastFullScanAtSec: Double = 0,
+        version: Int = 4, dateKey: String = "", lastFullScanAtSec: Double = 0,
         historyScannedDateKey: String = "",
         fileRecords: [String: DailyUsageTrackedFileRecord] = [:],
         localPastDaysByDate: [String: DailyUsageDayBrief] = [:],
         localPastEpochHours: [Int: DailyUsageHourTotals] = [:],
         quotaDropByGroup: [String: DailyQuotaDropRecord] = [:],
+        quotaHistoryByGroup: [String: [DailyQuotaHistoryEntry]] = [:],
         burnRateObservations: [QuotaBurnRateObservation] = [],
         burnRateProfile: QuotaBurnRateProfile = .empty,
         calibrationAnchors: [String: QuotaCalibrationAnchor] = [:],
@@ -189,6 +191,7 @@ struct DailyUsageDiskEnvelope: Codable {
         self.historyScannedDateKey = historyScannedDateKey
         self.fileRecords = fileRecords; self.localPastDaysByDate = localPastDaysByDate
         self.localPastEpochHours = localPastEpochHours; self.quotaDropByGroup = quotaDropByGroup
+        self.quotaHistoryByGroup = quotaHistoryByGroup
         self.burnRateObservations = burnRateObservations; self.burnRateProfile = burnRateProfile
         self.calibrationAnchors = calibrationAnchors; self.recentDays = recentDays; self.snapshot = snapshot
     }
@@ -203,6 +206,10 @@ struct DailyUsageDiskEnvelope: Codable {
         self.localPastDaysByDate = try c.decodeIfPresent([String: DailyUsageDayBrief].self, forKey: .localPastDaysByDate) ?? [:]
         self.localPastEpochHours = try c.decodeIfPresent([Int: DailyUsageHourTotals].self, forKey: .localPastEpochHours) ?? [:]
         self.quotaDropByGroup = try c.decodeIfPresent([String: DailyQuotaDropRecord].self, forKey: .quotaDropByGroup) ?? [:]
+        self.quotaHistoryByGroup = try c.decodeIfPresent(
+            [String: [DailyQuotaHistoryEntry]].self,
+            forKey: .quotaHistoryByGroup
+        ) ?? [:]
         self.burnRateObservations = try c.decodeIfPresent([QuotaBurnRateObservation].self, forKey: .burnRateObservations) ?? []
         self.burnRateProfile = try c.decodeIfPresent(QuotaBurnRateProfile.self, forKey: .burnRateProfile) ?? .empty
         self.calibrationAnchors = try c.decodeIfPresent([String: QuotaCalibrationAnchor].self, forKey: .calibrationAnchors) ?? [:]
@@ -220,6 +227,7 @@ struct DailyUsageMemoryState {
     var localPastDaysByDate: [String: DailyUsageDayBrief] = [:]
     var localPastEpochHours: [Int: DailyUsageHourTotals] = [:]
     var quotaDropByGroup: [String: DailyQuotaDropRecord] = [:]
+    var quotaHistoryByGroup: [String: [DailyQuotaHistoryEntry]] = [:]
     var burnRateObservations: [QuotaBurnRateObservation] = []
     var burnRateProfile: QuotaBurnRateProfile = .empty
     var calibrationAnchors: [String: QuotaCalibrationAnchor] = [:]
@@ -235,10 +243,39 @@ struct DailyUsageMemoryState {
     var lastWrittenLocalTokens: Int = -1
     var snapshot: DailyUsageSnapshot = .empty
 
-    /// 跨零点重置当天流水账，同时保留跨天长期学习的汇率观测与同步配置（historyScannedDateKey 归空触发新一天 7 日重扫）
+    /// 将指定自然日的实时配额掉额账本归档合并进历史字典，并裁剪保留最近 14 天
+    static func archivedQuotaHistory(
+        merging currentDrops: [String: DailyQuotaDropRecord],
+        dateKey: String,
+        into existing: [String: [DailyQuotaHistoryEntry]],
+        updatedAtSec: Double
+    ) -> [String: [DailyQuotaHistoryEntry]] {
+        guard !dateKey.isEmpty, !currentDrops.isEmpty else { return existing }
+        var incoming: [String: [DailyQuotaHistoryEntry]] = [:]
+        for (groupKey, record) in currentDrops {
+            if let entry = DailyQuotaHistoryEntry.from(
+                record: record,
+                dateKey: dateKey,
+                updatedAtSec: updatedAtSec
+            ) {
+                incoming[groupKey] = [entry]
+            }
+        }
+        guard !incoming.isEmpty else { return existing }
+        return DailyQuotaHistoryMerger.merge(local: existing, incoming: incoming)
+    }
+
+    /// 跨零点重置当天流水账，同时归档旧日配额掉额历史并保留动态汇率与同步配置
     func rolledOverForNewDay(_ newDateKey: String) -> DailyUsageMemoryState {
-        DailyUsageMemoryState(
+        let archivedHistory = Self.archivedQuotaHistory(
+            merging: quotaDropByGroup,
+            dateKey: dateKey,
+            into: quotaHistoryByGroup,
+            updatedAtSec: max(lastFullScanAtSec, snapshot.updatedAtSec)
+        )
+        return DailyUsageMemoryState(
             dateKey: newDateKey,
+            quotaHistoryByGroup: archivedHistory,
             burnRateObservations: burnRateObservations,
             burnRateProfile: burnRateProfile,
             recentDays: recentDays,

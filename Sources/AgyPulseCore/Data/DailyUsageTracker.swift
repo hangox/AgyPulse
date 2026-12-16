@@ -235,6 +235,7 @@ private extension DailyUsageTracker {
                 localPastDaysByDate: envelope.localPastDaysByDate,
                 localPastEpochHours: envelope.localPastEpochHours,
                 quotaDropByGroup: envelope.quotaDropByGroup,
+                quotaHistoryByGroup: envelope.quotaHistoryByGroup,
                 burnRateObservations: envelope.burnRateObservations,
                 burnRateProfile: rebuiltProfile,
                 calibrationAnchors: envelope.calibrationAnchors,
@@ -242,8 +243,15 @@ private extension DailyUsageTracker {
                 snapshot: envelope.snapshot
             )
         }
+        let archivedHistory = DailyUsageMemoryState.archivedQuotaHistory(
+            merging: envelope.quotaDropByGroup,
+            dateKey: envelope.dateKey,
+            into: envelope.quotaHistoryByGroup,
+            updatedAtSec: max(envelope.lastFullScanAtSec, envelope.snapshot.updatedAtSec)
+        )
         return DailyUsageMemoryState(
             dateKey: expectedDateKey,
+            quotaHistoryByGroup: archivedHistory,
             burnRateObservations: envelope.burnRateObservations,
             burnRateProfile: rebuiltProfile,
             recentDays: envelope.recentDays
@@ -254,7 +262,7 @@ private extension DailyUsageTracker {
         let dir = url.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let envelope = DailyUsageDiskEnvelope(
-            version: 3,
+            version: 4,
             dateKey: state.dateKey,
             lastFullScanAtSec: state.lastFullScanAtSec,
             historyScannedDateKey: state.historyScannedDateKey,
@@ -262,6 +270,7 @@ private extension DailyUsageTracker {
             localPastDaysByDate: state.localPastDaysByDate,
             localPastEpochHours: state.localPastEpochHours,
             quotaDropByGroup: state.quotaDropByGroup,
+            quotaHistoryByGroup: state.quotaHistoryByGroup,
             burnRateObservations: state.burnRateObservations,
             burnRateProfile: state.burnRateProfile,
             calibrationAnchors: state.calibrationAnchors,
