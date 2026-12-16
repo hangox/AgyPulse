@@ -110,6 +110,52 @@ final class ComposerStatusBarDrawerLayoutTests: XCTestCase {
         XCTAssertGreaterThan(highLayout.topOffsetPt, 12)
         XCTAssertLessThanOrEqual(highLayout.topOffsetPt, maxTop)
     }
+
+    func testIdealTotalHeightPreservesBodyHeightAcrossUIScalesAndAccountsForWeeklyDailyDrop() {
+        let barHeight = ComposerStatusBarLayoutCalculator.barHeight
+        XCTAssertEqual(
+            ComposerStatusBarDrawerLayoutPlanner.idealTotalHeight(hasDiagnostics: false, barHeight: barHeight, uiScale: 1.0),
+            246
+        )
+        XCTAssertEqual(
+            ComposerStatusBarDrawerLayoutPlanner.idealTotalHeight(hasDiagnostics: true, barHeight: barHeight, uiScale: 1.0),
+            362
+        )
+
+        let compactBodyBase = 246.0 - ComposerStatusBarDrawerLayoutPlanner.expandedFooterBarHeight
+        let fullBodyBase = 362.0 - ComposerStatusBarDrawerLayoutPlanner.expandedFooterBarHeight
+        for scale in [0.90, 1.0, 1.20, 1.30] as [CGFloat] {
+            let footer = ComposerStatusBarDrawerLayoutPlanner.footerBarHeight(forUIScale: scale)
+            let compactTotal = ComposerStatusBarDrawerLayoutPlanner.idealTotalHeight(
+                hasDiagnostics: false, barHeight: barHeight, uiScale: scale
+            )
+            let fullTotal = ComposerStatusBarDrawerLayoutPlanner.idealTotalHeight(
+                hasDiagnostics: true, barHeight: barHeight, uiScale: scale
+            )
+            XCTAssertEqual(compactTotal - footer, compactBodyBase, accuracy: 0.5)
+            XCTAssertEqual(fullTotal - footer, fullBodyBase, accuracy: 0.5)
+        }
+        XCTAssertEqual(ComposerStatusBarDrawerLayoutPlanner.footerBarHeight(forUIScale: 1.20), 26.5, accuracy: 0.01)
+        XCTAssertEqual(ComposerStatusBarDrawerLayoutPlanner.footerBarHeight(forUIScale: 1.30), 26.5, accuracy: 0.01)
+    }
+
+    func testResolveExpandedHeightMatchesIdealHeightsInStandardHost() {
+        let barHeight = ComposerStatusBarLayoutCalculator.barHeight
+        let standardBar = CGRect(x: 320, y: 152, width: 748, height: barHeight)
+        let compactResolved = ComposerStatusBarDrawerLayoutPlanner.resolveExpandedHeight(
+            hasDiagnostics: false, barFrameCocoa: standardBar, hostFrameCocoa: hostFrame,
+            visibleScreenFrame: hostFrame, uiScale: 1.0, petRoofHeight: 82
+        )
+        XCTAssertFalse(compactResolved.needsScrollFallback)
+        XCTAssertEqual(compactResolved.totalHeight, 246, accuracy: 0.5)
+
+        let fullResolved = ComposerStatusBarDrawerLayoutPlanner.resolveExpandedHeight(
+            hasDiagnostics: true, barFrameCocoa: standardBar, hostFrameCocoa: hostFrame,
+            visibleScreenFrame: hostFrame, uiScale: 1.0, petRoofHeight: 82
+        )
+        XCTAssertFalse(fullResolved.needsScrollFallback)
+        XCTAssertEqual(fullResolved.totalHeight, 362, accuracy: 0.5)
+    }
 }
 
 private extension ComposerStatusBarDrawerLayoutTests {

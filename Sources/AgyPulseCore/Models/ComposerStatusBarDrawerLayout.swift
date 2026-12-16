@@ -22,26 +22,32 @@ public enum ComposerStatusBarDrawerLayoutPlanner {
     public static let expandedCornerRadius: CGFloat = 20
     /// 方案 1 展开态底缘收起微栏基础高度
     public static let expandedFooterBarHeight: CGFloat = 22
-    /// 抽屉无双栏诊断区时的基础理想总高度（含底缘状态条）
-    public static let compactIdealTotalHeight: CGFloat = 216
+    /// 抽屉无双栏诊断区时的基础理想总高度（含底缘状态条与周用量日降幅行）
+    public static let compactIdealTotalHeight: CGFloat = 246
     /// 抽屉含双栏上下文诊断区时的完整理想总高度（含底缘状态条）
-    public static let fullIdealTotalHeight: CGFloat = 344
+    public static let fullIdealTotalHeight: CGFloat = 362
     /// 抽屉中段摘要流允许展示 4 列（含「今日消耗」）的最小状态条宽度阈值
     public static let fourColumnMinWidth: CGFloat = 620
     /// 空间受限下仍允许打开的最小抽屉高度阈值（包含底缘状态条与可滚动回退区）
     public static let minimumReadableTotalHeight: CGFloat = 132
 
-    /// 根据 UI 缩放计算理想抽屉总高度（含底缘状态条高度）
+    /// 按状态条 UI 缩放计算展开态底缘收起微栏实际高度（供布局规划器与视图共享，避免高度口径漂移）
+    public static func footerBarHeight(forUIScale uiScale: CGFloat) -> CGFloat {
+        let footerScale = min(1.2, max(0.9, uiScale))
+        return roundToHalfPoint(expandedFooterBarHeight * footerScale)
+    }
+
+    /// 根据是否有诊断区与 UI 缩放计算理想抽屉总高度（抽屉正文采用固定字号不随 uiScale 缩小，仅底缘微栏随缩放变化）
     public static func idealTotalHeight(
         hasDiagnostics: Bool,
         barHeight: CGFloat,
         uiScale: CGFloat
     ) -> CGFloat {
-        let clampedScale = min(1.30, max(0.90, uiScale))
-        let baseContentHeight = hasDiagnostics
-            ? (fullIdealTotalHeight - ComposerStatusBarLayoutCalculator.barHeight)
-            : (compactIdealTotalHeight - ComposerStatusBarLayoutCalculator.barHeight)
-        return roundToHalfPoint(barHeight + baseContentHeight * clampedScale)
+        let footerHeight = footerBarHeight(forUIScale: uiScale)
+        let baseBodyHeight = hasDiagnostics
+            ? (fullIdealTotalHeight - expandedFooterBarHeight)
+            : (compactIdealTotalHeight - expandedFooterBarHeight)
+        return max(barHeight, roundToHalfPoint(baseBodyHeight + footerHeight))
     }
 
     /// 计算当前宿主窗口与屏幕可见区下，状态条上方安全允许的最大展开高度（含底缘状态条）

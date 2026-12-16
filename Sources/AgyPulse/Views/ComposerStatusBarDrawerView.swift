@@ -24,9 +24,12 @@ struct ComposerStatusBarDrawerView: View {
     @State private var isContextTrackHovered = false
     @State private var isTodayHovered = false
     @State private var isWeeklyHovered = false
+    @State private var measuredBodyHeight: CGFloat = 0
 
     var body: some View {
         let showsTodayColumn = drawerWidth >= ComposerStatusBarDrawerLayoutPlanner.fourColumnMinWidth
+        let footerHeight = ComposerStatusBarDrawerLayoutPlanner.footerBarHeight(forUIScale: barDisplayModel.style.uiScale)
+        let effectiveNeedsScroll = needsScrollFallback || (measuredBodyHeight > max(0, contentHeight - footerHeight - 0.5) + 1.0)
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let dividerColor = ComposerStatusBarSharedStyle.dividerColor(isDarkBackdrop: isDarkBackdrop)
         let fillColor = CompactGlassCardStyle.fillColor(intensity: intensity, isDarkBackdrop: isDarkBackdrop)
@@ -44,8 +47,12 @@ struct ComposerStatusBarDrawerView: View {
             : nil
 
         VStack(spacing: 0) {
-            scrollableOrDirectBody(dividerColor: dividerColor, showsTodayColumn: showsTodayColumn)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            scrollableOrDirectBody(
+                dividerColor: dividerColor,
+                showsTodayColumn: showsTodayColumn,
+                useScrollFallback: effectiveNeedsScroll
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .contentShape(Rectangle())
                 // 抽屉内容区拦截点击防止穿透收起；仅底缘状态条与抽屉外部失焦触发收起
                 .onTapGesture {}
@@ -150,8 +157,8 @@ struct ComposerStatusBarDrawerView: View {
     }
 
     @ViewBuilder
-    private func scrollableOrDirectBody(dividerColor: Color, showsTodayColumn: Bool) -> some View {
-        if needsScrollFallback {
+    private func scrollableOrDirectBody(dividerColor: Color, showsTodayColumn: Bool, useScrollFallback: Bool) -> some View {
+        if useScrollFallback {
             ScrollView(.vertical) {
                 drawerSections(dividerColor: dividerColor, showsTodayColumn: showsTodayColumn)
             }
@@ -201,6 +208,17 @@ struct ComposerStatusBarDrawerView: View {
         .padding(.horizontal, 14)
         .padding(.top, 12)
         .padding(.bottom, 10)
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { updateMeasuredBodyHeight(geo.size.height) }
+                    .onChange(of: geo.size.height) { _, nextHeight in updateMeasuredBodyHeight(nextHeight) }
+            }
+        }
+    }
+
+    private func updateMeasuredBodyHeight(_ height: CGFloat) {
+        if height > 1, abs(measuredBodyHeight - height) > 0.5 { measuredBodyHeight = height }
     }
 
     private func drawerHorizontalDivider(color: Color) -> some View {

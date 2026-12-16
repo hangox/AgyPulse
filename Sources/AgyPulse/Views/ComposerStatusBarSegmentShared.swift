@@ -214,8 +214,7 @@ struct ComposerStatusBarDrawerFooterBar: View {
 
     var body: some View {
         let style = displayModel.style
-        let footerScale = min(1.2, max(0.9, style.uiScale))
-        let footerHeight = ComposerStatusBarDrawerLayoutPlanner.expandedFooterBarHeight * footerScale
+        let footerHeight = ComposerStatusBarDrawerLayoutPlanner.footerBarHeight(forUIScale: style.uiScale)
         let remaining = ComposerStatusBarDrawerMorphPlanner.remainingFooterSegments(
             from: displayModel,
             showsTodayInSummary: showsTodayInSummary
