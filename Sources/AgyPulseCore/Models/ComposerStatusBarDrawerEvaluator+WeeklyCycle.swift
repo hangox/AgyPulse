@@ -9,11 +9,19 @@ extension ComposerStatusBarDrawerEvaluator {
         let elapsedSec: TimeInterval
     }
 
+    private struct CycleDayQueryContext {
+        let groupPrefix: String
+        let dailyUsage: DailyUsageSnapshot
+        let metricsPolicy: any HostMetricsPolicy
+        let calendar: Calendar
+    }
+
     static func attachWeeklyCycle(
         to column: ComposerStatusBarDrawerQuotaColumn,
         bucket: QuotaBucket?,
         groupPrefix: String,
         dailyUsage: DailyUsageSnapshot,
+        metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared,
         now: Date
     ) -> ComposerStatusBarDrawerQuotaColumn {
         let cycle = buildWeeklyCycleBreakdown(
@@ -21,6 +29,7 @@ extension ComposerStatusBarDrawerEvaluator {
             groupPrefix: groupPrefix,
             dailyUsage: dailyUsage,
             resetCountdownText: column.resetCountdownText,
+            metricsPolicy: metricsPolicy,
             now: now
         )
         return ComposerStatusBarDrawerQuotaColumn(
@@ -41,6 +50,7 @@ extension ComposerStatusBarDrawerEvaluator {
         groupPrefix: String,
         dailyUsage: DailyUsageSnapshot,
         resetCountdownText: String,
+        metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared,
         now: Date
     ) -> WeeklyQuotaCycleBreakdown? {
         guard let bucket else { return nil }
@@ -48,13 +58,13 @@ extension ComposerStatusBarDrawerEvaluator {
         let clampedRemaining = max(0.0, min(100.0, bucket.remainingPct))
         let usedPct = ProtobufWireDecoder.roundTo1(max(0.0, 100.0 - clampedRemaining))
         let bounds = resolveCycleWindow(resetTimeISO: bucket.resetTime, now: now, calendar: calendar)
-        let days = buildCycleDayItems(
-            bounds: bounds,
+        let query = CycleDayQueryContext(
             groupPrefix: groupPrefix,
             dailyUsage: dailyUsage,
-            now: now,
+            metricsPolicy: metricsPolicy,
             calendar: calendar
         )
+        let days = buildCycleDayItems(bounds: bounds, query: query, now: now)
 
         let recordedSum = days.compactMap(\.droppedPct).reduce(0.0, +)
         let diff = usedPct - recordedSum
@@ -64,10 +74,10 @@ extension ComposerStatusBarDrawerEvaluator {
         let remainingDailyBudget: Double? = remainingDaysRaw >= 0.25
             ? ProtobufWireDecoder.roundTo1(clampedRemaining / remainingDaysRaw)
             : nil
-        let groupKey = DailyUsageSnapshot.normalizedQuotaGroupKey(from: groupPrefix)
+        let groupDisplayName = metricsPolicy.quotaGroupDisplayName(forGroupPrefix: groupPrefix, bucket: bucket)
 
         return WeeklyQuotaCycleBreakdown(
-            groupDisplayName: groupKey == "claude" ? "Claude" : "Gemini",
+            groupDisplayName: groupDisplayName,
             usedPct: usedPct,
             remainingPct: ProtobufWireDecoder.roundTo1(clampedRemaining),
             resetCountdownText: resetCountdownText,
@@ -116,19 +126,18 @@ extension ComposerStatusBarDrawerEvaluator {
 
     private static func buildCycleDayItems(
         bounds: CycleWindowBounds,
-        groupPrefix: String,
-        dailyUsage: DailyUsageSnapshot,
-        now: Date,
-        calendar: Calendar
+        query: CycleDayQueryContext,
+        now: Date
     ) -> [WeeklyQuotaCycleDayItem] {
+        let calendar = query.calendar
         let startDay = calendar.startOfDay(for: bounds.cycleStart)
         let endDay = calendar.startOfDay(for: bounds.effectiveEnd)
         let todayStart = calendar.startOfDay(for: now)
         let todayKey = DailyUsageSnapshot.dayKey(for: now, calendar: calendar)
-        let historyByDate = Dictionary(
-            uniqueKeysWithValues: dailyUsage.quotaHistory(forGroupPrefix: groupPrefix).map { ($0.dateKey, $0) }
-        )
-        let todayLiveDrop = dailyUsage.quotaDrop(forGroupPrefix: groupPrefix)
+        let resolver = query.metricsPolicy.normalizedQuotaGroupKey(from:)
+        let historyList = query.dailyUsage.quotaHistory(forGroupPrefix: query.groupPrefix, groupKeyResolver: resolver)
+        let historyByDate = Dictionary(uniqueKeysWithValues: historyList.map { ($0.dateKey, $0) })
+        let todayLiveDrop = query.dailyUsage.quotaDrop(forGroupPrefix: query.groupPrefix, groupKeyResolver: resolver)
 
         var items: [WeeklyQuotaCycleDayItem] = []
         for offset in 0..<8 {

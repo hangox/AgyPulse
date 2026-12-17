@@ -6,57 +6,43 @@ public enum ComposerStatusBarDrawerEvaluator {
     public static func evaluate(
         snapshot: TelemetrySnapshot,
         preferences: DropletDisplayPreferences,
+        metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared,
         now: Date = Date()
     ) -> ComposerStatusBarDrawerModel {
         let stats = snapshot.stats
-        let miniDisplay = MiniDotRingEvaluator.evaluate(stats: stats, preferences: preferences)
+        let miniDisplay = MiniDotRingEvaluator.evaluate(stats: stats, preferences: preferences, metricsPolicy: metricsPolicy)
         let activeModel = TelemetryCopyFormatter.resolvedDisplayModel(
-            stats: stats,
-            fallbackModelLabel: snapshot.preselectedModelLabel,
-            emptyPlaceholder: "-"
+            stats: stats, fallbackModelLabel: snapshot.preselectedModelLabel, emptyPlaceholder: "-"
         )
-        let matchedQuotas = ComposerStatusBarEvaluator.matchQuotaPair(
-            forModelName: activeModel,
-            quotas: snapshot.quotas
+        let matched = metricsPolicy.matchQuotaPair(forModelName: activeModel, quotas: snapshot.quotas)
+        let contextModel = buildContext(stats: stats, miniDisplay: miniDisplay, modelName: activeModel, metricsPolicy: metricsPolicy)
+        let dailyDrop = snapshot.dailyUsage.quotaDrop(
+            forGroupPrefix: matched.groupPrefix, groupKeyResolver: metricsPolicy.normalizedQuotaGroupKey(from:)
         )
-
-        let contextModel = buildContext(stats: stats, miniDisplay: miniDisplay, modelName: activeModel)
-        let dailyDropRecord = snapshot.dailyUsage.quotaDrop(forGroupPrefix: matchedQuotas.groupPrefix)
-        let weeklyDropCopy = Self.formatWeeklyDailyDropCopy(record: dailyDropRecord)
-
+        let dropCopy = Self.formatWeeklyDailyDropCopy(record: dailyDrop)
+        let baseWeekly = buildQuotaColumn(
+            title: L10n.tr("周用量", en: "Weekly"), bucket: matched.bucketWeekly,
+            showDecimals: preferences.showQuotaDecimals, dailyDropText: dropCopy.columnText, now: now
+        )
         return ComposerStatusBarDrawerModel(
             header: buildHeader(snapshot: snapshot, activeModel: activeModel),
             context: contextModel,
             quota5h: buildQuotaColumn(
-                title: L10n.tr("5h 额度", en: "5h Quota"),
-                bucket: matchedQuotas.bucket5h,
-                showDecimals: preferences.showQuotaDecimals,
-                now: now
+                title: L10n.tr("5h 额度", en: "5h Quota"), bucket: matched.bucket5h,
+                showDecimals: preferences.showQuotaDecimals, now: now
             ),
             quotaWeekly: Self.attachWeeklyCycle(
-                to: buildQuotaColumn(
-                    title: L10n.tr("周用量", en: "Weekly"),
-                    bucket: matchedQuotas.bucketWeekly,
-                    showDecimals: preferences.showQuotaDecimals,
-                    dailyDropText: weeklyDropCopy.columnText,
-                    now: now
-                ),
-                bucket: matchedQuotas.bucketWeekly,
-                groupPrefix: matchedQuotas.groupPrefix,
-                dailyUsage: snapshot.dailyUsage,
-                now: now
+                to: baseWeekly, bucket: matched.bucketWeekly, groupPrefix: matched.groupPrefix,
+                dailyUsage: snapshot.dailyUsage, metricsPolicy: metricsPolicy, now: now
             ),
             speed: buildSpeedColumn(stats: stats),
             today: Self.buildTodayColumn(
-                snapshot: snapshot,
-                groupPrefix: matchedQuotas.groupPrefix,
-                weeklyResetISO: matchedQuotas.bucketWeekly?.resetTime,
-                weeklyDropCopy: weeklyDropCopy,
-                now: now
+                snapshot: snapshot, groupPrefix: matched.groupPrefix,
+                weeklyResetISO: matched.bucketWeekly?.resetTime, weeklyDropCopy: dropCopy,
+                metricsPolicy: metricsPolicy, now: now
             ),
             contextDiagnostics: buildContextDiagnostics(
-                trendSteps: stats.trendSteps,
-                capTokens: miniDisplay.contextCapTokens,
+                trendSteps: stats.trendSteps, capTokens: miniDisplay.contextCapTokens,
                 autoCompactLineTokens: contextModel.autoCompactLineTokens
             )
         )
@@ -84,7 +70,8 @@ public enum ComposerStatusBarDrawerEvaluator {
     private static func buildContext(
         stats: ConversationStatsSnapshot,
         miniDisplay: MiniDotRingDisplay,
-        modelName: String
+        modelName: String,
+        metricsPolicy: any HostMetricsPolicy
     ) -> ComposerStatusBarDrawerContext {
         let capTokens = max(1, miniDisplay.contextCapTokens)
         let latestStep = (stats.trendSteps + stats.steps).max(by: { $0.idx < $1.idx })
@@ -92,8 +79,9 @@ public enum ComposerStatusBarDrawerEvaluator {
         let cachedTokens = hasSteps ? max(0, latestStep?.cachedTokens ?? 0) : 0
         let inputTokens = hasSteps ? max(0, latestStep?.inputTokens ?? 0) : 0
         let usedTokens = hasSteps ? max(0, latestStep?.contextTokens ?? stats.summary.latestContextTokens) : 0
-        let autoCompactLineTokens = MiniDotRingEvaluator.autoCompactTokens(
-            for: modelName,
+        let autoCompactLineTokens = metricsPolicy.autoCompactTokens(
+            for: stats,
+            modelName: modelName,
             capTokens: capTokens
         )
         let remainingToCompact = max(0, autoCompactLineTokens - usedTokens)

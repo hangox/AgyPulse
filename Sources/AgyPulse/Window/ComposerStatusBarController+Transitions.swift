@@ -7,7 +7,8 @@ import QuartzCore
 extension ComposerStatusBarController {
     /// 状态条本体在全局 Cocoa 屏幕坐标系下的当前可见矩形（剔除阴影出血边，供独立背景明暗采样使用）
     public var currentBarScreenFrameCocoa: CGRect? {
-        guard panel.isVisible, !isHostWindowTransitioning, !isHiddenByPopup, let layout = currentLayout else {
+        guard panel.isVisible, !isHostWindowTransitioning, !isHiddenByPopup,
+              !isRelocatingForComposerJump, let layout = currentLayout else {
             return nil
         }
         let referenceOrigin = (revealAnimator.isAnimating ? revealTargetFrame?.origin : nil) ?? panel.frame.origin
@@ -39,6 +40,7 @@ extension ComposerStatusBarController {
 
     func resetTransitionForNewHost(hostFrameCocoa: CGRect) {
         stopRevealAnimator()
+        cancelRelocationTransition()
         boostHotTracking(duration: Self.hotWindowDurationSec)
         hostSettleTask?.cancel()
         hostSettleTask = nil
@@ -64,6 +66,7 @@ extension ComposerStatusBarController {
 
     func hidePanelKeepingState() {
         stopRevealAnimator()
+        cancelRelocationTransition()
         fadeTransitionGeneration &+= 1
         isFadingOutForTransition = false
         lastSampledBarScreenFrame = nil
@@ -86,6 +89,7 @@ extension ComposerStatusBarController {
     /// 外部窗口在前层遮挡状态条时立即压回正常层级并隐去（保留轮询以便让开后恢复）
     func hideForExternalWindowOcclusion() {
         dismissDrawerIfExpanded(reason: .externalWindowOccluded)
+        cancelRelocationTransition()
         isHiddenByPopup = false
         pendingRevealWithFade = false
         resetPresentationToAttachedNormal()
@@ -116,6 +120,7 @@ extension ComposerStatusBarController {
               !isManuallyHidden,
               !isHostWindowTransitioning,
               !isHiddenByPopup,
+              !isRelocatingForComposerJump,
               panel.isVisible,
               trackedHostWindowID == hostWindowID,
               let layout = currentLayout else {
@@ -143,10 +148,11 @@ extension ComposerStatusBarController {
 
     func beginHostWindowTransition(isMousePressed: Bool) {
         dismissDrawerIfExpanded(reason: .hostMovedOrResized)
+        cancelRelocationTransition()
         isHostWindowTransitioning = true
         isHiddenByPopup = false
         pendingRevealWithFade = true
-        fadeOutPanel(isPopupAvoidance: false)
+        fadeOutPanel(reason: .hostTransition)
 
         if isMousePressed {
             hostSettleTask?.cancel()
@@ -158,11 +164,12 @@ extension ComposerStatusBarController {
 
     func fadeOutForPopupAvoidance() {
         dismissDrawerIfExpanded(reason: .hostPopupObscured)
+        cancelRelocationTransition()
         isHiddenByPopup = true
-        fadeOutPanel(isPopupAvoidance: true)
+        fadeOutPanel(reason: .popupAvoidance)
     }
 
-    private func fadeOutPanel(isPopupAvoidance: Bool) {
+    func fadeOutPanel(reason: ComposerStatusBarDismissReason) {
         if !panel.ignoresMouseEvents {
             panel.ignoresMouseEvents = true
         }
@@ -182,7 +189,7 @@ extension ComposerStatusBarController {
         let generation = fadeTransitionGeneration
         let dismissPlan = ComposerStatusBarRevealPlanner.planDismiss(
             currentOrigin: panel.frame.origin,
-            isPopupAvoidance: isPopupAvoidance,
+            reason: reason,
             reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         )
         if dismissPlan.shouldSlide {
@@ -195,15 +202,18 @@ extension ComposerStatusBarController {
             panel.animator().alphaValue = 0
         } completionHandler: { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self,
-                      self.fadeTransitionGeneration == generation,
-                      self.isHostWindowTransitioning || self.isHiddenByPopup else {
-                    return
+                guard let self, self.fadeTransitionGeneration == generation else { return }
+                if self.isHostWindowTransitioning || self.isHiddenByPopup {
+                    self.cancelRelocationTransition()
+                    self.stopRevealAnimator()
+                    self.isFadingOutForTransition = false
+                    self.panel.orderOut(nil)
+                    self.panel.alphaValue = 1.0
+                } else if self.isRelocatingForComposerJump {
+                    self.stopRevealAnimator()
+                    self.isFadingOutForTransition = false
+                    self.completeRelocationAndReveal()
                 }
-                self.stopRevealAnimator()
-                self.isFadingOutForTransition = false
-                self.panel.orderOut(nil)
-                self.panel.alphaValue = 1.0
             }
         }
     }
@@ -325,6 +335,7 @@ extension ComposerStatusBarController {
             Task { @MainActor [weak self] in
                 guard let self, self.fadeTransitionGeneration == generation else { return }
                 self.isAnimatingRevealFadeIn = false
+                self.syncMousePassthrough(at: NSEvent.mouseLocation)
             }
         }
     }
@@ -368,7 +379,7 @@ extension ComposerStatusBarController {
         }
     }
 
-    private func notifyBarScreenFrameChangedIfNeeded(wasVisible: Bool) {
+    func notifyBarScreenFrameChangedIfNeeded(wasVisible: Bool) {
         guard let barFrame = currentBarScreenFrameCocoa else { return }
         let movedSignificantly: Bool = if let previous = lastSampledBarScreenFrame {
             abs(previous.minX - barFrame.minX) > 24.0

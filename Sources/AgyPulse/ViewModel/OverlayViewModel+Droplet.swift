@@ -94,11 +94,11 @@ public extension OverlayViewModel {
     }
 
     /// 切换是否将配额剩余百分比精确显示到 1 位小数（关闭后显示整数）
-    func setShowQuotaDecimals(_ enabled: Bool) {
-        guard dropletPreferences.showQuotaDecimals != enabled else { return }
-        dropletPreferences.showQuotaDecimals = enabled
-        preferencesStore.save(dropletPreferences)
-        refreshComposerStatusBarDisplayModel()
+    func setShowQuotaDecimals(_ enabled: Bool, for scope: HostPreferenceScope = .globalDefault) {
+        guard resolvedStatusBarPreferences(for: scope).showQuotaDecimals != enabled else { return }
+        updateStatusBarSlice(for: scope, persist: true, syncPool: false) { slice in
+            slice.showQuotaDecimals = enabled
+        }
     }
 
     /// 将当前追踪状态与开关统一同步给全池输入框状态条控制器
@@ -254,6 +254,7 @@ extension OverlayViewModel {
     func recomputeResolvedBackdrop() {
         let hasPerm = BackdropLuminanceSampler.hasScreenCapturePermission
         let sysDark = Self.currentSystemIsDark()
+        let barContrastMode = resolvedStatusBarPreferences(for: .antigravity).contrastMode
 
         let nextDroplet = BackdropContrastEvaluator.resolveDarkBackdrop(
             mode: dropletPreferences.contrastMode,
@@ -263,7 +264,7 @@ extension OverlayViewModel {
             previousIsDark: resolvedDarkBackdrop
         )
         let nextBar = BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: dropletPreferences.contrastMode,
+            mode: barContrastMode,
             sampledLuminance: hasPerm ? backdropSampling.composerBarLuminance : nil,
             hostTheme: latestHostTheme,
             systemIsDark: sysDark,
@@ -288,7 +289,8 @@ extension OverlayViewModel {
 
     /// 零权限读取 Antigravity 本地主题配置，发现变更时同步重算深浅外观
     func refreshHostThemeIfNeeded() {
-        guard dropletPreferences.contrastMode == .auto else { return }
+        let barContrast = resolvedStatusBarPreferences(for: .antigravity).contrastMode
+        guard dropletPreferences.contrastMode == .auto || barContrast == .auto else { return }
         let snapshot = hostThemeReader.readSnapshot()
         guard snapshot != latestHostTheme else { return }
         latestHostTheme = snapshot
@@ -296,8 +298,9 @@ extension OverlayViewModel {
     }
 
     func scheduleBackdropLuminanceSample(force: Bool) {
+        let barPrefs = resolvedStatusBarPreferences(for: .antigravity)
         guard shouldRunTelemetry,
-              dropletPreferences.contrastMode == .auto,
+              dropletPreferences.contrastMode == .auto || barPrefs.contrastMode == .auto,
               BackdropLuminanceSampler.hasScreenCapturePermission,
               let hostWindowID = trackedWindow.hostWindowID, hostWindowID > 0 else {
             return
@@ -307,7 +310,7 @@ extension OverlayViewModel {
             && !stateMachine.isDragging
             && !(panelController?.isFollowAnimating ?? false)
         let dropletFrame = canSampleDroplet ? panelController?.currentLayout?.anchorFrame : nil
-        let composerBarFrame = dropletPreferences.showComposerStatusBar
+        let composerBarFrame = barPrefs.showComposerStatusBar
             ? composerStatusBarController?.currentBarScreenFrameCocoa
             : nil
         guard dropletFrame != nil || composerBarFrame != nil else { return }

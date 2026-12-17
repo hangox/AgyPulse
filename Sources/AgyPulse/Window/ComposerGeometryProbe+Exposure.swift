@@ -156,7 +156,11 @@ private extension ComposerGeometryProbe {
         if startRole == "AXTextArea" || startRole == "AXTextField" {
             return .exposedOrSelfCompanion
         }
+        if isNonModalPassthroughHitElement(hitElement, startRole: startRole) {
+            return .inconclusive
+        }
 
+        let modalPolicy = hostProvider.core.modalPolicy
         var cursor: AXUIElement? = hitElement
         for _ in 0 ..< Self.exposureAncestorMaxDepth {
             guard let node = cursor else { break }
@@ -164,11 +168,8 @@ private extension ComposerGeometryProbe {
                 return .exposedOrSelfCompanion
             }
             let domId = WindowGeometryProbe.readAXStringAttribute(node, attribute: "AXDOMIdentifier") ?? ""
-            if domId == Self.composerDOMIdentifier {
-                return .exposedOrSelfCompanion
-            }
             let classList = WindowGeometryProbe.readAXStringArrayAttribute(node, attribute: "AXDOMClassList")
-            if classList.contains(where: { $0.contains(Self.composerCSSClassHint) }) {
+            if hostProvider.isComposerExposureElement(node, domId: domId, classList: classList) {
                 return .exposedOrSelfCompanion
             }
             let role = WindowGeometryProbe.readAXStringAttribute(node, attribute: kAXRoleAttribute) ?? ""
@@ -177,6 +178,17 @@ private extension ComposerGeometryProbe {
             }
             cursor = WindowGeometryProbe.readAXElementAttribute(node, attribute: kAXParentAttribute)
         }
+        _ = modalPolicy
         return .coveredBySameAppOverlay
+    }
+
+    func isNonModalPassthroughHitElement(_ element: AXUIElement, startRole: String) -> Bool {
+        let classes = WindowGeometryProbe.readAXStringArrayAttribute(element, attribute: "AXDOMClassList")
+        let domId = WindowGeometryProbe.readAXStringAttribute(element, attribute: "AXDOMIdentifier") ?? ""
+        return hostProvider.core.modalPolicy.shouldTreatHitElementAsPassthrough(
+            role: startRole,
+            domId: domId,
+            classList: classes
+        )
     }
 }

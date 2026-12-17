@@ -297,6 +297,8 @@ public struct ConversationStatsSnapshot: Equatable, Sendable {
     public var orchestrator: OrchestratorSessionInfo?
     public var userInputs: [UserInputEntry]
     public var contextComposition: ContextCompositionSnapshot?
+    /// 宿主真实上报的模型上下文窗口上限（非 nil 时优先于静态估算上限，供 Codex 等多宿主精准对齐）
+    public var contextWindowTokens: Int?
 
     public init(
         conversationId: String,
@@ -315,7 +317,8 @@ public struct ConversationStatsSnapshot: Equatable, Sendable {
         summary: ConversationSummaryMetrics,
         orchestrator: OrchestratorSessionInfo? = nil,
         userInputs: [UserInputEntry] = [],
-        contextComposition: ContextCompositionSnapshot? = nil
+        contextComposition: ContextCompositionSnapshot? = nil,
+        contextWindowTokens: Int? = nil
     ) {
         self.conversationId = conversationId
         self.exists = exists
@@ -334,6 +337,7 @@ public struct ConversationStatsSnapshot: Equatable, Sendable {
         self.orchestrator = orchestrator
         self.userInputs = userInputs
         self.contextComposition = contextComposition
+        self.contextWindowTokens = contextWindowTokens
     }
 
     public static func empty(

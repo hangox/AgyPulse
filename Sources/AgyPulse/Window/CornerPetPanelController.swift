@@ -14,12 +14,15 @@ public final class CornerPetPanelController {
     public let assetLoader: CornerPetAssetLoader
     /// 多窗面板池模式下绑定的宿主窗口 ID（单窗兼容模式可为 nil）
     public let fixedHostWindowID: Int?
+    let hostProvider: any HostWindowProvider
 
     public var onPreferencesChanged: ((CornerPetPreferences) -> Void)?
     public var onPreferencesPreviewChanged: ((CornerPetPreferences) -> Void)?
     public var onHostWindowRefreshRequested: (() -> Void)?
     public var onRoofPetGreetEchoRequested: (() -> Void)?
     public var onOpenSettings: (() -> Void)?
+    public var hasHostCustomOverrideProvider: (() -> Bool)?
+    public var onToggleHostCustomOverride: ((Bool) -> Void)?
     public var isPointOccludedProvider: ((CGPoint) -> Bool)?
     public var isRectOccludedProvider: ((CGRect) -> Bool)?
     public var isFullyOccludedProvider: ((CGRect) -> Bool)?
@@ -77,14 +80,16 @@ public final class CornerPetPanelController {
     var localKeyDownMonitor: Any?
     var observers: [NSObjectProtocol] = []
 
-    public init(
+    init(
         preferences: CornerPetPreferences = .defaultPreferences,
         assetLoader: CornerPetAssetLoader = .shared,
-        fixedHostWindowID: Int? = nil
+        fixedHostWindowID: Int? = nil,
+        hostProvider: any HostWindowProvider = AntigravityWindowProvider.shared
     ) {
         self.preferences = preferences
         self.assetLoader = assetLoader
         self.fixedHostWindowID = fixedHostWindowID
+        self.hostProvider = hostProvider
         let visual = assetLoader.loadVisual(for: preferences.selectedPet)
         let dummyHost = CGRect(x: 0, y: 0, width: 1000, height: 700)
         let initialSolved = CornerPetGeometryPlanner.solveLayout(
@@ -260,6 +265,8 @@ public final class CornerPetPanelController {
         onHostWindowRefreshRequested = nil
         onRoofPetGreetEchoRequested = nil
         onOpenSettings = nil
+        hasHostCustomOverrideProvider = nil
+        onToggleHostCustomOverride = nil
         isPointOccludedProvider = nil
         isRectOccludedProvider = nil
         isFullyOccludedProvider = nil

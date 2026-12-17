@@ -71,9 +71,11 @@ final class AppCoordinator {
         launchAtLoginManager.refreshStatus()
         AccessibilityPermissionManager.shared.onTrustGranted = { [weak self] in
             self?.viewModel.windowTracker.refreshWindowStateFromActiveChannel()
+            CodexCompanionCoordinator.shared.handleAccessibilityTrustGranted()
         }
         AccessibilityPermissionManager.shared.onScreenCaptureGranted = { [weak self] in
             self?.viewModel.handleScreenCapturePermissionGranted()
+            CodexCompanionCoordinator.shared.handleScreenCapturePermissionGranted()
         }
 
         let arguments = CommandLine.arguments
@@ -105,8 +107,11 @@ final class AppCoordinator {
         crashReportCoordinator.scanAndReportOnLaunchIfNeeded(isAnalyticsEnabled: analyticsReporter.isEnabled)
     }
 
-    func openSettings(section: SettingsNavigationSection? = nil) {
-        settingsWindowController.showWindow(section: section)
+    func openSettings(
+        section: SettingsNavigationSection? = nil,
+        hostScope: HostPreferenceScope? = nil
+    ) {
+        settingsWindowController.showWindow(section: section, hostScope: hostScope)
     }
 
     func openOnboarding(from step: OnboardingStep = .welcome) {
@@ -143,6 +148,7 @@ final class AppCoordinator {
         onboardingWindowController.closeForTermination()
         accessibilityGuideWindowController.closeWindow()
         CornerPetCoordinator.shared.stop()
+        CodexCompanionCoordinator.shared.stop()
         viewModel.stop()
     }
 
@@ -164,10 +170,27 @@ final class AppCoordinator {
                 self.openAccessibilityGuide()
             }
         )
+        viewModel.onOpenStatusBarSettingsForHost = { [weak self] host in
+            guard let self else { return }
+            let scope: HostPreferenceScope = self.viewModel.hasStatusBarCustomOverride(for: host)
+                ? .host(host)
+                : .globalDefault
+            self.openSettings(section: .statusBar, hostScope: scope)
+        }
         viewModel.start()
+        CornerPetCoordinator.shared.onOpenCornerPetSettingsForHost = { [weak self] host in
+            let scope: HostPreferenceScope = CornerPetCoordinator.shared.hasCustomOverride(for: host)
+                ? .host(host)
+                : .globalDefault
+            self?.openSettings(section: .cornerPet, hostScope: scope)
+        }
         CornerPetCoordinator.shared.start(with: viewModel) { [weak self] in
             self?.openSettings(section: .cornerPet)
         }
+        CodexCompanionCoordinator.shared.start(with: viewModel)
+        CornerPetCoordinator.shared.registerHostSource(
+            CodexCornerPetHostSource(coordinator: CodexCompanionCoordinator.shared, viewModel: viewModel)
+        )
         updateManager.markOnboardingCompletedAndScheduleStart()
         triggerLaunchDiskWritePreviewIfRequested()
     }

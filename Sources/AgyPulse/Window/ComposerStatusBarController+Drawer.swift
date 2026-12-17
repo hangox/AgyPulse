@@ -178,10 +178,10 @@ extension ComposerStatusBarController {
         dismissDrawerIfExpanded(reason: .escapeKey)
     }
 
-    /// 处理前后台应用切换：一旦切离 Antigravity 宿主且非右键菜单跟踪中，立即收起抽屉
+    /// 处理前后台应用切换：一旦切离绑定宿主且非右键菜单跟踪中，立即收起抽屉
     func handleWorkspaceAppActivated(_ app: NSRunningApplication?) {
         guard drawerState.isExpanded, !drawerState.isContextMenuTracking else { return }
-        if app?.bundleIdentifier != AntigravityWindowTracker.targetBundleIdentifier {
+        if app?.bundleIdentifier != targetBundleIdentifier {
             dismissDrawerIfExpanded(reason: .hostDeactivated)
         }
     }
@@ -196,8 +196,7 @@ extension ComposerStatusBarController {
             handleGlobalKeyShortcutRecoveryIfNeeded()
             return
         }
-        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-            == AntigravityWindowTracker.targetBundleIdentifier,
+        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == targetBundleIdentifier,
               lastTrackedState.isAntigravityActive else {
             return
         }

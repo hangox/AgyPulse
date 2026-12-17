@@ -1,6 +1,13 @@
 import CoreGraphics
 import Foundation
 
+/// 状态条向下沉降淡出的触发原因
+public enum ComposerStatusBarDismissReason: Equatable, Sendable {
+    case hostTransition
+    case popupAvoidance
+    case composerRelocation
+}
+
 /// 状态条消失时的「向下沉降淡出」离场轨迹规划
 public struct ComposerStatusBarDismissPlan: Equatable, Sendable {
     public let shouldSlide: Bool
@@ -20,13 +27,19 @@ public struct ComposerStatusBarDismissPlan: Equatable, Sendable {
 public extension ComposerStatusBarRevealPlanner {
     static func planDismiss(
         currentOrigin: CGPoint,
-        isPopupAvoidance: Bool,
+        reason: ComposerStatusBarDismissReason,
         reduceMotion: Bool,
         dropOffsetPt: Double = AgyMotion.statusBarDismissDropOffsetPt
     ) -> ComposerStatusBarDismissPlan {
-        let duration = isPopupAvoidance
-            ? AgyMotion.statusBarPopupDismissFadeOutSec
-            : AgyMotion.statusBarHostDismissFadeOutSec
+        let duration: Double
+        switch reason {
+        case .hostTransition:
+            duration = AgyMotion.statusBarHostDismissFadeOutSec
+        case .popupAvoidance:
+            duration = AgyMotion.statusBarPopupDismissFadeOutSec
+        case .composerRelocation:
+            duration = AgyMotion.statusBarRelocationDismissFadeOutSec
+        }
         guard !reduceMotion else {
             return ComposerStatusBarDismissPlan(
                 shouldSlide: false,
@@ -40,6 +53,20 @@ public extension ComposerStatusBarRevealPlanner {
             startOrigin: currentOrigin,
             targetOrigin: CGPoint(x: currentOrigin.x, y: currentOrigin.y - CGFloat(dropOffsetPt)),
             fadeDuration: duration
+        )
+    }
+
+    static func planDismiss(
+        currentOrigin: CGPoint,
+        isPopupAvoidance: Bool,
+        reduceMotion: Bool,
+        dropOffsetPt: Double = AgyMotion.statusBarDismissDropOffsetPt
+    ) -> ComposerStatusBarDismissPlan {
+        planDismiss(
+            currentOrigin: currentOrigin,
+            reason: isPopupAvoidance ? .popupAvoidance : .hostTransition,
+            reduceMotion: reduceMotion,
+            dropOffsetPt: dropOffsetPt
         )
     }
 }

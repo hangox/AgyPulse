@@ -9,7 +9,7 @@ extension AntigravityWindowTracker {
         guard isRunning else { return }
         let trusted = permissionManager.isTrusted()
         let frontApp = NSWorkspace.shared.frontmostApplication
-        let isFrontAntigravity = frontApp?.bundleIdentifier == Self.targetBundleIdentifier
+        let isFrontAntigravity = frontApp?.bundleIdentifier == targetBundleIdentifier
         let isFrontSelf = frontApp?.processIdentifier == ProcessInfo.processInfo.processIdentifier
         let isSettingsPreviewActive = isSettingsWindowOpen && isFrontSelf
 

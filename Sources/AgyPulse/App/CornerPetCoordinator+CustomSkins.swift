@@ -49,10 +49,9 @@ extension CornerPetCoordinator {
         customCatalogRevision &+= 1
 
         let allValidIDs = Set(CornerPetAssetLoader.shared.loadManifest().pets.map(\.id))
-        if !allValidIDs.contains(preferences.selectedPet.rawValue) {
-            var next = preferences
-            next.selectedPet = .goldenCat
-            applyPreferences(next)
+        var sanitized = scopedPreferences
+        if sanitized.replaceRetiredOrInvalidPets(validIDs: allValidIDs, fallback: .goldenCat) {
+            applyScopedPreferences(sanitized, persist: true, forceSyncPool: false)
             return
         }
 
@@ -75,13 +74,16 @@ extension CornerPetCoordinator {
     }
 
     @discardableResult
-    public func createQuickCustomSkin(_ request: CustomCornerPetQuickCreateRequest) throws -> CustomCornerPetEntry {
+    public func createQuickCustomSkin(
+        _ request: CustomCornerPetQuickCreateRequest,
+        selectingFor scope: HostPreferenceScope = .globalDefault
+    ) throws -> CustomCornerPetEntry {
         let entry = try customCatalogCoordinator.createQuickSkin(request)
         handleCustomCatalogChanged()
         if let kind = entry.spec.petKind {
-            setSelectedPet(kind)
-            if !preferences.isEnabled {
-                setEnabled(true)
+            setSelectedPet(kind, for: scope)
+            if !preferences(for: scope).isEnabled {
+                setEnabled(true, for: scope)
             }
         }
         return entry

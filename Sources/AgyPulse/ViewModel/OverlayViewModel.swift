@@ -113,6 +113,7 @@ public final class OverlayViewModel {
     @ObservationIgnored public internal(set) var composerStatusBarControllers: [Int: ComposerStatusBarController] = [:]
     @ObservationIgnored var statusBarConfigCoordinator: ComposerStatusBarConfigCoordinator?
     @ObservationIgnored var onOpenSettingsRequested: (() -> Void)?
+    @ObservationIgnored var onOpenStatusBarSettingsForHost: ((ComposerHostProfile) -> Void)?
     @ObservationIgnored var onAccessibilityGuideRequested: (() -> Void)?
     @ObservationIgnored var lastUnfocusedSnapshotRefreshNs: UInt64 = 0
     @ObservationIgnored var lastStatusBarHostFramesByHost: [Int: CGRect] = [:]

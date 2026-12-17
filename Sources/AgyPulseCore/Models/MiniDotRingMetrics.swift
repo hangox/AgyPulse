@@ -53,34 +53,42 @@ public enum MiniDotRingEvaluator {
     public static let largeWindowCapTokens = 1_000_000
     public static let standardWindowCapTokens = 200_000
 
-    /// 按模型名与配置模式计算上下文分母上限
-    public static func contextCapTokens(for modelName: String, mode: ContextRingCapMode) -> Int {
-        switch mode {
-        case .practical500k:
-            return practicalCapTokens
-        case .modelWindow:
-            let lower = modelName.lowercased()
-            if lower.contains("gemini") || lower.contains("orchestrator") {
-                return largeWindowCapTokens
-            }
-            return standardWindowCapTokens
-        }
+    /// 按模型名与配置模式计算上下文分母上限（委托给指定宿主计算策略）
+    public static func contextCapTokens(
+        for modelName: String,
+        mode: ContextRingCapMode,
+        reportedContextWindowTokens: Int? = nil,
+        metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared
+    ) -> Int {
+        var dummyStats = ConversationStatsSnapshot.empty()
+        dummyStats.contextWindowTokens = reportedContextWindowTokens
+        return metricsPolicy.contextCapTokens(for: dummyStats, modelName: modelName, mode: mode, overrideMode: nil)
     }
 
-    /// 按模型返回 Antigravity 真实自动压缩触发水位（1M 窗口模型约 500k，Claude 200k 窗口约 200k）
-    public static func autoCompactTokens(for modelName: String, capTokens: Int) -> Int {
-        let safeCap = max(1, capTokens)
-        let lower = modelName.lowercased()
-        let threshold = lower.contains("claude") ? standardWindowCapTokens : practicalCapTokens
-        return min(safeCap, threshold)
+    /// 按模型返回自动压缩触发水位（委托给指定宿主计算策略）
+    public static func autoCompactTokens(
+        for modelName: String,
+        capTokens: Int,
+        reportedContextWindowTokens: Int? = nil,
+        metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared
+    ) -> Int {
+        var dummyStats = ConversationStatsSnapshot.empty()
+        dummyStats.contextWindowTokens = reportedContextWindowTokens
+        return metricsPolicy.autoCompactTokens(for: dummyStats, modelName: modelName, capTokens: capTokens)
     }
 
     /// 评估生成当前步数、实时活动及偏好对应的水滴展示模型
     public static func evaluate(
         stats: ConversationStatsSnapshot,
-        preferences: DropletDisplayPreferences
+        preferences: DropletDisplayPreferences,
+        metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared
     ) -> MiniDotRingDisplay {
-        let cap = contextCapTokens(for: stats.activeModel, mode: preferences.contextCapMode)
+        let cap = metricsPolicy.contextCapTokens(
+            for: stats,
+            modelName: stats.activeModel,
+            mode: preferences.contextCapMode,
+            overrideMode: nil
+        )
         let rawRatio: Double = (stats.totalSteps > 0 && cap > 0)
             ? Double(stats.summary.latestContextTokens) / Double(cap)
             : 0.0

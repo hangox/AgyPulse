@@ -3,17 +3,23 @@ import SwiftUI
 
 /// 「窗口大宠物」独立设置分栏：可视化形象卡片选择 + 停靠方位 + 尺寸 + 交互反应 + 自定义皮肤创作指南
 struct SettingsCornerPetPaneView: View {
+    @Binding var selectedScope: HostPreferenceScope
     @State private var coordinator = CornerPetCoordinator.shared
     @State private var isQuickImportSheetPresented = false
+
+    init(selectedScope: Binding<HostPreferenceScope> = .constant(.globalDefault)) {
+        self._selectedScope = selectedScope
+    }
 
     private static let cardColumns = [
         GridItem(.adaptive(minimum: 122, maximum: 156), spacing: 10),
     ]
 
     var body: some View {
-        let prefs = coordinator.preferences
+        let prefs = coordinator.preferences(for: selectedScope)
 
         Form {
+            hostScopeHeaderSection
             petEnableAndGallerySection(for: prefs)
 
             if prefs.isEnabled {
@@ -30,25 +36,48 @@ struct SettingsCornerPetPaneView: View {
         .formStyle(.grouped)
         .animation(.easeInOut(duration: 0.18), value: prefs.isEnabled)
         .sheet(isPresented: $isQuickImportSheetPresented) {
-            SettingsCornerPetQuickImportSheet(coordinator: coordinator)
+            SettingsCornerPetQuickImportSheet(coordinator: coordinator, targetScope: selectedScope)
         }
     }
 }
 
 private extension SettingsCornerPetPaneView {
+    var hostScopeHeaderSection: some View {
+        let isOverridden = selectedScope.hostProfile.map { coordinator.hasCustomOverride(for: $0) } ?? false
+        return SettingsHostScopeHeaderView(
+            selectedScope: $selectedScope,
+            customOverrideHosts: coordinator.customOverrideHosts,
+            isSelectedHostOverridden: isOverridden,
+            targetSummaryZh: "大宠物",
+            targetSummaryEn: "Corner Pet",
+            onEnableOverride: { coordinator.enableCustomOverride(for: $0) },
+            onResetToDefault: { coordinator.clearCustomOverride(for: $0) }
+        )
+    }
+
+    var enableSubtitleText: String {
+        switch selectedScope {
+        case .globalDefault:
+            return L10n.tr(
+                "趴在 Antigravity 与 ChatGPT 窗沿或侧边陪你编程，透明区域鼠标 100% 穿透",
+                en: "Rests on Antigravity and ChatGPT window edges with click-through transparency"
+            )
+        case .host(let host):
+            return L10n.tr(
+                "趴在 \(host.displayName) 窗沿或侧边陪你编程，透明区域鼠标 100% 穿透",
+                en: "Rests on \(host.displayName) window edge with click-through transparency"
+            )
+        }
+    }
+
     func petEnableAndGallerySection(for prefs: CornerPetPreferences) -> some View {
         Section {
             Toggle(isOn: enabledBinding) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.tr("启用窗口大宠物", en: "Enable Window Corner Pet"))
-                    Text(
-                        L10n.tr(
-                            "趴在 Antigravity 窗沿或侧边陪你编程，透明区域鼠标 100% 穿透",
-                            en: "Rests on the Antigravity window ledge or side edge with click-through transparency"
-                        )
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    Text(enableSubtitleText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -85,7 +114,7 @@ private extension SettingsCornerPetPaneView {
         return SettingsCornerPetCardView(
             spec: spec,
             isSelected: isSelected,
-            onSelect: { coordinator.setSelectedPet(kind) },
+            onSelect: { coordinator.setSelectedPet(kind, for: selectedScope) },
             onRevealInFinder: spec.isCustomSkin ? { coordinator.revealCustomSkinInFinder(id: spec.id) } : nil,
             onTrash: spec.isCustomSkin ? { try? coordinator.trashCustomSkin(id: spec.id) } : nil
         )
@@ -136,7 +165,7 @@ private extension SettingsCornerPetPaneView {
                 HStack(spacing: 8) {
                     if abs(prefs.effectiveScale - CornerPetPreferences.defaultScale) > 0.01 {
                         Button("100%") {
-                            coordinator.resetScale()
+                            coordinator.resetScale(for: selectedScope)
                         }
                         .controlSize(.mini)
                     }
@@ -173,7 +202,7 @@ private extension SettingsCornerPetPaneView {
                 ForEach(CornerPetPreferences.scalePresets, id: \.self) { preset in
                     let isSelected = abs(prefs.effectiveScale - preset) < 0.01
                     Button(CornerPetPreferences.formatScalePercent(preset)) {
-                        coordinator.setScale(preset, persist: true)
+                        coordinator.setScale(preset, persist: true, for: selectedScope)
                     }
                     .controlSize(.mini)
                     .buttonStyle(.bordered)
@@ -234,17 +263,17 @@ private extension SettingsCornerPetPaneView {
             LabeledContent {
                 HStack(spacing: 8) {
                     Button(L10n.tr("摸摸头", en: "Pat Head")) {
-                        coordinator.patHead()
+                        coordinator.patHead(for: selectedScope)
                     }
                     Button(L10n.tr("试看完成庆祝", en: "Preview Celebration")) {
-                        coordinator.triggerCompletedPatrol()
+                        coordinator.triggerCompletedPatrol(for: selectedScope)
                     }
                     Button(
                         coordinator.isSleeping
                             ? L10n.tr("叫醒它", en: "Wake Up")
                             : L10n.tr("哄睡打盹", en: "Nap Time")
                     ) {
-                        coordinator.toggleSleep()
+                        coordinator.toggleSleep(for: selectedScope)
                     }
                 }
                 .controlSize(.small)
@@ -263,32 +292,44 @@ private extension SettingsCornerPetPaneView {
     }
 
     var enabledBinding: Binding<Bool> {
-        Binding(get: { coordinator.preferences.isEnabled }, set: { coordinator.setEnabled($0) })
+        Binding(
+            get: { coordinator.preferences(for: selectedScope).isEnabled },
+            set: { coordinator.setEnabled($0, for: selectedScope) }
+        )
     }
 
     var dockPositionBinding: Binding<CornerPetDockPosition> {
-        Binding(get: { coordinator.preferences.dockPosition }, set: { coordinator.setDockPosition($0) })
+        Binding(
+            get: { coordinator.preferences(for: selectedScope).dockPosition },
+            set: { coordinator.setDockPosition($0, for: selectedScope) }
+        )
     }
 
     var scaleBinding: Binding<Double> {
-        Binding(get: { coordinator.preferences.effectiveScale }, set: { coordinator.setScale($0, persist: false) })
+        Binding(
+            get: { coordinator.preferences(for: selectedScope).effectiveScale },
+            set: { coordinator.setScale($0, persist: false, for: selectedScope) }
+        )
     }
 
     var eyeTrackingBinding: Binding<Bool> {
-        Binding(get: { coordinator.preferences.eyeTrackingEnabled }, set: { coordinator.setEyeTrackingEnabled($0) })
+        Binding(
+            get: { coordinator.preferences(for: selectedScope).eyeTrackingEnabled },
+            set: { coordinator.setEyeTrackingEnabled($0, for: selectedScope) }
+        )
     }
 
     var avoidControlsBinding: Binding<Bool> {
         Binding(
-            get: { coordinator.preferences.avoidWindowCornerControls },
-            set: { coordinator.setAvoidWindowCornerControls($0) }
+            get: { coordinator.preferences(for: selectedScope).avoidWindowCornerControls },
+            set: { coordinator.setAvoidWindowCornerControls($0, for: selectedScope) }
         )
     }
 
     var typingReactionBinding: Binding<Bool> {
         Binding(
-            get: { coordinator.preferences.typingReactionEnabled },
-            set: { coordinator.setTypingReactionEnabled($0) }
+            get: { coordinator.preferences(for: selectedScope).typingReactionEnabled },
+            set: { coordinator.setTypingReactionEnabled($0, for: selectedScope) }
         )
     }
 }

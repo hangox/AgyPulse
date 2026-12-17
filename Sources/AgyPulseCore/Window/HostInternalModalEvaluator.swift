@@ -141,6 +141,16 @@ public enum HostInternalModalEvaluator: Sendable {
         return modalBackdropKeywords.contains { combined.contains($0) }
     }
 
+    /// 判定节点是否带有非阻断点击穿透类 `pointer-events-none`（且未覆写 `pointer-events-auto`）
+    public static func isPointerPassthroughLayer(_ classList: [String]) -> Bool {
+        let tokens = Set(
+            classList
+                .flatMap { $0.split(whereSeparator: { $0.isWhitespace }) }
+                .map { $0.lowercased() }
+        )
+        return tokens.contains("pointer-events-none") && !tokens.contains("pointer-events-auto")
+    }
+
     private static func hasFixedFullscreenClass(_ classList: [String]) -> Bool {
         let tokens = Set(classList.flatMap { $0.lowercased().split(separator: " ").map(String.init) })
         let hasFloatingPosition = tokens.contains("fixed") || tokens.contains("absolute")

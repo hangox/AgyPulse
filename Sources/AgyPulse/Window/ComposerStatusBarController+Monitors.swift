@@ -205,7 +205,7 @@ extension ComposerStatusBarController {
         if panel.level != targetLevel {
             panel.level = targetLevel
         }
-        if panel.isVisible && !isHostWindowTransitioning && !isHiddenByPopup
+        if panel.isVisible && !isHostWindowTransitioning && !isHiddenByPopup && !isRelocatingForComposerJump
             && (modeChanged || (nextMode == .attachedNormal && hostChanged)) {
             orderPanelForCurrentMode()
         }
@@ -219,6 +219,7 @@ extension ComposerStatusBarController {
         guard panel.isVisible,
               !isHostWindowTransitioning,
               !isHiddenByPopup,
+              !isRelocatingForComposerJump,
               !revealAnimator.isAnimating,
               let layout = currentLayout else {
             if !panel.ignoresMouseEvents {

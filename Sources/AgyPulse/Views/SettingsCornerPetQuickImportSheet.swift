@@ -8,6 +8,7 @@ struct SettingsCornerPetQuickImportSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let coordinator: CornerPetCoordinator
+    var targetScope: HostPreferenceScope = .globalDefault
 
     @State private var displayNameZh: String = ""
     @State private var displayNameEn: String = ""
@@ -330,7 +331,7 @@ private extension SettingsCornerPetQuickImportSheet {
                 bodyImageSourceURL: bodyURL,
                 sidePeekImageSourceURL: sidePeekImageURL
             )
-            try coordinator.createQuickCustomSkin(request)
+            try coordinator.createQuickCustomSkin(request, selectingFor: targetScope)
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

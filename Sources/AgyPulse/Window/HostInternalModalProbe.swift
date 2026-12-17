@@ -10,6 +10,7 @@ final class HostInternalModalProbe {
     private static let activeModalRecoveryIntervalNs: UInt64 = 800_000_000
     private static let forcedProbeMinIntervalNs: UInt64 = 150_000_000
 
+    private let hostProvider: any HostWindowProvider
     private var cachedPID: pid_t = 0
     private var cachedHostWindowID: Int = 0
     private var cachedHostAXWindow: AXUIElement?
@@ -17,6 +18,10 @@ final class HostInternalModalProbe {
     private var lastProbeUptimeNs: UInt64 = 0
     private var lastResult = false
     private var forceNextProbe = false
+
+    init(hostProvider: any HostWindowProvider = AntigravityWindowProvider.shared) {
+        self.hostProvider = hostProvider
+    }
 
     func reset() {
         cachedPID = 0
@@ -91,7 +96,7 @@ private extension HostInternalModalProbe {
             return false
         }
         let appElement = AXUIElementCreateApplication(context.pid)
-        WindowGeometryProbe.enableManualAccessibilityIfNeeded(appElement: appElement, pid: context.pid)
+        _ = hostProvider.activateAccessibility(appElement: appElement, pid: context.pid)
         guard let hostWindow = resolveHostAXWindow(appElement: appElement, context: context) else {
             return false
         }
@@ -125,7 +130,8 @@ private extension HostInternalModalProbe {
         let windows = WindowGeometryProbe.copyOrderedHostAXWindows(
             from: appElement,
             onScreenWindows: context.onScreenWindows,
-            pid: context.pid
+            pid: context.pid,
+            descriptor: hostProvider.core.descriptor
         )
         let matched = windows.min { lhs, rhs in
             let d1 = WindowGeometryProbe.readAXFrameQuartz(lhs)
@@ -148,7 +154,10 @@ private extension HostInternalModalProbe {
            rect.width >= hostFrameQuartz.width * 0.75 {
             return cached
         }
-        let candidates = WindowGeometryProbe.collectCandidateAXWebAreas(from: hostWindow)
+        let candidates = WindowGeometryProbe.collectCandidateAXWebAreas(
+            from: hostWindow,
+            descriptor: hostProvider.core.descriptor
+        )
         var bestArea: AXUIElement?
         var bestScore = Int.min
         for candidate in candidates {
@@ -240,7 +249,7 @@ private extension HostInternalModalProbe {
         guard needsWebAreaCheck else {
             return false
         }
-        let enriched = baseDesc.withHasWebArea(WindowGeometryProbe.hasAXWebArea(in: win))
+        let enriched = baseDesc.withHasWebArea(WindowGeometryProbe.hasAXWebArea(in: win, descriptor: hostProvider.core.descriptor))
         return HostWindowCandidateEvaluator.isNativeModalOrFilePanelSibling(
             enriched, hostFrameQuartz: context.hostFrameQuartz, isAheadOfHostInZOrder: isAhead
         )
@@ -254,6 +263,7 @@ private extension HostInternalModalProbe {
         let rootList = topChildren.count == 1 ? WindowGeometryProbe.readAXChildrenAttribute(topChildren[0]) : topChildren
         guard !rootList.isEmpty else { return (false, nil) }
 
+        let modalPolicy = hostProvider.core.modalPolicy
         var nonRootNodes: [AXUIElement] = []
         var primaryRoot: AXUIElement?
         var skippedAppRoot = false
@@ -276,9 +286,9 @@ private extension HostInternalModalProbe {
             let current = frontier[cursor]
             cursor += 1
             let desc = readDescriptor(current.element, hostFrameQuartz: hostFrameQuartz, checkVisibleChildIfFullscreen: true)
-            if HostInternalModalEvaluator.isToastOrIgnoredPortal(desc) { continue }
+            if modalPolicy.shouldIgnorePortalNode(desc) { continue }
             if HostInternalModalEvaluator.isExplicitModalDialog(desc, hostQuartz: hostFrameQuartz)
-                || (skippedAppRoot && HostInternalModalEvaluator.isPortalBackdropOverlay(desc, hostQuartz: hostFrameQuartz)) {
+                || (skippedAppRoot && modalPolicy.isPortalBackdropOverlay(desc, hostQuartz: hostFrameQuartz)) {
                 return (true, primaryRoot)
             }
             guard current.depth < 4 else { continue }
@@ -291,6 +301,7 @@ private extension HostInternalModalProbe {
     }
 
     func detectRootStackFullscreenModal(from primaryRoot: AXUIElement, hostFrameQuartz: CGRect) -> Bool {
+        let modalPolicy = hostProvider.core.modalPolicy
         var cursor: AXUIElement? = primaryRoot
         for _ in 0 ..< 4 {
             guard let node = cursor else { break }
@@ -300,17 +311,12 @@ private extension HostInternalModalProbe {
 
             for child in children.prefix(12) {
                 let desc = readDescriptor(child, hostFrameQuartz: hostFrameQuartz, checkVisibleChildIfFullscreen: true)
-                if HostInternalModalEvaluator.isToastOrIgnoredPortal(desc) { continue }
-                if HostInternalModalEvaluator.isExplicitModalDialog(desc, hostQuartz: hostFrameQuartz) {
-                    return true
-                }
+                if modalPolicy.shouldIgnorePortalNode(desc) { continue }
+                if HostInternalModalEvaluator.isExplicitModalDialog(desc, hostQuartz: hostFrameQuartz) { return true }
                 if let frame = desc.frameQuartz,
                    HostInternalModalEvaluator.isFullscreenOverlayRect(frame, hostQuartz: hostFrameQuartz) {
                     nextSpineCandidate = nextSpineCandidate ?? child
-                    if desc.hasVisibleContentChild
-                        || HostInternalModalEvaluator.hasModalBackdropKeyword(domId: desc.domId, classList: desc.classList) {
-                        fullscreenSiblingCount += 1
-                    }
+                    if modalPolicy.shouldCountRootStackFullscreenSibling(desc) { fullscreenSiblingCount += 1 }
                 }
             }
             if HostInternalModalEvaluator.isRootStackSecondaryFullscreenOverlay(fullscreenSiblingCount: fullscreenSiblingCount) {
@@ -325,15 +331,14 @@ private extension HostInternalModalProbe {
         guard let focused = WindowGeometryProbe.readAXElementAttribute(appElement, attribute: kAXFocusedUIElementAttribute) else {
             return false
         }
+        let modalPolicy = hostProvider.core.modalPolicy
         var cursor: AXUIElement? = focused
         for _ in 0 ..< 12 {
             guard let node = cursor else { break }
             let role = WindowGeometryProbe.readAXStringAttribute(node, attribute: kAXRoleAttribute) ?? ""
             if role == "AXWebArea" || role == "AXWindow" || role == "AXApplication" { break }
             let desc = readDescriptor(node, roleOverride: role, hostFrameQuartz: hostFrameQuartz, checkVisibleChildIfFullscreen: false)
-            if HostInternalModalEvaluator.isFocusedFullscreenModalAncestor(desc, hostQuartz: hostFrameQuartz) {
-                return true
-            }
+            if modalPolicy.isFocusedFullscreenModalAncestor(desc, hostQuartz: hostFrameQuartz) { return true }
             cursor = WindowGeometryProbe.readAXElementAttribute(node, attribute: kAXParentAttribute)
         }
         return false

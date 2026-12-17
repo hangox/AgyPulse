@@ -14,7 +14,7 @@ struct WindowGeometrySnapshot {
 
 /// AXUIElement 与 CGWindowListCopyWindowInfo 底层窗口边界与 Z-Order 探针
 @MainActor
-enum WindowGeometryProbe {
+public enum WindowGeometryProbe {
     static let minMainWindowWidth: CGFloat = 160
     static let minMainWindowHeight: CGFloat = 120
     static let maxAXGeometryMatchDistance: CGFloat = 80
@@ -140,9 +140,13 @@ enum WindowGeometryProbe {
         return best.windowID
     }
 
-    /// 确保 Electron 宿主已开启 `AXManualAccessibility`，打破「未见 AXWebArea 前无法展开子树」的死锁
+    /// 确保宿主已开启无障碍树：支持手动 AX 或直接启用 Chromium `AXEnhancedUserInterface`
     @discardableResult
-    static func enableManualAccessibilityIfNeeded(appElement: AXUIElement, pid: pid_t) -> Bool {
+    static func enableManualAccessibility(
+        appElement: AXUIElement,
+        pid: pid_t,
+        allowEnhancedUIFallback: Bool
+    ) -> Bool {
         let pidValue = Int32(pid)
         let nowNs = DispatchTime.now().uptimeNanoseconds
         guard manualAXActivationGate.shouldAttemptActivation(for: pidValue, nowNs: nowNs) else {
@@ -153,9 +157,37 @@ enum WindowGeometryProbe {
             "AXManualAccessibility" as CFString,
             kCFBooleanTrue
         )
-        let succeeded = err == .success
+        var succeeded = err == .success
+        if !succeeded && err == .attributeUnsupported && allowEnhancedUIFallback {
+            succeeded = applyEnhancedUserInterface(appElement: appElement)
+        }
         manualAXActivationGate.recordAttemptResult(pid: pidValue, succeeded: succeeded, nowNs: nowNs)
         return succeeded
+    }
+
+    @discardableResult
+    static func enableEnhancedUserInterface(appElement: AXUIElement, pid: pid_t) -> Bool {
+        let pidValue = Int32(pid)
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+        guard manualAXActivationGate.shouldAttemptActivation(for: pidValue, nowNs: nowNs) else {
+            return false
+        }
+        let succeeded = applyEnhancedUserInterface(appElement: appElement)
+        manualAXActivationGate.recordAttemptResult(pid: pidValue, succeeded: succeeded, nowNs: nowNs)
+        return succeeded
+    }
+
+    private static func applyEnhancedUserInterface(appElement: AXUIElement) -> Bool {
+        if readAXBoolAttribute(appElement, attribute: "AXEnhancedUserInterface") == true {
+            return true
+        }
+        let err = AXUIElementSetAttributeValue(appElement, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        return err == .success || readAXBoolAttribute(appElement, attribute: "AXEnhancedUserInterface") == true
+    }
+
+    @discardableResult
+    static func enableManualAccessibilityIfNeeded(appElement: AXUIElement, pid: pid_t) -> Bool {
+        enableManualAccessibility(appElement: appElement, pid: pid, allowEnhancedUIFallback: true)
     }
 
     /// 通道 A（已授权辅助功能）：遍历过滤模态框与原生文件面板后的主窗口列表，匹配 Z-Order 窗口 ID，并按需提取 AXWebArea.AXURL
@@ -163,11 +195,18 @@ enum WindowGeometryProbe {
         pid: pid_t,
         windows: [ScreenWindowEntry],
         shouldProbeRoute: Bool = true,
-        cachedRouteSignal: HostRouteSignal? = nil
+        cachedRouteSignal: HostRouteSignal? = nil,
+        hostProvider: any HostWindowProvider = AntigravityWindowProvider.shared
     ) -> WindowGeometrySnapshot? {
         let appElement = AXUIElementCreateApplication(pid)
-        enableManualAccessibilityIfNeeded(appElement: appElement, pid: pid)
-        for winElement in copyOrderedHostAXWindows(from: appElement, onScreenWindows: windows, pid: pid) {
+        _ = hostProvider.activateAccessibility(appElement: appElement, pid: pid)
+        let descriptor = hostProvider.core.descriptor
+        for winElement in copyOrderedHostAXWindows(
+            from: appElement,
+            onScreenWindows: windows,
+            pid: pid,
+            descriptor: descriptor
+        ) {
             guard let quartzRect = readAXWindowBoundsQuartz(winElement),
                   let resolvedWindowID = resolveHostWindowID(
                       pid: pid,
@@ -180,7 +219,7 @@ enum WindowGeometryProbe {
                 rect: quartzRect,
                 primaryScreenHeight: primaryScreenHeight()
             )
-            let routeSignal = shouldProbeRoute
+            let routeSignal = (shouldProbeRoute && descriptor.supportsWindowURLRouteSignal)
                 ? readAXWebAreaRouteSignal(from: winElement)
                 : cachedRouteSignal
             return WindowGeometrySnapshot(

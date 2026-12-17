@@ -348,24 +348,26 @@ public struct DailyUsageSnapshot: Codable, Equatable, Sendable {
         return String(format: "%04d-%02d-%02d", year, month, day)
     }
 
-    /// 将配额组名归一化为 `"claude"` 或 `"gemini"`（与匹配逻辑同口径）
+    /// 将配额组名归一化为 `"claude"` 或 `"gemini"`（Antigravity 默认历史账本兼容口径）
     public static func normalizedQuotaGroupKey(from rawGroup: String) -> String {
-        let lower = rawGroup.lowercased()
-        if lower.contains("claude") || lower.contains("gpt") || lower.contains("3p") {
-            return "claude"
-        }
-        return "gemini"
+        AntigravityMetricsPolicy.shared.normalizedQuotaGroupKey(from: rawGroup)
     }
 
     /// 按配额组前缀查找今日掉额记录
-    public func quotaDrop(forGroupPrefix prefix: String) -> DailyQuotaDropRecord? {
-        let key = Self.normalizedQuotaGroupKey(from: prefix)
+    public func quotaDrop(
+        forGroupPrefix prefix: String,
+        groupKeyResolver: ((String) -> String)? = nil
+    ) -> DailyQuotaDropRecord? {
+        let key = groupKeyResolver?(prefix) ?? Self.normalizedQuotaGroupKey(from: prefix)
         return quotaDropByGroup[key]
     }
 
     /// 按配额组前缀获取近 14 天每日周额度历史明细（已按账号去重并升序排列）
-    public func quotaHistory(forGroupPrefix prefix: String) -> [DailyQuotaHistoryEntry] {
-        let key = Self.normalizedQuotaGroupKey(from: prefix)
+    public func quotaHistory(
+        forGroupPrefix prefix: String,
+        groupKeyResolver: ((String) -> String)? = nil
+    ) -> [DailyQuotaHistoryEntry] {
+        let key = groupKeyResolver?(prefix) ?? Self.normalizedQuotaGroupKey(from: prefix)
         return quotaHistoryByGroup[key] ?? []
     }
 }

@@ -24,6 +24,14 @@ public final class ComposerStatusBarController {
     public let panel: FloatingCompanionPanel
     /// 多窗面板池模式下绑定的宿主窗口 ID（单窗兼容模式可为 nil）
     public let fixedHostWindowID: Int?
+    /// 绑定的宿主应用 Bundle Identifier 与特征档案
+    public let targetBundleIdentifier: String
+    public let hostProfile: ComposerHostProfile
+    /// 是否在右键菜单展示 Antigravity 专属的「详情大面板 / 水滴球」操作项
+    public let showsAntigravityPanelActions: Bool
+    /// 右键菜单「隐藏状态条」自定义标题（nil 时使用默认文案）
+    public var hideStatusBarMenuTitle: String?
+    public var onCodexLiveHintsChanged: ((CodexComposerLiveHints) -> Void)?
     public var onToggleDrawer: (() -> Void)?
     public var onDrawerDismissRequested: ((ComposerStatusBarDrawerDismissReason) -> Void)?
     public var onDrawerMetricsChanged: ((CGFloat, Bool) -> Void)?
@@ -32,6 +40,8 @@ public final class ComposerStatusBarController {
     public var currentShowDropletProvider: (() -> Bool)?
     public var onToggleDroplet: (() -> Void)?
     public var onOpenSettings: (() -> Void)?
+    public var hasHostCustomOverrideProvider: (() -> Bool)?
+    public var onToggleHostCustomOverride: ((Bool) -> Void)?
     public var onRefreshTelemetry: (() -> Void)?
     public var onOpenCustomConfig: (() -> Void)?
     public var onCopyAIPrompt: (() -> Void)?
@@ -61,7 +71,8 @@ public final class ComposerStatusBarController {
     public var isRectOccludedBeforeHostProvider: ((CGRect, Double, CGFloat) -> Bool)?
 
     let containerView: PassthroughHostingContainerView
-    let geometryProbe = ComposerGeometryProbe()
+    let hostProvider: any HostWindowProvider
+    let geometryProbe: ComposerGeometryProbe
     let revealAnimator: PanelSpringFollowAnimator
     let petInteractionBridge: ComposerStatusBarPetInteractionBridge
     let scalePreviewController = ComposerStatusBarScalePreviewController()
@@ -88,6 +99,7 @@ public final class ComposerStatusBarController {
     var stableHostFrameCocoa: CGRect?
     var lastReportedAvailableWidth: CGFloat = 0
     var lastReportedSplitGap: ComposerStatusBarSplitGap?
+    var lastReportedCodexLiveHints: CodexComposerLiveHints?
     var activeFloatingControlFrameCocoa: CGRect?
     var preferredBarHeight: CGFloat = ComposerStatusBarLayoutCalculator.barHeight
     var preferredMaxBarWidth: CGFloat = ComposerStatusBarLayoutCalculator.maxBarWidth
@@ -99,6 +111,8 @@ public final class ComposerStatusBarController {
     var pendingRevealWithFade = false
     var isFadingOutForTransition = false
     var isAnimatingRevealFadeIn = false
+    var isRelocatingForComposerJump = false
+    var pendingRelocationLayout: ComposerStatusBarLayout?
     var revealTargetFrame: CGRect?
     var fadeTransitionGeneration: UInt64 = 0
     var hostSettleTask: Task<Void, Never>?
@@ -133,9 +147,17 @@ public final class ComposerStatusBarController {
     init<Content: View>(
         petInteractionBridge: ComposerStatusBarPetInteractionBridge = ComposerStatusBarPetInteractionBridge(),
         fixedHostWindowID: Int? = nil,
+        hostProvider: any HostWindowProvider = AntigravityWindowProvider.shared,
         @ViewBuilder rootContent: () -> Content
     ) {
+        let descriptor = hostProvider.core.descriptor
+        self.hostProvider = hostProvider
         self.fixedHostWindowID = fixedHostWindowID
+        self.targetBundleIdentifier = descriptor.bundleIdentifier
+        self.hostProfile = descriptor.id
+        self.showsAntigravityPanelActions = descriptor.supportsAntigravityPanelActions
+        self.hideStatusBarMenuTitle = descriptor.hideStatusBarMenuTitle
+        self.geometryProbe = ComposerGeometryProbe(hostProvider: hostProvider)
         let initialSize = CGSize(
             width: 700 + ComposerStatusBarLayoutCalculator.panelShadowBleed * 2,
             height: ComposerStatusBarLayoutCalculator.barHeight + ComposerStatusBarLayoutCalculator.panelShadowBleed * 2
@@ -183,6 +205,7 @@ public final class ComposerStatusBarController {
     /// 供外层在同层附着 Z-Order 纠偏时将状态条一并贴回宿主窗口正上方
     public func reassertOrderAboveHost(windowID: Int) {
         guard isEnabled, !isManuallyHidden, !isHostWindowTransitioning, !isHiddenByPopup,
+              !isRelocatingForComposerJump,
               elevationMode == .attachedNormal, panel.isVisible,
               trackedHostWindowID == windowID, windowID > 0 else {
             return
@@ -210,62 +233,6 @@ public final class ComposerStatusBarController {
         if !isHostWindowTransitioning {
             scheduleCoalescedReprobe(forceRebind: false)
         }
-    }
-
-    /// 接收窗口追踪器状态并协调状态条显隐、层级、AXObserver、事件监听与运动策略
-    public func applyTrackedWindowState(
-        _ tracked: TrackedWindowState,
-        hostPID: pid_t,
-        isEnabled: Bool,
-        isManuallyHidden: Bool
-    ) {
-        let prevFocused = lastTrackedState.isAntigravityActive
-        let prevOccluded = lastTrackedState.isOccludedByFrontWindow
-        let prevWindowID = lastTrackedState.hostWindowID
-        lastTrackedState = tracked
-        self.isEnabled = isEnabled
-        self.isManuallyHidden = isManuallyHidden
-
-        guard isEnabled, !isManuallyHidden, tracked.shouldShowOverlay, tracked.isAccessibilityTrusted,
-              hostPID > 0, let hostFrameCocoa = tracked.hostFrameCocoa,
-              let hostWindowID = tracked.hostWindowID else {
-            tearDownActiveTrackingAndHide()
-            return
-        }
-
-        let hostChanged = trackedHostPID != hostPID || prevWindowID != hostWindowID
-        let focusChanged = prevFocused != tracked.isAntigravityActive
-        let occludedChanged = prevOccluded != tracked.isOccludedByFrontWindow
-        if drawerState.isExpanded && (hostChanged || !tracked.isAntigravityActive) {
-            dismissDrawerIfExpanded(reason: .hostDeactivated)
-        }
-        trackedHostPID = hostPID
-        if hostChanged {
-            currentLayout = nil
-            trackedHostWindowID = hostWindowID
-            elevationMode = resolveTargetElevationMode(for: tracked, ignoreCachedLayout: true)
-            syncAXObserverForFocusState(isFocused: tracked.isAntigravityActive, hostPID: hostPID)
-            installMonitorsIfNeeded()
-            resetTransitionForNewHost(hostFrameCocoa: hostFrameCocoa)
-            refreshComposerPlacement(forceRebind: true, hostFrameOverride: hostFrameCocoa)
-            if panel.isVisible && !isHostWindowTransitioning && !isHiddenByPopup { orderPanelForCurrentMode() }
-            ensurePollTimerRunning()
-            return
-        }
-
-        let targetMode = resolveTargetElevationMode(for: tracked, ignoreCachedLayout: false)
-        syncPanelPresentationMode(hostWindowID: hostWindowID, elevationMode: targetMode)
-        syncAXObserverForFocusState(isFocused: tracked.isAntigravityActive, hostPID: hostPID)
-        installMonitorsIfNeeded()
-
-        let hostFrameChanged = stableHostFrameCocoa.map { hasSignificantChange($0, hostFrameCocoa) } ?? false
-        let shouldSkipSteady = !tracked.isAntigravityActive
-            && !focusChanged && !occludedChanged && !hostFrameChanged
-            && !isHostWindowTransitioning && currentLayout != nil
-        if !shouldSkipSteady {
-            applyHostMotionDecision(hostFrameCocoa: hostFrameCocoa, hostFrameChanged: hostFrameChanged)
-        }
-        ensurePollTimerRunning()
     }
 
     /// 停止全部定时器、监听器与 AXObserver 并隐藏或彻底销毁状态条面板
@@ -296,7 +263,8 @@ enum ResolvedComposerOutcome {
 extension ComposerStatusBarController {
     /// 判断给定全局屏幕点是否命中状态条可交互本体区域（供主浮窗过滤同应用外部点击收起冲突）
     public func containsInteractiveScreenPoint(_ screenPoint: CGPoint) -> Bool {
-        guard panel.isVisible, !isHostWindowTransitioning, !isHiddenByPopup, let layout = currentLayout else {
+        guard panel.isVisible, !isHostWindowTransitioning, !isHiddenByPopup,
+              !isRelocatingForComposerJump, let layout = currentLayout else {
             return false
         }
         let pointInPanel = CGPoint(x: screenPoint.x - panel.frame.minX, y: screenPoint.y - panel.frame.minY)

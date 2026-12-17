@@ -13,26 +13,34 @@ struct AXWindowDescriptorContext {
 
 extension WindowGeometryProbe {
     /// 探测指定无障碍窗口的 `AXWebArea` 归属分类（区分本地宿主页与外站浏览器弹窗）
-    static func probeHostWebAreaMatch(in windowElement: AXUIElement) -> HostWebAreaMatch {
-        classifyCandidateAXWebAreas(from: windowElement).match
+    static func probeHostWebAreaMatch(
+        in windowElement: AXUIElement,
+        descriptor: any HostPlatformDescriptor = AntigravityPlatformDescriptor.shared
+    ) -> HostWebAreaMatch {
+        classifyCandidateAXWebAreas(from: windowElement, descriptor: descriptor).match
     }
 
     /// 判断指定无障碍窗口子树中是否存在有效 `AXWebArea`（原生文件选择框不含该节点）
-    static func hasAXWebArea(in windowElement: AXUIElement) -> Bool {
-        probeHostWebAreaMatch(in: windowElement) != .absent
+    static func hasAXWebArea(
+        in windowElement: AXUIElement,
+        descriptor: any HostPlatformDescriptor = AntigravityPlatformDescriptor.shared
+    ) -> Bool {
+        probeHostWebAreaMatch(in: windowElement, descriptor: descriptor) != .absent
     }
 
     /// 收集去重并严格过滤 `NSOpenPanel` / 无 `AXWebArea` 子窗口后的合法宿主主窗口有序列表
     static func copyOrderedHostAXWindows(
         from appElement: AXUIElement,
         onScreenWindows: [ScreenWindowEntry] = [],
-        pid: pid_t = 0
+        pid: pid_t = 0,
+        descriptor: any HostPlatformDescriptor = AntigravityPlatformDescriptor.shared
     ) -> [AXUIElement] {
         collectOrderedHostEntries(
             from: appElement,
             onScreenWindows: onScreenWindows,
             pid: pid,
-            requireOnScreenMatch: false
+            requireOnScreenMatch: false,
+            descriptor: descriptor
         ).map(\.element)
     }
 
@@ -41,7 +49,8 @@ extension WindowGeometryProbe {
         from appElement: AXUIElement,
         onScreenWindows: [ScreenWindowEntry],
         pid: pid_t,
-        requireOnScreenMatch: Bool
+        requireOnScreenMatch: Bool,
+        descriptor: any HostPlatformDescriptor = AntigravityPlatformDescriptor.shared
     ) -> [ResolvedHostAXWindow] {
         let focusedWin = readAXElementAttribute(appElement, attribute: kAXFocusedWindowAttribute)
         let mainWin = readAXElementAttribute(appElement, attribute: kAXMainWindowAttribute)
@@ -69,7 +78,11 @@ extension WindowGeometryProbe {
             return [ResolvedHostAXWindow(element: only.element, descriptor: only.desc, windowID: only.desc.windowID, zOrderIndex: zIdx)]
         }
 
-        let enriched = enrichEligibleDescriptors(from: basePairs, requireOnScreenMatch: requireOnScreenMatch)
+        let enriched = enrichEligibleDescriptors(
+            from: basePairs,
+            requireOnScreenMatch: requireOnScreenMatch,
+            descriptor: descriptor
+        )
         let orderedPairs = HostWindowCandidateEvaluator.resolveOrderedHostPairs(
             basePairs: basePairs,
             enriched: enriched
@@ -113,7 +126,8 @@ extension WindowGeometryProbe {
 
     private static func enrichEligibleDescriptors(
         from pairs: [(element: AXUIElement, desc: HostAXWindowDescriptor)],
-        requireOnScreenMatch: Bool
+        requireOnScreenMatch: Bool,
+        descriptor: any HostPlatformDescriptor
     ) -> [HostAXWindowDescriptor] {
         var result: [HostAXWindowDescriptor] = []
         result.reserveCapacity(pairs.count)
@@ -125,7 +139,7 @@ extension WindowGeometryProbe {
                   desc.frameQuartz.height >= minMainWindowHeight else {
                 continue
             }
-            result.append(desc.withWebAreaMatch(probeHostWebAreaMatch(in: pair.element)))
+            result.append(desc.withWebAreaMatch(probeHostWebAreaMatch(in: pair.element, descriptor: descriptor)))
         }
         return result
     }

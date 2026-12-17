@@ -53,6 +53,7 @@ extension ConversationStatsSnapshot: Codable {
         case orchestrator
         case userInputs
         case contextComposition
+        case contextWindowTokens
     }
 
     public init(from decoder: Decoder) throws {
@@ -74,7 +75,8 @@ extension ConversationStatsSnapshot: Codable {
             summary: try container.decode(ConversationSummaryMetrics.self, forKey: .summary),
             orchestrator: try container.decodeIfPresent(OrchestratorSessionInfo.self, forKey: .orchestrator),
             userInputs: try container.decodeIfPresent([UserInputEntry].self, forKey: .userInputs) ?? [],
-            contextComposition: try container.decodeIfPresent(ContextCompositionSnapshot.self, forKey: .contextComposition)
+            contextComposition: try container.decodeIfPresent(ContextCompositionSnapshot.self, forKey: .contextComposition),
+            contextWindowTokens: try container.decodeIfPresent(Int.self, forKey: .contextWindowTokens)
         )
     }
 
@@ -97,5 +99,6 @@ extension ConversationStatsSnapshot: Codable {
         try container.encodeIfPresent(orchestrator, forKey: .orchestrator)
         try container.encode(userInputs, forKey: .userInputs)
         try container.encodeIfPresent(contextComposition, forKey: .contextComposition)
+        try container.encodeIfPresent(contextWindowTokens, forKey: .contextWindowTokens)
     }
 }

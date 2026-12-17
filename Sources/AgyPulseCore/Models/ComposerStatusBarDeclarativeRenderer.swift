@@ -20,6 +20,7 @@ public enum ComposerStatusBarDeclarativeRenderer {
         snapshot: TelemetrySnapshot,
         preferences: DropletDisplayPreferences,
         availableWidth: CGFloat,
+        metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared,
         now: Date = Date()
     ) -> ComposerStatusBarDisplayModel {
         let uiScale = CGFloat(DropletDisplayPreferences.clampStatusBarScale(preferences.statusBarScale))
@@ -31,6 +32,7 @@ public enum ComposerStatusBarDeclarativeRenderer {
             preferences: preferences,
             options: options,
             availableWidth: effectiveWidth,
+            metricsPolicy: metricsPolicy,
             now: now
         )
 
@@ -71,25 +73,18 @@ public enum ComposerStatusBarDeclarativeRenderer {
     static func resolveContextCapTokens(
         overrideMode: ComposerStatusBarContextCapOverride?,
         preferences: DropletDisplayPreferences,
-        modelName: String
+        modelName: String,
+        reportedContextWindowTokens: Int? = nil,
+        metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared
     ) -> Int {
-        switch overrideMode ?? .inherit {
-        case .inherit:
-            return MiniDotRingEvaluator.contextCapTokens(for: modelName, mode: preferences.contextCapMode)
-        case .practical500k:
-            return MiniDotRingEvaluator.practicalCapTokens
-        case .modelWindow:
-            return MiniDotRingEvaluator.contextCapTokens(for: modelName, mode: .modelWindow)
-        case .practical512k:
-            let lower = modelName.lowercased()
-            if lower.contains("flash-lite") || lower.contains("flash") {
-                return 262_144
-            }
-            if lower.contains("gemini") || lower.contains("orchestrator") {
-                return 524_288
-            }
-            return MiniDotRingEvaluator.standardWindowCapTokens
-        }
+        var dummyStats = ConversationStatsSnapshot.empty()
+        dummyStats.contextWindowTokens = reportedContextWindowTokens
+        return metricsPolicy.contextCapTokens(
+            for: dummyStats,
+            modelName: modelName,
+            mode: preferences.contextCapMode,
+            overrideMode: overrideMode
+        )
     }
 }
 
@@ -99,21 +94,27 @@ extension ComposerStatusBarDeclarativeRenderer {
         preferences: DropletDisplayPreferences,
         options: ComposerStatusBarOptionsConfig,
         availableWidth: CGFloat,
+        metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared,
         now: Date
     ) -> RenderContext {
         let stats = snapshot.stats
         let activeModel = resolveModelName(snapshot: snapshot, priority: options.quotaModelPriority)
-        let capTokens = resolveContextCapTokens(
-            overrideMode: options.contextCapMode,
-            preferences: preferences,
-            modelName: activeModel
+        let capTokens = metricsPolicy.contextCapTokens(
+            for: stats,
+            modelName: activeModel,
+            mode: preferences.contextCapMode,
+            overrideMode: options.contextCapMode
         )
         let rawRatio = (stats.totalSteps > 0 && capTokens > 0)
             ? Double(stats.summary.latestContextTokens) / Double(capTokens)
             : 0.0
         let ratio = min(max(rawRatio, 0.0), 1.0)
         let severity: ContextRingSeverity = ratio >= 0.85 ? .critical : (ratio >= 0.70 ? .elevated : .normal)
-        let baseDisplay = MiniDotRingEvaluator.evaluate(stats: stats, preferences: preferences)
+        let baseDisplay = MiniDotRingEvaluator.evaluate(
+            stats: stats,
+            preferences: preferences,
+            metricsPolicy: metricsPolicy
+        )
         let adjustedDisplay = MiniDotRingDisplay(
             contextRatio: ratio,
             contextCapTokens: capTokens,
@@ -123,8 +124,8 @@ extension ComposerStatusBarDeclarativeRenderer {
             activityState: baseDisplay.activityState,
             isAnimatedPulse: baseDisplay.isAnimatedPulse
         )
-        let matched = ComposerStatusBarEvaluator.matchQuotaPair(forModelName: activeModel, quotas: snapshot.quotas)
-        let cacheFreshness = CacheFreshnessEvaluator.evaluate(
+        let matched = metricsPolicy.matchQuotaPair(forModelName: activeModel, quotas: snapshot.quotas)
+        let cacheFreshness = metricsPolicy.evaluateCacheFreshness(
             stats: stats,
             profile: snapshot.cacheTTLProfile,
             now: now

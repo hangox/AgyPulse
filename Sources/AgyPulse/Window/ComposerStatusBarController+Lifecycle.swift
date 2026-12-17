@@ -2,8 +2,64 @@ import AgyPulseCore
 import AppKit
 import Foundation
 
-/// ComposerStatusBarController 生命周期清理、AX 位移直检与快捷键过滤扩展（控制单文件行数在 400 行内）
+/// ComposerStatusBarController 生命周期清理、状态同步、AX 位移直检与快捷键过滤扩展（控制单文件行数在 400 行内）
 extension ComposerStatusBarController {
+    /// 接收窗口追踪器状态并协调状态条显隐、层级、AXObserver、事件监听与运动策略
+    public func applyTrackedWindowState(
+        _ tracked: TrackedWindowState,
+        hostPID: pid_t,
+        isEnabled: Bool,
+        isManuallyHidden: Bool
+    ) {
+        let prevFocused = lastTrackedState.isAntigravityActive
+        let prevOccluded = lastTrackedState.isOccludedByFrontWindow
+        let prevWindowID = lastTrackedState.hostWindowID
+        lastTrackedState = tracked
+        self.isEnabled = isEnabled
+        self.isManuallyHidden = isManuallyHidden
+
+        guard isEnabled, !isManuallyHidden, tracked.shouldShowOverlay, tracked.isAccessibilityTrusted,
+              hostPID > 0, let hostFrameCocoa = tracked.hostFrameCocoa,
+              let hostWindowID = tracked.hostWindowID else {
+            tearDownActiveTrackingAndHide()
+            return
+        }
+
+        let hostChanged = trackedHostPID != hostPID || prevWindowID != hostWindowID
+        let focusChanged = prevFocused != tracked.isAntigravityActive
+        let occludedChanged = prevOccluded != tracked.isOccludedByFrontWindow
+        if drawerState.isExpanded && (hostChanged || !tracked.isAntigravityActive) {
+            dismissDrawerIfExpanded(reason: .hostDeactivated)
+        }
+        trackedHostPID = hostPID
+        if hostChanged {
+            currentLayout = nil
+            trackedHostWindowID = hostWindowID
+            elevationMode = resolveTargetElevationMode(for: tracked, ignoreCachedLayout: true)
+            syncAXObserverForFocusState(isFocused: tracked.isAntigravityActive, hostPID: hostPID)
+            installMonitorsIfNeeded()
+            resetTransitionForNewHost(hostFrameCocoa: hostFrameCocoa)
+            refreshComposerPlacement(forceRebind: true, hostFrameOverride: hostFrameCocoa)
+            if panel.isVisible && !isHostWindowTransitioning && !isHiddenByPopup { orderPanelForCurrentMode() }
+            ensurePollTimerRunning()
+            return
+        }
+
+        let targetMode = resolveTargetElevationMode(for: tracked, ignoreCachedLayout: false)
+        syncPanelPresentationMode(hostWindowID: hostWindowID, elevationMode: targetMode)
+        syncAXObserverForFocusState(isFocused: tracked.isAntigravityActive, hostPID: hostPID)
+        installMonitorsIfNeeded()
+
+        let hostFrameChanged = stableHostFrameCocoa.map { hasSignificantChange($0, hostFrameCocoa) } ?? false
+        let shouldSkipSteady = !tracked.isAntigravityActive
+            && !focusChanged && !occludedChanged && !hostFrameChanged
+            && !isHostWindowTransitioning && currentLayout != nil
+        if !shouldSkipSteady {
+            applyHostMotionDecision(hostFrameCocoa: hostFrameCocoa, hostFrameChanged: hostFrameChanged)
+        }
+        ensurePollTimerRunning()
+    }
+
     /// 过滤带 Control/Command/Option 修饰符的系统快捷键事件，仅判定修饰位绝不读取键码或字符
     nonisolated static func shouldIgnoreKeyEventForComposerHotTracking(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -116,6 +172,8 @@ extension ComposerStatusBarController {
         currentShowDropletProvider = nil
         onToggleDroplet = nil
         onOpenSettings = nil
+        hasHostCustomOverrideProvider = nil
+        onToggleHostCustomOverride = nil
         onRefreshTelemetry = nil
         onOpenCustomConfig = nil
         onCopyAIPrompt = nil
@@ -143,6 +201,7 @@ extension ComposerStatusBarController {
         onBarScreenFrameChanged = nil
         isPointOccludedProvider = nil
         isRectOccludedBeforeHostProvider = nil
+        onCodexLiveHintsChanged = nil
     }
 
     func tearDownActiveTrackingAndHide() {
@@ -188,10 +247,12 @@ extension ComposerStatusBarController {
         isHiddenByPopup = false
         pendingRevealWithFade = false
         isFadingOutForTransition = false
+        cancelRelocationTransition()
         stableHostFrameCocoa = nil
         lastComposerFrameCocoa = nil
         reportComposerFrameIfChanged(nil)
         activeFloatingControlFrameCocoa = nil
+        lastReportedCodexLiveHints = nil
         updateReportedSplitGap(nil)
         currentLayout = nil
         trackedHostPID = 0
@@ -227,8 +288,7 @@ extension ComposerStatusBarController {
 
     /// 响应全局键盘快捷键（不读任何键码）并在无布局等待恢复期拉起恢复轮询与延时复检
     func handleGlobalKeyShortcutRecoveryIfNeeded() {
-        let isFrontmostHost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-            == AntigravityWindowTracker.targetBundleIdentifier
+        let isFrontmostHost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == targetBundleIdentifier
         guard ComposerStatusBarRecoveryPolicy.shouldArmUnavailableRecoveryFromKeyShortcut(
             hasResolvedLayout: currentLayout != nil,
             isFrontmostHostApp: isFrontmostHost

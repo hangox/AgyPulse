@@ -151,7 +151,7 @@ public final class CornerPetPreferencesStore: Sendable {
     public static let rightEdgeNormalizedYKey = "\(keyPrefix)rightEdgeNormalizedY"
 
     /// UserDefaults 支持并发读取，允许单元测试注入隔离 suite
-    nonisolated(unsafe) private let userDefaults: UserDefaults
+    nonisolated(unsafe) let userDefaults: UserDefaults
     private let keyPrefixOverride: String
 
     public init(
@@ -233,7 +233,7 @@ public final class CornerPetPreferencesStore: Sendable {
         return fallback
     }
 
-    private func storageKey(_ suffix: String) -> String {
+    func storageKey(_ suffix: String) -> String {
         "\(keyPrefixOverride)\(suffix)"
     }
 

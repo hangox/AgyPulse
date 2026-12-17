@@ -3,13 +3,9 @@ import Foundation
 
 /// 状态条流光、屋顶萌宠伴侣、开放式自定义宠物目录协调与开关记忆扩展
 extension OverlayViewModel {
-    /// 当前生效的自定义宠物定义（仅在开启宠物且目录中存在匹配 ID 时生效）
+    /// 全局默认作用域下生效的自定义宠物定义（兼容旧调用点；分宿主渲染请使用 `activeCustomPet(for:)`）
     public var activeCustomPet: CustomPetDefinition? {
-        guard dropletPreferences.statusBarPetCompanion.isEnabled,
-              let selectedId = dropletPreferences.selectedCustomPetId else {
-            return nil
-        }
-        return customPets.first(where: { $0.id == selectedId })
+        activeCustomPet(for: .globalDefault)
     }
 
     func startCustomPetCatalogCoordinator() {
@@ -35,47 +31,52 @@ extension OverlayViewModel {
     }
 
     private func reconcileSelectedCustomPetIfMissing() {
-        if let selectedId = dropletPreferences.selectedCustomPetId,
-           !customPets.contains(where: { $0.id == selectedId }) {
-            dropletPreferences.selectedCustomPetId = nil
-            preferencesStore.save(dropletPreferences)
-        }
+        reconcileCustomPetReferencesForAllScopes()
+    }
+
+    /// 切换是否同时在 ChatGPT (Codex) 桌面版输入框正上方显示动态统计状态条
+    func setEnableCodexStatusBar(_ enabled: Bool) {
+        guard dropletPreferences.enableCodexStatusBar != enabled else { return }
+        dropletPreferences.enableCodexStatusBar = enabled
+        preferencesStore.save(dropletPreferences)
     }
 
     /// 调整输入框顶部状态条整体大小缩放倍率并立即生效（可选是否立即写盘）
-    func setStatusBarScale(_ scale: Double, persist: Bool = true) {
+    func setStatusBarScale(
+        _ scale: Double,
+        persist: Bool = true,
+        for scope: HostPreferenceScope = .globalDefault
+    ) {
         let clamped = DropletDisplayPreferences.clampStatusBarScale(scale)
-        let changed = abs(dropletPreferences.statusBarScale - clamped) > 0.001
-        if changed {
-            dropletPreferences.statusBarScale = clamped
-            refreshComposerStatusBarDisplayModel()
-        }
-        if persist {
-            preferencesStore.save(dropletPreferences)
+        let changed = abs(resolvedStatusBarPreferences(for: scope).statusBarScale - clamped) > 0.001
+        guard changed || persist else { return }
+        updateStatusBarSlice(for: scope, persist: persist, syncPool: false) { slice in
+            slice.statusBarScale = clamped
         }
     }
 
     /// 重置输入框顶部状态条整体大小为默认 100%
-    func resetStatusBarScale() {
-        setStatusBarScale(DropletDisplayPreferences.defaultStatusBarScale, persist: true)
+    func resetStatusBarScale(for scope: HostPreferenceScope = .globalDefault) {
+        setStatusBarScale(DropletDisplayPreferences.defaultStatusBarScale, persist: true, for: scope)
     }
 
     /// 调整屋顶萌宠独立缩放倍率并立即生效（可选是否立即写盘）
-    func setStatusBarPetScale(_ scale: Double, persist: Bool = true) {
+    func setStatusBarPetScale(
+        _ scale: Double,
+        persist: Bool = true,
+        for scope: HostPreferenceScope = .globalDefault
+    ) {
         let clamped = DropletDisplayPreferences.clampStatusBarPetScale(scale)
-        let changed = abs(dropletPreferences.statusBarPetScale - clamped) > 0.001
-        if changed {
-            dropletPreferences.statusBarPetScale = clamped
-            refreshComposerStatusBarDisplayModel()
-        }
-        if persist {
-            preferencesStore.save(dropletPreferences)
+        let changed = abs(resolvedStatusBarPreferences(for: scope).statusBarPetScale - clamped) > 0.001
+        guard changed || persist else { return }
+        updateStatusBarSlice(for: scope, persist: persist, syncPool: false) { slice in
+            slice.statusBarPetScale = clamped
         }
     }
 
     /// 重置屋顶萌宠独立大小为默认 100%
-    func resetStatusBarPetScale() {
-        setStatusBarPetScale(DropletDisplayPreferences.defaultStatusBarPetScale, persist: true)
+    func resetStatusBarPetScale(for scope: HostPreferenceScope = .globalDefault) {
+        setStatusBarPetScale(DropletDisplayPreferences.defaultStatusBarPetScale, persist: true, for: scope)
     }
 
     /// 显式将当前状态条与萌宠偏好保存至本地存储（供滑块松手时落盘）
@@ -84,119 +85,144 @@ extension OverlayViewModel {
     }
 
     /// 切换输入框顶部状态条的运行态光学动画样式并持久化（启用档位同步记忆）
-    func setStatusBarMotionStyle(_ style: ComposerStatusBarMotionStyle) {
-        guard dropletPreferences.statusBarMotionStyle != style else { return }
-        dropletPreferences.statusBarMotionStyle = style
-        if style.isEnabled {
-            dropletPreferences.lastEnabledStatusBarMotionStyle = style
+    func setStatusBarMotionStyle(
+        _ style: ComposerStatusBarMotionStyle,
+        for scope: HostPreferenceScope = .globalDefault
+    ) {
+        guard resolvedStatusBarPreferences(for: scope).statusBarMotionStyle != style else { return }
+        updateStatusBarSlice(for: scope, persist: true, syncPool: false) { slice in
+            slice.statusBarMotionStyle = style
+            if style.isEnabled {
+                slice.lastEnabledStatusBarMotionStyle = style
+            }
         }
-        preferencesStore.save(dropletPreferences)
     }
 
     /// 独立开关控制状态条流光动画显隐，关闭后再开启自动恢复上次选中的流光档位
-    func setStatusBarMotionEnabled(_ enabled: Bool) {
-        let target: ComposerStatusBarMotionStyle
+    func setStatusBarMotionEnabled(_ enabled: Bool, for scope: HostPreferenceScope = .globalDefault) {
+        let current = resolvedStatusBarPreferences(for: scope)
         if enabled {
-            guard !dropletPreferences.statusBarMotionStyle.isEnabled else { return }
-            let remembered = dropletPreferences.lastEnabledStatusBarMotionStyle
-            target = remembered.isEnabled ? remembered : .defaultStyle
+            guard !current.statusBarMotionStyle.isEnabled else { return }
+            let remembered = current.lastEnabledStatusBarMotionStyle
+            let target: ComposerStatusBarMotionStyle = remembered.isEnabled ? remembered : .defaultStyle
+            updateStatusBarSlice(for: scope, persist: true, syncPool: false) { $0.statusBarMotionStyle = target }
         } else {
-            guard dropletPreferences.statusBarMotionStyle.isEnabled else { return }
-            dropletPreferences.lastEnabledStatusBarMotionStyle = dropletPreferences.statusBarMotionStyle
-            target = .off
+            guard current.statusBarMotionStyle.isEnabled else { return }
+            updateStatusBarSlice(for: scope, persist: true, syncPool: false) { slice in
+                slice.lastEnabledStatusBarMotionStyle = slice.statusBarMotionStyle
+                slice.statusBarMotionStyle = .off
+            }
         }
-        dropletPreferences.statusBarMotionStyle = target
-        preferencesStore.save(dropletPreferences)
     }
 
     /// 切换内置屋顶萌宠伴侣并清空自定义宠物选中态
-    func setStatusBarPetCompanion(_ companion: ComposerStatusBarPetCompanion) {
-        let changed = dropletPreferences.statusBarPetCompanion != companion
-            || dropletPreferences.selectedCustomPetId != nil
-        guard changed else { return }
-        dropletPreferences.statusBarPetCompanion = companion
-        if companion.isEnabled {
-            dropletPreferences.lastEnabledStatusBarPetCompanion = companion
-            dropletPreferences.selectedCustomPetId = nil
-            dropletPreferences.lastSelectedCustomPetId = nil
+    func setStatusBarPetCompanion(
+        _ companion: ComposerStatusBarPetCompanion,
+        for scope: HostPreferenceScope = .globalDefault
+    ) {
+        let current = resolvedStatusBarPreferences(for: scope)
+        guard current.statusBarPetCompanion != companion || current.selectedCustomPetId != nil else { return }
+        updateStatusBarSlice(for: scope, persist: true, syncPool: false) { slice in
+            slice.statusBarPetCompanion = companion
+            if companion.isEnabled {
+                slice.lastEnabledStatusBarPetCompanion = companion
+                slice.selectedCustomPetId = nil
+                slice.lastSelectedCustomPetId = nil
+            }
         }
-        preferencesStore.save(dropletPreferences)
-        syncComposerStatusBarState()
     }
 
     /// 选中开放式自定义宠物并激活屋顶宠物开关
-    func selectCustomPet(id: String) {
+    func selectCustomPet(id: String, for scope: HostPreferenceScope = .globalDefault) {
         guard ComposerStatusBarPetPaths.isValidPetId(id),
               let target = customPets.first(where: { $0.id == id }) else {
             return
         }
         let fallbackCompanion: ComposerStatusBarPetCompanion = target.species == .dog ? .husky : .orangeCat
-        dropletPreferences.statusBarPetCompanion = fallbackCompanion
-        dropletPreferences.lastEnabledStatusBarPetCompanion = fallbackCompanion
-        dropletPreferences.selectedCustomPetId = id
-        dropletPreferences.lastSelectedCustomPetId = id
-        preferencesStore.save(dropletPreferences)
-        syncComposerStatusBarState()
+        updateStatusBarSlice(for: scope, persist: true, syncPool: false) { slice in
+            slice.statusBarPetCompanion = fallbackCompanion
+            slice.lastEnabledStatusBarPetCompanion = fallbackCompanion
+            slice.selectedCustomPetId = id
+            slice.lastSelectedCustomPetId = id
+        }
     }
 
     /// 独立开关控制屋顶萌宠显隐，关闭后再开启优先恢复记忆的自定义或内置宠物
-    func setStatusBarPetEnabled(_ enabled: Bool) {
+    func setStatusBarPetEnabled(_ enabled: Bool, for scope: HostPreferenceScope = .globalDefault) {
+        let current = resolvedStatusBarPreferences(for: scope)
         if enabled {
-            guard !dropletPreferences.statusBarPetCompanion.isEnabled else { return }
-            if let lastCustomId = dropletPreferences.lastSelectedCustomPetId,
-               let target = customPets.first(where: { $0.id == lastCustomId }) {
-                let base: ComposerStatusBarPetCompanion = target.species == .dog ? .husky : .orangeCat
-                dropletPreferences.statusBarPetCompanion = base
-                dropletPreferences.selectedCustomPetId = lastCustomId
-            } else {
-                let remembered = dropletPreferences.lastEnabledStatusBarPetCompanion
-                dropletPreferences.statusBarPetCompanion = remembered.isEnabled ? remembered : .defaultStyle
-                dropletPreferences.selectedCustomPetId = nil
+            guard !current.statusBarPetCompanion.isEnabled else { return }
+            updateStatusBarSlice(for: scope, persist: true, syncPool: false) { slice in
+                if let lastCustomId = slice.lastSelectedCustomPetId,
+                   let target = self.customPets.first(where: { $0.id == lastCustomId }) {
+                    slice.statusBarPetCompanion = target.species == .dog ? .husky : .orangeCat
+                    slice.selectedCustomPetId = lastCustomId
+                } else {
+                    let remembered = slice.lastEnabledStatusBarPetCompanion
+                    slice.statusBarPetCompanion = remembered.isEnabled ? remembered : .defaultStyle
+                    slice.selectedCustomPetId = nil
+                }
             }
         } else {
-            guard dropletPreferences.statusBarPetCompanion.isEnabled else { return }
-            if let activeId = dropletPreferences.selectedCustomPetId {
-                dropletPreferences.lastSelectedCustomPetId = activeId
-            } else {
-                dropletPreferences.lastEnabledStatusBarPetCompanion = dropletPreferences.statusBarPetCompanion
+            guard current.statusBarPetCompanion.isEnabled else { return }
+            updateStatusBarSlice(for: scope, persist: true, syncPool: false) { slice in
+                if let activeId = slice.selectedCustomPetId {
+                    slice.lastSelectedCustomPetId = activeId
+                } else {
+                    slice.lastEnabledStatusBarPetCompanion = slice.statusBarPetCompanion
+                }
+                slice.selectedCustomPetId = nil
+                slice.statusBarPetCompanion = .off
             }
-            dropletPreferences.selectedCustomPetId = nil
-            dropletPreferences.statusBarPetCompanion = .off
         }
-        preferencesStore.save(dropletPreferences)
-        syncComposerStatusBarState()
     }
 
     /// 切换 Swarm 多宠同屏互动开关并立即持久化
-    func setStatusBarPetSwarmEnabled(_ enabled: Bool) {
-        guard dropletPreferences.statusBarPetSwarmEnabled != enabled else { return }
-        dropletPreferences.statusBarPetSwarmEnabled = enabled
-        preferencesStore.save(dropletPreferences)
-        syncComposerStatusBarState()
+    func setStatusBarPetSwarmEnabled(_ enabled: Bool, for scope: HostPreferenceScope = .globalDefault) {
+        guard resolvedStatusBarPreferences(for: scope).statusBarPetSwarmEnabled != enabled else { return }
+        updateStatusBarSlice(for: scope, persist: true, syncPool: false) { slice in
+            slice.statusBarPetSwarmEnabled = enabled
+        }
     }
 
     /// 切换屋顶萌宠渲染画风（3D Emoji / 原生 Emoji / 暖萌卡通 / 微像素）
-    func setStatusBarPetRenderStyle(_ style: ComposerStatusBarPetRenderStyle) {
-        guard dropletPreferences.statusBarPetRenderStyle != style else { return }
-        dropletPreferences.statusBarPetRenderStyle = style
-        preferencesStore.save(dropletPreferences)
+    func setStatusBarPetRenderStyle(
+        _ style: ComposerStatusBarPetRenderStyle,
+        for scope: HostPreferenceScope = .globalDefault
+    ) {
+        guard resolvedStatusBarPreferences(for: scope).statusBarPetRenderStyle != style else { return }
+        updateStatusBarSlice(for: scope, persist: true, syncPool: false) { slice in
+            slice.statusBarPetRenderStyle = style
+        }
     }
 
-    /// 切换全局任务完成庆祝动作风格
-    func setStatusBarPetCelebrationStyle(_ style: ComposerStatusBarPetCelebrationStyle) {
-        guard dropletPreferences.statusBarPetCelebrationStyle != style else { return }
-        dropletPreferences.statusBarPetCelebrationStyle = style
-        preferencesStore.save(dropletPreferences)
+    /// 切换任务完成庆祝动作风格
+    func setStatusBarPetCelebrationStyle(
+        _ style: ComposerStatusBarPetCelebrationStyle,
+        for scope: HostPreferenceScope = .globalDefault
+    ) {
+        guard resolvedStatusBarPreferences(for: scope).statusBarPetCelebrationStyle != style else { return }
+        updateStatusBarSlice(for: scope, persist: true, syncPool: false) { slice in
+            slice.statusBarPetCelebrationStyle = style
+        }
     }
 
     /// 实时热切中国鳌拜拉雪橇牵引模式（瑞兽拉车 / 勇士亲拉）并持久化
-    func setAobaiSleighPullMode(_ mode: AobaiSleighPullMode) {
-        guard dropletPreferences.aobaiSleighPullMode != mode else { return }
-        dropletPreferences.aobaiSleighPullMode = mode
-        preferencesStore.save(dropletPreferences)
+    func setAobaiSleighPullMode(
+        _ mode: AobaiSleighPullMode,
+        for scope: HostPreferenceScope = .globalDefault
+    ) {
+        guard resolvedStatusBarPreferences(for: scope).aobaiSleighPullMode != mode else { return }
+        updateStatusBarSlice(for: scope, persist: true, syncPool: false) { slice in
+            slice.aobaiSleighPullMode = mode
+        }
     }
 
-    func saveCustomPet(_ pet: CustomPetDefinition, selectImmediately: Bool = true) throws {
+    func saveCustomPet(
+        _ pet: CustomPetDefinition,
+        selectImmediately: Bool = true,
+        for scope: HostPreferenceScope = .globalDefault
+    ) throws {
         try customPetCoordinator?.savePet(pet)
         if let coordinator = customPetCoordinator {
             customPets = coordinator.pets
@@ -204,19 +230,13 @@ extension OverlayViewModel {
             customPetCatalogRevision = coordinator.catalogRevision
         }
         if selectImmediately {
-            selectCustomPet(id: pet.id)
+            selectCustomPet(id: pet.id, for: scope)
         }
     }
 
     func deleteCustomPet(id: String) throws {
         try customPetCoordinator?.deletePet(id: id)
-        if dropletPreferences.lastSelectedCustomPetId == id {
-            dropletPreferences.lastSelectedCustomPetId = nil
-        }
-        if dropletPreferences.selectedCustomPetId == id {
-            dropletPreferences.selectedCustomPetId = nil
-            dropletPreferences.statusBarPetCompanion = .defaultStyle
-        }
+        dropletPreferences.reconcileCustomPetDeletion(deletedId: id)
         preferencesStore.save(dropletPreferences)
         customPetCoordinator?.reloadNow()
         if let coordinator = customPetCoordinator {

@@ -7,6 +7,7 @@ extension ComposerStatusBarEvaluator {
         miniDisplay: MiniDotRingDisplay,
         showQuotaDecimals: Bool = true,
         cacheFreshness: CacheFreshnessStatus? = nil,
+        metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared,
         now: Date
     ) -> String {
         let stats = snapshot.stats
@@ -27,7 +28,13 @@ extension ComposerStatusBarEvaluator {
             lines.append(L10n.tr("当前上下文：暂无步骤数据", en: "Context: No step data yet"))
         }
 
-        appendQuotaTooltipLines(quotas: snapshot.quotas, showDecimals: showQuotaDecimals, now: now, into: &lines)
+        appendQuotaTooltipLines(
+            quotas: snapshot.quotas,
+            showDecimals: showQuotaDecimals,
+            metricsPolicy: metricsPolicy,
+            now: now,
+            into: &lines
+        )
         appendSessionTooltipLines(stats: stats, cacheFreshness: cacheFreshness, into: &lines)
         appendDailyUsageTooltipLine(dailyUsage: snapshot.dailyUsage, into: &lines)
         lines.append(L10n.tr("单击展开/收起反反重力条详情面板", en: "Click to expand/collapse AgyPulse details"))
@@ -144,13 +151,14 @@ extension ComposerStatusBarEvaluator {
     static func appendQuotaTooltipLines(
         quotas: [QuotaBucket],
         showDecimals: Bool = true,
+        metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared,
         now: Date,
         into lines: inout [String]
     ) {
         guard !quotas.isEmpty else { return }
         lines.append(L10n.tr("配额余量：", en: "Quota remaining:"))
         for bucket in quotas {
-            let shortGroup = bucket.group.lowercased().contains("gemini") ? "Gemini" : "Claude/GPT"
+            let shortGroup = metricsPolicy.shortQuotaTooltipGroupName(for: bucket)
             let windowName = bucket.window == "weekly" ? L10n.tr("周额度", en: "Weekly") : bucket.window
             let countdown = TelemetryCopyFormatter.formatCompactQuotaCountdown(
                 resetTimeISO: bucket.resetTime,
@@ -177,48 +185,9 @@ extension ComposerStatusBarEvaluator {
 
     static func matchQuotaPair(
         forModelName modelName: String,
-        quotas: [QuotaBucket]
+        quotas: [QuotaBucket],
+        metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared
     ) -> MatchedQuotaPair {
-        guard !quotas.isEmpty else {
-            return MatchedQuotaPair(groupPrefix: L10n.tr("配额", en: "Quota"), bucket5h: nil, bucketWeekly: nil)
-        }
-        let lowerModel = modelName.lowercased()
-        let prefersThirdParty = lowerModel.contains("claude")
-            || lowerModel.contains("gpt")
-            || lowerModel.contains("opus")
-            || lowerModel.contains("sonnet")
-
-        let preferredBuckets = quotas.filter { bucket in
-            let groupLower = bucket.group.lowercased()
-            let idLower = bucket.id.lowercased()
-            if prefersThirdParty {
-                return groupLower.contains("claude") || groupLower.contains("gpt") || idLower.contains("3p")
-            }
-            return groupLower.contains("gemini") || idLower.contains("gemini")
-        }
-        let chosenBuckets = preferredBuckets.isEmpty
-            ? quotas.filter { $0.group == quotas.first?.group }
-            : preferredBuckets
-
-        let prefix = resolveGroupPrefix(buckets: chosenBuckets, prefersThirdParty: prefersThirdParty)
-        let b5h = chosenBuckets.first { $0.window.lowercased() == "5h" }
-        let bWeekly = chosenBuckets.first {
-            let w = $0.window.lowercased()
-            return w == "weekly" || w == "week"
-        }
-        return MatchedQuotaPair(groupPrefix: prefix, bucket5h: b5h, bucketWeekly: bWeekly)
-    }
-
-    static func resolveGroupPrefix(buckets: [QuotaBucket], prefersThirdParty: Bool) -> String {
-        if let firstGroup = buckets.first?.group.lowercased() {
-            if firstGroup.contains("gemini") { return "Gemini" }
-            if firstGroup.contains("claude") { return "Claude" }
-            if firstGroup.contains("gpt") { return "GPT" }
-        }
-        if let firstId = buckets.first?.id.lowercased() {
-            if firstId.contains("gemini") { return "Gemini" }
-            if firstId.contains("3p") { return "Claude" }
-        }
-        return prefersThirdParty ? "Claude" : "Gemini"
+        metricsPolicy.matchQuotaPair(forModelName: modelName, quotas: quotas)
     }
 }

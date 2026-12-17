@@ -138,7 +138,9 @@ extension OverlayViewModel {
             self?.toggleDetailsFromStatusBar(forHostWindowID: hostWindowID)
         }
         controller.onHideStatusBar = { [weak self] in
-            self?.setShowComposerStatusBar(false)
+            guard let self else { return }
+            let scope = self.interactiveStatusBarScope(for: .antigravity)
+            self.setShowComposerStatusBar(false, for: scope)
         }
         controller.currentShowDropletProvider = { [weak self] in
             self?.dropletPreferences.showDroplet ?? true
@@ -146,8 +148,28 @@ extension OverlayViewModel {
         controller.onToggleDroplet = { [weak self] in
             self?.toggleShowDroplet()
         }
-        controller.onOpenSettings = {
-            AppCoordinator.shared.openSettings(section: .statusBar)
+        controller.onOpenSettings = { [weak self] in
+            if let handler = self?.onOpenStatusBarSettingsForHost {
+                handler(.antigravity)
+            } else {
+                AppCoordinator.shared.openSettings(section: .statusBar)
+            }
+        }
+        bindStatusBarOverrideAndScaleCallbacks(to: controller)
+        bindStatusBarPetCallbacks(to: controller)
+    }
+
+    private func bindStatusBarOverrideAndScaleCallbacks(to controller: ComposerStatusBarController) {
+        controller.hasHostCustomOverrideProvider = { [weak self] in
+            self?.hasStatusBarCustomOverride(for: .antigravity) ?? false
+        }
+        controller.onToggleHostCustomOverride = { [weak self] enabled in
+            guard let self else { return }
+            if enabled {
+                self.enableStatusBarCustomOverride(for: .antigravity)
+            } else {
+                self.clearStatusBarCustomOverride(for: .antigravity)
+            }
         }
         controller.onOpenCustomConfig = { [weak self] in
             self?.openComposerStatusBarConfig()
@@ -160,56 +182,64 @@ extension OverlayViewModel {
             Task { await self.refreshTelemetry(force: true, forceRefreshQuota: true) }
         }
         controller.currentStatusBarScaleProvider = { [weak self] in
-            self?.dropletPreferences.statusBarScale ?? DropletDisplayPreferences.defaultStatusBarScale
+            self?.resolvedStatusBarPreferences(for: .antigravity).statusBarScale
+                ?? DropletDisplayPreferences.defaultStatusBarScale
         }
         controller.onSelectStatusBarScale = { [weak self] scale, persist in
-            self?.setStatusBarScale(scale, persist: persist)
+            guard let self else { return }
+            self.setStatusBarScale(scale, persist: persist, for: self.interactiveStatusBarScope(for: .antigravity))
         }
         controller.currentGlassIntensityProvider = { [weak self] in
-            self?.dropletPreferences.glassIntensity ?? .clear
+            self?.resolvedStatusBarPreferences(for: .antigravity).glassIntensity ?? .clear
         }
-        bindStatusBarPetCallbacks(to: controller)
     }
 
     private func bindStatusBarPetCallbacks(to controller: ComposerStatusBarController) {
         controller.currentPetCompanionProvider = { [weak self] in
-            self?.dropletPreferences.statusBarPetCompanion ?? .defaultStyle
+            self?.resolvedStatusBarPreferences(for: .antigravity).statusBarPetCompanion ?? .defaultStyle
         }
         controller.currentPetDailyStatsProvider = { [weak self] in
             self?.petDailyStats ?? .empty(for: ComposerStatusBarPetDailyStats.currentDateKey())
         }
         controller.onTogglePetEnabled = { [weak self] enabled in
-            self?.setStatusBarPetEnabled(enabled)
+            guard let self else { return }
+            self.setStatusBarPetEnabled(enabled, for: self.interactiveStatusBarScope(for: .antigravity))
         }
         controller.currentPetSwarmEnabledProvider = { [weak self] in
-            self?.dropletPreferences.statusBarPetSwarmEnabled ?? true
+            self?.resolvedStatusBarPreferences(for: .antigravity).statusBarPetSwarmEnabled ?? true
         }
         controller.onTogglePetSwarmEnabled = { [weak self] enabled in
-            self?.setStatusBarPetSwarmEnabled(enabled)
+            guard let self else { return }
+            self.setStatusBarPetSwarmEnabled(enabled, for: self.interactiveStatusBarScope(for: .antigravity))
         }
         controller.onSelectPetCompanion = { [weak self] companion in
-            self?.setStatusBarPetCompanion(companion)
+            guard let self else { return }
+            self.setStatusBarPetCompanion(companion, for: self.interactiveStatusBarScope(for: .antigravity))
         }
         controller.customPetsProvider = { [weak self] in
             self?.customPets ?? []
         }
         controller.currentCustomPetIdProvider = { [weak self] in
-            self?.activeCustomPet?.id
+            self?.activeCustomPet(for: .antigravity)?.id
         }
         controller.onSelectCustomPet = { [weak self] petId in
-            self?.selectCustomPet(id: petId)
+            guard let self else { return }
+            self.selectCustomPet(id: petId, for: self.interactiveStatusBarScope(for: .antigravity))
         }
         controller.currentPetScaleProvider = { [weak self] in
-            self?.dropletPreferences.statusBarPetScale ?? DropletDisplayPreferences.defaultStatusBarPetScale
+            self?.resolvedStatusBarPreferences(for: .antigravity).statusBarPetScale
+                ?? DropletDisplayPreferences.defaultStatusBarPetScale
         }
         controller.onSelectPetScale = { [weak self] scale, persist in
-            self?.setStatusBarPetScale(scale, persist: persist)
+            guard let self else { return }
+            self.setStatusBarPetScale(scale, persist: persist, for: self.interactiveStatusBarScope(for: .antigravity))
         }
         controller.currentAobaiPullModeProvider = { [weak self] in
-            self?.dropletPreferences.aobaiSleighPullMode ?? .defaultMode
+            self?.resolvedStatusBarPreferences(for: .antigravity).aobaiSleighPullMode ?? .defaultMode
         }
         controller.onSelectAobaiPullMode = { [weak self] mode in
-            self?.setAobaiSleighPullMode(mode)
+            guard let self else { return }
+            self.setAobaiSleighPullMode(mode, for: self.interactiveStatusBarScope(for: .antigravity))
         }
     }
 
@@ -327,50 +357,6 @@ extension OverlayViewModel {
     public func reloadComposerStatusBarConfig() {
         statusBarConfigCoordinator?.reloadNow()
         refreshComposerStatusBarDisplayModel()
-    }
-
-    /// 同步计算状态条设置页预览结果（不受桌面显示状态开关门控）
-    func evaluateComposerStatusBarPreviewSync(
-        snapshot previewSnapshot: TelemetrySnapshot,
-        availableWidth: CGFloat,
-        isDark: Bool
-    ) -> ComposerStatusBarPreviewResult {
-        if let coordinator = statusBarConfigCoordinator {
-            return coordinator.evaluatePreviewSync(
-                snapshot: previewSnapshot,
-                preferences: dropletPreferences,
-                availableWidth: availableWidth,
-                isDark: isDark
-            )
-        }
-        let builtIn = ComposerStatusBarEvaluator.evaluate(
-            snapshot: previewSnapshot,
-            preferences: dropletPreferences,
-            availableWidth: availableWidth
-        )
-        return ComposerStatusBarPreviewResult(
-            displayModel: builtIn,
-            modeTitle: L10n.tr("内置默认", en: "Built-in Default"),
-            isCustomized: false,
-            errorHint: nil,
-            isRunningScript: false
-        )
-    }
-
-    /// 异步计算状态条设置页预览结果（支持在设置页独立执行一次脚本）
-    func evaluateComposerStatusBarPreviewAsync(
-        snapshot previewSnapshot: TelemetrySnapshot,
-        availableWidth: CGFloat,
-        isDark: Bool
-    ) async -> ComposerStatusBarPreviewResult {
-        if let coordinator = statusBarConfigCoordinator {
-            return await coordinator.evaluatePreviewAsync(
-                snapshot: previewSnapshot, preferences: dropletPreferences, availableWidth: availableWidth, isDark: isDark
-            )
-        }
-        return evaluateComposerStatusBarPreviewSync(
-            snapshot: previewSnapshot, availableWidth: availableWidth, isDark: isDark
-        )
     }
 
     /// 水滴头顶浮层卡片（会话回顾卡 / 迷你时间轴卡）当前的窄屏自适应宽度与形态规格

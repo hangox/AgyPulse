@@ -66,10 +66,11 @@ extension ComposerStatusBarDrawerEvaluator {
         groupPrefix: String,
         weeklyResetISO: String?,
         weeklyDropCopy: WeeklyDailyDropCopy,
+        metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared,
         now: Date
     ) -> ComposerStatusBarDrawerTodayColumn {
         let daily = snapshot.dailyUsage
-        let groupKey = DailyUsageSnapshot.normalizedQuotaGroupKey(from: groupPrefix)
+        let groupKey = metricsPolicy.normalizedQuotaGroupKey(from: groupPrefix)
         let sessionEst = daily.burnRateProfile.estimateWeeklyPct(
             summary: snapshot.stats.summary,
             modelId: snapshot.stats.summary.latestStepModelId,

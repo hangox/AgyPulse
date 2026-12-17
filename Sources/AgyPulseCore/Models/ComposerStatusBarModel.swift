@@ -1,24 +1,28 @@
 import CoreGraphics
 import Foundation
 
-/// 从 Antigravity AX 树探测到的聊天输入框位置与遮挡快照（Cocoa 全局坐标系）
+/// 从宿主 AX 树探测到的聊天输入框位置与遮挡快照（Cocoa 全局坐标系）
 public struct ComposerAnchorSnapshot: Equatable, Sendable {
     public let composerFrameCocoa: CGRect
     public let hostWindowID: Int
     public let isObscuredByPopup: Bool
     /// 输入框正上方居中的底部悬浮控制球（如「回到底部 ↓」）在 Cocoa 全局坐标系下的矩形
     public let floatingCenterControlFrameCocoa: CGRect?
+    /// ChatGPT (Codex) 宿主顺带提取的零延迟辅助线索（选定模型、停止生成态、上下文环占比）
+    public let codexLiveHints: CodexComposerLiveHints?
 
     public init(
         composerFrameCocoa: CGRect,
         hostWindowID: Int,
         isObscuredByPopup: Bool = false,
-        floatingCenterControlFrameCocoa: CGRect? = nil
+        floatingCenterControlFrameCocoa: CGRect? = nil,
+        codexLiveHints: CodexComposerLiveHints? = nil
     ) {
         self.composerFrameCocoa = composerFrameCocoa
         self.hostWindowID = hostWindowID
         self.isObscuredByPopup = isObscuredByPopup
         self.floatingCenterControlFrameCocoa = floatingCenterControlFrameCocoa
+        self.codexLiveHints = codexLiveHints
     }
 }
 

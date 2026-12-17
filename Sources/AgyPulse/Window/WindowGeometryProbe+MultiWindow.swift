@@ -24,18 +24,20 @@ struct ResolvedHostAXWindow {
 }
 
 extension WindowGeometryProbe {
-    /// 通道 A（已授权辅助功能）：枚举当前屏幕上全部可见且合法的 Antigravity 常规主窗口（含焦点标记与 AX 引用）
+    /// 通道 A（已授权辅助功能）：枚举当前屏幕上全部可见且合法的宿主常规主窗口（含焦点标记与 AX 引用）
     static func enumerateAccessibilityHostWindows(
         pid: pid_t,
-        windows: [ScreenWindowEntry]
+        windows: [ScreenWindowEntry],
+        hostProvider: any HostWindowProvider = AntigravityWindowProvider.shared
     ) -> [HostWindowCandidateSnapshot] {
         let appElement = AXUIElementCreateApplication(pid)
-        enableManualAccessibilityIfNeeded(appElement: appElement, pid: pid)
+        _ = hostProvider.activateAccessibility(appElement: appElement, pid: pid)
         let entries = collectOrderedHostEntries(
             from: appElement,
             onScreenWindows: windows,
             pid: pid,
-            requireOnScreenMatch: true
+            requireOnScreenMatch: true,
+            descriptor: hostProvider.core.descriptor
         )
         let screenHeight = primaryScreenHeight()
         var seenWindowIDs: Set<Int> = []

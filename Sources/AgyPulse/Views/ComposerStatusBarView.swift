@@ -18,25 +18,24 @@ struct ComposerStatusBarView: View {
             uiScale: displayModel.style.uiScale
         )
         let isDark = viewModel.resolvedComposerStatusBarDarkBackdrop
-        let petCompanion = viewModel.dropletPreferences.statusBarPetCompanion
+        let barPrefs = viewModel.resolvedStatusBarPreferences(for: .antigravity)
         let bleed = ComposerStatusBarLayoutCalculator.panelShadowBleed
-        let petScale = viewModel.dropletPreferences.statusBarPetScale
 
         ComposerStatusBarContentView(
             displayModel: displayModel,
             isDarkBackdrop: isDark,
-            motionStyle: viewModel.dropletPreferences.statusBarMotionStyle,
-            petCompanion: petCompanion,
-            customPet: viewModel.activeCustomPet,
-            petRenderStyle: viewModel.dropletPreferences.statusBarPetRenderStyle,
-            celebrationStyle: viewModel.dropletPreferences.statusBarPetCelebrationStyle,
-            aobaiPullMode: viewModel.dropletPreferences.aobaiSleighPullMode,
-            petScaleMultiplier: CGFloat(petScale),
+            motionStyle: barPrefs.statusBarMotionStyle,
+            petCompanion: barPrefs.statusBarPetCompanion,
+            customPet: viewModel.activeCustomPet(for: .antigravity),
+            petRenderStyle: barPrefs.statusBarPetRenderStyle,
+            celebrationStyle: barPrefs.statusBarPetCelebrationStyle,
+            aobaiPullMode: barPrefs.aobaiSleighPullMode,
+            petScaleMultiplier: CGFloat(barPrefs.statusBarPetScale),
             sessionSwitchToken: viewModel.sessionSwitchToken,
             conversationId: hostSnapshot.conversationId,
             streamTps: hostSnapshot.stats.summary.latestStreamTps,
             swarmSession: hostSnapshot.swarmSession,
-            swarmPetsEnabled: viewModel.dropletPreferences.statusBarPetSwarmEnabled,
+            swarmPetsEnabled: barPrefs.statusBarPetSwarmEnabled,
             showsExternalShadow: viewModel.statusBarExternalShadow(forHostWindowID: hostWindowID),
             splitGap: viewModel.statusBarSplitGap(forHostWindowID: hostWindowID),
             totalBarWidth: viewModel.statusBarAvailableWidth(forHostWindowID: hostWindowID),
@@ -58,7 +57,7 @@ struct ComposerStatusBarView: View {
         .padding(.trailing, bleed)
         .padding(.bottom, bleed)
         .environment(\.colorScheme, isDark ? .dark : .light)
-        .environment(\.liquidGlassIntensity, viewModel.dropletPreferences.glassIntensity)
+        .environment(\.liquidGlassIntensity, barPrefs.glassIntensity)
     }
 }
 

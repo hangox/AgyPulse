@@ -11,6 +11,7 @@ public final class CornerPetCoordinator {
     public static let shared = CornerPetCoordinator()
 
     public var preferences: CornerPetPreferences
+    public var scopedPreferences: CornerPetScopedPreferences
     public var isSleeping: Bool = false
     public var customCatalogRevision: Int = 0
     public var customSkinIssues: [CustomCornerPetLoadIssue] = []
@@ -21,22 +22,43 @@ public final class CornerPetCoordinator {
     @ObservationIgnored let customCatalogCoordinator = CustomCornerPetCatalogCoordinator()
     @ObservationIgnored weak var viewModel: OverlayViewModel?
     @ObservationIgnored var panelControllers: [Int: CornerPetPanelController] = [:]
+    @ObservationIgnored var sourceIdByHostWindowID: [Int: ComposerHostProfile] = [:]
     @ObservationIgnored var onOpenCornerPetSettings: (() -> Void)?
-    @ObservationIgnored weak var hookedWindowTracker: AntigravityWindowTracker?
-    @ObservationIgnored var baseExtraCompanionProvider: (() -> Set<Int>)?
-    @ObservationIgnored var windowStateCancellable: AnyCancellable?
+    @ObservationIgnored var onOpenCornerPetSettingsForHost: ((ComposerHostProfile) -> Void)?
+    @ObservationIgnored var hostSources: [ComposerHostProfile: any CornerPetHostSource] = [:]
+    @ObservationIgnored var windowStateCancellables: [ComposerHostProfile: AnyCancellable] = [:]
     @ObservationIgnored var isObservingViewModel = false
-    @ObservationIgnored var wasHostActiveRunning = false
-    @ObservationIgnored var isCompletionPulsePending = false
-    @ObservationIgnored var completionResetTask: Task<Void, Never>?
-    @ObservationIgnored var idleCompletionDebounceTask: Task<Void, Never>?
+    @ObservationIgnored var aiTrackersByHost: [ComposerHostProfile: HostAIStateTracker] = [:]
+
+    final class HostAIStateTracker {
+        var wasHostActiveRunning = false
+        var isCompletionPulsePending = false
+        var completionResetTask: Task<Void, Never>?
+        var idleCompletionDebounceTask: Task<Void, Never>?
+
+        func cancelTasks() {
+            idleCompletionDebounceTask?.cancel()
+            idleCompletionDebounceTask = nil
+            completionResetTask?.cancel()
+            completionResetTask = nil
+        }
+    }
 
     public init(preferencesStore: CornerPetPreferencesStore = CornerPetPreferencesStore()) {
         self.preferencesStore = preferencesStore
-        self.preferences = preferencesStore.load()
+        let loadedScoped = preferencesStore.loadScoped()
+        self.scopedPreferences = loadedScoped
+        self.preferences = loadedScoped.globalDefault
     }
 
     var activePrimaryController: CornerPetPanelController? {
+        for source in orderedHostSources {
+            if let primaryID = source.trackedWindowState.hostWindowID,
+               source.trackedWindowState.isAntigravityActive,
+               let matched = panelControllers[primaryID] {
+                return matched
+            }
+        }
         if let primaryID = viewModel?.windowTracker.state.hostWindowID,
            let matched = panelControllers[primaryID] {
             return matched
@@ -75,8 +97,7 @@ public final class CornerPetCoordinator {
             }
         }
 
-        installWindowTrackerHooks(on: viewModel)
-        observeWindowTracker(viewModel.windowTracker)
+        registerHostSource(AntigravityCornerPetHostSource(viewModel: viewModel))
         startObservingViewModelIfNeeded()
         startCustomCatalogObserverIfNeeded()
         syncAllFromViewModel()
@@ -87,123 +108,48 @@ public final class CornerPetCoordinator {
         customCatalogCoordinator.onCatalogChanged = nil
         customCatalogCoordinator.stop()
         isObservingViewModel = false
-        idleCompletionDebounceTask?.cancel()
-        idleCompletionDebounceTask = nil
-        completionResetTask?.cancel()
-        completionResetTask = nil
-        windowStateCancellable?.cancel()
-        windowStateCancellable = nil
+        for tracker in aiTrackersByHost.values {
+            tracker.cancelTasks()
+        }
+        aiTrackersByHost.removeAll()
+        for cancellable in windowStateCancellables.values {
+            cancellable.cancel()
+        }
+        windowStateCancellables.removeAll()
         for controller in panelControllers.values {
             controller.tearDown()
         }
         panelControllers.removeAll()
-        hookedWindowTracker = nil
-        baseExtraCompanionProvider = nil
+        sourceIdByHostWindowID.removeAll()
+        hostSources.removeAll()
         viewModel = nil
     }
 
     // MARK: - 偏好设置与快捷互动接口
 
-    public func setEnabled(_ enabled: Bool) {
-        guard preferences.isEnabled != enabled else { return }
-        var next = preferences
-        next.isEnabled = enabled
-        applyPreferences(next)
-    }
-
     public func toggleEnabled() {
-        setEnabled(!preferences.isEnabled)
-    }
-
-    public func setSelectedPet(_ pet: CornerPetKind) {
-        guard preferences.selectedPet != pet else { return }
-        var next = preferences
-        next.selectedPet = pet
-        applyPreferences(next)
-    }
-
-    public func setSizePreset(_ preset: CornerPetSizePreset) {
-        setScale(preset.scaleFactor, persist: true)
-    }
-
-    /// 连续调整 2.5D 窗口萌宠大小（拖拽滑块时传 `persist: false` 实现零延迟实时预览，松手后再落盘）
-    public func setScale(_ scale: Double, persist: Bool = true) {
-        let clamped = CornerPetPreferences.clampScale(scale)
-        let nearestPreset = CornerPetSizePreset.nearest(forScale: clamped)
-        guard abs(preferences.scale - clamped) > 0.0005 || preferences.sizePreset != nearestPreset else {
-            if persist { preferencesStore.save(preferences) }
-            return
-        }
-        var next = preferences
-        next.scale = clamped
-        next.sizePreset = nearestPreset
-        preferences = next
-        if persist { preferencesStore.save(next) }
-        broadcastPreferencesToPool(next)
-    }
-
-    public func resetScale() {
-        setScale(CornerPetPreferences.defaultScale, persist: true)
+        setEnabled(!preferences.isEnabled, for: .globalDefault)
     }
 
     public func persistPreferences() {
-        preferencesStore.save(preferences)
-    }
-
-    public func setAvoidWindowCornerControls(_ avoid: Bool) {
-        guard preferences.avoidWindowCornerControls != avoid else { return }
-        var next = preferences
-        next.avoidWindowCornerControls = avoid
-        applyPreferences(next)
-    }
-
-    public func setEyeTrackingEnabled(_ enabled: Bool) {
-        guard preferences.eyeTrackingEnabled != enabled else { return }
-        var next = preferences
-        next.eyeTrackingEnabled = enabled
-        applyPreferences(next)
-    }
-
-    public func setTypingReactionEnabled(_ enabled: Bool) {
-        guard preferences.typingReactionEnabled != enabled else { return }
-        var next = preferences
-        next.typingReactionEnabled = enabled
-        applyPreferences(next)
-    }
-
-    public func setDockPosition(_ dockPosition: CornerPetDockPosition) {
-        guard preferences.dockPosition != dockPosition else { return }
-        var next = preferences
-        next.dockPosition = dockPosition
-        applyPreferences(next)
-    }
-
-    public func patHead() {
-        activePrimaryController?.engine.triggerPetting()
-        isSleeping = activePrimaryController?.engine.isSleeping ?? false
-    }
-
-    public func triggerCompletedPatrol() {
-        activePrimaryController?.engine.triggerCompletedPatrol()
-        isSleeping = activePrimaryController?.engine.isSleeping ?? false
+        preferencesStore.saveScoped(scopedPreferences)
     }
 
     /// 用户点击去 Star 后切回宿主窗口时，触发窗口大宠物一次轻量庆祝
     public func triggerStarThanksCelebration() {
-        guard preferences.isEnabled else { return }
-        activePrimaryController?.engine.triggerCelebration()
-        isSleeping = activePrimaryController?.engine.isSleeping ?? false
-    }
-
-    public func toggleSleep() {
-        activePrimaryController?.engine.toggleSleep()
-        isSleeping = activePrimaryController?.engine.isSleeping ?? false
+        guard let target = activePrimaryController else { return }
+        let targetHost = target.trackedHostWindowID.flatMap { sourceIdByHostWindowID[$0] }
+            ?? target.hostProvider.core.descriptor.id
+        guard resolvedPreferences(for: targetHost).isEnabled else { return }
+        target.engine.triggerCelebration()
+        isSleeping = target.engine.isSleeping
     }
 
     public func resetPreferencesToDefault() {
-        let fallback = preferencesStore.resetToDefault()
-        preferences = fallback
-        broadcastPreferencesToPool(fallback)
+        let fallback = preferencesStore.resetScopedToDefault()
+        scopedPreferences = fallback
+        preferences = fallback.globalDefault
+        broadcastScopedPreferencesToPool()
         syncAllFromViewModel()
     }
 }

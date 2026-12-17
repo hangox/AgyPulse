@@ -169,7 +169,8 @@ private extension AntigravityWindowTracker {
             syncOcclusionTimerState(shouldWatch: isRunning)
             let axCandidates = WindowGeometryProbe.enumerateAccessibilityHostWindows(
                 pid: pid,
-                windows: onScreenWindows
+                windows: onScreenWindows,
+                hostProvider: hostProvider
             )
             return axCandidates.isEmpty
                 ? WindowGeometryProbe.enumerateCGWindowListHostWindows(pid: pid, windows: onScreenWindows)
@@ -184,7 +185,7 @@ private extension AntigravityWindowTracker {
     }
 
     func resolveRouteSignal(for primary: HostWindowCandidateSnapshot, trusted: Bool) -> HostRouteSignal? {
-        guard trusted else { return nil }
+        guard trusted, hostProvider.core.descriptor.supportsWindowURLRouteSignal else { return nil }
         let nowNs = DispatchTime.now().uptimeNanoseconds
         guard let axElement = primary.axElement else {
             return applyStabilizedRouteSignal(probed: nil, nowNs: nowNs)

@@ -17,6 +17,7 @@ final class ComposerStatusBarConfigCoordinator {
         let availableWidth: CGFloat
         let isDark: Bool
         let isActiveOnScreen: Bool
+        let metricsPolicy: any HostMetricsPolicy
     }
 
     struct ScriptExecutionParams {
@@ -126,12 +127,14 @@ final class ComposerStatusBarConfigCoordinator {
         preferences: DropletDisplayPreferences,
         availableWidth: CGFloat,
         isDark: Bool,
-        isActiveOnScreen: Bool
+        isActiveOnScreen: Bool,
+        metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared
     ) -> ComposerStatusBarDisplayModel {
         let builtIn = ComposerStatusBarEvaluator.evaluate(
             snapshot: snapshot,
             preferences: preferences,
-            availableWidth: availableWidth
+            availableWidth: availableWidth,
+            metricsPolicy: metricsPolicy
         )
         if let err = cachedConfigError {
             return withFallbackError(base: builtIn, message: err)
@@ -144,7 +147,8 @@ final class ComposerStatusBarConfigCoordinator {
                 config: config,
                 snapshot: snapshot,
                 preferences: preferences,
-                availableWidth: availableWidth
+                availableWidth: availableWidth,
+                metricsPolicy: metricsPolicy
             )
         }
         let req = EvaluationRequest(
@@ -152,7 +156,8 @@ final class ComposerStatusBarConfigCoordinator {
             preferences: preferences,
             availableWidth: availableWidth,
             isDark: isDark,
-            isActiveOnScreen: isActiveOnScreen
+            isActiveOnScreen: isActiveOnScreen,
+            metricsPolicy: metricsPolicy
         )
         return evaluateCommandMode(command: command, config: config, builtIn: builtIn, request: req)
     }
@@ -188,10 +193,8 @@ private extension ComposerStatusBarConfigCoordinator {
         let quotaKey = snapshot.quotas
             .map { "\($0.id):\(TelemetryCopyFormatter.formatQuotaPercent($0.remainingPct, showDecimals: showDecimals))" }
             .joined(separator: ",")
-        let cacheFreshness = CacheFreshnessEvaluator.evaluate(
-            stats: snapshot.stats,
-            profile: snapshot.cacheTTLProfile,
-            now: Date()
+        let cacheFreshness = request.metricsPolicy.evaluateCacheFreshness(
+            stats: snapshot.stats, profile: snapshot.cacheTTLProfile, now: Date()
         )
         let bucketWidth = Int((request.availableWidth / 8.0).rounded()) * 8
         return [
@@ -254,7 +257,8 @@ private extension ComposerStatusBarConfigCoordinator {
         let fallbackTooltip = ComposerStatusBarEvaluator.evaluate(
             snapshot: req.snapshot,
             preferences: req.preferences,
-            availableWidth: req.availableWidth
+            availableWidth: req.availableWidth,
+            metricsPolicy: req.metricsPolicy
         ).tooltipText
 
         activeScriptTask = Task { @MainActor [weak self] in

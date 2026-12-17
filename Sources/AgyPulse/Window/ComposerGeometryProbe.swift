@@ -3,11 +3,12 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 
-/// Antigravity 聊天输入框 AX 节点缓存、参数化高速重绑与 @ / 弹窗避让探针
+/// 宿主聊天输入框 AX 节点缓存、参数化高速重绑与 @ / 弹窗避让探针（支持 Antigravity 与 ChatGPT/Codex）
 @MainActor
-final class ComposerGeometryProbe {
+public final class ComposerGeometryProbe {
     static let composerDOMIdentifier = "antigravity.agentSidePanelInputBox"
     static let composerCSSClassHint = "surface-composer"
+    static let codexLiveHintsThrottleNs: UInt64 = 600_000_000
     static let coldProbeRetryCooldownNs: UInt64 = 120_000_000
     static let minValidWidth: CGFloat = 180
     static let minValidHeight: CGFloat = 40
@@ -19,13 +20,14 @@ final class ComposerGeometryProbe {
     static let expansionRecheckThrottleNs: UInt64 = 3_000_000_000
     static let exposureProbeThrottleNs: UInt64 = 240_000_000
 
-    struct CandidateMatch {
+    public struct CandidateMatch {
         let webArea: AXUIElement
         let composerElement: AXUIElement
         let stackWrapperElement: AXUIElement?
         let descriptor: ComposerCandidateDescriptor
     }
 
+    let hostProvider: any HostWindowProvider
     var cachedPID: pid_t = 0
     var cachedHostWindowID: Int?
     var cachedWebArea: AXUIElement?
@@ -43,7 +45,13 @@ final class ComposerGeometryProbe {
     var lastWrapperRectQuartz: CGRect?
     var lastExpandedEffectiveQuartz: CGRect?
     var lastExpansionProbeUptimeNs: UInt64 = 0
+    var lastCodexHintsProbeUptimeNs: UInt64 = 0
+    var cachedCodexLiveHints: CodexComposerLiveHints?
     var staleHoverGhostSignatures: Set<ComposerHoverGhostSignature> = []
+
+    init(hostProvider: any HostWindowProvider = AntigravityWindowProvider.shared) {
+        self.hostProvider = hostProvider
+    }
 
     struct ProbeOptions {
         let forceRebind: Bool
@@ -162,6 +170,8 @@ private extension ComposerGeometryProbe {
         lastWrapperRectQuartz = nil
         lastExpandedEffectiveQuartz = nil
         lastExpansionProbeUptimeNs = 0
+        lastCodexHintsProbeUptimeNs = 0
+        cachedCodexLiveHints = nil
         if clearGhostSignatures {
             staleHoverGhostSignatures.removeAll()
         }
@@ -250,11 +260,17 @@ private extension ComposerGeometryProbe {
             rect: effectiveQuartz,
             primaryScreenHeight: primaryScreenHeight
         )
+        let codexHints = resolveLiveHintsWithThrottle(
+            composer: valid.composer,
+            stackWrapper: cachedStackWrapperElement,
+            force: options.forceRebind
+        )
         return ComposerAnchorSnapshot(
             composerFrameCocoa: cocoaRect,
             hostWindowID: hostWindowID,
             isObscuredByPopup: obscured,
-            floatingCenterControlFrameCocoa: floatingControlCocoa
+            floatingCenterControlFrameCocoa: floatingControlCocoa,
+            codexLiveHints: codexHints
         )
     }
 
@@ -297,11 +313,15 @@ private extension ComposerGeometryProbe {
         hostFrameQuartz: CGRect
     ) -> Bool {
         let appElement = AXUIElementCreateApplication(pid)
-        WindowGeometryProbe.enableManualAccessibilityIfNeeded(appElement: appElement, pid: pid)
+        _ = hostProvider.activateAccessibility(appElement: appElement, pid: pid)
         guard let hostWindow = findMatchingAXWindow(from: appElement, hostFrameQuartz: hostFrameQuartz) else {
             return false
         }
-        let webAreas = WindowGeometryProbe.collectCandidateAXWebAreas(from: hostWindow)
+        let classification = WindowGeometryProbe.classifyCandidateAXWebAreas(
+            from: hostWindow,
+            descriptor: hostProvider.core.descriptor
+        )
+        let webAreas = hostProvider.selectCandidateWebAreas(from: classification)
         guard !webAreas.isEmpty else {
             return false
         }
@@ -309,13 +329,14 @@ private extension ComposerGeometryProbe {
         var allMatches: [CandidateMatch] = []
         for webArea in webAreas {
             if WindowGeometryProbe.readAXChildrenAttribute(webArea).isEmpty {
-                WindowGeometryProbe.enableManualAccessibilityIfNeeded(appElement: appElement, pid: pid)
+                _ = hostProvider.activateAccessibility(appElement: appElement, pid: pid)
                 continue
             }
-            let matches = collectComposerCandidates(
+            let matches = hostProvider.collectComposerCandidates(
                 in: webArea,
                 hostFrameQuartz: hostFrameQuartz,
-                startingID: allMatches.count
+                startingID: allMatches.count,
+                probe: self
             )
             allMatches.append(contentsOf: matches)
         }
@@ -341,7 +362,10 @@ private extension ComposerGeometryProbe {
         from appElement: AXUIElement,
         hostFrameQuartz: CGRect
     ) -> AXUIElement? {
-        let windows = WindowGeometryProbe.copyOrderedHostAXWindows(from: appElement)
+        let windows = WindowGeometryProbe.copyOrderedHostAXWindows(
+            from: appElement,
+            descriptor: hostProvider.core.descriptor
+        )
         var bestWin: AXUIElement?
         var bestDist = CGFloat.greatestFiniteMagnitude
         for win in windows {

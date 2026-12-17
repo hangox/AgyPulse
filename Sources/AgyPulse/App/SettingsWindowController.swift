@@ -9,13 +9,17 @@ import SwiftUI
 final class SettingsNavigationController {
     private let store = SettingsNavigationStore()
     var selectedSection: SettingsNavigationSection
+    var selectedHostScope: HostPreferenceScope = .globalDefault
 
     init() {
         self.selectedSection = SettingsNavigationStore().load()
     }
 
-    func select(_ section: SettingsNavigationSection) {
+    func select(_ section: SettingsNavigationSection, hostScope: HostPreferenceScope? = nil) {
         selectedSection = section
+        if let hostScope {
+            selectedHostScope = hostScope
+        }
         store.save(section)
     }
 
@@ -81,10 +85,15 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         super.init()
     }
 
-    /// 打开、还原最小化或置前激活设置窗口（可选定位至指定分栏）
-    func showWindow(section: SettingsNavigationSection? = nil) {
+    /// 打开、还原最小化或置前激活设置窗口（可选定位至指定分栏与宿主作用域）
+    func showWindow(
+        section: SettingsNavigationSection? = nil,
+        hostScope: HostPreferenceScope? = nil
+    ) {
         if let section {
-            navigationController.select(section)
+            navigationController.select(section, hostScope: hostScope)
+        } else if let hostScope {
+            navigationController.selectedHostScope = hostScope
         }
         launchAtLoginManager.refreshStatus()
         updateManager.refreshSnapshot()

@@ -26,8 +26,12 @@ private func axObserverEventCallback(
 /// Antigravity 窗口双通道追踪器（已授权 60fps AXObserver + 未授权 250ms CGWindowList + 前层遮挡感知）
 @MainActor
 public final class AntigravityWindowTracker: ObservableObject {
-    /// 精确匹配的宿主 Bundle Identifier（严禁前缀模糊匹配以排除 .helper 子进程）
+    /// 默认精确匹配的宿主 Bundle Identifier（严禁前缀模糊匹配以排除 .helper 子进程）
     public static let targetBundleIdentifier = "com.google.antigravity"
+    /// 本追踪器实例绑定的 AppKit 宿主 Provider、Bundle Identifier 与宿主特征档案
+    let hostProvider: any HostWindowProvider
+    public let targetBundleIdentifier: String
+    public let hostProfile: ComposerHostProfile
     /// 零权限降级通道轮询周期（250ms）
     public static let fallbackPollInterval: TimeInterval = 0.25
     /// AXObserver 模式下的轻量前层窗口遮挡与系统接管态检测周期（500ms）
@@ -75,12 +79,31 @@ public final class AntigravityWindowTracker: ObservableObject {
     var axCoalesceTask: Task<Void, Never>?
     var forceNextRouteProbe = false
     var pendingAXForceRouteProbe = false
-    let internalModalProbe = HostInternalModalProbe()
+    let internalModalProbe: HostInternalModalProbe
     var lastHoverPreElevationCheckPoint: CGPoint?
     var lastHoverPreElevationCheckUptimeNs: UInt64 = 0
 
-    public init(permissionManager: AccessibilityPermissionManager = .shared) {
+    public init(
+        hostProvider: any HostWindowProvider = AntigravityWindowProvider.shared,
+        permissionManager: AccessibilityPermissionManager = .shared
+    ) {
+        self.hostProvider = hostProvider
+        self.targetBundleIdentifier = hostProvider.core.descriptor.bundleIdentifier
+        self.hostProfile = hostProvider.core.descriptor.id
         self.permissionManager = permissionManager
+        self.internalModalProbe = HostInternalModalProbe(hostProvider: hostProvider)
+    }
+
+    public convenience init(
+        targetBundleIdentifier: String,
+        hostProfile: ComposerHostProfile = .antigravity,
+        permissionManager: AccessibilityPermissionManager = .shared
+    ) {
+        _ = targetBundleIdentifier
+        self.init(
+            hostProvider: HostWindowProviderRegistry.provider(for: hostProfile),
+            permissionManager: permissionManager
+        )
     }
 
     /// 启动应用激活监听与双通道窗口位置同步
@@ -128,7 +151,7 @@ public final class AntigravityWindowTracker: ObservableObject {
     public func refreshWindowStateFromActiveChannel(bypassWindowListCache: Bool = true) {
         let trusted = permissionManager.isTrusted()
         let frontApp = NSWorkspace.shared.frontmostApplication
-        let isFrontAntigravity = frontApp?.bundleIdentifier == Self.targetBundleIdentifier
+        let isFrontAntigravity = frontApp?.bundleIdentifier == targetBundleIdentifier
         let isFrontSelf = frontApp?.processIdentifier == ProcessInfo.processInfo.processIdentifier
         let isSettingsPreviewActive = isSettingsWindowOpen && isFrontSelf
 
@@ -212,7 +235,7 @@ extension AntigravityWindowTracker {
         preferredFrontApp: NSRunningApplication?
     ) -> NSRunningApplication? {
         if let front = preferredFrontApp,
-           front.bundleIdentifier == Self.targetBundleIdentifier,
+           front.bundleIdentifier == targetBundleIdentifier,
            !front.isTerminated {
             cachedHostApp = front
             return front
@@ -221,7 +244,7 @@ extension AntigravityWindowTracker {
             return cached
         }
         let resolved = NSWorkspace.shared.runningApplications.first { app in
-            app.bundleIdentifier == Self.targetBundleIdentifier && !app.isTerminated
+            app.bundleIdentifier == targetBundleIdentifier && !app.isTerminated
         }
         cachedHostApp = resolved
         return resolved

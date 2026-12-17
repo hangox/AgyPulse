@@ -4,10 +4,11 @@ import SwiftUI
 /// 「状态条」设置分栏：屋顶萌宠、完成庆祝动作与开放式自定义宠物管理
 extension SettingsStatusBarPaneView {
     var petSection: some View {
-        let petCompanion = viewModel.dropletPreferences.statusBarPetCompanion
-        let activeCustom = viewModel.activeCustomPet
+        let barPrefs = viewModel.resolvedStatusBarPreferences(for: selectedScope)
+        let petCompanion = barPrefs.statusBarPetCompanion
+        let activeCustom = viewModel.activeCustomPet(for: selectedScope)
         let isPetActive = petCompanion.isEnabled || activeCustom != nil
-        let celebrationStyle = viewModel.dropletPreferences.statusBarPetCelebrationStyle
+        let celebrationStyle = barPrefs.statusBarPetCelebrationStyle
         let dailyStats = viewModel.petDailyStats
         let activeName = activeCustom?.shortName ?? petCompanion.shortTitle
         let activeSubtitle = activeCustom?.subtitle ?? petCompanion.subtitle
@@ -45,8 +46,10 @@ extension SettingsStatusBarPaneView {
                         .foregroundStyle(.secondary)
                 }
 
-                petScaleSliderRow
-                swarmPetToggleRow
+                petScaleSliderRow(for: barPrefs)
+                if selectedScope != .host(.codex) {
+                    swarmPetToggleRow
+                }
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L10n.tr("屋顶萌宠伴侣（13 只官方 + 自定义）", en: "Rooftop Pet Companion (13 Built-in + Custom)"))
@@ -55,10 +58,10 @@ extension SettingsStatusBarPaneView {
                         selectedCustomPetId: activeCustom?.id,
                         customPets: viewModel.customPets,
                         renderStyle: .defaultStyle,
-                        aobaiPullMode: viewModel.dropletPreferences.aobaiSleighPullMode,
+                        aobaiPullMode: barPrefs.aobaiSleighPullMode,
                         isDarkHost: previewDarkHost,
-                        onSelect: { viewModel.setStatusBarPetCompanion($0) },
-                        onSelectCustom: { viewModel.selectCustomPet(id: $0.id) },
+                        onSelect: { viewModel.setStatusBarPetCompanion($0, for: selectedScope) },
+                        onSelectCustom: { viewModel.selectCustomPet(id: $0.id, for: selectedScope) },
                         onEditCustom: { petEditorDraft = .editing($0) },
                         onCreateCustom: { openNewCustomPetDraft() }
                     )
@@ -68,7 +71,7 @@ extension SettingsStatusBarPaneView {
                 }
 
                 if activeCustom == nil && petCompanion == .aobaiSleigh {
-                    let pullMode = viewModel.dropletPreferences.aobaiSleighPullMode
+                    let pullMode = barPrefs.aobaiSleighPullMode
                     VStack(alignment: .leading, spacing: 6) {
                         Picker(L10n.tr("鳌拜牵引模式", en: "Aobai Pull Mode"), selection: aobaiPullModeBinding) {
                             ForEach(AobaiSleighPullMode.allCases) { mode in
@@ -163,12 +166,12 @@ extension SettingsStatusBarPaneView {
         .padding(.vertical, 4)
     }
 
-    private var petScaleSliderRow: some View {
+    private func petScaleSliderRow(for barPrefs: StatusBarHostPreferences) -> some View {
         LabeledContent {
             HStack(spacing: 8) {
-                if abs(viewModel.dropletPreferences.statusBarPetScale - DropletDisplayPreferences.defaultStatusBarPetScale) > 0.01 {
+                if abs(barPrefs.statusBarPetScale - DropletDisplayPreferences.defaultStatusBarPetScale) > 0.01 {
                     Button("100%") {
-                        viewModel.resetStatusBarPetScale()
+                        viewModel.resetStatusBarPetScale(for: selectedScope)
                     }
                     .controlSize(.mini)
                 }
@@ -184,9 +187,7 @@ extension SettingsStatusBarPaneView {
                 .frame(width: 120)
 
                 Text(
-                    DropletDisplayPreferences.formatStatusBarPetScalePercent(
-                        viewModel.dropletPreferences.statusBarPetScale
-                    )
+                    DropletDisplayPreferences.formatStatusBarPetScalePercent(barPrefs.statusBarPetScale)
                 )
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -205,56 +206,21 @@ extension SettingsStatusBarPaneView {
         }
     }
 
-    private var statusBarPetSwarmEnabledBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.dropletPreferences.statusBarPetSwarmEnabled },
-            set: { viewModel.setStatusBarPetSwarmEnabled($0) }
-        )
-    }
-
     private var swarmPetToggleRow: some View {
         Toggle(isOn: statusBarPetSwarmEnabledBinding) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.tr("Swarm 多宠同屏互动", en: "Swarm Multi-Pet Companions"))
+                Text(L10n.tr("Swarm 龙舟协同", en: "Swarm Dragon Boat & Spotlight"))
                 Text(
                     L10n.tr(
-                        "所选萌宠代表主会话，Swarm / 子代理队员会化作多只小宠物同屏陪跑互动；关闭后仅保留单个主宠",
-                        en: "Your selected pet represents the main session while Swarm teammates & subagents "
-                            + "join on the roof; turn off to keep a single pet"
+                        "主宠居船头擂鼓领航，整队原生萌宠同舟齐划，聚光灯点名照亮正在干活的成员并标注任务；关闭后仅保留单个主宠",
+                        en: "Your pet drums at the dragon boat bow while your native crew rows together "
+                            + "and spotlights label active teammates; turn off to keep a single pet"
                     )
                 )
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
-    }
-
-    private var statusBarPetEnabledBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.dropletPreferences.statusBarPetCompanion.isEnabled || viewModel.activeCustomPet != nil },
-            set: { viewModel.setStatusBarPetEnabled($0) }
-        )
-    }
-
-    private var statusBarPetScaleBinding: Binding<Double> {
-        Binding(
-            get: { viewModel.dropletPreferences.statusBarPetScale },
-            set: { viewModel.setStatusBarPetScale($0, persist: false) }
-        )
-    }
-
-    private var celebrationStyleBinding: Binding<ComposerStatusBarPetCelebrationStyle> {
-        Binding(
-            get: { viewModel.dropletPreferences.statusBarPetCelebrationStyle },
-            set: { viewModel.setStatusBarPetCelebrationStyle($0) }
-        )
-    }
-
-    private var aobaiPullModeBinding: Binding<AobaiSleighPullMode> {
-        Binding(
-            get: { viewModel.dropletPreferences.aobaiSleighPullMode },
-            set: { viewModel.setAobaiSleighPullMode($0) }
-        )
     }
 
     private func openNewCustomPetDraft() {

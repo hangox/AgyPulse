@@ -63,7 +63,7 @@ extension CornerPetPanelController {
         let now = ProcessInfo.processInfo.systemUptime
         if forceFallbackProbe || now - lastFallbackComposerProbeUptime >= 0.45 {
             lastFallbackComposerProbeUptime = now
-            let probe = fallbackComposerProbe ?? ComposerGeometryProbe()
+            let probe = fallbackComposerProbe ?? ComposerGeometryProbe(hostProvider: hostProvider)
             fallbackComposerProbe = probe
             let hostQuartz = ScreenCoordinateConverter.cocoaToQuartz(
                 rect: hostFrame,

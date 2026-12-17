@@ -6,81 +6,146 @@ import SwiftUI
 
 /// CornerPetCoordinator 的多窗实例池同步、偏好全池广播与 AI 遥测状态映射扩展
 extension CornerPetCoordinator {
-    func applyPreferences(_ next: CornerPetPreferences, excludingHostID: Int? = nil) {
-        let enabledChanged = preferences.isEnabled != next.isEnabled
-        preferences = next
-        preferencesStore.save(next)
-        broadcastPreferencesToPool(next, excludingHostID: excludingHostID)
-        if enabledChanged || (next.isEnabled && panelControllers.isEmpty) {
-            syncAllFromViewModel()
+    func applyInteractiveHostPreferences(
+        _ next: CornerPetPreferences,
+        hostProfile: ComposerHostProfile,
+        persist: Bool,
+        excludingHostID: Int? = nil
+    ) {
+        var nextScoped = scopedPreferences
+        nextScoped.updateInteractiveHost(hostProfile) { current in
+            current = next
         }
+        applyScopedPreferences(
+            nextScoped,
+            persist: persist,
+            forceSyncPool: false,
+            excludingHostID: excludingHostID
+        )
     }
 
-    func broadcastPreferencesToPool(_ next: CornerPetPreferences, excludingHostID: Int? = nil) {
+    func broadcastScopedPreferencesToPool(excludingHostID: Int? = nil) {
         for (hostID, controller) in panelControllers where hostID != excludingHostID {
-            controller.updatePreferences(next)
+            let hostProfile = sourceIdByHostWindowID[hostID] ?? controller.hostProvider.core.descriptor.id
+            controller.updatePreferences(resolvedPreferences(for: hostProfile))
         }
     }
 
-    func ensurePanelController(for hostWindowID: Int) -> CornerPetPanelController {
+    var orderedHostSources: [any CornerPetHostSource] {
+        [ComposerHostProfile.antigravity, .codex].compactMap { hostSources[$0] }
+    }
+
+    func registerHostSource(_ source: any CornerPetHostSource) {
+        let sourceID = source.id
+        hostSources[sourceID] = source
+        if aiTrackersByHost[sourceID] == nil {
+            aiTrackersByHost[sourceID] = HostAIStateTracker()
+        }
+        installWindowTrackerHooks(on: source)
+        observeWindowTracker(source)
+        syncAllFromViewModel()
+    }
+
+    func ensurePanelController(
+        for hostWindowID: Int,
+        source: any CornerPetHostSource
+    ) -> CornerPetPanelController {
         if let existing = panelControllers[hostWindowID] {
+            sourceIdByHostWindowID[hostWindowID] = source.id
             return existing
         }
         let controller = CornerPetPanelController(
-            preferences: preferences,
-            fixedHostWindowID: hostWindowID
+            preferences: resolvedPreferences(for: source.id),
+            fixedHostWindowID: hostWindowID,
+            hostProvider: source.hostProvider
         )
-        configurePanelControllerCallbacks(controller, hostWindowID: hostWindowID)
+        configurePanelControllerCallbacks(controller, hostWindowID: hostWindowID, source: source)
         panelControllers[hostWindowID] = controller
+        sourceIdByHostWindowID[hostWindowID] = source.id
         return controller
     }
 
     private func configurePanelControllerCallbacks(
         _ controller: CornerPetPanelController,
-        hostWindowID: Int
+        hostWindowID: Int,
+        source: any CornerPetHostSource
     ) {
+        let hostProfile = source.id
         controller.onPreferencesChanged = { [weak self] nextPrefs in
-            self?.applyPreferences(nextPrefs, excludingHostID: hostWindowID)
+            self?.applyInteractiveHostPreferences(
+                nextPrefs,
+                hostProfile: hostProfile,
+                persist: true,
+                excludingHostID: hostWindowID
+            )
         }
         controller.onPreferencesPreviewChanged = { [weak self] nextPrefs in
+            self?.applyInteractiveHostPreferences(
+                nextPrefs,
+                hostProfile: hostProfile,
+                persist: false,
+                excludingHostID: hostWindowID
+            )
+        }
+        controller.hasHostCustomOverrideProvider = { [weak self] in
+            self?.hasCustomOverride(for: hostProfile) ?? false
+        }
+        controller.onToggleHostCustomOverride = { [weak self] enabled in
             guard let self else { return }
-            self.preferences = nextPrefs
-            self.broadcastPreferencesToPool(nextPrefs, excludingHostID: hostWindowID)
+            if enabled {
+                self.enableCustomOverride(for: hostProfile)
+            } else {
+                self.clearCustomOverride(for: hostProfile)
+            }
         }
-        controller.currentGlassIntensityProvider = { [weak self] in
-            self?.viewModel?.dropletPreferences.glassIntensity ?? .clear
+        controller.onOpenSettings = { [weak self] in
+            if let customHandler = self?.onOpenCornerPetSettingsForHost {
+                customHandler(hostProfile)
+            } else {
+                self?.onOpenCornerPetSettings?()
+            }
         }
-        controller.onHostWindowRefreshRequested = { [weak self] in
-            self?.viewModel?.windowTracker.refreshWindowStateFromActiveChannel()
+        configurePanelOcclusionAndHostCallbacks(controller, hostWindowID: hostWindowID, source: source)
+    }
+
+    private func configurePanelOcclusionAndHostCallbacks(
+        _ controller: CornerPetPanelController,
+        hostWindowID: Int,
+        source: any CornerPetHostSource
+    ) {
+        controller.currentGlassIntensityProvider = { [weak source] in
+            source?.glassIntensity ?? .clear
         }
-        controller.onRoofPetGreetEchoRequested = { [weak self] in
-            self?.viewModel?.petInteractionBridge.dispatch(.previewCelebration(.light))
+        controller.onHostWindowRefreshRequested = { [weak source] in
+            source?.windowTracker.refreshWindowStateFromActiveChannel()
         }
-        controller.isPointOccludedProvider = { [weak self] point in
-            self?.viewModel?.windowTracker.isScreenPointOccludedBeforeHost(point, hostWindowID: hostWindowID) ?? false
+        controller.onRoofPetGreetEchoRequested = { [weak source] in
+            source?.dispatchRoofPetGreetEcho(forHostWindowID: hostWindowID)
         }
-        controller.isRectOccludedProvider = { [weak self] rect in
-            self?.viewModel?.windowTracker.isScreenRectOccludedBeforeHost(
+        controller.isPointOccludedProvider = { [weak source] point in
+            source?.windowTracker.isScreenPointOccludedBeforeHost(point, hostWindowID: hostWindowID) ?? false
+        }
+        controller.isRectOccludedProvider = { [weak source] rect in
+            source?.windowTracker.isScreenRectOccludedBeforeHost(
                 rect, hostWindowID: hostWindowID, minOverlapRatio: 0.72,
                 safetyPaddingPt: 0, requireCenterHitShortcut: false
             ) ?? false
         }
-        controller.isFullyOccludedProvider = { [weak self] rect in
-            self?.viewModel?.windowTracker.isScreenRectOccludedBeforeHost(
+        controller.isFullyOccludedProvider = { [weak source] rect in
+            source?.windowTracker.isScreenRectOccludedBeforeHost(
                 rect, hostWindowID: hostWindowID, minOverlapRatio: 0.95,
                 safetyPaddingPt: 0, requireCenterHitShortcut: false
             ) ?? false
         }
-        controller.composerFrameProvider = { [weak self] in
-            self?.viewModel?.composerFramesByHost[hostWindowID]
+        controller.composerFrameProvider = { [weak source] in
+            source?.composerFrameCocoa(forHostWindowID: hostWindowID)
         }
-        controller.hostPIDProvider = { [weak self] in
-            self?.viewModel?.windowTracker.currentHostPID ?? 0
+        controller.hostPIDProvider = { [weak source] in
+            source?.windowTracker.currentHostPID ?? 0
         }
         controller.liveHostFrameProvider = { hostID in
             Self.readLiveHostFrameCocoa(hostID: hostID)
         }
-        controller.onOpenSettings = onOpenCornerPetSettings
     }
 
     private static func readLiveHostFrameCocoa(hostID: Int) -> CGRect? {
@@ -93,13 +158,12 @@ extension CornerPetCoordinator {
         )
     }
 
-    func installWindowTrackerHooks(on viewModel: OverlayViewModel) {
-        let tracker = viewModel.windowTracker
-        guard hookedWindowTracker !== tracker else { return }
-        hookedWindowTracker = tracker
-        baseExtraCompanionProvider = tracker.additionalCompanionWindowIDsProvider
+    func installWindowTrackerHooks(on source: any CornerPetHostSource) {
+        let tracker = source.windowTracker
+        let sourceID = source.id
+        let baseExtra = tracker.additionalCompanionWindowIDsProvider
         tracker.additionalCompanionWindowIDsProvider = { [weak self] in
-            var ids = self?.baseExtraCompanionProvider?() ?? []
+            var ids = baseExtra?() ?? []
             if let self {
                 ids.formUnion(self.allCompanionWindowNumbers)
             }
@@ -113,35 +177,40 @@ extension CornerPetCoordinator {
             }
             return ids
         }
+        let prevSingle = tracker.companionWindowIDForHostProvider
         tracker.companionWindowIDForHostProvider = { [weak self] hostID in
-            self?.panelControllers[hostID]?.panel.windowNumber
+            self?.panelControllers[hostID]?.panel.windowNumber ?? prevSingle?(hostID)
         }
-
         let previousPreemptive = tracker.onPreemptiveElevationRequested
         tracker.onPreemptiveElevationRequested = { [weak self] hostID, mode in
             previousPreemptive?(hostID, mode)
-            self?.panelControllers[hostID]?.applyPreemptiveElevation(hostWindowID: hostID, mode: mode)
+            if self?.sourceIdByHostWindowID[hostID] == sourceID {
+                self?.panelControllers[hostID]?.applyPreemptiveElevation(hostWindowID: hostID, mode: mode)
+            }
         }
-
         let previousReorder = tracker.onHostZOrderNeedsReorder
         tracker.onHostZOrderNeedsReorder = { [weak self] hostID in
             previousReorder?(hostID)
-            self?.panelControllers[hostID]?.reassertOrderAboveHost(windowID: hostID)
+            if self?.sourceIdByHostWindowID[hostID] == sourceID {
+                self?.panelControllers[hostID]?.reassertOrderAboveHost(windowID: hostID)
+            }
         }
-
         let previousGeometryChange = tracker.onHostGeometryChangeDetected
         tracker.onHostGeometryChangeDetected = { [weak self] hostID in
             previousGeometryChange?(hostID)
-            self?.panelControllers[hostID]?.handleImmediateHostGeometryNotification()
+            if self?.sourceIdByHostWindowID[hostID] == sourceID {
+                self?.panelControllers[hostID]?.handleImmediateHostGeometryNotification()
+            }
         }
     }
 
-    func observeWindowTracker(_ tracker: AntigravityWindowTracker) {
-        windowStateCancellable?.cancel()
-        windowStateCancellable = tracker.$state
-            .sink { [weak self] nextState in
+    func observeWindowTracker(_ source: any CornerPetHostSource) {
+        let sourceID = source.id
+        windowStateCancellables[sourceID]?.cancel()
+        windowStateCancellables[sourceID] = source.windowTracker.$state
+            .sink { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.syncPool(with: nextState)
+                    self?.syncAllFromViewModel()
                 }
             }
     }
@@ -153,14 +222,11 @@ extension CornerPetCoordinator {
     }
 
     func scheduleObservationCycle() {
-        guard isObservingViewModel, let viewModel else { return }
+        guard isObservingViewModel else { return }
         withObservationTracking {
-            _ = viewModel.snapshot.stats.liveActivity.state
-            _ = viewModel.snapshot.stats.totalSteps
-            _ = viewModel.isManuallyHidden
-            _ = viewModel.resolvedDarkBackdrop
-            _ = viewModel.effectiveAuditSummary.level
-            _ = viewModel.composerFramesByHost
+            for source in orderedHostSources {
+                source.registerObservationDependencies()
+            }
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.isObservingViewModel else { return }
@@ -171,28 +237,35 @@ extension CornerPetCoordinator {
     }
 
     func syncAllFromViewModel() {
-        guard let viewModel else { return }
-        syncPool(with: viewModel.windowTracker.state)
+        for source in orderedHostSources {
+            syncPool(for: source)
+        }
+        isSleeping = activePrimaryController?.engine.isSleeping ?? false
     }
 
-    func syncPool(with tracked: TrackedWindowState) {
-        guard let viewModel else { return }
-        let aiState = resolveAIState(from: viewModel)
+    func syncPool(for source: any CornerPetHostSource) {
+        let sourceID = source.id
+        let existingIDs = Set(
+            sourceIdByHostWindowID.compactMap { $0.value == sourceID ? $0.key : nil }
+        )
+        let aiState = resolveAIState(for: source)
+        let hostPrefs = resolvedPreferences(for: sourceID)
         let plan = CornerPetPoolPlanner.planPool(
-            tracked: tracked,
-            existingPoolHostIDs: Set(panelControllers.keys),
-            isPetEnabled: preferences.isEnabled,
+            tracked: source.trackedWindowState,
+            existingPoolHostIDs: existingIDs,
+            isPetEnabled: hostPrefs.isEnabled,
             primaryAIState: aiState
         )
 
         for hostID in plan.windowIDsToTearDown {
+            sourceIdByHostWindowID.removeValue(forKey: hostID)
             panelControllers.removeValue(forKey: hostID)?.tearDown()
         }
 
         for item in plan.items {
-            let controller = ensurePanelController(for: item.hostWindowID)
-            controller.setManuallyHidden(viewModel.isManuallyHidden)
-            controller.setBackdropAppearance(isDark: viewModel.resolvedDarkBackdrop)
+            let controller = ensurePanelController(for: item.hostWindowID, source: source)
+            controller.setManuallyHidden(source.isManuallyHidden)
+            controller.setBackdropAppearance(isDark: source.resolvedDarkBackdrop)
             controller.setHostFocusState(
                 isFocused: item.isFocusedHost,
                 isTypingInteractive: item.isTypingInteractive,
@@ -201,68 +274,73 @@ extension CornerPetCoordinator {
             controller.updateAIState(item.aiState)
             controller.applyTrackedWindowState(item.projectedTrackedState)
         }
-        isSleeping = activePrimaryController?.engine.isSleeping ?? false
     }
 
-    func resolveAIState(from viewModel: OverlayViewModel) -> CornerPetAIState {
-        let liveState = viewModel.snapshot.stats.liveActivity.state
-        if viewModel.effectiveAuditSummary.level == .critical || liveState == .compacting {
+    func resolveAIState(for source: any CornerPetHostSource) -> CornerPetAIState {
+        let sourceID = source.id
+        let tracker = aiTrackersByHost[sourceID] ?? HostAIStateTracker()
+        aiTrackersByHost[sourceID] = tracker
+        let liveState = source.liveActivityState
+        if source.isCriticalAlert || liveState == .compacting {
             return .alert
         }
         switch liveState {
         case .thinking:
-            wasHostActiveRunning = true
-            isCompletionPulsePending = false
-            idleCompletionDebounceTask?.cancel()
-            idleCompletionDebounceTask = nil
+            tracker.wasHostActiveRunning = true
+            tracker.isCompletionPulsePending = false
+            tracker.idleCompletionDebounceTask?.cancel()
+            tracker.idleCompletionDebounceTask = nil
             return .thinking
         case .streaming, .tool:
-            wasHostActiveRunning = true
-            isCompletionPulsePending = false
-            idleCompletionDebounceTask?.cancel()
-            idleCompletionDebounceTask = nil
+            tracker.wasHostActiveRunning = true
+            tracker.isCompletionPulsePending = false
+            tracker.idleCompletionDebounceTask?.cancel()
+            tracker.idleCompletionDebounceTask = nil
             return .coding
         case .compacting:
-            idleCompletionDebounceTask?.cancel()
-            idleCompletionDebounceTask = nil
+            tracker.idleCompletionDebounceTask?.cancel()
+            tracker.idleCompletionDebounceTask = nil
             return .alert
         case .idle:
-            if wasHostActiveRunning && viewModel.snapshot.stats.totalSteps > 0 {
-                scheduleDebouncedCompletionPulse()
+            if tracker.wasHostActiveRunning && source.totalSteps > 0 {
+                scheduleDebouncedCompletionPulse(for: source, tracker: tracker)
             }
-            return isCompletionPulsePending ? .completed : .idle
+            return tracker.isCompletionPulsePending ? .completed : .idle
         }
     }
 
-    private func scheduleDebouncedCompletionPulse() {
-        guard idleCompletionDebounceTask == nil else { return }
-        idleCompletionDebounceTask = Task { @MainActor [weak self] in
+    private func scheduleDebouncedCompletionPulse(
+        for source: any CornerPetHostSource,
+        tracker: HostAIStateTracker
+    ) {
+        guard tracker.idleCompletionDebounceTask == nil else { return }
+        tracker.idleCompletionDebounceTask = Task { @MainActor [weak self, weak source] in
             try? await Task.sleep(nanoseconds: Self.completionIdleDebounceNs)
-            guard !Task.isCancelled, let self else { return }
-            self.idleCompletionDebounceTask = nil
-            guard let viewModel = self.viewModel,
-                  viewModel.snapshot.stats.liveActivity.state == .idle,
-                  viewModel.effectiveAuditSummary.level != .critical,
-                  self.wasHostActiveRunning,
-                  viewModel.snapshot.stats.totalSteps > 0 else {
+            guard !Task.isCancelled, let self, let source else { return }
+            tracker.idleCompletionDebounceTask = nil
+            guard source.liveActivityState == .idle,
+                  !source.isCriticalAlert,
+                  tracker.wasHostActiveRunning,
+                  source.totalSteps > 0 else {
                 return
             }
-            self.wasHostActiveRunning = false
-            self.triggerTransientCompletionState()
-            self.activePrimaryController?.updateAIState(.completed)
+            tracker.wasHostActiveRunning = false
+            self.triggerTransientCompletionState(for: source, tracker: tracker)
+            self.syncPool(for: source)
         }
     }
 
-    private func triggerTransientCompletionState() {
-        isCompletionPulsePending = true
-        completionResetTask?.cancel()
-        completionResetTask = Task { @MainActor [weak self] in
+    private func triggerTransientCompletionState(
+        for source: any CornerPetHostSource,
+        tracker: HostAIStateTracker
+    ) {
+        tracker.isCompletionPulsePending = true
+        tracker.completionResetTask?.cancel()
+        tracker.completionResetTask = Task { @MainActor [weak self, weak source] in
             try? await Task.sleep(nanoseconds: 600_000_000)
-            guard !Task.isCancelled, let self else { return }
-            self.isCompletionPulsePending = false
-            self.activePrimaryController?.updateAIState(
-                self.viewModel.map(self.resolveAIState(from:)) ?? .idle
-            )
+            guard !Task.isCancelled, let self, let source else { return }
+            tracker.isCompletionPulsePending = false
+            self.syncPool(for: source)
         }
     }
 }

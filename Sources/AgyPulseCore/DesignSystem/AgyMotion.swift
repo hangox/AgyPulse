@@ -65,6 +65,20 @@ public enum AgyMotion {
     public static let statusBarHostDismissFadeOutSec: Double = 0.12
     /// 状态条因局部弹窗避让向下沉降淡出的时长（秒，与恢复渐显 0.14s 镜像）
     public static let statusBarPopupDismissFadeOutSec: Double = 0.13
+    /// 状态条因切换会话等大幅重定位时在旧位置向下沉降淡出的时长（秒）
+    public static let statusBarRelocationDismissFadeOutSec: Double = 0.11
+    /// 状态条重定位消失后在新位置从下往上渐变浮现的时长（秒）
+    public static let statusBarRelocationRevealFadeInSec: Double = 0.16
+    /// 减弱动态效果（Reduce Motion）下状态条重定位后在新位置原地淡入的时长（秒）
+    public static let statusBarRelocationReduceRevealSec: Double = 0.14
+    /// 触发重定位淡出再淡入的输入框底边单帧位移阈值（pt）
+    public static let statusBarRelocationBottomJumpPt: Double = 36.0
+    /// 触发重定位淡出再淡入的输入框水平中心单帧位移阈值（pt）
+    public static let statusBarRelocationHorizontalJumpPt: Double = 48.0
+    /// 同底边同中心下，输入框顶边与状态条 Y 轴单帧巨变阈值（pt）
+    public static let statusBarRelocationBarTopJumpThresholdPt: Double = 96.0
+    /// 左键按住拖拽时的重定位阈值倍增系数（保护分隔条 60fps 跟手，同时覆盖点击秒切大跳）
+    public static let statusBarRelocationPressedMultiplier: Double = 2.0
     /// 状态条遇底部居中圆球呼吸间隙（pt，对应 tightPill 5.5pt）
     public static let statusBarSplitGapPaddingPt: Double = 5.5
     /// 状态条液桥肩部圆角半径（pt）

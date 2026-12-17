@@ -28,6 +28,8 @@ extension ComposerStatusBarController {
             title: L10n.tr("暂时隐藏屋顶萌宠", en: "Hide Rooftop Pet"),
             symbol: "eye.slash", action: #selector(handleMenuHidePet)
         ))
+        menu.addItem(.separator())
+        menu.addItem(buildHostCustomOverrideMenuItem())
         return menu
     }
 

@@ -4,6 +4,7 @@ import SwiftUI
 /// 「状态条」设置分栏：顶部实时预览舞台 + 显示开关/流光动画/屋顶萌宠 + 自定义配置操作
 struct SettingsStatusBarPaneView: View {
     fileprivate struct PreviewRefreshKey: Equatable {
+        let selectedScope: HostPreferenceScope
         let configRevision: Int
         let languageRevision: Int
         let dataSource: ComposerStatusBarPreviewDataSource
@@ -19,6 +20,7 @@ struct SettingsStatusBarPaneView: View {
     }
 
     let viewModel: OverlayViewModel
+    @Binding var selectedScope: HostPreferenceScope
 
     @State var previewDarkHost: Bool
     @State var dataSource: ComposerStatusBarPreviewDataSource = .sample
@@ -33,21 +35,28 @@ struct SettingsStatusBarPaneView: View {
     @State var petEditorDraft: CustomPetEditorDraft?
     @State var permissionManager = AccessibilityPermissionManager.shared
 
-    init(viewModel: OverlayViewModel) {
+    init(
+        viewModel: OverlayViewModel,
+        selectedScope: Binding<HostPreferenceScope> = .constant(.globalDefault)
+    ) {
         self.viewModel = viewModel
+        self._selectedScope = selectedScope
         let initialDark = viewModel.resolvedComposerStatusBarDarkBackdrop
         self._previewDarkHost = State(initialValue: initialDark)
         let sample = ComposerStatusBarPreviewFixtures.makeSampleSnapshot()
         let initialPreview = viewModel.evaluateComposerStatusBarPreviewSync(
             snapshot: sample,
             availableWidth: ComposerStatusBarPreviewWidthPreset.wide.width,
-            isDark: initialDark
+            isDark: initialDark,
+            scope: selectedScope.wrappedValue
         )
         self._previewResult = State(initialValue: initialPreview)
     }
 
     var body: some View {
+        let barPrefs = viewModel.resolvedStatusBarPreferences(for: selectedScope)
         Form {
+            hostScopeHeaderSection
             previewControlsSection
             displaySection
             petSection
@@ -84,11 +93,11 @@ struct SettingsStatusBarPaneView: View {
             SettingsCustomPetEditorSheet(
                 initialDraft: draft,
                 existingIds: Set(viewModel.customPets.map(\.id)),
-                renderStyle: viewModel.dropletPreferences.statusBarPetRenderStyle,
-                defaultCelebrationStyle: viewModel.dropletPreferences.statusBarPetCelebrationStyle,
+                renderStyle: barPrefs.statusBarPetRenderStyle,
+                defaultCelebrationStyle: barPrefs.statusBarPetCelebrationStyle,
                 isDarkHost: previewDarkHost,
                 onSave: { definition in
-                    try viewModel.saveCustomPet(definition, selectImmediately: true)
+                    try viewModel.saveCustomPet(definition, selectImmediately: true, for: selectedScope)
                 },
                 onDelete: { petId in
                     try viewModel.deleteCustomPet(id: petId)
@@ -100,7 +109,9 @@ struct SettingsStatusBarPaneView: View {
 
 extension SettingsStatusBarPaneView {
     private var refreshKey: PreviewRefreshKey {
-        PreviewRefreshKey(
+        let barPrefs = viewModel.resolvedStatusBarPreferences(for: selectedScope)
+        return PreviewRefreshKey(
+            selectedScope: selectedScope,
             configRevision: viewModel.composerStatusBarState.configRevision,
             languageRevision: viewModel.languageRevision,
             dataSource: dataSource,
@@ -109,8 +120,8 @@ extension SettingsStatusBarPaneView {
             isDarkHost: previewDarkHost,
             manualReloadToken: manualReloadToken,
             contextCapMode: viewModel.dropletPreferences.contextCapMode,
-            showQuotaDecimals: viewModel.dropletPreferences.showQuotaDecimals,
-            statusBarScale: viewModel.dropletPreferences.statusBarScale,
+            showQuotaDecimals: barPrefs.showQuotaDecimals,
+            statusBarScale: barPrefs.statusBarScale,
             liveTimestampMs: dataSource == .live ? viewModel.snapshot.timestampMs : nil,
             livePreselectedModel: dataSource == .live ? viewModel.snapshot.preselectedModelLabel : nil
         )
@@ -130,22 +141,24 @@ extension SettingsStatusBarPaneView {
     }
 
     private var pinnedPreviewStage: some View {
-        SettingsStatusBarPreviewView(
+        let barPrefs = viewModel.resolvedStatusBarPreferences(for: selectedScope)
+        let previewSwarmEnabled = selectedScope != .host(.codex) && barPrefs.statusBarPetSwarmEnabled
+        return SettingsStatusBarPreviewView(
             previewResult: previewResult,
-            isBarEnabled: viewModel.dropletPreferences.showComposerStatusBar,
+            isBarEnabled: barPrefs.showComposerStatusBar,
             selectedWidth: widthPreset,
-            glassIntensity: viewModel.dropletPreferences.glassIntensity,
-            motionStyle: viewModel.dropletPreferences.statusBarMotionStyle,
-            petCompanion: viewModel.dropletPreferences.statusBarPetCompanion,
-            customPet: viewModel.activeCustomPet,
-            petRenderStyle: viewModel.dropletPreferences.statusBarPetRenderStyle,
-            celebrationStyle: viewModel.dropletPreferences.statusBarPetCelebrationStyle,
-            aobaiPullMode: viewModel.dropletPreferences.aobaiSleighPullMode,
-            statusBarScale: viewModel.dropletPreferences.statusBarScale,
-            petScale: viewModel.dropletPreferences.statusBarPetScale,
+            glassIntensity: barPrefs.glassIntensity,
+            motionStyle: barPrefs.statusBarMotionStyle,
+            petCompanion: barPrefs.statusBarPetCompanion,
+            customPet: viewModel.activeCustomPet(for: selectedScope),
+            petRenderStyle: barPrefs.statusBarPetRenderStyle,
+            celebrationStyle: barPrefs.statusBarPetCelebrationStyle,
+            aobaiPullMode: barPrefs.aobaiSleighPullMode,
+            statusBarScale: barPrefs.statusBarScale,
+            petScale: barPrefs.statusBarPetScale,
             streamTps: activePreviewSnapshot.stats.summary.latestStreamTps,
             swarmSession: dataSource == .live ? viewModel.snapshot.swarmSession : nil,
-            swarmPetsEnabled: viewModel.dropletPreferences.statusBarPetSwarmEnabled,
+            swarmPetsEnabled: previewSwarmEnabled,
             previewDarkHost: $previewDarkHost,
             showsExternalShadow: dataSource == .sample || viewModel.showsComposerStatusBarExternalShadow
         ) { event in
@@ -207,13 +220,15 @@ extension SettingsStatusBarPaneView {
         previewResult = viewModel.evaluateComposerStatusBarPreviewSync(
             snapshot: snapshot,
             availableWidth: widthPreset.width,
-            isDark: previewDarkHost
+            isDark: previewDarkHost,
+            scope: selectedScope
         )
         if previewResult.isRunningScript {
             let nextResult = await viewModel.evaluateComposerStatusBarPreviewAsync(
                 snapshot: snapshot,
                 availableWidth: widthPreset.width,
-                isDark: previewDarkHost
+                isDark: previewDarkHost,
+                scope: selectedScope
             )
             guard !Task.isCancelled else { return }
             previewResult = nextResult

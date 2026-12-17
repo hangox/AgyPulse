@@ -9,10 +9,12 @@ public extension OverlayViewModel {
         !isManuallyHidden && trackedWindow.shouldShowOverlay && (dropletPreferences.showDroplet || stateMachine.isExpanded)
     }
 
-    /// 是否应运行遥测轮询、文件监听与配额刷新（水滴或状态条任一启用，或临时展开面板时激活）
+    /// 是否应运行遥测轮询、文件监听与配额刷新（水滴或 Antigravity 状态条任一启用，或临时展开面板时激活）
     var shouldRunTelemetry: Bool {
         !isManuallyHidden && trackedWindow.shouldShowOverlay
-            && (dropletPreferences.showDroplet || dropletPreferences.showComposerStatusBar || stateMachine.isExpanded)
+            && (dropletPreferences.showDroplet
+                || resolvedStatusBarPreferences(for: .antigravity).showComposerStatusBar
+                || stateMachine.isExpanded)
     }
 
     /// 切换是否常驻显示右侧 3D 水滴悬浮球（关闭后仅保留状态条，展开详情面板时临时出现）
@@ -34,22 +36,27 @@ public extension OverlayViewModel {
         setShowDroplet(!dropletPreferences.showDroplet)
     }
 
-    /// 切换是否在 Antigravity 输入框正上方显示动态统计状态条
-    func setShowComposerStatusBar(_ enabled: Bool) {
-        guard dropletPreferences.showComposerStatusBar != enabled else { return }
-        if !enabled {
+    /// 切换是否在输入框正上方显示动态统计状态条（支持全部默认或单宿主独立开关）
+    func setShowComposerStatusBar(_ enabled: Bool, for scope: HostPreferenceScope = .globalDefault) {
+        guard resolvedStatusBarPreferences(for: scope).showComposerStatusBar != enabled else { return }
+        if !enabled && scope != .host(.codex) {
             dismissAllStatusBarDrawers()
         }
-        dropletPreferences.showComposerStatusBar = enabled
-        preferencesStore.save(dropletPreferences)
-        syncComposerStatusBarState()
-        syncTelemetryRunningState(forceRefreshIfStarted: enabled)
-        notifyMenuBarIconIfNeeded()
+        updateStatusBarSlice(
+            for: scope,
+            persist: true,
+            syncPool: true,
+            refreshTelemetryIfStarted: enabled
+        ) { slice in
+            slice.showComposerStatusBar = enabled
+        }
     }
 
-    /// 快捷反转输入框顶部状态条显示开关
+    /// 快捷反转 Antigravity 输入框顶部状态条显示开关
     func toggleShowComposerStatusBar() {
-        setShowComposerStatusBar(!dropletPreferences.showComposerStatusBar)
+        let scope = interactiveStatusBarScope(for: .antigravity)
+        let current = resolvedStatusBarPreferences(for: .antigravity).showComposerStatusBar
+        setShowComposerStatusBar(!current, for: scope)
     }
 }
 
@@ -91,7 +98,7 @@ extension OverlayViewModel {
             self?.composerStatusBarControllers[hostWindowID]?.containsInteractiveScreenPoint(point) ?? false
         }
         controller.currentShowComposerStatusBarProvider = { [weak self] in
-            self?.dropletPreferences.showComposerStatusBar ?? true
+            self?.resolvedStatusBarPreferences(for: .antigravity).showComposerStatusBar ?? true
         }
         controller.onToggleComposerStatusBar = { [weak self] in
             self?.toggleShowComposerStatusBar()

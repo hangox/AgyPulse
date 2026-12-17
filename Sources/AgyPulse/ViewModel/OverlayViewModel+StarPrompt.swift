@@ -19,14 +19,15 @@ extension OverlayViewModel {
             self.pendingStarThanksTask = nil
             guard self.trackedWindow.isAntigravityActive, !self.isManuallyHidden else { return }
 
-            let hasStatusBarPet = self.dropletPreferences.showComposerStatusBar
-                && (self.dropletPreferences.statusBarPetCompanion.isEnabled || self.activeCustomPet != nil)
+            let antigravityBar = self.resolvedStatusBarPreferences(for: .antigravity)
+            let hasStatusBarPet = antigravityBar.showComposerStatusBar
+                && (antigravityBar.statusBarPetCompanion.isEnabled || self.activeCustomPet(for: .antigravity) != nil)
             if hasStatusBarPet {
                 let thanksBubble = L10n.tr("谢谢支持 ⭐", en: "Thanks! ⭐")
                 self.statusBarPetBridge(forHostWindowID: self.trackedWindow.hostWindowID)
                     .dispatch(.starThanksCelebration(bubbleText: thanksBubble))
             }
-            if CornerPetCoordinator.shared.preferences.isEnabled {
+            if CornerPetCoordinator.shared.resolvedPreferences(for: .antigravity).isEnabled {
                 CornerPetCoordinator.shared.triggerStarThanksCelebration()
             }
         }

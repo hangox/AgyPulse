@@ -117,9 +117,12 @@ private extension SettingsView {
         case .panel:
             SettingsPanelPaneView(viewModel: viewModel)
         case .statusBar:
-            SettingsStatusBarPaneView(viewModel: viewModel)
+            SettingsStatusBarPaneView(
+                viewModel: viewModel,
+                selectedScope: $navigationController.selectedHostScope
+            )
         case .cornerPet:
-            SettingsCornerPetPaneView()
+            SettingsCornerPetPaneView(selectedScope: $navigationController.selectedHostScope)
         case .permissions:
             SettingsPermissionsPaneView(
                 viewModel: viewModel,

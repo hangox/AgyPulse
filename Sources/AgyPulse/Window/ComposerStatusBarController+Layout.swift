@@ -11,33 +11,66 @@ extension ComposerStatusBarController {
     ) {
         switch outcome {
         case let .resolved(layout, composerFrame):
-            unavailableRecoveryUntilUptime = 0
-            if let prev = lastComposerFrameCocoa, hasSignificantChange(prev, composerFrame) {
-                boostHotTracking(duration: Self.composerChangeBoostSec)
-            }
-            lastComposerFrameCocoa = composerFrame
-            reportComposerFrameIfChanged(composerFrame)
-            let wasPopupHidden = isHiddenByPopup
-            isHiddenByPopup = false
-            syncPanelPresentationMode(
+            applyResolvedComposerPlacement(
+                layout: layout,
+                composerFrame: composerFrame,
                 hostWindowID: hostWindowID,
-                elevationMode: lastTrackedState.companionElevationMode(isTargetOccluded: false)
+                forceFadeReveal: forceFadeReveal
             )
-            let isPopupRestore = wasPopupHidden && !forceFadeReveal && !pendingRevealWithFade
-            pendingRevealWithFade = false
-            applyImmediatePlacement(to: layout, isPopupRestore: isPopupRestore)
         case .obscuredByPopup:
+            cancelRelocationTransition()
             pendingRevealWithFade = false
             fadeOutForPopupAvoidance()
         case .occludedByExternalWindow:
+            cancelRelocationTransition()
             hideForExternalWindowOcclusion()
         case .unavailable:
+            cancelRelocationTransition()
             isHiddenByPopup = false
             pendingRevealWithFade = false
             currentLayout = nil
             reportComposerFrameIfChanged(nil)
             hidePanelKeepingState()
         }
+    }
+
+    private func applyResolvedComposerPlacement(
+        layout: ComposerStatusBarLayout,
+        composerFrame: CGRect,
+        hostWindowID: Int,
+        forceFadeReveal: Bool
+    ) {
+        unavailableRecoveryUntilUptime = 0
+        if let prev = lastComposerFrameCocoa, hasSignificantChange(prev, composerFrame) {
+            boostHotTracking(duration: Self.composerChangeBoostSec)
+        }
+        if isRelocatingForComposerJump {
+            updatePendingRelocationLayout(layout, composerFrame: composerFrame)
+            return
+        }
+        let previousComposerFrame = lastComposerFrameCocoa
+        let previousLayout = currentLayout
+        if !isHiddenByPopup, !forceFadeReveal, !pendingRevealWithFade,
+           shouldRelocateComposerJump(
+               fromComposer: previousComposerFrame,
+               toComposer: composerFrame,
+               fromLayout: previousLayout,
+               toLayout: layout
+           ) {
+            beginRelocationTransition(to: layout, composerFrame: composerFrame)
+            return
+        }
+        lastComposerFrameCocoa = composerFrame
+        reportComposerFrameIfChanged(composerFrame)
+        let wasPopupHidden = isHiddenByPopup
+        isHiddenByPopup = false
+        syncPanelPresentationMode(
+            hostWindowID: hostWindowID,
+            elevationMode: lastTrackedState.companionElevationMode(isTargetOccluded: false)
+        )
+        let isPopupRestore = wasPopupHidden && !forceFadeReveal && !pendingRevealWithFade
+        pendingRevealWithFade = false
+        applyImmediatePlacement(to: layout, isPopupRestore: isPopupRestore)
     }
 
     func resolveComposerLayout(
@@ -59,6 +92,10 @@ extension ComposerStatusBarController {
             isHostActive: lastTrackedState.isAntigravityActive, expectedBarHeight: preferredBarHeight,
             pointerQuartz: pointerContext.pointerQuartz, isPointerOnStatusBar: pointerContext.isPointerOnStatusBar
         ) else { return .unavailable }
+        if let codexHints = snapshot.codexLiveHints, codexHints != lastReportedCodexLiveHints {
+            lastReportedCodexLiveHints = codexHints
+            onCodexLiveHintsChanged?(codexHints)
+        }
         if snapshot.isObscuredByPopup {
             floatingControlClearDebounceTask?.cancel()
             floatingControlClearDebounceTask = nil

@@ -4,11 +4,13 @@ import AppKit
 /// ComposerStatusBarController 右键快捷菜单扩展（含状态条配置菜单与屋顶萌宠专属交互右键菜单）
 extension ComposerStatusBarController {
     private enum ContextMenuEntry {
-        case action(title: String, symbol: String, action: Selector)
+        case action(title: String, symbol: String, action: Selector, requiresAntigravityPanel: Bool = false)
+        case hideAction
         case separator
         case scaleSubmenu
         case petScaleSubmenu
         case petSubmenu
+        case hostCustomOverrideToggle
         case dropletToggle
     }
 
@@ -16,7 +18,8 @@ extension ComposerStatusBarController {
         [
             .action(
                 title: L10n.tr("展开 / 收起详情大面板", en: "Toggle Details Panel"),
-                symbol: "rectangle.expand.vertical", action: #selector(handleMenuToggleDetails)
+                symbol: "rectangle.expand.vertical", action: #selector(handleMenuToggleDetails),
+                requiresAntigravityPanel: true
             ),
             .action(
                 title: L10n.tr("立即刷新统计", en: "Refresh Telemetry Now"),
@@ -35,11 +38,9 @@ extension ComposerStatusBarController {
             .petScaleSubmenu,
             .petSubmenu,
             .separator,
+            .hostCustomOverrideToggle,
             .dropletToggle,
-            .action(
-                title: L10n.tr("隐藏输入框状态条", en: "Hide Composer Status Bar"),
-                symbol: "eye.slash", action: #selector(handleMenuHideStatusBar)
-            ),
+            .hideAction,
             .action(
                 title: L10n.tr("外观与更多设置…", en: "Appearance & Settings…"),
                 symbol: "gearshape", action: #selector(handleMenuOpenSettings)
@@ -57,24 +58,42 @@ extension ComposerStatusBarController {
     func buildContextMenu() -> NSMenu {
         let menu = NSMenu(title: L10n.tr("输入框状态条", en: "Composer Status Bar"))
         for entry in Self.contextMenuEntries {
-            switch entry {
-            case .action(let title, let symbol, let action):
-                menu.addItem(makeMenuItem(title: title, symbol: symbol, action: action))
-            case .separator:
-                menu.addItem(.separator())
-            case .scaleSubmenu:
-                menu.addItem(buildScaleSubmenuItem())
-            case .petScaleSubmenu:
-                if (currentPetCompanionProvider?() ?? .defaultStyle) != .off {
-                    menu.addItem(makePetScaleSubmenu(title: L10n.tr("屋顶萌宠大小", en: "Rooftop Pet Size")))
-                }
-            case .petSubmenu:
-                menu.addItem(buildPetSubmenuItem())
-            case .dropletToggle:
-                menu.addItem(buildDropletToggleMenuItem())
-            }
+            appendContextMenuEntry(entry, to: menu)
         }
         return menu
+    }
+
+    private func appendContextMenuEntry(_ entry: ContextMenuEntry, to menu: NSMenu) {
+        switch entry {
+        case .action(let title, let symbol, let action, let requiresPanel):
+            guard !requiresPanel || showsAntigravityPanelActions else { return }
+            menu.addItem(makeMenuItem(title: title, symbol: symbol, action: action))
+        case .hideAction:
+            let title = hideStatusBarMenuTitle ?? L10n.tr("隐藏输入框状态条", en: "Hide Composer Status Bar")
+            menu.addItem(makeMenuItem(title: title, symbol: "eye.slash", action: #selector(handleMenuHideStatusBar)))
+        case .separator:
+            menu.addItem(.separator())
+        case .scaleSubmenu:
+            menu.addItem(buildScaleSubmenuItem())
+        case .petScaleSubmenu:
+            appendPetScaleSubmenuIfEnabled(to: menu)
+        case .petSubmenu:
+            menu.addItem(buildPetSubmenuItem())
+        case .hostCustomOverrideToggle:
+            menu.addItem(buildHostCustomOverrideMenuItem())
+        case .dropletToggle:
+            appendDropletToggleIfSupported(to: menu)
+        }
+    }
+
+    private func appendPetScaleSubmenuIfEnabled(to menu: NSMenu) {
+        guard (currentPetCompanionProvider?() ?? .defaultStyle) != .off else { return }
+        menu.addItem(makePetScaleSubmenu(title: L10n.tr("屋顶萌宠大小", en: "Rooftop Pet Size")))
+    }
+
+    private func appendDropletToggleIfSupported(to menu: NSMenu) {
+        guard showsAntigravityPanelActions else { return }
+        menu.addItem(buildDropletToggleMenuItem())
     }
 
     private func buildScaleSubmenuItem() -> NSMenuItem {
@@ -101,6 +120,18 @@ extension ComposerStatusBarController {
             action: #selector(handleMenuSelectStatusBarScale(_:))
         )
         return rootItem
+    }
+
+    func buildHostCustomOverrideMenuItem() -> NSMenuItem {
+        let isCustomForHost = hasHostCustomOverrideProvider?() ?? false
+        let hostName = hostProfile.displayName
+        let item = makeMenuItem(
+            title: L10n.tr("仅为 \(hostName) 单独配置", en: "Customize for \(hostName) Only"),
+            symbol: isCustomForHost ? "square.split.2x1.fill" : "square.split.2x1",
+            action: #selector(handleMenuToggleHostCustomOverride)
+        )
+        item.state = isCustomForHost ? .on : .off
+        return item
     }
 
     private func buildDropletToggleMenuItem() -> NSMenuItem {
@@ -149,6 +180,10 @@ extension ComposerStatusBarController {
     @objc func handleMenuCopyAIPrompt() { onCopyAIPrompt?() }
     @objc func handleMenuHideStatusBar() { onHideStatusBar?() }
     @objc func handleMenuToggleDroplet() { onToggleDroplet?() }
+    @objc func handleMenuToggleHostCustomOverride() {
+        let isCustom = hasHostCustomOverrideProvider?() ?? false
+        onToggleHostCustomOverride?(!isCustom)
+    }
     @objc func handleMenuOpenSettings() { onOpenSettings?() }
 
     @objc func handleMenuSelectStatusBarScale(_ sender: NSMenuItem) {

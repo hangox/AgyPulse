@@ -3,30 +3,31 @@ import Foundation
 
 /// 聚合会话统计与实时配额为输入框状态条渲染模型
 public enum ComposerStatusBarEvaluator {
-    struct MatchedQuotaPair {
-        let groupPrefix: String
-        let bucket5h: QuotaBucket?
-        let bucketWeekly: QuotaBucket?
-    }
+    typealias MatchedQuotaPair = ComposerStatusBarMatchedQuotaPair
 
     /// 将 TelemetrySnapshot 结合当前可用宽度裁剪为紧凑分段与详尽悬停提示
     public static func evaluate(
         snapshot: TelemetrySnapshot,
         preferences: DropletDisplayPreferences,
         availableWidth: CGFloat,
+        metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared,
         now: Date = Date()
     ) -> ComposerStatusBarDisplayModel {
         let stats = snapshot.stats
-        let miniDisplay = MiniDotRingEvaluator.evaluate(stats: stats, preferences: preferences)
+        let miniDisplay = MiniDotRingEvaluator.evaluate(
+            stats: stats,
+            preferences: preferences,
+            metricsPolicy: metricsPolicy
+        )
         let activeModel = TelemetryCopyFormatter.resolvedDisplayModel(
             stats: stats,
             fallbackModelLabel: snapshot.preselectedModelLabel,
             emptyPlaceholder: "-"
         )
-        let matchedQuotas = matchQuotaPair(forModelName: activeModel, quotas: snapshot.quotas)
+        let matchedQuotas = metricsPolicy.matchQuotaPair(forModelName: activeModel, quotas: snapshot.quotas)
         let uiScale = CGFloat(DropletDisplayPreferences.clampStatusBarScale(preferences.statusBarScale))
         let scaledStyle = ComposerStatusBarStyleSpec.defaultStyle.scaled(by: uiScale)
-        let cacheFreshness = CacheFreshnessEvaluator.evaluate(
+        let cacheFreshness = metricsPolicy.evaluateCacheFreshness(
             stats: stats,
             profile: snapshot.cacheTTLProfile,
             now: now
@@ -49,6 +50,7 @@ public enum ComposerStatusBarEvaluator {
             miniDisplay: miniDisplay,
             showQuotaDecimals: preferences.showQuotaDecimals,
             cacheFreshness: cacheFreshness,
+            metricsPolicy: metricsPolicy,
             now: now
         )
         return ComposerStatusBarDisplayModel(

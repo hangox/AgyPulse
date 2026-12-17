@@ -125,7 +125,7 @@ extension OverlayViewModel {
         }
         return ComposerStatusBarDrawerEvaluator.evaluate(
             snapshot: snapshot(forHostWindowID: hostWindowID),
-            preferences: dropletPreferences
+            preferences: resolvedDropletPreferencesForStatusBar(host: .antigravity)
         )
     }
 
@@ -163,7 +163,7 @@ extension OverlayViewModel {
         let nextState = evaluateStatusBarViewState(forHostWindowID: hostID)
         let nextDrawerModel = ComposerStatusBarDrawerEvaluator.evaluate(
             snapshot: snapshot(forHostWindowID: hostID),
-            preferences: dropletPreferences
+            preferences: resolvedDropletPreferencesForStatusBar(host: .antigravity)
         )
         if composerStatusBarDrawerModelsByHost[hostID] != nextDrawerModel {
             composerStatusBarDrawerModelsByHost[hostID] = nextDrawerModel

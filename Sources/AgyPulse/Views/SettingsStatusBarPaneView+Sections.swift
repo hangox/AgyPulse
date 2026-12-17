@@ -4,7 +4,8 @@ import SwiftUI
 /// 「状态条」设置分栏分区实现：显示控制、屋顶萌宠伴侣与画风、自定义配置与 AI 定制
 extension SettingsStatusBarPaneView {
     var displaySection: some View {
-        let motionStyle = viewModel.dropletPreferences.statusBarMotionStyle
+        let barPrefs = viewModel.resolvedStatusBarPreferences(for: selectedScope)
+        let motionStyle = barPrefs.statusBarMotionStyle
         return Section {
             if !permissionManager.isAccessibilityTrusted {
                 accessibilityWarningRow
@@ -13,16 +14,25 @@ extension SettingsStatusBarPaneView {
             Toggle(isOn: showComposerStatusBarBinding) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.tr("显示输入框顶部状态条", en: "Show Composer Status Bar"))
-                    Text(
-                        L10n.tr(
-                            "贴靠 Antigravity 输入框正上方 \(Int(ComposerStatusBarLayoutCalculator.verticalGap))pt，"
-                                + "随输入高度实时跟随并自动避让局部菜单与内部弹窗",
-                            en: "Docks \(Int(ComposerStatusBarLayoutCalculator.verticalGap))pt above the Antigravity "
-                                + "composer, tracking height and avoiding popups"
-                        )
-                    )
+                    Text(statusBarTargetDescription)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+            }
+
+            if shouldShowCodexSupportToggle {
+                Toggle(isOn: enableCodexStatusBarBinding) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.tr("同时支持 ChatGPT (Codex) 桌面版", en: "Also Support ChatGPT (Codex)"))
+                        Text(
+                            L10n.tr(
+                                "在 ChatGPT (Codex) 桌面版窗口同步挂载状态条与窗口萌宠（若已开启），纯只读本地日志与零入侵定位",
+                                en: "Also attach the Composer status bar and corner pet to desktop ChatGPT windows via read-only inspection"
+                            )
+                        )
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -40,44 +50,10 @@ extension SettingsStatusBarPaneView {
                 }
             }
 
-            LabeledContent {
-                HStack(spacing: 8) {
-                    if abs(viewModel.dropletPreferences.statusBarScale - DropletDisplayPreferences.defaultStatusBarScale) > 0.01 {
-                        Button("100%") {
-                            viewModel.resetStatusBarScale()
-                        }
-                        .controlSize(.mini)
-                    }
-                    Slider(
-                        value: statusBarScaleBinding,
-                        in: DropletDisplayPreferences.minStatusBarScale ... DropletDisplayPreferences.maxStatusBarScale,
-                        onEditingChanged: { editing in
-                            if !editing {
-                                viewModel.persistStatusBarPreferences()
-                            }
-                        }
-                    )
-                    .frame(width: 120)
+            statusBarScaleRow(for: barPrefs)
 
-                    Text(
-                        DropletDisplayPreferences.formatStatusBarScalePercent(
-                            viewModel.dropletPreferences.statusBarScale
-                        )
-                    )
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 40, alignment: .trailing)
-                }
-            } label: {
-                Text(L10n.tr("状态条大小", en: "Status Bar Size"))
-                Text(
-                    L10n.tr(
-                        "等比放大文字、状态条高度与屋顶萌宠（85% ~ 150%），拖动滑块实时预览",
-                        en: "Scales text, bar height, and rooftop pet proportionally (85%-150%) with live preview"
-                    )
-                )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            if selectedScope != .globalDefault {
+                hostAppearanceOverrideRows
             }
 
             Toggle(isOn: statusBarMotionEnabledBinding) {
@@ -101,7 +77,7 @@ extension SettingsStatusBarPaneView {
                         selectedStyle: motionStyle,
                         isDarkHost: previewDarkHost
                     ) { next in
-                        viewModel.setStatusBarMotionStyle(next)
+                        viewModel.setStatusBarMotionStyle(next, for: selectedScope)
                     }
                     Text(motionStyle.subtitle)
                         .font(.caption)
@@ -112,6 +88,63 @@ extension SettingsStatusBarPaneView {
             Text(L10n.tr("显示控制", en: "Display Controls"))
         }
         .animation(.easeInOut(duration: 0.18), value: motionStyle.isEnabled)
+    }
+
+    private func statusBarScaleRow(for barPrefs: StatusBarHostPreferences) -> some View {
+        LabeledContent {
+            HStack(spacing: 8) {
+                if abs(barPrefs.statusBarScale - DropletDisplayPreferences.defaultStatusBarScale) > 0.01 {
+                    Button("100%") {
+                        viewModel.resetStatusBarScale(for: selectedScope)
+                    }
+                    .controlSize(.mini)
+                }
+                Slider(
+                    value: statusBarScaleBinding,
+                    in: DropletDisplayPreferences.minStatusBarScale ... DropletDisplayPreferences.maxStatusBarScale,
+                    onEditingChanged: { editing in
+                        if !editing {
+                            viewModel.persistStatusBarPreferences()
+                        }
+                    }
+                )
+                .frame(width: 120)
+
+                Text(
+                    DropletDisplayPreferences.formatStatusBarScalePercent(barPrefs.statusBarScale)
+                )
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 40, alignment: .trailing)
+            }
+        } label: {
+            Text(L10n.tr("状态条大小", en: "Status Bar Size"))
+            Text(
+                L10n.tr(
+                    "等比放大文字、状态条高度与屋顶萌宠（85% ~ 150%），拖动滑块实时预览",
+                    en: "Scales text, bar height, and rooftop pet proportionally (85%-150%) with live preview"
+                )
+            )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var hostAppearanceOverrideRows: some View {
+        Picker(L10n.tr("背景明暗适配", en: "Backdrop Contrast"), selection: statusBarContrastModeBinding) {
+            ForEach(DropletContrastMode.allCases, id: \.self) { mode in
+                Text(mode.displayTitle).tag(mode)
+            }
+        }
+        .pickerStyle(.menu)
+
+        Picker(L10n.tr("液态玻璃质感", en: "Liquid Glass Style"), selection: statusBarGlassIntensityBinding) {
+            ForEach(LiquidGlassIntensity.allCases, id: \.self) { intensity in
+                Text(intensity.shortTitle).tag(intensity)
+            }
+        }
+        .pickerStyle(.menu)
     }
 
     var customConfigSection: some View {
@@ -214,34 +247,6 @@ extension SettingsStatusBarPaneView {
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(Capsule(style: .continuous).fill(tint.opacity(0.14)))
-    }
-
-    private var showComposerStatusBarBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.dropletPreferences.showComposerStatusBar },
-            set: { viewModel.setShowComposerStatusBar($0) }
-        )
-    }
-
-    private var showQuotaDecimalsBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.dropletPreferences.showQuotaDecimals },
-            set: { viewModel.setShowQuotaDecimals($0) }
-        )
-    }
-
-    private var statusBarScaleBinding: Binding<Double> {
-        Binding(
-            get: { viewModel.dropletPreferences.statusBarScale },
-            set: { viewModel.setStatusBarScale($0, persist: false) }
-        )
-    }
-
-    private var statusBarMotionEnabledBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.dropletPreferences.statusBarMotionStyle.isEnabled },
-            set: { viewModel.setStatusBarMotionEnabled($0) }
-        )
     }
 
     private func handleCopyAIPrompt() {

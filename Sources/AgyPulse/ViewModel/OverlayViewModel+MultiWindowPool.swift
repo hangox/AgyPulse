@@ -40,7 +40,8 @@ extension OverlayViewModel {
     }
 
     func syncComposerStatusBarPool(with tracked: TrackedWindowState) {
-        let statusBarFeatureActive = dropletPreferences.showComposerStatusBar && !isManuallyHidden
+        let barPrefs = resolvedStatusBarPreferences(for: .antigravity)
+        let statusBarFeatureActive = barPrefs.showComposerStatusBar && !isManuallyHidden
         let plan = CompanionWindowPoolPlanner.planPool(
             tracked: tracked,
             existingPoolHostIDs: Set(composerStatusBarControllers.keys),
@@ -79,7 +80,7 @@ extension OverlayViewModel {
             controller.applyTrackedWindowState(
                 item.projectedTrackedState,
                 hostPID: hostPID,
-                isEnabled: dropletPreferences.showComposerStatusBar,
+                isEnabled: barPrefs.showComposerStatusBar,
                 isManuallyHidden: isManuallyHidden
             )
             if unfocusedFrameChanged {
@@ -142,7 +143,16 @@ extension OverlayViewModel {
 
     func snapshot(forHostWindowID hostWindowID: Int?) -> TelemetrySnapshot {
         guard let hostWindowID else { return snapshot }
-        return snapshotsByHostWindowID[hostWindowID] ?? snapshot
+        if let cached = snapshotsByHostWindowID[hostWindowID] {
+            return cached
+        }
+        // 副窗口缓存未命中时剥离主窗 swarmSession，严禁把主窗组队列车串到非队友副窗口
+        if hostWindowID != trackedWindow.hostWindowID {
+            var isolated = snapshot
+            isolated.swarmSession = nil
+            return isolated
+        }
+        return snapshot
     }
 
     func statusBarViewState(forHostWindowID hostWindowID: Int?) -> ComposerStatusBarViewState {
@@ -234,10 +244,11 @@ extension OverlayViewModel {
             targetIDs = allIDs.sorted()
         }
 
-        let isPetEnabled = dropletPreferences.statusBarPetCompanion.isEnabled || activeCustomPet != nil
+        let barPrefs = resolvedStatusBarPreferences(for: .antigravity)
+        let isPetEnabled = barPrefs.statusBarPetCompanion.isEnabled || activeCustomPet(for: .antigravity) != nil
         let effectivePetScale = DropletDisplayPreferences.resolvedEffectivePetScale(
-            statusBarScale: dropletPreferences.statusBarScale,
-            petScale: dropletPreferences.statusBarPetScale
+            statusBarScale: barPrefs.statusBarScale,
+            petScale: barPrefs.statusBarPetScale
         )
         let petRoofH: CGFloat = isPetEnabled
             ? ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: Double(effectivePetScale))
@@ -351,13 +362,14 @@ extension OverlayViewModel {
     func evaluateStatusBarViewState(forHostWindowID hostWindowID: Int?) -> ComposerStatusBarViewState {
         let targetSnapshot = snapshot(forHostWindowID: hostWindowID)
         let targetWidth = statusBarAvailableWidth(forHostWindowID: hostWindowID)
+        let evalPrefs = resolvedDropletPreferencesForStatusBar(host: .antigravity)
         if let coordinator = statusBarConfigCoordinator {
             let model = coordinator.evaluate(
                 snapshot: targetSnapshot,
-                preferences: dropletPreferences,
+                preferences: evalPrefs,
                 availableWidth: targetWidth,
                 isDark: resolvedComposerStatusBarDarkBackdrop,
-                isActiveOnScreen: shouldRunTelemetry && dropletPreferences.showComposerStatusBar
+                isActiveOnScreen: shouldRunTelemetry && evalPrefs.showComposerStatusBar
             )
             let summary = coordinator.activeModeSummary
             return ComposerStatusBarViewState(
@@ -370,7 +382,7 @@ extension OverlayViewModel {
         }
         let model = ComposerStatusBarEvaluator.evaluate(
             snapshot: targetSnapshot,
-            preferences: dropletPreferences,
+            preferences: evalPrefs,
             availableWidth: targetWidth
         )
         return ComposerStatusBarViewState(

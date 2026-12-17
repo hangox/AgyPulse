@@ -151,7 +151,17 @@ extension CornerPetPanelController {
     }
 
     private func appendSettingsAndHideItems(to menu: NSMenu) {
+        let hostName = hostProvider.core.descriptor.displayName
+        let isCustomForHost = hasHostCustomOverrideProvider?() ?? false
         menu.addItem(.separator())
+        menu.addItem(
+            makeMenuItem(
+                title: L10n.tr("仅为 \(hostName) 单独配置宠物", en: "Customize Pet for \(hostName) Only"),
+                symbolName: isCustomForHost ? "square.split.2x1.fill" : "square.split.2x1",
+                action: #selector(onMenuToggleHostCustomOverride),
+                state: isCustomForHost ? .on : .off
+            )
+        )
         menu.addItem(
             makeMenuItem(
                 title: L10n.tr("大宠物设置…", en: "Corner Pet Settings…"),
@@ -159,9 +169,12 @@ extension CornerPetPanelController {
                 action: #selector(onMenuOpenSettings)
             )
         )
+        let hideTitle = isCustomForHost
+            ? L10n.tr("隐藏 \(hostName) 窗口萌宠", en: "Hide \(hostName) Corner Pet")
+            : L10n.tr("隐藏窗口萌宠", en: "Hide Corner Pet")
         menu.addItem(
             makeMenuItem(
-                title: L10n.tr("隐藏窗口萌宠", en: "Hide Corner Pet"),
+                title: hideTitle,
                 symbolName: "eye.slash",
                 action: #selector(onMenuHideCornerPet)
             )
@@ -241,6 +254,11 @@ extension CornerPetPanelController {
         next.dockPosition = position
         updatePreferences(next)
         onPreferencesChanged?(next)
+    }
+
+    @objc func onMenuToggleHostCustomOverride() {
+        let isCustom = hasHostCustomOverrideProvider?() ?? false
+        onToggleHostCustomOverride?(!isCustom)
     }
 
     @objc func onMenuOpenSettings() {

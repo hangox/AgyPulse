@@ -114,6 +114,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public var showDroplet: Bool
     /// 是否在 Antigravity 输入框正上方显示动态统计状态条
     public var showComposerStatusBar: Bool
+    /// 是否同时在 ChatGPT (Codex) 桌面版输入框正上方显示动态统计状态条
+    public var enableCodexStatusBar: Bool
     /// 是否将配额剩余百分比精确显示到 1 位小数（关闭后显示整数）
     public var showQuotaDecimals: Bool
     /// 应用界面语言（默认跟随系统，支持简体中文与英文即时切换）
@@ -160,6 +162,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public var aobaiSleighPullMode: AobaiSleighPullMode
     /// 是否在 Swarm / 子代理协同会话期间启用屋顶多宠编队互动（默认开启）
     public var statusBarPetSwarmEnabled: Bool
+    /// 按宿主独立覆写的状态条与屋顶萌宠配置（为空或未包含某宿主时完全继承全局默认）
+    public var statusBarOverridesByHost: [ComposerHostProfile: StatusBarHostPreferences]
 
     public static let defaultPreferences = DropletDisplayPreferences(
         contrastMode: .auto,
@@ -171,6 +175,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         showTaskHintPill: true,
         showDroplet: true,
         showComposerStatusBar: true,
+        enableCodexStatusBar: true,
         showQuotaDecimals: true,
         appLanguage: .system,
         statusBarMotionStyle: .defaultStyle,
@@ -193,7 +198,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         statusBarScale: defaultStatusBarScale,
         statusBarPetScale: defaultStatusBarPetScale,
         aobaiSleighPullMode: .defaultMode,
-        statusBarPetSwarmEnabled: true
+        statusBarPetSwarmEnabled: true,
+        statusBarOverridesByHost: [:]
     )
 
     public init(
@@ -206,6 +212,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         showTaskHintPill: Bool = true,
         showDroplet: Bool = true,
         showComposerStatusBar: Bool = true,
+        enableCodexStatusBar: Bool = true,
         showQuotaDecimals: Bool = true,
         appLanguage: AppLanguage = .system,
         statusBarMotionStyle: ComposerStatusBarMotionStyle = .defaultStyle,
@@ -228,7 +235,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         statusBarScale: Double = DropletDisplayPreferences.defaultStatusBarScale,
         statusBarPetScale: Double = DropletDisplayPreferences.defaultStatusBarPetScale,
         aobaiSleighPullMode: AobaiSleighPullMode = .defaultMode,
-        statusBarPetSwarmEnabled: Bool = true
+        statusBarPetSwarmEnabled: Bool = true,
+        statusBarOverridesByHost: [ComposerHostProfile: StatusBarHostPreferences] = [:]
     ) {
         self.contrastMode = contrastMode
         self.contextCapMode = contextCapMode
@@ -239,6 +247,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.showTaskHintPill = showTaskHintPill
         self.showDroplet = showDroplet
         self.showComposerStatusBar = showComposerStatusBar
+        self.enableCodexStatusBar = enableCodexStatusBar
         self.showQuotaDecimals = showQuotaDecimals
         self.appLanguage = appLanguage
         self.statusBarMotionStyle = statusBarMotionStyle
@@ -268,6 +277,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.statusBarPetScale = Self.clampStatusBarPetScale(statusBarPetScale)
         self.aobaiSleighPullMode = aobaiSleighPullMode
         self.statusBarPetSwarmEnabled = statusBarPetSwarmEnabled
+        self.statusBarOverridesByHost = statusBarOverridesByHost
     }
 
     /// 向后兼容解码：历史配置缺少新字段时安全回退默认值，避免丢失既有设置
@@ -287,6 +297,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
             showTaskHintPill: try c.val(.showTaskHintPill, true),
             showDroplet: try c.val(.showDroplet, true),
             showComposerStatusBar: try c.val(.showComposerStatusBar, true),
+            enableCodexStatusBar: try c.val(.enableCodexStatusBar, true),
             showQuotaDecimals: try c.val(.showQuotaDecimals, true),
             appLanguage: try c.val(.appLanguage, .system),
             statusBarMotionStyle: try c.val(.statusBarMotionStyle, .defaultStyle),
@@ -311,7 +322,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
             statusBarScale: try c.val(.statusBarScale, Self.defaultStatusBarScale),
             statusBarPetScale: try c.val(.statusBarPetScale, Self.defaultStatusBarPetScale),
             aobaiSleighPullMode: try c.val(.aobaiSleighPullMode, .defaultMode),
-            statusBarPetSwarmEnabled: try c.val(.statusBarPetSwarmEnabled, true)
+            statusBarPetSwarmEnabled: try c.val(.statusBarPetSwarmEnabled, true),
+            statusBarOverridesByHost: try c.val(.statusBarOverridesByHost, [:])
         )
     }
 
