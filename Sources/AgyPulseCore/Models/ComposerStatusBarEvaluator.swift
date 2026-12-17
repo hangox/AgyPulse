@@ -339,7 +339,7 @@ extension ComposerStatusBarEvaluator {
         }
         let summary = stats.summary
         let totalTokens = summary.sumInput + summary.sumCached + summary.sumOutput
-        let value = TelemetryCopyFormatter.formatCompactTokens(totalTokens)
+        let value = TelemetryCopyFormatter.formatCompactVolumeTokens(totalTokens)
         return ComposerStatusBarSegment(
             id: "session",
             label: sessionLabel,
@@ -360,7 +360,7 @@ extension ComposerStatusBarEvaluator {
                 tone: .neutral
             )
         }
-        let value = TelemetryCopyFormatter.formatCompactTokens(dailyUsage.totalTokens)
+        let value = TelemetryCopyFormatter.formatCompactVolumeTokens(dailyUsage.totalTokens)
         return ComposerStatusBarSegment(
             id: "today",
             label: todayLabel,

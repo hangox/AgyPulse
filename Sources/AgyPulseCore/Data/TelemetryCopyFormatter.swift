@@ -2,7 +2,7 @@ import Foundation
 
 /// 遥测数值紧凑展示、配额倒计时与剪贴板一键复制摘要公共格式化器
 public enum TelemetryCopyFormatter {
-    /// 将 Token 整数格式化为紧凑可读单位（如 622、40.5k、1.24M）
+    /// 将 Token 整数格式化为紧凑可读单位（如 622、40.5k、1.24M），用于上下文容量与单步净增
     public static func formatCompactTokens(_ count: Int) -> String {
         guard count > 0 else { return "0" }
         if count >= 1_000_000 {
@@ -286,6 +286,52 @@ public enum TelemetryCopyFormatter {
 }
 
 public extension TelemetryCopyFormatter {
+    /// 将累计消耗 Token 整数格式化为本地化紧凑单位（中文用 万/亿，英文用 k/M/B）
+    static func formatCompactVolumeTokens(_ count: Int) -> String {
+        guard count > 0 else { return "0" }
+        if L10n.isEnglish {
+            if count >= 1_000_000_000 {
+                return String(format: "%.2fB", Double(count) / 1_000_000_000.0)
+            }
+            if count >= 1_000_000 {
+                return String(format: "%.2fM", Double(count) / 1_000_000.0)
+            }
+            if count >= 1_000 {
+                return String(format: "%.1fk", Double(count) / 1_000.0)
+            }
+            return "\(count)"
+        }
+        return formatChineseVolumeTokens(count)
+    }
+
+    private static func formatChineseVolumeTokens(_ count: Int) -> String {
+        if count < 10_000 {
+            return "\(count)"
+        }
+        if count < 1_000_000 {
+            let tenths = Int((Double(count) / 1_000.0).rounded())
+            if tenths < 1_000 {
+                if tenths % 10 == 0 {
+                    return "\(tenths / 10)万"
+                }
+                return String(format: "%.1f万", Double(tenths) / 10.0)
+            }
+        }
+        if count < 100_000_000 {
+            let wan = Int((Double(count) / 10_000.0).rounded())
+            if wan < 10_000 {
+                return "\(wan)万"
+            }
+        }
+        let yi = Double(count) / 100_000_000.0
+        let hundredths = Int((yi * 100.0).rounded())
+        if hundredths < 10_000 {
+            return String(format: "%.2f亿", Double(hundredths) / 100.0)
+        }
+        let tenths = Int((yi * 10.0).rounded())
+        return String(format: "%.1f亿", Double(tenths) / 10.0)
+    }
+
     /// 将整千/整百万阈值格式化为极简刻度标签（如 500_000 -> "500k"、200_000 -> "200k"、1_000_000 -> "1M"）
     static func formatCompactThresholdTokens(_ count: Int) -> String {
         guard count > 0 else { return "0" }

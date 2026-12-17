@@ -1,7 +1,7 @@
 import AgyPulseCore
 import SwiftUI
 
-/// 悬停「今日消耗」列或窄窗底栏补位项时展示的玻璃明细浮层（严禁嵌套第二层 .glassEffect）
+/// 悬停「今日消耗」列或中/窄窗底栏补位项时展示的玻璃明细浮层（严禁嵌套第二层 .glassEffect）
 struct ComposerStatusBarTodayTooltipCard: View {
     let today: ComposerStatusBarDrawerTodayColumn
     let isDarkBackdrop: Bool
@@ -11,18 +11,23 @@ struct ComposerStatusBarTodayTooltipCard: View {
         let secondaryText = SemanticTokens.textSecondarySpec.color(isDark: isDarkBackdrop)
         let mutedText = SemanticTokens.textMutedSpec.color(isDark: isDarkBackdrop)
         let dividerColor = ComposerStatusBarSharedStyle.dividerColor(isDarkBackdrop: isDarkBackdrop)
-        let cardBg = isDarkBackdrop
-            ? SemanticTokens.bgCardSpec.color(isDark: true).opacity(0.96)
-            : Color.white.opacity(0.96)
-        let borderCol = SemanticTokens.borderDefaultSpec.color(isDark: isDarkBackdrop)
-        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
 
-        VStack(alignment: .leading, spacing: 6) {
+        ComposerStatusBarUsageTooltipCardShell(isDarkBackdrop: isDarkBackdrop) {
             headerRow(primaryText: primaryText, secondaryText: secondaryText)
 
             if today.totalTokens > 0 {
                 Rectangle().fill(dividerColor).frame(height: 0.5)
-                tokenBreakdownSection(primaryText: primaryText, mutedText: mutedText)
+                ComposerStatusBarUsageBreakdownList(
+                    inputTokens: today.inputTokens,
+                    cachedTokens: today.cachedTokens,
+                    outputTokens: today.outputTokens,
+                    thinkingTokens: today.thinkingTokens,
+                    candidateTokens: today.candidateTokens,
+                    cacheDetailText: today.isShowingYesterdayFallback
+                        ? L10n.tr("昨日命中率 \(today.cacheHitText)", en: "Yest hit \(today.cacheHitText)")
+                        : L10n.tr("今日命中率 \(today.cacheHitText)", en: "Hit rate \(today.cacheHitText)"),
+                    isDarkBackdrop: isDarkBackdrop
+                )
             }
 
             if today.recentSevenDaysTotalTokens > 0 && !today.recentDays.isEmpty {
@@ -47,32 +52,15 @@ struct ComposerStatusBarTodayTooltipCard: View {
 
             footerNoteRow(secondaryText: secondaryText, mutedText: mutedText)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: 340, alignment: .leading)
-        .background(shape.fill(cardBg))
-        .overlay(shape.strokeBorder(borderCol, lineWidth: 0.75))
-        .shadow(
-            color: Color.black.opacity(isDarkBackdrop ? 0.45 : 0.14),
-            radius: 14,
-            x: 0,
-            y: 6
-        )
     }
 
     private func headerRow(primaryText: Color, secondaryText: Color) -> some View {
         let titleText: String = {
             if today.hasData {
-                return L10n.tr(
-                    "今日消耗 · 总计 \(today.totalTokensText)",
-                    en: "Today · Total \(today.totalTokensText)"
-                )
+                return L10n.tr("今日消耗 · 总计 \(today.totalTokensText)", en: "Today · Total \(today.totalTokensText)")
             }
             if today.isShowingYesterdayFallback {
-                return L10n.tr(
-                    "今日暂无 · 昨日 \(today.totalTokensText)",
-                    en: "0 Today · Yest \(today.totalTokensText)"
-                )
+                return L10n.tr("今日暂无 · 昨日 \(today.totalTokensText)", en: "0 Today · Yest \(today.totalTokensText)")
             }
             return L10n.tr("近 7 天消耗", en: "Last 7 Days")
         }()
@@ -98,70 +86,6 @@ struct ComposerStatusBarTodayTooltipCard: View {
         }
     }
 
-    private func tokenBreakdownSection(primaryText: Color, mutedText: Color) -> some View {
-        let slateColor = Color(red: 0x64 / 255.0, green: 0x74 / 255.0, blue: 0x8B / 255.0)
-        let accentColor = SemanticTokens.accentSpec.color(isDark: isDarkBackdrop)
-        let successColor = SemanticTokens.successSpec.color(isDark: isDarkBackdrop)
-        let inText = TelemetryCopyFormatter.formatCompactTokens(today.inputTokens)
-        let cacheText = TelemetryCopyFormatter.formatCompactTokens(today.cachedTokens)
-        let outText = TelemetryCopyFormatter.formatCompactTokens(today.outputTokens)
-        let thinkText = TelemetryCopyFormatter.formatCompactTokens(today.thinkingTokens)
-        let candText = TelemetryCopyFormatter.formatCompactTokens(today.candidateTokens)
-
-        return VStack(alignment: .leading, spacing: 4) {
-            breakdownRow(
-                dotColor: successColor, label: L10n.tr("新增输入", en: "New Input"),
-                value: inText, detail: L10n.tr("未命中缓存输入", en: "Uncached prompt"),
-                colors: (primaryText, mutedText)
-            )
-            breakdownRow(
-                dotColor: accentColor, label: L10n.tr("缓存读取", en: "Cached"),
-                value: cacheText,
-                detail: today.isShowingYesterdayFallback
-                    ? L10n.tr("昨日命中率 \(today.cacheHitText)", en: "Yest hit \(today.cacheHitText)")
-                    : L10n.tr("今日命中率 \(today.cacheHitText)", en: "Hit rate \(today.cacheHitText)"),
-                colors: (primaryText, mutedText)
-            )
-            breakdownRow(
-                dotColor: slateColor, label: L10n.tr("模型输出", en: "Output"),
-                value: outText, detail: L10n.tr("思考 \(thinkText) · 正文 \(candText)", en: "Think \(thinkText) · Text \(candText)"),
-                colors: (primaryText, mutedText)
-            )
-        }
-    }
-
-    private func breakdownRow(
-        dotColor: Color,
-        label: String,
-        value: String,
-        detail: String,
-        colors: (primary: Color, muted: Color)
-    ) -> some View {
-        HStack(spacing: 7) {
-            Circle().fill(dotColor).frame(width: 5.5, height: 5.5)
-
-            Text(label)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(colors.primary)
-                .frame(width: 56, alignment: .leading)
-                .lineLimit(1)
-
-            Text(value)
-                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                .monospacedDigit()
-                .foregroundStyle(colors.primary)
-                .frame(width: 52, alignment: .trailing)
-                .lineLimit(1)
-
-            Text(detail)
-                .font(.system(size: 10, weight: .regular))
-                .foregroundStyle(colors.muted)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
     private func modelBreakdownSection(
         primaryText: Color,
         secondaryText: Color,
@@ -176,7 +100,7 @@ struct ComposerStatusBarTodayTooltipCard: View {
         return VStack(alignment: .leading, spacing: 3.5) {
             ForEach(today.modelBreakdowns.prefix(3)) { item in
                 let ratio = min(1.0, max(0.06, Double(item.totalTokens) / Double(total)))
-                let tokText = TelemetryCopyFormatter.formatCompactTokens(item.totalTokens)
+                let tokText = TelemetryCopyFormatter.formatCompactVolumeTokens(item.totalTokens)
                 HStack(spacing: 6) {
                     Text(item.modelLabel)
                         .font(.system(size: 10, weight: .medium))
@@ -194,7 +118,7 @@ struct ComposerStatusBarTodayTooltipCard: View {
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .monospacedDigit()
                         .foregroundStyle(primaryText)
-                        .frame(width: 46, alignment: .trailing)
+                        .frame(width: 54, alignment: .trailing)
                         .lineLimit(1)
                 }
             }
@@ -219,7 +143,7 @@ private extension ComposerStatusBarTodayTooltipCard {
         return VStack(alignment: .leading, spacing: 3.5) {
             ForEach(today.deviceBreakdowns.prefix(4)) { device in
                 let ratio = min(1.0, max(0.06, Double(device.totalTokens) / Double(total)))
-                let tokText = TelemetryCopyFormatter.formatCompactTokens(device.totalTokens)
+                let tokText = TelemetryCopyFormatter.formatCompactVolumeTokens(device.totalTokens)
                 HStack(spacing: 6) {
                     HStack(spacing: 4) {
                         Text(device.deviceName)
@@ -244,7 +168,7 @@ private extension ComposerStatusBarTodayTooltipCard {
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .monospacedDigit()
                         .foregroundStyle(primaryText)
-                        .frame(width: 46, alignment: .trailing)
+                        .frame(width: 54, alignment: .trailing)
                         .lineLimit(1)
                 }
             }

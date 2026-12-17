@@ -157,15 +157,53 @@ final class DailyUsageTrackerTests: XCTestCase {
     func testDrawerEvaluatesTodayColumnAndWeeklyDrop() throws {
         let now = Date(timeIntervalSince1970: 1_797_326_840)
         let snapshot = makeSampleSnapshot(now: now, daily: makeSampleDailyUsage(now: now))
-        let drawer = ComposerStatusBarDrawerEvaluator.evaluate(snapshot: snapshot, preferences: .defaultPreferences, now: now)
 
-        XCTAssertTrue(drawer.today.hasData)
-        XCTAssertEqual(drawer.today.totalTokensText, "1.84M")
-        XCTAssertTrue(drawer.today.subtitleText.contains("312.0k"))
-        XCTAssertTrue(drawer.today.subtitleText.contains("118.0k"))
-        XCTAssertEqual(drawer.quotaWeekly.dailyDropText?.contains("4.2%"), true)
-        XCTAssertNil(drawer.quota5h.dailyDropText)
-        XCTAssertNotNil(drawer.today.sessionSharePct)
+        L10n.withLanguage(.zhHans) {
+            let drawer = ComposerStatusBarDrawerEvaluator.evaluate(snapshot: snapshot, preferences: .defaultPreferences, now: now)
+            XCTAssertTrue(drawer.today.hasData)
+            XCTAssertEqual(drawer.today.totalTokensText, "184万")
+            XCTAssertTrue(drawer.today.subtitleText.contains("31.2万"))
+            XCTAssertTrue(drawer.today.subtitleText.contains("11.8万"))
+            XCTAssertEqual(drawer.quotaWeekly.dailyDropText?.contains("4.2%"), true)
+            XCTAssertNil(drawer.quota5h.dailyDropText)
+            XCTAssertNotNil(drawer.today.sessionSharePct)
+
+            XCTAssertTrue(drawer.session.hasData)
+            XCTAssertEqual(drawer.session.totalTokens, 216_600)
+            XCTAssertEqual(drawer.session.netTokens, 36_600)
+            XCTAssertEqual(drawer.session.totalTokensText, "21.7万")
+            XCTAssertEqual(drawer.session.netTokensText, "3.7万")
+            XCTAssertTrue(drawer.session.subtitleText.contains("2万"))
+            XCTAssertTrue(drawer.session.subtitleText.contains("1.7万"))
+            XCTAssertNotNil(drawer.session.sessionSharePct)
+        }
+
+        L10n.withLanguage(.english) {
+            let drawer = ComposerStatusBarDrawerEvaluator.evaluate(snapshot: snapshot, preferences: .defaultPreferences, now: now)
+            XCTAssertEqual(drawer.today.totalTokensText, "1.84M")
+            XCTAssertTrue(drawer.today.subtitleText.contains("312.0k"))
+            XCTAssertTrue(drawer.today.subtitleText.contains("118.0k"))
+            XCTAssertEqual(drawer.session.totalTokensText, "216.6k")
+        }
+
+        // 跨天老会话（历史全量 > 今日全机总量）不展示误导性“占今日 %”
+        let smallerDaily = DailyUsageSnapshot(
+            dateKey: DailyUsageSnapshot.dayKey(for: now),
+            totalTokens: 50_000,
+            inputTokens: 10_000,
+            cachedTokens: 35_000,
+            outputTokens: 5_000,
+            thinkingTokens: 2_000,
+            candidateTokens: 3_000,
+            stepCount: 2,
+            conversationCount: 1
+        )
+        let crossDaySnap = makeSampleSnapshot(now: now, daily: smallerDaily)
+        let crossDayDrawer = ComposerStatusBarDrawerEvaluator.evaluate(
+            snapshot: crossDaySnap, preferences: .defaultPreferences, now: now
+        )
+        XCTAssertNil(crossDayDrawer.today.sessionSharePct)
+        XCTAssertNil(crossDayDrawer.session.sessionSharePct)
     }
 
     func testLegacyTelemetryDecodingWithoutDailyUsageFallsBackToEmpty() throws {

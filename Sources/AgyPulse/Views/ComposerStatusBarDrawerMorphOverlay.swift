@@ -119,7 +119,7 @@ struct ComposerStatusBarDrawerMorphOverlay: View {
         switch slot {
         case .activityDot:
             activityDotFlightView(sourceRect: sourceRect, targetRect: targetRect)
-        case .context, .quota5h, .quotaWeekly, .speed, .today:
+        case .context, .quota5h, .quotaWeekly, .speed, .session, .today:
             if let descriptor = resolveTextDescriptor(slot: slot, firstSegments: firstSegments) {
                 textFlightView(slot: slot, sourceRect: sourceRect, targetRect: targetRect, descriptor: descriptor)
             }
@@ -247,6 +247,8 @@ private extension ComposerStatusBarDrawerMorphOverlay {
             )
         case .speed:
             return speedDescriptor(sourceText: segment.value, sourceColor: sourceColor, mutedText: mutedText)
+        case .session:
+            return sessionDescriptor(sourceText: segment.value, sourceColor: sourceColor, mutedText: mutedText)
         case .today:
             return todayDescriptor(sourceText: segment.value, sourceColor: sourceColor, mutedText: mutedText)
         case .activityDot:
@@ -301,6 +303,22 @@ private extension ComposerStatusBarDrawerMorphOverlay {
             targetText: spd.primaryTpsText,
             sourceColor: sourceColor,
             targetColor: spd.hasSteps ? accent : mutedText,
+            targetFontSize: 20
+        )
+    }
+
+    func sessionDescriptor(
+        sourceText: String,
+        sourceColor: Color,
+        mutedText: Color
+    ) -> TextMorphDescriptor {
+        let session = drawerModel.session
+        let primaryText = SemanticTokens.textPrimarySpec.color(isDark: isDarkBackdrop)
+        return TextMorphDescriptor(
+            sourceText: sourceText,
+            targetText: session.totalTokensText,
+            sourceColor: sourceColor,
+            targetColor: session.hasData ? primaryText : mutedText,
             targetFontSize: 20
         )
     }

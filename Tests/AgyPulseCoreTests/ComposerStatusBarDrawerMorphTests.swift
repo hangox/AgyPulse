@@ -29,7 +29,26 @@ final class ComposerStatusBarDrawerMorphTests: XCTestCase {
             displayModel: customDisplay,
             needsScrollFallback: false
         )
-        XCTAssertEqual(partialSlots, [.context, .speed])
+        XCTAssertEqual(partialSlots, [.context, .session, .speed])
+
+        // 4 列模式（隐藏今日列）与 3 列模式（同时隐藏本会话与今日列）下的飞行槽位抑制
+        let fourColSlots = ComposerStatusBarDrawerMorphPlanner.resolvableMorphSlots(
+            displayModel: standardDisplay,
+            needsScrollFallback: false,
+            showsSessionInSummary: true,
+            showsTodayInSummary: false
+        )
+        XCTAssertFalse(fourColSlots.contains(.today))
+        XCTAssertTrue(fourColSlots.contains(.session))
+
+        let threeColSlots = ComposerStatusBarDrawerMorphPlanner.resolvableMorphSlots(
+            displayModel: standardDisplay,
+            needsScrollFallback: false,
+            showsSessionInSummary: false,
+            showsTodayInSummary: false
+        )
+        XCTAssertFalse(threeColSlots.contains(.session))
+        XCTAssertFalse(threeColSlots.contains(.today))
     }
 
     func testFlightSampleConvergesAtEndpointsAndStaysInsideDrawerCeiling() {
@@ -149,10 +168,23 @@ final class ComposerStatusBarDrawerMorphTests: XCTestCase {
         XCTAssertEqual(restingEnd.footerOpacity, 1.0, accuracy: 0.001)
 
         let fullDisplay = makeDisplayModel(
-            segmentIDs: ["context", "quota_5h", "quota_weekly", "cache", "compact", "session", "custom_a", "speed"]
+            segmentIDs: ["context", "quota_5h", "quota_weekly", "cache", "compact", "session", "today", "custom_a", "speed"]
         )
-        let footerSegments = ComposerStatusBarDrawerMorphPlanner.remainingFooterSegments(from: fullDisplay, limit: 2)
-        XCTAssertEqual(footerSegments.map(\.id), ["session", "custom_a"])
+        // 3 列模式：session 与 today 均落底栏
+        let threeColFooter = ComposerStatusBarDrawerMorphPlanner.remainingFooterSegments(
+            from: fullDisplay, showsSessionInSummary: false, showsTodayInSummary: false, limit: 3
+        )
+        XCTAssertEqual(threeColFooter.map(\.id), ["session", "today", "custom_a"])
+        // 4 列模式：session 上移，仅 today 落底栏
+        let fourColFooter = ComposerStatusBarDrawerMorphPlanner.remainingFooterSegments(
+            from: fullDisplay, showsSessionInSummary: true, showsTodayInSummary: false, limit: 3
+        )
+        XCTAssertEqual(fourColFooter.map(\.id), ["today", "custom_a"])
+        // 5 列模式：session 与 today 均上移，底栏仅余 custom_a
+        let fiveColFooter = ComposerStatusBarDrawerMorphPlanner.remainingFooterSegments(
+            from: fullDisplay, showsSessionInSummary: true, showsTodayInSummary: true, limit: 3
+        )
+        XCTAssertEqual(fiveColFooter.map(\.id), ["custom_a"])
     }
 
     func testKineticPlannerStartsAtZeroAndReachesFullAtEnd() {

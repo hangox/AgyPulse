@@ -70,26 +70,21 @@ extension ComposerStatusBarDrawerEvaluator {
         now: Date
     ) -> ComposerStatusBarDrawerTodayColumn {
         let daily = snapshot.dailyUsage
-        let groupKey = metricsPolicy.normalizedQuotaGroupKey(from: groupPrefix)
-        let sessionEst = daily.burnRateProfile.estimateWeeklyPct(
-            summary: snapshot.stats.summary,
-            modelId: snapshot.stats.summary.latestStepModelId,
-            groupKey: groupKey
+        let calibration = Self.estimateSessionWeeklyCalibration(
+            snapshot: snapshot,
+            groupPrefix: groupPrefix,
+            metricsPolicy: metricsPolicy
         )
-        let estText: String? = (sessionEst != nil && (sessionEst?.pct ?? 0) >= 0.05)
-            ? String(format: "~%.1f%%", sessionEst?.pct ?? 0)
-            : nil
-        let sampleCount = sessionEst?.estimate.sampleCount ?? 0
         let recentDays = daily.recentDays
         let sevenDaysTotal = recentDays.reduce(0) { $0 + max(0, $1.totalTokens) }
         let cycleTotal = daily.cycleTotalTokens(weeklyResetISO: weeklyResetISO, now: now)
         let shared = TodaySharedMetrics(
             weeklyDropCopy: weeklyDropCopy,
-            estText: estText,
-            sampleCount: sampleCount,
+            estText: calibration.estText,
+            sampleCount: calibration.sampleCount,
             recentDays: recentDays,
             sevenDaysTotal: sevenDaysTotal,
-            cycleTokensText: cycleTotal.map { TelemetryCopyFormatter.formatCompactTokens($0) }
+            cycleTokensText: cycleTotal.map { TelemetryCopyFormatter.formatCompactVolumeTokens($0) }
         )
 
         if daily.hasData {
@@ -107,14 +102,9 @@ extension ComposerStatusBarDrawerEvaluator {
         now: Date
     ) -> ComposerStatusBarDrawerTodayColumn {
         let daily = snapshot.dailyUsage
-        let inText = TelemetryCopyFormatter.formatCompactTokens(daily.inputTokens)
-        let outText = TelemetryCopyFormatter.formatCompactTokens(daily.outputTokens)
-        let sessionTotal = snapshot.stats.summary.sumInput
-            + snapshot.stats.summary.sumCached
-            + snapshot.stats.summary.sumOutput
-        let sharePct: Double? = (snapshot.stats.totalSteps > 0 && daily.totalTokens > 0 && sessionTotal > 0)
-            ? min(100.0, Double(sessionTotal) * 100.0 / Double(daily.totalTokens))
-            : nil
+        let inText = TelemetryCopyFormatter.formatCompactVolumeTokens(daily.inputTokens)
+        let outText = TelemetryCopyFormatter.formatCompactVolumeTokens(daily.outputTokens)
+        let sharePct = Self.computeSessionSharePct(snapshot: snapshot)
         let currentHour = Calendar.current.component(.hour, from: now)
         let metaBadge: String = daily.deviceBreakdowns.count > 1
             ? L10n.tr(
@@ -136,7 +126,7 @@ extension ComposerStatusBarDrawerEvaluator {
             cachedTokens: daily.cachedTokens, outputTokens: daily.outputTokens,
             thinkingTokens: daily.thinkingTokens, candidateTokens: daily.candidateTokens,
             stepCount: daily.stepCount, conversationCount: daily.conversationCount,
-            totalTokensText: TelemetryCopyFormatter.formatCompactTokens(daily.totalTokens),
+            totalTokensText: TelemetryCopyFormatter.formatCompactVolumeTokens(daily.totalTokens),
             metaBadgeText: metaBadge,
             subtitleText: L10n.tr("净入 \(inText) · 输出 \(outText)", en: "In \(inText) · Out \(outText)"),
             cacheHitText: String(format: "%.1f%%", daily.cacheHitRate),
@@ -159,8 +149,8 @@ extension ComposerStatusBarDrawerEvaluator {
         daily: DailyUsageSnapshot,
         shared: TodaySharedMetrics
     ) -> ComposerStatusBarDrawerTodayColumn {
-        let inText = TelemetryCopyFormatter.formatCompactTokens(yesterday.inputTokens)
-        let outText = TelemetryCopyFormatter.formatCompactTokens(yesterday.outputTokens)
+        let inText = TelemetryCopyFormatter.formatCompactVolumeTokens(yesterday.inputTokens)
+        let outText = TelemetryCopyFormatter.formatCompactVolumeTokens(yesterday.outputTokens)
         let cacheDenom = yesterday.inputTokens + yesterday.cachedTokens
         let cacheHit = cacheDenom > 0 ? (Double(yesterday.cachedTokens) * 100.0 / Double(cacheDenom)) : 0
         let sparkValues = shared.recentDays.suffix(6).map { Double(max(0, $0.totalTokens)) }
@@ -173,7 +163,7 @@ extension ComposerStatusBarDrawerEvaluator {
             cachedTokens: yesterday.cachedTokens, outputTokens: yesterday.outputTokens,
             thinkingTokens: yesterday.thinkingTokens, candidateTokens: yesterday.candidateTokens,
             stepCount: yesterday.stepCount, conversationCount: yesterday.conversationCount,
-            totalTokensText: TelemetryCopyFormatter.formatCompactTokens(yesterday.totalTokens),
+            totalTokensText: TelemetryCopyFormatter.formatCompactVolumeTokens(yesterday.totalTokens),
             metaBadgeText: L10n.tr("今日暂无", en: "0 today"),
             subtitleText: L10n.tr("净入 \(inText) · 输出 \(outText)", en: "In \(inText) · Out \(outText)"),
             cacheHitText: String(format: "%.1f%%", cacheHit),

@@ -311,6 +311,7 @@ public struct ComposerStatusBarDrawerModel: Equatable, Sendable {
     public let quota5h: ComposerStatusBarDrawerQuotaColumn
     public let quotaWeekly: ComposerStatusBarDrawerQuotaColumn
     public let speed: ComposerStatusBarDrawerSpeedColumn
+    public let session: ComposerStatusBarDrawerSessionColumn
     public let today: ComposerStatusBarDrawerTodayColumn
     public let contextDiagnostics: ComposerStatusBarDrawerDiagnostics?
 
@@ -324,6 +325,7 @@ public struct ComposerStatusBarDrawerModel: Equatable, Sendable {
         quota5h: ComposerStatusBarDrawerQuotaColumn,
         quotaWeekly: ComposerStatusBarDrawerQuotaColumn,
         speed: ComposerStatusBarDrawerSpeedColumn,
+        session: ComposerStatusBarDrawerSessionColumn = .empty,
         today: ComposerStatusBarDrawerTodayColumn = .empty,
         contextDiagnostics: ComposerStatusBarDrawerDiagnostics?
     ) {
@@ -332,6 +334,7 @@ public struct ComposerStatusBarDrawerModel: Equatable, Sendable {
         self.quota5h = quota5h
         self.quotaWeekly = quotaWeekly
         self.speed = speed
+        self.session = session
         self.today = today
         self.contextDiagnostics = contextDiagnostics
     }

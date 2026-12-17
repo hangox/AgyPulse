@@ -36,6 +36,9 @@ public enum ComposerStatusBarDrawerEvaluator {
                 dailyUsage: snapshot.dailyUsage, metricsPolicy: metricsPolicy, now: now
             ),
             speed: buildSpeedColumn(stats: stats),
+            session: Self.buildSessionColumn(
+                snapshot: snapshot, groupPrefix: matched.groupPrefix, metricsPolicy: metricsPolicy
+            ),
             today: Self.buildTodayColumn(
                 snapshot: snapshot, groupPrefix: matched.groupPrefix,
                 weeklyResetISO: matched.bucketWeekly?.resetTime, weeklyDropCopy: dropCopy,

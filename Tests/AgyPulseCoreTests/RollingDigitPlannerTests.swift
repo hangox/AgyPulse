@@ -87,9 +87,13 @@ final class RollingDigitPlannerTests: XCTestCase {
         XCTAssertEqual(RollingDigitPlanner.direction(from: "1h00m", to: "59m"), .down)
         XCTAssertEqual(RollingDigitPlanner.direction(from: "6d18h", to: "6d19h"), .up)
 
-        // 带 k/M 量纲跨越比较
+        // 带 k/M/B 与中文 万/亿 量纲跨越比较
         XCTAssertEqual(RollingDigitPlanner.direction(from: "999.9k", to: "1.00M"), .up)
         XCTAssertEqual(RollingDigitPlanner.direction(from: "1.00M", to: "950.0k"), .down)
+        XCTAssertEqual(RollingDigitPlanner.direction(from: "999.9M", to: "1.00B"), .up)
+        XCTAssertEqual(RollingDigitPlanner.direction(from: "8500", to: "1.2万"), .up)
+        XCTAssertEqual(RollingDigitPlanner.direction(from: "9999万", to: "1.00亿"), .up)
+        XCTAssertEqual(RollingDigitPlanner.direction(from: "1.56亿", to: "9194万"), .down)
 
         // 复合占比与速率
         XCTAssertEqual(RollingDigitPlanner.direction(from: "105.3k/500.0k", to: "106.1k/500.0k"), .up)

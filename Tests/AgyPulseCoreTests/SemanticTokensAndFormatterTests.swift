@@ -129,6 +129,36 @@ final class SemanticTokensAndFormatterTests: XCTestCase {
         )
     }
 
+    func testLocalizedVolumeTokensFormatting() {
+        L10n.withLanguage(.zhHans) {
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(0), "0")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(622), "622")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(8_500), "8500")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(10_000), "1万")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(154_600), "15.5万")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(500_000), "50万")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(999_950), "100万")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(7_390_000), "739万")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(66_070_000), "6607万")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(91_940_000), "9194万")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(99_995_000), "1.00亿")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(1_564_840_000), "15.65亿")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(12_540_000_000), "125.4亿")
+
+            // 上下文容量与阈值仍保留 k / M 行业习惯
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactTokens(154_600), "154.6k")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactThresholdTokens(500_000), "500k")
+        }
+
+        L10n.withLanguage(.english) {
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(0), "0")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(622), "622")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(40_500), "40.5k")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(91_940_000), "91.94M")
+            XCTAssertEqual(TelemetryCopyFormatter.formatCompactVolumeTokens(1_564_840_000), "1.56B")
+        }
+    }
+
     func testOrchestratorDisplayModelAndClipboardFormatting() {
         XCTAssertEqual(
             TelemetryCopyFormatter.compactOrchestratorBaseModel("Gemini 2.5 Pro (XHigh)"),

@@ -1,13 +1,14 @@
 import CoreGraphics
 import Foundation
 
-/// 状态条底缘 ⇄ 抽屉上方共享元素映射的 5 个主角槽位
+/// 状态条底缘 ⇄ 抽屉上方共享元素映射的主角槽位
 public enum DrawerMorphSlot: String, CaseIterable, Hashable, Sendable {
     case activityDot
     case context
     case quota5h
     case quotaWeekly
     case speed
+    case session
     case today
 
     /// 将状态条分段 ID 映射到对应的抽屉主角槽位
@@ -21,6 +22,8 @@ public enum DrawerMorphSlot: String, CaseIterable, Hashable, Sendable {
             return .quotaWeekly
         case "speed":
             return .speed
+        case "session":
+            return .session
         case "today":
             return .today
         default:
@@ -123,6 +126,7 @@ public enum ComposerStatusBarDrawerMorphPlanner {
         "speed",
         "cache",
         "compact",
+        "session",
         "today",
     ]
 
@@ -139,15 +143,19 @@ public enum ComposerStatusBarDrawerMorphPlanner {
             return (0.07, 0.98)
         case .speed:
             return (0.10, 1.00)
+        case .session:
+            return (0.11, 1.00)
         case .today:
             return (0.12, 1.00)
         }
     }
 
-    /// 求解当前配置与布局下允许参与飞行映射的槽位集合（滚动回退自动关闭，自定义模板缺项自动跳过）
+    /// 求解当前配置与布局下允许参与飞行映射的槽位集合（滚动回退自动关闭，自定义模板或窄窗缺列自动跳过）
     public static func resolvableMorphSlots(
         displayModel: ComposerStatusBarDisplayModel,
-        needsScrollFallback: Bool
+        needsScrollFallback: Bool,
+        showsSessionInSummary: Bool = true,
+        showsTodayInSummary: Bool = true
     ) -> Set<DrawerMorphSlot> {
         guard !needsScrollFallback else { return [] }
         var slots: Set<DrawerMorphSlot> = []
@@ -156,9 +164,10 @@ public enum ComposerStatusBarDrawerMorphPlanner {
         }
         if let firstRow = displayModel.rows.first {
             for segment in firstRow.leading + firstRow.trailing {
-                if let matched = DrawerMorphSlot.slot(forSegmentID: segment.id) {
-                    slots.insert(matched)
-                }
+                guard let matched = DrawerMorphSlot.slot(forSegmentID: segment.id) else { continue }
+                if matched == .session && !showsSessionInSummary { continue }
+                if matched == .today && !showsTodayInSummary { continue }
+                slots.insert(matched)
             }
         }
         return slots
@@ -239,16 +248,21 @@ public enum ComposerStatusBarDrawerMorphPlanner {
         )
     }
 
-    /// 过滤出未上移至抽屉上方、可在 22pt 收起微栏左侧保留的补充分段（如会话总计、窄窗回退今日总计或自定义段）
+    /// 过滤出未上移至抽屉上方、可在 22pt 收起微栏左侧保留的补充分段（如窄/中窗回退会话或今日总计、自定义段）
     public static func remainingFooterSegments(
         from displayModel: ComposerStatusBarDisplayModel,
+        showsSessionInSummary: Bool = false,
         showsTodayInSummary: Bool = true,
         limit: Int = 2
     ) -> [ComposerStatusBarSegment] {
         guard limit > 0, let firstRow = displayModel.rows.first else { return [] }
-        let covered = showsTodayInSummary
-            ? drawerCoveredSegmentIDs
-            : drawerCoveredSegmentIDs.subtracting(["today"])
+        var covered = drawerCoveredSegmentIDs
+        if !showsSessionInSummary {
+            covered.remove("session")
+        }
+        if !showsTodayInSummary {
+            covered.remove("today")
+        }
         let candidates = (firstRow.leading + firstRow.trailing).filter {
             !covered.contains($0.id)
         }

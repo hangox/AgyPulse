@@ -55,7 +55,7 @@ public struct MenuBarConsoleSummary: Equatable, Sendable {
             if snapshot.stats.totalSteps > 0 {
                 let summary = snapshot.stats.summary
                 let ctxText = TelemetryCopyFormatter.formatCompactTokens(summary.latestContextTokens)
-                let outText = TelemetryCopyFormatter.formatCompactTokens(summary.sumOutput)
+                let outText = TelemetryCopyFormatter.formatCompactVolumeTokens(summary.sumOutput)
                 let format = L10n.tr("%.1f tok/s · 上下文 %@ · 输出 %@", en: "%.1f tok/s · Ctx %@ · Out %@")
                 metrics = String(
                     format: format,

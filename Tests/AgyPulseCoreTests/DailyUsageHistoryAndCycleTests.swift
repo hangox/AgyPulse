@@ -152,12 +152,22 @@ final class DailyUsageHistoryAndCycleTests: XCTestCase {
         XCTAssertEqual(snap.recentDays.reduce(0) { $0 + $1.totalTokens }, 700_000)
         XCTAssertEqual(snap.cycleTotalTokens(weeklyResetISO: resetISO, now: now, calendar: calendar), 200_000)
 
-        let drawer = ComposerStatusBarDrawerEvaluator.evaluate(
-            snapshot: makeTelemetrySnapshot(daily: snap, weeklyResetISO: resetISO, now: now),
-            preferences: .defaultPreferences,
-            now: now
-        )
-        XCTAssertEqual(drawer.today.currentCycleTokensText, TelemetryCopyFormatter.formatCompactTokens(200_000))
+        L10n.withLanguage(.zhHans) {
+            let drawer = ComposerStatusBarDrawerEvaluator.evaluate(
+                snapshot: makeTelemetrySnapshot(daily: snap, weeklyResetISO: resetISO, now: now),
+                preferences: .defaultPreferences,
+                now: now
+            )
+            XCTAssertEqual(drawer.today.currentCycleTokensText, "20万")
+        }
+        L10n.withLanguage(.english) {
+            let drawer = ComposerStatusBarDrawerEvaluator.evaluate(
+                snapshot: makeTelemetrySnapshot(daily: snap, weeklyResetISO: resetISO, now: now),
+                preferences: .defaultPreferences,
+                now: now
+            )
+            XCTAssertEqual(drawer.today.currentCycleTokensText, "200.0k")
+        }
     }
 
     func testMergesOfflineRemoteDeviceRecentDaysWithoutInflatingTodayCount() throws {

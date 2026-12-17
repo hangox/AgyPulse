@@ -110,7 +110,9 @@ private extension RollingDigitPlanner {
     static let scaleUnitMultipliers: [Character: Double] = [
         "k": 1_000,
         "K": 1_000,
+        "万": 10_000,
         "M": 1_000_000,
+        "亿": 100_000_000,
         "B": 1_000_000_000,
         "G": 1_000_000_000,
     ]

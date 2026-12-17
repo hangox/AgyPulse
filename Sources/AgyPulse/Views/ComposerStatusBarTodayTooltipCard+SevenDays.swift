@@ -41,7 +41,7 @@ extension ComposerStatusBarTodayTooltipCard {
     }
 
     private func sevenDaysHeaderRow(palette: SevenDaysPalette) -> some View {
-        let sevenText = TelemetryCopyFormatter.formatCompactTokens(today.recentSevenDaysTotalTokens)
+        let sevenText = TelemetryCopyFormatter.formatCompactVolumeTokens(today.recentSevenDaysTotalTokens)
         let rightSummary: String = {
             if let cycleText = today.currentCycleTokensText {
                 return L10n.tr(
@@ -83,7 +83,7 @@ extension ComposerStatusBarTodayTooltipCard {
             }
             return isToday ? palette.accent : palette.historyBar
         }()
-        let valueText = tokens > 0 ? TelemetryCopyFormatter.formatCompactTokens(tokens) : "0"
+        let valueText = tokens > 0 ? TelemetryCopyFormatter.formatCompactVolumeTokens(tokens) : "0"
 
         return VStack(spacing: 2) {
             Spacer(minLength: 0)

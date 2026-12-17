@@ -76,10 +76,10 @@ extension ComposerStatusBarEvaluator {
             lines.append(freshnessLine)
         }
 
-        let totalStr = TelemetryCopyFormatter.formatCompactTokens(totalTok)
-        let inStr = TelemetryCopyFormatter.formatCompactTokens(summary.sumInput)
-        let cacheStr = TelemetryCopyFormatter.formatCompactTokens(summary.sumCached)
-        let outStr = TelemetryCopyFormatter.formatCompactTokens(summary.sumOutput)
+        let totalStr = TelemetryCopyFormatter.formatCompactVolumeTokens(totalTok)
+        let inStr = TelemetryCopyFormatter.formatCompactVolumeTokens(summary.sumInput)
+        let cacheStr = TelemetryCopyFormatter.formatCompactVolumeTokens(summary.sumCached)
+        let outStr = TelemetryCopyFormatter.formatCompactVolumeTokens(summary.sumOutput)
         lines.append(
             L10n.tr(
                 "本会话总计：\(totalStr)（输入 \(inStr) / 缓存 \(cacheStr) / 输出 \(outStr)）\(compactPart)\(durationPart)",
@@ -93,9 +93,9 @@ extension ComposerStatusBarEvaluator {
         into lines: inout [String]
     ) {
         guard dailyUsage.hasData else { return }
-        let totalStr = TelemetryCopyFormatter.formatCompactTokens(dailyUsage.totalTokens)
-        let inStr = TelemetryCopyFormatter.formatCompactTokens(dailyUsage.inputTokens)
-        let outStr = TelemetryCopyFormatter.formatCompactTokens(dailyUsage.outputTokens)
+        let totalStr = TelemetryCopyFormatter.formatCompactVolumeTokens(dailyUsage.totalTokens)
+        let inStr = TelemetryCopyFormatter.formatCompactVolumeTokens(dailyUsage.inputTokens)
+        let outStr = TelemetryCopyFormatter.formatCompactVolumeTokens(dailyUsage.outputTokens)
         let zhLine = "今日累计消耗：\(totalStr)（\(dailyUsage.conversationCount) 会话 / \(dailyUsage.stepCount) 步，净入 \(inStr) / 输出 \(outStr)）"
         let enLine = "Today total: \(totalStr) (\(dailyUsage.conversationCount) sess / "
             + "\(dailyUsage.stepCount) steps, In \(inStr) / Out \(outStr))"

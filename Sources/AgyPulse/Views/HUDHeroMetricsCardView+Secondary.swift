@@ -71,9 +71,9 @@ extension HUDHeroMetricsCardView {
 
     private var cumulativeColumn: some View {
         let summary = slice.summary
-        let outText = hasSteps ? TelemetryCopyFormatter.formatCompactTokens(summary.sumOutput) : "0"
-        let thinkTok = TelemetryCopyFormatter.formatCompactTokens(summary.sumThink)
-        let candTok = TelemetryCopyFormatter.formatCompactTokens(summary.sumCandidate)
+        let outText = hasSteps ? TelemetryCopyFormatter.formatCompactVolumeTokens(summary.sumOutput) : "0"
+        let thinkTok = TelemetryCopyFormatter.formatCompactVolumeTokens(summary.sumThink)
+        let candTok = TelemetryCopyFormatter.formatCompactVolumeTokens(summary.sumCandidate)
         let pillFill = isDarkBackdrop
             ? SemanticTokens.bgSubtleSpec.dark.color.opacity(0.78)
             : Color.black.opacity(0.06)

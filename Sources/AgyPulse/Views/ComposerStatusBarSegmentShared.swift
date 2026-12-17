@@ -200,12 +200,15 @@ struct ComposerStatusBarRowContentView: View {
     }
 }
 
-/// 方案 1 展开态底缘 22pt 极简收起微栏（隐藏已上移指标，左侧保留会话总计等低噪补充，居中极淡收起胶囊）
+/// 方案 1 展开态底缘 22pt 极简收起微栏（隐藏已上移指标，左侧保留中/窄窗回退补充，居中极淡收起胶囊）
 struct ComposerStatusBarDrawerFooterBar: View {
     let displayModel: ComposerStatusBarDisplayModel
     let isDarkBackdrop: Bool
+    var showsSessionInSummary: Bool = false
     var showsTodayInSummary: Bool = true
+    var fallbackSessionSegment: ComposerStatusBarSegment?
     var fallbackTodaySegment: ComposerStatusBarSegment?
+    var onSessionHoverChange: ((Bool) -> Void)?
     var onTodayHoverChange: ((Bool) -> Void)?
     var handleScale: CGFloat = 1.0
     let onTap: () -> Void
@@ -217,8 +220,12 @@ struct ComposerStatusBarDrawerFooterBar: View {
         let footerHeight = ComposerStatusBarDrawerLayoutPlanner.footerBarHeight(forUIScale: style.uiScale)
         let remaining = ComposerStatusBarDrawerMorphPlanner.remainingFooterSegments(
             from: displayModel,
+            showsSessionInSummary: showsSessionInSummary,
             showsTodayInSummary: showsTodayInSummary
         )
+        let showFallbackSession = !showsSessionInSummary
+            && fallbackSessionSegment != nil
+            && !remaining.contains(where: { $0.id == "session" })
         let showFallbackToday = !showsTodayInSummary
             && fallbackTodaySegment != nil
             && !remaining.contains(where: { $0.id == "today" })
@@ -235,15 +242,27 @@ struct ComposerStatusBarDrawerFooterBar: View {
                 .scaleEffect(x: max(0.01, handleScale), y: 1, anchor: .center)
 
             HStack(spacing: 8) {
-                if !remaining.isEmpty || showFallbackToday {
+                if !remaining.isEmpty || showFallbackSession || showFallbackToday {
                     HStack(spacing: 8) {
                         ForEach(remaining) { segment in
                             footerSupplementView(segment, mutedText: mutedText, secondaryText: secondaryText)
                                 .onHover { hovering in
-                                    if segment.id == "today" {
+                                    if segment.id == "session" {
+                                        onSessionHoverChange?(hovering)
+                                    } else if segment.id == "today" {
                                         onTodayHoverChange?(hovering)
                                     }
                                 }
+                        }
+                        if showFallbackSession, let fallbackSessionSegment {
+                            footerSupplementView(
+                                fallbackSessionSegment,
+                                mutedText: mutedText,
+                                secondaryText: secondaryText
+                            )
+                            .onHover { hovering in
+                                onSessionHoverChange?(hovering)
+                            }
                         }
                         if showFallbackToday, let fallbackTodaySegment {
                             footerSupplementView(

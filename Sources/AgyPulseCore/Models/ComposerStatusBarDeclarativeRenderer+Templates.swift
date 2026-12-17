@@ -23,7 +23,7 @@ extension ComposerStatusBarDeclarativeRenderer {
             "{{cache_pct}}": "\(Int(summary.cacheHitRate.rounded()))%",
             "{{cache_stale}}": staleLabel,
             "{{cache_ttl_min}}": "\(ttlMinutes)m",
-            "{{session_tokens}}": stats.totalSteps > 0 ? TelemetryCopyFormatter.formatCompactTokens(totalTok) : "-",
+            "{{session_tokens}}": stats.totalSteps > 0 ? TelemetryCopyFormatter.formatCompactVolumeTokens(totalTok) : "-",
             "{{duration}}": TelemetryCopyFormatter.formatCompactDuration(seconds: summary.totalDurationSec),
             "{{speed}}": stats.totalSteps > 0 ? "\(context.miniDisplay.primaryText) t/s" : "- t/s",
             "{{quota_5h_remaining}}": context.matchedQuotas.bucket5h.map {
