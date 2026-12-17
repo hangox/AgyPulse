@@ -43,6 +43,7 @@ public enum ComposerStatusBarDeclarativeRenderer {
             let input = ComposerStatusBarEvaluator.AssemblyInput(
                 stats: snapshot.stats,
                 dailyUsage: snapshot.dailyUsage,
+                effectiveSessionUsage: snapshot.effectiveSessionUsage,
                 miniDisplay: context.miniDisplay,
                 matchedQuotas: context.matchedQuotas,
                 availableWidth: availableWidth,
@@ -278,7 +279,9 @@ extension ComposerStatusBarDeclarativeRenderer {
         case .compact:
             return buildCompactItem(item: item, stats: stats)
         case .session:
-            return ComposerStatusBarEvaluator.buildSessionSegment(stats: stats)
+            return ComposerStatusBarEvaluator.buildSessionSegment(
+                effectiveUsage: context.snapshot.effectiveSessionUsage
+            )
         case .today:
             return ComposerStatusBarEvaluator.buildTodaySegment(dailyUsage: context.snapshot.dailyUsage)
         case .duration:

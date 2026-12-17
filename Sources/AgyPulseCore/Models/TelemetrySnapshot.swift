@@ -113,6 +113,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
     public var cacheTTLProfile: CacheTTLProfileSnapshot
     public var dailyUsage: DailyUsageSnapshot
     public var swarmSession: SwarmSessionSnapshot?
+    public var sessionTreeUsage: SessionTreeUsageSnapshot
 
     public init(
         conversationId: String,
@@ -126,7 +127,8 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
         timestampMs: Int64,
         cacheTTLProfile: CacheTTLProfileSnapshot = .empty,
         dailyUsage: DailyUsageSnapshot = .empty,
-        swarmSession: SwarmSessionSnapshot? = nil
+        swarmSession: SwarmSessionSnapshot? = nil,
+        sessionTreeUsage: SessionTreeUsageSnapshot = .empty
     ) {
         self.conversationId = conversationId
         self.conversationTitle = conversationTitle
@@ -140,6 +142,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
         self.cacheTTLProfile = cacheTTLProfile
         self.dailyUsage = dailyUsage
         self.swarmSession = swarmSession
+        self.sessionTreeUsage = sessionTreeUsage
     }
 
     public init(from decoder: Decoder) throws {
@@ -162,6 +165,10 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
             forKey: .dailyUsage
         ) ?? .empty
         self.swarmSession = try container.decodeIfPresent(SwarmSessionSnapshot.self, forKey: .swarmSession)
+        self.sessionTreeUsage = try container.decodeIfPresent(
+            SessionTreeUsageSnapshot.self,
+            forKey: .sessionTreeUsage
+        ) ?? .empty
     }
 
     /// 忽略单调时间戳比较实际业务展示内容是否完全一致（避免轮询无变化时误触发 SwiftUI 重绘）
@@ -177,6 +184,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
             && cacheTTLProfile == other.cacheTTLProfile
             && dailyUsage == other.dailyUsage
             && swarmSession == other.swarmSession
+            && sessionTreeUsage == other.sessionTreeUsage
     }
 }
 

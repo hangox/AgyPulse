@@ -95,11 +95,14 @@ extension View {
         hover: DrawerTooltipHoverState
     ) -> some View {
         if isPresented, drawerModel.session.hasData, hover.isSessionHovered {
+            let hasDerived = drawerModel.session.hasDerivedChildren
+            let maxVisible = drawerModel.contextDiagnostics != nil ? 5 : 3
             ComposerStatusBarSessionTooltipCard(
                 session: drawerModel.session,
-                isDarkBackdrop: isDarkBackdrop
+                isDarkBackdrop: isDarkBackdrop,
+                maxVisibleDerivedCount: maxVisible
             )
-            .padding(.top, 12)
+            .padding(.top, hasDerived ? 8 : 12)
             .padding(.trailing, 14)
             .allowsHitTesting(false)
             .transition(.opacity)

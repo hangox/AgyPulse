@@ -33,15 +33,12 @@ public enum ComposerStatusBarEvaluator {
             now: now
         )
         let input = AssemblyInput(
-            stats: stats,
-            dailyUsage: snapshot.dailyUsage,
-            miniDisplay: miniDisplay,
-            matchedQuotas: matchedQuotas,
-            availableWidth: availableWidth,
-            style: scaledStyle,
+            stats: stats, dailyUsage: snapshot.dailyUsage,
+            effectiveSessionUsage: snapshot.effectiveSessionUsage,
+            miniDisplay: miniDisplay, matchedQuotas: matchedQuotas,
+            availableWidth: availableWidth, style: scaledStyle,
             showQuotaDecimals: preferences.showQuotaDecimals,
-            cacheFreshness: cacheFreshness,
-            now: now
+            cacheFreshness: cacheFreshness, now: now
         )
         let segments = assembleSegments(input)
         let tooltip = buildTooltipText(
@@ -113,6 +110,7 @@ extension ComposerStatusBarEvaluator {
     struct AssemblyInput {
         let stats: ConversationStatsSnapshot
         let dailyUsage: DailyUsageSnapshot
+        let effectiveSessionUsage: SessionEffectiveUsage
         let miniDisplay: MiniDotRingDisplay
         let matchedQuotas: MatchedQuotaPair
         let availableWidth: CGFloat
@@ -198,7 +196,7 @@ extension ComposerStatusBarEvaluator {
             segments.append(compactSegment)
         }
         if tier.includeSession {
-            segments.append(buildSessionSegment(stats: input.stats))
+            segments.append(buildSessionSegment(effectiveUsage: input.effectiveSessionUsage))
         }
         if tier.includeToday, input.dailyUsage.hasData {
             segments.append(buildTodaySegment(dailyUsage: input.dailyUsage))
@@ -327,8 +325,12 @@ extension ComposerStatusBarEvaluator {
     }
 
     static func buildSessionSegment(stats: ConversationStatsSnapshot) -> ComposerStatusBarSegment {
+        buildSessionSegment(effectiveUsage: .combine(stats: stats))
+    }
+
+    static func buildSessionSegment(effectiveUsage: SessionEffectiveUsage) -> ComposerStatusBarSegment {
         let sessionLabel = L10n.tr("会话", en: "Sess")
-        guard stats.totalSteps > 0 else {
+        guard effectiveUsage.totalStepCount > 0 else {
             return ComposerStatusBarSegment(
                 id: "session",
                 label: sessionLabel,
@@ -337,9 +339,7 @@ extension ComposerStatusBarEvaluator {
                 tone: .neutral
             )
         }
-        let summary = stats.summary
-        let totalTokens = summary.sumInput + summary.sumCached + summary.sumOutput
-        let value = TelemetryCopyFormatter.formatCompactVolumeTokens(totalTokens)
+        let value = TelemetryCopyFormatter.formatCompactVolumeTokens(effectiveUsage.totalTokens)
         return ComposerStatusBarSegment(
             id: "session",
             label: sessionLabel,

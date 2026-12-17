@@ -35,7 +35,12 @@ extension ComposerStatusBarEvaluator {
             now: now,
             into: &lines
         )
-        appendSessionTooltipLines(stats: stats, cacheFreshness: cacheFreshness, into: &lines)
+        appendSessionTooltipLines(
+            stats: stats,
+            effectiveUsage: snapshot.effectiveSessionUsage,
+            cacheFreshness: cacheFreshness,
+            into: &lines
+        )
         appendDailyUsageTooltipLine(dailyUsage: snapshot.dailyUsage, into: &lines)
         lines.append(L10n.tr("单击展开/收起反反重力条详情面板", en: "Click to expand/collapse AgyPulse details"))
         return lines.joined(separator: "\n")
@@ -43,18 +48,29 @@ extension ComposerStatusBarEvaluator {
 
     static func appendSessionTooltipLines(
         stats: ConversationStatsSnapshot,
+        effectiveUsage: SessionEffectiveUsage? = nil,
         cacheFreshness: CacheFreshnessStatus? = nil,
         into lines: inout [String]
     ) {
-        guard stats.totalSteps > 0 else { return }
-        let summary = stats.summary
-        let totalTok = summary.sumInput + summary.sumCached + summary.sumOutput
-        let duration = TelemetryCopyFormatter.formatCompactDuration(seconds: summary.totalDurationSec)
-        let durationPart = duration.isEmpty
-            ? ""
-            : L10n.tr(" · 推理耗时 \(duration)", en: " · Elapsed \(duration)")
-        let compactPart = formatTooltipCompactPart(summary: summary)
+        let resolvedUsage = effectiveUsage ?? SessionEffectiveUsage.combine(stats: stats)
+        guard resolvedUsage.totalStepCount > 0 else { return }
 
+        if stats.totalSteps > 0 {
+            appendCacheAndSpeedTooltipLines(stats: stats, cacheFreshness: cacheFreshness, into: &lines)
+        }
+        appendSessionTotalTooltipLine(
+            summary: stats.summary,
+            resolvedUsage: resolvedUsage,
+            into: &lines
+        )
+    }
+
+    private static func appendCacheAndSpeedTooltipLines(
+        stats: ConversationStatsSnapshot,
+        cacheFreshness: CacheFreshnessStatus?,
+        into lines: inout [String]
+    ) {
+        let summary = stats.summary
         let cachePct = String(format: "%.1f%%", summary.cacheHitRate)
         let cacheDisplay = CacheHitEvaluator.evaluate(stats: stats)
         let steadyPart = cacheDisplay.steadyRate.map { rate in
@@ -75,11 +91,35 @@ extension ComposerStatusBarEvaluator {
         if let cacheFreshness, let freshnessLine = formatCacheFreshnessTooltipLine(cacheFreshness) {
             lines.append(freshnessLine)
         }
+    }
 
-        let totalStr = TelemetryCopyFormatter.formatCompactVolumeTokens(totalTok)
-        let inStr = TelemetryCopyFormatter.formatCompactVolumeTokens(summary.sumInput)
-        let cacheStr = TelemetryCopyFormatter.formatCompactVolumeTokens(summary.sumCached)
-        let outStr = TelemetryCopyFormatter.formatCompactVolumeTokens(summary.sumOutput)
+    private static func appendSessionTotalTooltipLine(
+        summary: ConversationSummaryMetrics,
+        resolvedUsage: SessionEffectiveUsage,
+        into lines: inout [String]
+    ) {
+        let duration = TelemetryCopyFormatter.formatCompactDuration(seconds: resolvedUsage.totalDurationSec)
+        let durationPart = duration.isEmpty
+            ? ""
+            : L10n.tr(" · 推理耗时 \(duration)", en: " · Elapsed \(duration)")
+        let compactPart = formatTooltipCompactPart(summary: summary)
+        let totalStr = TelemetryCopyFormatter.formatCompactVolumeTokens(resolvedUsage.totalTokens)
+        let inStr = TelemetryCopyFormatter.formatCompactVolumeTokens(resolvedUsage.totalInputTokens)
+        let cacheStr = TelemetryCopyFormatter.formatCompactVolumeTokens(resolvedUsage.totalCachedTokens)
+        let outStr = TelemetryCopyFormatter.formatCompactVolumeTokens(resolvedUsage.totalOutputTokens)
+
+        if resolvedUsage.hasDerivedChildren {
+            let mainStr = TelemetryCopyFormatter.formatCompactVolumeTokens(resolvedUsage.mainTotalTokens)
+            let derivedStr = TelemetryCopyFormatter.formatCompactVolumeTokens(resolvedUsage.derivedTotalTokens)
+            let childCount = resolvedUsage.derivedChildCount
+            let zhText = "本会话总计：\(totalStr)（主会话 \(mainStr) + \(childCount) 个子会话 \(derivedStr)"
+                + " · 输入 \(inStr) / 缓存 \(cacheStr) / 输出 \(outStr)）\(compactPart)\(durationPart)"
+            let enText = "Session total: \(totalStr) (Main \(mainStr) + \(childCount) sub \(derivedStr)"
+                + " · In \(inStr) / Cache \(cacheStr) / Out \(outStr))\(compactPart)\(durationPart)"
+            lines.append(L10n.tr(zhText, en: enText))
+            return
+        }
+
         lines.append(
             L10n.tr(
                 "本会话总计：\(totalStr)（输入 \(inStr) / 缓存 \(cacheStr) / 输出 \(outStr)）\(compactPart)\(durationPart)",

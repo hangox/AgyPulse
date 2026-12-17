@@ -131,7 +131,7 @@ public struct ComposerStatusBarScriptInput: Encodable, Sendable {
             fallbackModelLabel: snapshot.preselectedModelLabel,
             emptyPlaceholder: "-"
         )
-        let totalTok = summary.sumInput + summary.sumCached + summary.sumOutput
+        let effectiveUsage = snapshot.effectiveSessionUsage
         let quotasPayload = makeQuotaPayloads(quotas: snapshot.quotas, now: now)
         let cachePayload = makeCachePayload(snapshot: snapshot, now: now)
         return ComposerStatusBarScriptInput(
@@ -152,8 +152,12 @@ public struct ComposerStatusBarScriptInput: Encodable, Sendable {
             compact: CompactPayload(count: summary.compactCount, lastDurationSec: summary.lastCompactDurationSec),
             cache: cachePayload,
             session: SessionPayload(
-                totalTokens: totalTok, inputTokens: summary.sumInput, cachedTokens: summary.sumCached,
-                outputTokens: summary.sumOutput, durationSec: summary.totalDurationSec, stepCount: stats.totalSteps
+                totalTokens: effectiveUsage.totalTokens,
+                inputTokens: effectiveUsage.totalInputTokens,
+                cachedTokens: effectiveUsage.totalCachedTokens,
+                outputTokens: effectiveUsage.totalOutputTokens,
+                durationSec: effectiveUsage.totalDurationSec,
+                stepCount: effectiveUsage.totalStepCount
             ),
             today: TodayPayload(
                 dateKey: snapshot.dailyUsage.dateKey,

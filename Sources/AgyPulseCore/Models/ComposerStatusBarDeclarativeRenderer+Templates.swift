@@ -4,7 +4,10 @@ extension ComposerStatusBarDeclarativeRenderer {
     static func expandTemplate(_ raw: String, context: RenderContext) -> String {
         let stats = context.snapshot.stats
         let summary = stats.summary
-        let totalTok = summary.sumInput + summary.sumCached + summary.sumOutput
+        let effectiveUsage = context.snapshot.effectiveSessionUsage
+        let sessionTokensText = effectiveUsage.totalStepCount > 0
+            ? TelemetryCopyFormatter.formatCompactVolumeTokens(effectiveUsage.totalTokens)
+            : "-"
         let staleLabel = context.cacheFreshness?.isLikelyExpired == true
             ? L10n.tr("可能过期", en: "Stale")
             : ""
@@ -23,7 +26,7 @@ extension ComposerStatusBarDeclarativeRenderer {
             "{{cache_pct}}": "\(Int(summary.cacheHitRate.rounded()))%",
             "{{cache_stale}}": staleLabel,
             "{{cache_ttl_min}}": "\(ttlMinutes)m",
-            "{{session_tokens}}": stats.totalSteps > 0 ? TelemetryCopyFormatter.formatCompactVolumeTokens(totalTok) : "-",
+            "{{session_tokens}}": sessionTokensText,
             "{{duration}}": TelemetryCopyFormatter.formatCompactDuration(seconds: summary.totalDurationSec),
             "{{speed}}": stats.totalSteps > 0 ? "\(context.miniDisplay.primaryText) t/s" : "- t/s",
             "{{quota_5h_remaining}}": context.matchedQuotas.bucket5h.map {

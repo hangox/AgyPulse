@@ -1,6 +1,6 @@
 import Foundation
 
-/// 抽屉摘要流第 4 列：当前会话消耗展示模型（零新增 SQLite 查询，直接源自 ConversationSummaryMetrics）
+/// 抽屉摘要流第 4 列：当前会话消耗展示模型（自动含 Swarm 与 Subagent 衍生子会话）
 public struct ComposerStatusBarDrawerSessionColumn: Equatable, Sendable {
     public static let empty = ComposerStatusBarDrawerSessionColumn(
         hasData: false,
@@ -21,7 +21,12 @@ public struct ComposerStatusBarDrawerSessionColumn: Equatable, Sendable {
         sessionSharePct: nil,
         recentStepSparkValues: [],
         estimatedSessionWeeklyPctText: nil,
-        calibrationSampleCount: 0
+        calibrationSampleCount: 0,
+        mainTotalTokens: 0,
+        mainStepCount: 0,
+        derivedTotalTokens: 0,
+        derivedStepCount: 0,
+        derivedChildren: []
     )
 
     public let hasData: Bool
@@ -44,6 +49,14 @@ public struct ComposerStatusBarDrawerSessionColumn: Equatable, Sendable {
     public let recentStepSparkValues: [Double]
     public let estimatedSessionWeeklyPctText: String?
     public let calibrationSampleCount: Int
+    public let mainTotalTokens: Int
+    public let mainStepCount: Int
+    public let derivedTotalTokens: Int
+    public let derivedStepCount: Int
+    public let derivedChildren: [DerivedChildSessionUsage]
+
+    public var hasDerivedChildren: Bool { !derivedChildren.isEmpty }
+    public var derivedChildCount: Int { derivedChildren.count }
 
     public init(
         hasData: Bool,
@@ -65,7 +78,12 @@ public struct ComposerStatusBarDrawerSessionColumn: Equatable, Sendable {
         sessionSharePct: Double?,
         recentStepSparkValues: [Double],
         estimatedSessionWeeklyPctText: String? = nil,
-        calibrationSampleCount: Int = 0
+        calibrationSampleCount: Int = 0,
+        mainTotalTokens: Int = 0,
+        mainStepCount: Int = 0,
+        derivedTotalTokens: Int = 0,
+        derivedStepCount: Int = 0,
+        derivedChildren: [DerivedChildSessionUsage] = []
     ) {
         self.hasData = hasData
         self.columnTitle = columnTitle
@@ -87,5 +105,10 @@ public struct ComposerStatusBarDrawerSessionColumn: Equatable, Sendable {
         self.recentStepSparkValues = recentStepSparkValues
         self.estimatedSessionWeeklyPctText = estimatedSessionWeeklyPctText
         self.calibrationSampleCount = calibrationSampleCount
+        self.mainTotalTokens = mainTotalTokens
+        self.mainStepCount = mainStepCount
+        self.derivedTotalTokens = derivedTotalTokens
+        self.derivedStepCount = derivedStepCount
+        self.derivedChildren = derivedChildren
     }
 }

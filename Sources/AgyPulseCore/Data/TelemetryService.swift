@@ -22,6 +22,7 @@ public final class TelemetryService: Sendable {
     public let dailyUsageTracker: DailyUsageTracker
     private let antigravityDir: URL
     private let swarmDetector = SwarmSessionDetector()
+    private let sessionTreeUsageTracker: SessionTreeUsageTracker
     private let nowProvider: @Sendable () -> Date
     let syncStateLock = OSAllocatedUnfairLock(initialState: BackgroundSyncState())
 
@@ -61,6 +62,7 @@ public final class TelemetryService: Sendable {
             modelCatalog: modelCatalog,
             nowProvider: nowProvider
         )
+        self.sessionTreeUsageTracker = SessionTreeUsageTracker(antigravityDir: antigravityDir)
     }
 
     /// 注册后台异步配额刷新完成后的回调（不阻塞本地会话与 SQLite 主读取）
@@ -163,24 +165,19 @@ private extension TelemetryService {
             resolvedSession: request.resolvedSession,
             limit: request.limit
         )
-        let quotas = await resolveQuotas(
-            waitForRemoteQuota: request.waitForRemoteQuota,
-            forceRefreshQuota: request.forceRefreshQuota
-        )
+        let quotas = await resolveQuotas(waitForRemoteQuota: request.waitForRemoteQuota, forceRefreshQuota: request.forceRefreshQuota)
         let summaryStatuses = sqliteReader.resolveAllSummaryRunStatuses()
         let swarmSession = swarmDetector.detectEnriched(
-            antigravityDir: antigravityDir,
-            targetId: request.target.id,
-            liveActivity: stats.liveActivity,
-            summaryStatuses: summaryStatuses,
-            sqliteReader: sqliteReader
+            antigravityDir: antigravityDir, targetId: request.target.id,
+            liveActivity: stats.liveActivity, summaryStatuses: summaryStatuses, sqliteReader: sqliteReader
+        )
+        let sessionTreeUsage = sessionTreeUsageTracker.resolveTreeUsage(
+            rootConversationId: request.target.id, summaryStatuses: summaryStatuses, swarmSession: swarmSession
         )
         return TelemetrySnapshot(
             conversationId: request.target.id,
             conversationTitle: resolveDisplayTitle(
-                targetId: request.target.id,
-                resolvedSession: request.resolvedSession,
-                recentConversations: request.recentConversations
+                targetId: request.target.id, resolvedSession: request.resolvedSession, recentConversations: request.recentConversations
             ),
             matchedByWindowTitle: request.target.matchedByWindow,
             preselectedModelId: preselectedModelId,
@@ -191,7 +188,8 @@ private extension TelemetryService {
             timestampMs: Int64((nowProvider().timeIntervalSince1970 * 1000.0).rounded()),
             cacheTTLProfile: cacheTTLTracker.currentProfile(),
             dailyUsage: dailyUsageTracker.currentSnapshot(),
-            swarmSession: swarmSession
+            swarmSession: swarmSession,
+            sessionTreeUsage: sessionTreeUsage
         )
     }
     func makeBlankNewSessionSnapshot(

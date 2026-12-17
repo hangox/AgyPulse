@@ -1,18 +1,17 @@
 import Foundation
 
 extension ComposerStatusBarDrawerEvaluator {
-    /// 计算本会话在今日全机消耗中的占比（跨天老会话若累计超过今日总量则隐藏占比避免误导）
+    /// 计算本会话（含衍生子会话）在今日全机消耗中的占比（跨天老会话若累计超过今日总量则隐藏占比避免误导）
     static func computeSessionSharePct(snapshot: TelemetrySnapshot) -> Double? {
         let daily = snapshot.dailyUsage
-        let summary = snapshot.stats.summary
-        let sessionTotal = max(0, summary.sumInput) + max(0, summary.sumCached) + max(0, summary.sumOutput)
-        guard snapshot.stats.totalSteps > 0,
+        let effective = snapshot.effectiveSessionUsage
+        guard effective.totalStepCount > 0,
               daily.totalTokens > 0,
-              sessionTotal > 0,
-              sessionTotal <= daily.totalTokens else {
+              effective.totalTokens > 0,
+              effective.totalTokens <= daily.totalTokens else {
             return nil
         }
-        return min(100.0, Double(sessionTotal) * 100.0 / Double(daily.totalTokens))
+        return min(100.0, Double(effective.totalTokens) * 100.0 / Double(daily.totalTokens))
     }
 
     /// 估算本会话对应的周额度消耗百分比与校准样本数（供 Session 与 Today 共享）
@@ -22,8 +21,9 @@ extension ComposerStatusBarDrawerEvaluator {
         metricsPolicy: any HostMetricsPolicy
     ) -> (estText: String?, sampleCount: Int) {
         let groupKey = metricsPolicy.normalizedQuotaGroupKey(from: groupPrefix)
+        let mergedSummary = snapshot.effectiveSessionUsage.mergedSummaryForBurnRate(base: snapshot.stats.summary)
         let sessionEst = snapshot.dailyUsage.burnRateProfile.estimateWeeklyPct(
-            summary: snapshot.stats.summary,
+            summary: mergedSummary,
             modelId: snapshot.stats.summary.latestStepModelId,
             groupKey: groupKey
         )
@@ -39,20 +39,14 @@ extension ComposerStatusBarDrawerEvaluator {
         metricsPolicy: any HostMetricsPolicy = AntigravityMetricsPolicy.shared
     ) -> ComposerStatusBarDrawerSessionColumn {
         let stats = snapshot.stats
-        let summary = stats.summary
-        let inputTokens = max(0, summary.sumInput)
-        let cachedTokens = max(0, summary.sumCached)
-        let outputTokens = max(0, summary.sumOutput)
-        let totalTokens = inputTokens + cachedTokens + outputTokens
-
-        guard stats.totalSteps > 0, totalTokens > 0 else {
+        let effective = snapshot.effectiveSessionUsage
+        let totalTokens = effective.totalTokens
+        guard effective.totalStepCount > 0, totalTokens > 0 else {
             return makeEmptySessionColumn()
         }
 
-        let netTokens = inputTokens + outputTokens
-        let inText = TelemetryCopyFormatter.formatCompactVolumeTokens(inputTokens)
-        let outText = TelemetryCopyFormatter.formatCompactVolumeTokens(outputTokens)
-        let stepCount = max(stats.totalSteps, summary.stepCount)
+        let netTokens = effective.totalNetTokens
+        let stepCount = effective.totalStepCount
         let sparkValues = stats.trendSteps.suffix(6).map { step in
             Double(max(0, step.inputTokens) + max(0, step.cachedTokens) + max(0, step.outputTokens))
         }
@@ -61,28 +55,54 @@ extension ComposerStatusBarDrawerEvaluator {
             groupPrefix: groupPrefix,
             metricsPolicy: metricsPolicy
         )
+        let copy = sessionBadgeAndSubtitle(for: effective, stepCount: stepCount)
 
         return ComposerStatusBarDrawerSessionColumn(
             hasData: true,
             columnTitle: L10n.tr("本会话", en: "Session"),
             totalTokens: totalTokens,
-            inputTokens: inputTokens,
-            cachedTokens: cachedTokens,
-            outputTokens: outputTokens,
-            thinkingTokens: max(0, summary.sumThink),
-            candidateTokens: max(0, summary.sumCandidate),
+            inputTokens: effective.totalInputTokens,
+            cachedTokens: effective.totalCachedTokens,
+            outputTokens: effective.totalOutputTokens,
+            thinkingTokens: effective.totalThinkingTokens,
+            candidateTokens: effective.totalCandidateTokens,
             netTokens: netTokens,
             stepCount: stepCount,
-            totalDurationSec: max(0, summary.totalDurationSec),
+            totalDurationSec: effective.totalDurationSec,
             totalTokensText: TelemetryCopyFormatter.formatCompactVolumeTokens(totalTokens),
-            metaBadgeText: L10n.tr("\(stepCount)步", en: "\(stepCount) stp"),
-            subtitleText: L10n.tr("净入 \(inText) · 输出 \(outText)", en: "In \(inText) · Out \(outText)"),
+            metaBadgeText: copy.badge,
+            subtitleText: copy.subtitle,
             netTokensText: TelemetryCopyFormatter.formatCompactVolumeTokens(netTokens),
-            cacheHitText: String(format: "%.1f%%", summary.cacheHitRate),
+            cacheHitText: String(format: "%.1f%%", effective.effectiveCacheHitRate),
             sessionSharePct: Self.computeSessionSharePct(snapshot: snapshot),
             recentStepSparkValues: sparkValues,
             estimatedSessionWeeklyPctText: calibration.estText,
-            calibrationSampleCount: calibration.sampleCount
+            calibrationSampleCount: calibration.sampleCount,
+            mainTotalTokens: effective.mainTotalTokens,
+            mainStepCount: effective.mainStepCount,
+            derivedTotalTokens: effective.derivedTotalTokens,
+            derivedStepCount: effective.derivedStepCount,
+            derivedChildren: effective.derivedChildren
+        )
+    }
+
+    private static func sessionBadgeAndSubtitle(
+        for effective: SessionEffectiveUsage,
+        stepCount: Int
+    ) -> (badge: String, subtitle: String) {
+        if effective.hasDerivedChildren {
+            let mainText = TelemetryCopyFormatter.formatCompactVolumeTokens(effective.mainTotalTokens)
+            let derivedText = TelemetryCopyFormatter.formatCompactVolumeTokens(effective.derivedTotalTokens)
+            return (
+                L10n.tr("主+\(effective.derivedChildCount)子", en: "1+\(effective.derivedChildCount) sub"),
+                L10n.tr("主 \(mainText) · 衍生 \(derivedText)", en: "Main \(mainText) · Sub \(derivedText)")
+            )
+        }
+        let inText = TelemetryCopyFormatter.formatCompactVolumeTokens(effective.totalInputTokens)
+        let outText = TelemetryCopyFormatter.formatCompactVolumeTokens(effective.totalOutputTokens)
+        return (
+            L10n.tr("\(stepCount)步", en: "\(stepCount) stp"),
+            L10n.tr("净入 \(inText) · 输出 \(outText)", en: "In \(inText) · Out \(outText)")
         )
     }
 
