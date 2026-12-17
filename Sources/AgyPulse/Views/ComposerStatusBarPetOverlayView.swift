@@ -284,7 +284,13 @@ final class PetRoofCALayerView: NSView {
             }
         } else if next.swarmDemoDirectorEnabled && !wasSwarmDemoEnabled {
             stepSimulation(dt: 0.06)
+        } else if prev?.conversationId != next.conversationId && next.swarmSession == nil && hasActiveSwarmRenderables {
+            clearAllSwarmLayers()
+            swarmState.observeSoloSession(conversationId: next.conversationId, dt: 0)
         } else {
+            if next.swarmSession == nil, !hasActiveSwarmRenderables, prev == nil || prev?.conversationId != next.conversationId {
+                swarmState.observeSoloSession(conversationId: next.conversationId, dt: 0)
+            }
             stepImmediateSwarmTransitionIfNeeded(
                 next: next,
                 prevSwarmEnabled: prev?.swarmPetsEnabled,

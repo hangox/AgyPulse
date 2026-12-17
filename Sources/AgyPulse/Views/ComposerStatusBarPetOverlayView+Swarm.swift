@@ -13,7 +13,6 @@ final class SwarmGuestLayerPair {
         groundShadowLayer.bounds = CGRect(origin: .zero, size: ComposerStatusBarPetBodyCanvas.groundShadowSize)
         groundShadowLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         groundShadowLayer.isHidden = true
-
         bodyLayer.bounds = CGRect(origin: .zero, size: ComposerStatusBarPetBodyCanvas.size)
         bodyLayer.anchorPoint = ComposerStatusBarPetBodyCanvas.anchorPoint
         bodyLayer.isHidden = true
@@ -28,13 +27,28 @@ final class SwarmGuestLayerPair {
 /// 屋顶 Swarm 多宠编队步进、共享缓存 CALayer 池复用、60fps 调度与鼠标悬停名牌扩展
 extension PetRoofCALayerView {
     var hasActiveSwarmRenderables: Bool {
-        !swarmState.guests.isEmpty
+        swarmState.boat.isVisible
+            || !swarmState.guests.isEmpty
             || !swarmState.projectiles.isEmpty
             || !swarmState.broadcastWaves.isEmpty
             || swarmState.overflowCount > 0
     }
 
     var resolvedSwarmCadence: ComposerStatusBarPetCadence {
+        if swarmState.boat.isVisible {
+            let boat = swarmState.boat
+            let needsHigh = boat.transitionPhase == .entering
+                || boat.transitionPhase == .exiting
+                || !boat.activeSweeps.isEmpty
+                || boat.isJumpingGap
+                || boat.shakeTimer > 0
+                || boat.seats.contains { $0.popBounce > 0.02 }
+            if needsHigh { return .high }
+            let needsStandard = boat.seats.contains { $0.activity == .working }
+                || !boat.ripples.isEmpty
+                || !boat.drumWaves.isEmpty
+            return needsStandard ? .standard : .lowPower
+        }
         let hostCadence = petState.preferredCadence
         if !swarmState.projectiles.isEmpty || !swarmState.broadcastWaves.isEmpty {
             return .high
@@ -71,19 +85,16 @@ extension PetRoofCALayerView {
         let shouldStepSwarm = config.swarmPetsEnabled && (config.swarmSession != nil || hasActiveSwarmRenderables)
         if shouldStepSwarm {
             let swarmInput = ComposerStatusBarPetSwarmStepInput(
-                dt: dt,
-                barWidth: Double(bounds.width),
-                splitGap: config.splitGap,
-                reduceMotion: config.reduceMotion,
-                swarm: config.swarmSession,
-                petScale: Double(config.petScale),
+                dt: dt, barWidth: Double(bounds.width), splitGap: config.splitGap, reduceMotion: config.reduceMotion,
+                swarm: config.swarmSession, petScale: Double(config.petScale),
                 activeConversationId: config.conversationId,
-                activeConversationActivity: config.activityState,
-                activeConversationStreamTps: config.streamTps
+                activeConversationActivity: config.activityState, activeConversationStreamTps: config.streamTps
             )
             swarmState.step(swarmInput, hostState: &petState)
         } else if hasActiveSwarmRenderables {
             clearAllSwarmLayers()
+        } else if config.swarmPetsEnabled {
+            swarmState.observeSoloSession(conversationId: config.conversationId, dt: dt)
         }
     }
 
@@ -185,6 +196,13 @@ extension PetRoofCALayerView {
     }
 
     func renderSwarmGuestLayers(config: PetOverlayConfig, scale: CGFloat, colorSpace: CGColorSpace) {
+        if swarmState.boat.isVisible {
+            for pair in swarmGuestLayers.values {
+                pair.groundShadowLayer.isHidden = true
+                pair.bodyLayer.isHidden = true
+            }
+            return
+        }
         let activeNames = Set(swarmState.guests.map(\.memberName))
         let staleNames = swarmGuestLayers.keys.filter { !activeNames.contains($0) }
         for name in staleNames {
@@ -316,14 +334,13 @@ extension PetRoofCALayerView {
     }
 
     func makeSwarmRenderContext(config: PetOverlayConfig) -> ComposerStatusBarPetRenderer.SwarmWorldRenderContext {
-        ComposerStatusBarPetRenderer.SwarmWorldRenderContext(
-            size: bounds.size,
-            roofY: config.roofHeight,
-            isDark: config.isDarkBackdrop,
-            petScale: config.petScale,
-            hostState: petState,
-            swarmState: swarmState,
-            hoveredMemberName: hoveredSwarmMemberName
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+        let cs = NativeBitmapContextFactory.resolveDisplayColorSpace(for: window)
+        return ComposerStatusBarPetRenderer.SwarmWorldRenderContext(
+            size: bounds.size, roofY: config.roofHeight, isDark: config.isDarkBackdrop,
+            petScale: config.petScale, hostState: petState, swarmState: swarmState,
+            hoveredMemberName: hoveredSwarmMemberName, customPet: config.customPet,
+            renderStyle: config.petRenderStyle, backingScale: scale, colorSpace: cs
         )
     }
 
@@ -346,24 +363,29 @@ extension PetRoofCALayerView {
         }
         let ps = max(0.5, Double(config.petScale))
         var nextHovered: String?
+        if swarmState.boat.isVisible {
+            for seat in swarmState.boat.seats where
+                swarmState.boat.memberHitRectInBar(for: seat, roofHeight: Double(config.roofHeight), petScale: ps).contains(localPoint) {
+                nextHovered = seat.memberName
+                break
+            }
+            if nextHovered != hoveredSwarmMemberName {
+                hoveredSwarmMemberName = nextHovered
+                return true
+            }
+            return false
+        }
         let hostHit = petState.petHitRectInBar(roofHeight: Double(config.roofHeight), petScale: ps)
         if hostHit.contains(localPoint) {
             nextHovered = swarmState.coordinatorName
         } else {
             for guest in swarmState.guests.reversed() where !guest.isExiting && guest.alpha > 0.2 {
                 let elev = guest.state.y + guest.spawnDropOffsetY
-                let hitW = 42.0 * ps
-                let hitH = 38.0 * ps
                 let rect = CGRect(
-                    x: guest.state.x - hitW * 0.5,
-                    y: Double(config.roofHeight) - elev * ps - hitH + 6.0,
-                    width: hitW,
-                    height: hitH
+                    x: guest.state.x - 21.0 * ps, y: Double(config.roofHeight) - elev * ps - 38.0 * ps + 6.0,
+                    width: 42.0 * ps, height: 38.0 * ps
                 )
-                if rect.contains(localPoint) {
-                    nextHovered = guest.memberName
-                    break
-                }
+                if rect.contains(localPoint) { nextHovered = guest.memberName; break }
             }
         }
         if nextHovered != hoveredSwarmMemberName {

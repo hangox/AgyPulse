@@ -12,6 +12,10 @@ extension ComposerStatusBarPetRenderer {
         let hostState: ComposerStatusBarPetState
         let swarmState: ComposerStatusBarPetSwarmState
         let hoveredMemberName: String?
+        let customPet: CustomPetDefinition?
+        var renderStyle: ComposerStatusBarPetRenderStyle = .emoji3d
+        var backingScale: CGFloat = 2.0
+        var colorSpace: CGColorSpace?
     }
 
     private enum SwarmNameTagBadgeStyle {
@@ -38,6 +42,10 @@ extension ComposerStatusBarPetRenderer {
     }
 
     static func drawSwarmBackWorldEffects(in ctx: CGContext, context: SwarmWorldRenderContext) {
+        if context.swarmState.boat.isVisible {
+            drawSwarmBoatBackShadow(in: ctx, context: context)
+            return
+        }
         for guest in context.swarmState.guests {
             let activity: LiveActivityState = guest.activity == .working ? .streaming : .idle
             let semantic = ComposerStatusBarOpticalPalette.color(for: activity, isDark: context.isDark)
@@ -55,6 +63,10 @@ extension ComposerStatusBarPetRenderer {
     }
 
     static func drawSwarmFrontWorldEffects(in ctx: CGContext, context: SwarmWorldRenderContext) {
+        if context.swarmState.boat.isVisible {
+            drawSwarmBoatWorld(in: ctx, context: context)
+            return
+        }
         drawSwarmBroadcastWaves(in: ctx, context: context)
         for guest in context.swarmState.guests {
             ctx.saveGState()
@@ -216,33 +228,24 @@ extension ComposerStatusBarPetRenderer {
             let hasBubble = !(context.hostState.speechBubble?.text.isEmpty ?? true)
             let rawName = context.swarmState.coordinatorName
             let hostLabel = (rawName.isEmpty || rawName.lowercased() == "coordinator")
-                ? L10n.tr("★ 主会话", en: "★ Main")
-                : "★ \(rawName)"
+                ? L10n.tr("★ 主会话", en: "★ Main") : "★ \(rawName)"
             let spec = SwarmNameTagSpec(
-                text: hostLabel,
-                anchorX: context.hostState.x,
+                text: hostLabel, anchorX: context.hostState.x,
                 topY: context.roofY - CGFloat(context.hostState.y + 34.0 + (hasBubble ? 21.0 : 0.0)) * ps,
-                alpha: alpha,
-                priority: hostHovered ? 100.0 : context.swarmState.hostNameTagTimer + 0.5,
-                badgeStyle: .primaryHost
+                alpha: alpha, priority: hostHovered ? 100.0 : context.swarmState.hostNameTagTimer + 0.5, badgeStyle: .primaryHost
             )
-            if let item = makeNameTagCandidate(spec: spec, context: context) {
-                candidates.append(item)
-            }
+            if let item = makeNameTagCandidate(spec: spec, context: context) { candidates.append(item) }
         }
         for guest in context.swarmState.guests where !guest.isExiting {
             let hovered = context.hoveredMemberName == guest.memberName
             let emergeVis = guest.roofEmergenceVisibility
-            guard emergeVis > 0.05,
-                  let alpha = resolveTagAlpha(timer: guest.nameTagTimer, isHovered: hovered) else { continue }
+            guard emergeVis > 0.05, let alpha = resolveTagAlpha(timer: guest.nameTagTimer, isHovered: hovered) else { continue }
             let isFocused = context.swarmState.focusedMemberName == guest.memberName
             let elev = guest.state.y + max(0.0, guest.spawnDropOffsetY)
             let spec = SwarmNameTagSpec(
-                text: isFocused ? "● \(guest.memberName)" : guest.memberName,
-                anchorX: guest.state.x,
+                text: isFocused ? "● \(guest.memberName)" : guest.memberName, anchorX: guest.state.x,
                 topY: context.roofY - CGFloat(elev + 34.0) * ps,
-                alpha: alpha * CGFloat(guest.alpha * emergeVis),
-                priority: hovered ? 100.0 : guest.nameTagTimer,
+                alpha: alpha * CGFloat(guest.alpha * emergeVis), priority: hovered ? 100.0 : guest.nameTagTimer,
                 badgeStyle: isFocused ? .focusedGuest : .standard
             )
             if let item = makeNameTagCandidate(spec: spec, context: context) { candidates.append(item) }
@@ -340,23 +343,21 @@ extension ComposerStatusBarPetRenderer {
             x: max(4.0, context.size.width - pillW - 6.0), y: max(2.0, context.roofY - 22.0 * ps),
             width: pillW, height: pillH
         )
-        let candidate = SwarmNameTagCandidate(
-            rect: rect, attr: attr, alpha: 0.92, priority: 0, badgeStyle: .standard
+        drawCapsulePill(
+            in: ctx,
+            candidate: SwarmNameTagCandidate(rect: rect, attr: attr, alpha: 0.92, priority: 0, badgeStyle: .standard),
+            context: context
         )
-        drawCapsulePill(in: ctx, candidate: candidate, context: context)
     }
 
     private static func drawCapsulePill(
-        in ctx: CGContext,
-        candidate: SwarmNameTagCandidate,
-        context: SwarmWorldRenderContext
+        in ctx: CGContext, candidate: SwarmNameTagCandidate, context: SwarmWorldRenderContext
     ) {
         let rect = candidate.rect
         let badgeStyle = candidate.badgeStyle
         let ps = max(0.5, context.petScale)
-        let isDark = context.isDark
         let path = CGPath(roundedRect: rect, cornerWidth: rect.height * 0.5, cornerHeight: rect.height * 0.5, transform: nil)
-        let (fill, stroke) = resolveCapsuleColors(badgeStyle: badgeStyle, isDark: isDark)
+        let (fill, stroke) = resolveCapsuleColors(badgeStyle: badgeStyle, isDark: context.isDark)
 
         ctx.saveGState()
         ctx.setAlpha(candidate.alpha)

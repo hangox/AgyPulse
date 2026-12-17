@@ -3,6 +3,7 @@ import os
 
 /// Swarm / 子代理协同实时只读探测引擎（OSAllocatedUnfairLock 缓存 members.json 指纹与 board.jsonl 增量偏移）
 public final class SwarmSessionDetector: Sendable {
+    public static let idleSwarmGracePeriodSec: TimeInterval = 900.0
     static let maxCachedSwarms = 8
     static let maxRecentInteractions = 24
 
@@ -37,8 +38,11 @@ public final class SwarmSessionDetector: Sendable {
     }
 
     let cacheLock = OSAllocatedUnfairLock(initialState: DetectorCache())
+    let nowProvider: @Sendable () -> Date
 
-    public init() {}
+    public init(nowProvider: @escaping @Sendable () -> Date = Date.init) {
+        self.nowProvider = nowProvider
+    }
 
     /// 探测当前会话所属的 Swarm 团队或普通子代理协同快照；无协同或已全部终止时返回 nil
     public func detect(
@@ -72,67 +76,49 @@ public final class SwarmSessionDetector: Sendable {
 
 private extension SwarmSessionDetector {
     func swarmDirectoryURL(antigravityDir: URL, coordinatorId: String) -> URL {
-        antigravityDir
-            .appendingPathComponent("brain", isDirectory: true)
+        antigravityDir.appendingPathComponent("brain", isDirectory: true)
             .appendingPathComponent(coordinatorId, isDirectory: true)
             .appendingPathComponent(".system_generated", isDirectory: true)
             .appendingPathComponent("swarm", isDirectory: true)
     }
 
     func resolveSwarmCoordinatorId(
-        antigravityDir: URL,
-        conversationId: String,
-        summaryStatuses: [String: ConversationSummaryRunStatus]
+        antigravityDir: URL, conversationId: String, summaryStatuses: [String: ConversationSummaryRunStatus]
     ) -> String? {
-        let ownMembersURL = swarmDirectoryURL(antigravityDir: antigravityDir, coordinatorId: conversationId)
+        let ownURL = swarmDirectoryURL(antigravityDir: antigravityDir, coordinatorId: conversationId)
             .appendingPathComponent("members.json", isDirectory: false)
-        if FileManager.default.fileExists(atPath: ownMembersURL.path) {
-            return conversationId
-        }
-
+        if FileManager.default.fileExists(atPath: ownURL.path) { return conversationId }
         guard let parentId = summaryStatuses[conversationId]?.parentConversationId,
-              !parentId.isEmpty,
-              ConversationSQLiteReader.isValidConversationId(parentId) else {
-            return nil
-        }
-        let parentMembersURL = swarmDirectoryURL(antigravityDir: antigravityDir, coordinatorId: parentId)
+              !parentId.isEmpty, ConversationSQLiteReader.isValidConversationId(parentId) else { return nil }
+        let parentURL = swarmDirectoryURL(antigravityDir: antigravityDir, coordinatorId: parentId)
             .appendingPathComponent("members.json", isDirectory: false)
-        if FileManager.default.fileExists(atPath: parentMembersURL.path) {
-            return parentId
-        }
-        return nil
+        return FileManager.default.fileExists(atPath: parentURL.path) ? parentId : nil
     }
 
     func detectNativeSwarm(
-        antigravityDir: URL,
-        coordinatorId: String,
-        summaryStatuses: [String: ConversationSummaryRunStatus]
+        antigravityDir: URL, coordinatorId: String, summaryStatuses: [String: ConversationSummaryRunStatus]
     ) -> SwarmSessionSnapshot? {
         let swarmDir = swarmDirectoryURL(antigravityDir: antigravityDir, coordinatorId: coordinatorId)
         let membersURL = swarmDir.appendingPathComponent("members.json", isDirectory: false)
-        guard let parsed = loadMembersCached(at: membersURL, coordinatorId: coordinatorId) else {
-            return nil
-        }
+        guard let parsed = loadMembersCached(at: membersURL, coordinatorId: coordinatorId) else { return nil }
 
         let members = resolveMemberSnapshots(rawMembers: parsed.rawMembers, summaryStatuses: summaryStatuses)
-        let hasAliveWorker = members.contains { !$0.isKilled && $0.role != "coordinator" }
-        guard hasAliveWorker else {
-            return nil
-        }
+        guard members.contains(where: { !$0.isKilled && $0.role != "coordinator" }) else { return nil }
 
         let memberNames = Set(members.map(\.name))
         let boardURL = swarmDir.appendingPathComponent("board.jsonl", isDirectory: false)
         let boardResult = tailBoardEvents(at: boardURL, memberNames: memberNames)
+        if isStaleIdleNativeSwarm(
+            members: members, boardEvents: boardResult.events, swarmDir: swarmDir, summaryStatuses: summaryStatuses
+        ) {
+            return nil
+        }
         let maxReadSeq = members.map(\.lastReadSeq).max() ?? 0
         let latestSeq = max(boardResult.latestSeq, maxReadSeq)
 
         return SwarmSessionSnapshot(
-            mode: .swarm,
-            coordinatorConversationId: coordinatorId,
-            title: parsed.title,
-            members: members,
-            recentInteractions: boardResult.events,
-            latestSeq: latestSeq
+            mode: .swarm, coordinatorConversationId: coordinatorId, title: parsed.title,
+            members: members, recentInteractions: boardResult.events, latestSeq: latestSeq
         )
     }
 
@@ -373,7 +359,7 @@ private extension SwarmSessionDetector {
 
     func isSummaryWorking(_ status: ConversationSummaryRunStatus?) -> Bool {
         guard let status, !status.killed else { return false }
-        return status.status == "CASCADE_RUN_STATUS_RUNNING" || status.notFullyIdle
+        return status.status == "CASCADE_RUN_STATUS_RUNNING"
     }
 
     func allocateSubagentName(

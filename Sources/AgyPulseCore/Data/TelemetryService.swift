@@ -168,10 +168,12 @@ private extension TelemetryService {
             forceRefreshQuota: request.forceRefreshQuota
         )
         let summaryStatuses = sqliteReader.resolveAllSummaryRunStatuses()
-        let swarmSession = swarmDetector.detect(
+        let swarmSession = swarmDetector.detectEnriched(
             antigravityDir: antigravityDir,
-            conversationId: request.target.id,
-            summaryStatuses: summaryStatuses
+            targetId: request.target.id,
+            liveActivity: stats.liveActivity,
+            summaryStatuses: summaryStatuses,
+            sqliteReader: sqliteReader
         )
         return TelemetrySnapshot(
             conversationId: request.target.id,

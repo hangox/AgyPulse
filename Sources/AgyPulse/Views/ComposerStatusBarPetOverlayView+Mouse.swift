@@ -10,10 +10,7 @@ extension PetRoofCALayerView {
         if isDraggingPet {
             return self
         }
-        let hitRect = petState.petHitRectInBar(
-            roofHeight: Double(config.roofHeight),
-            petScale: Double(config.petScale)
-        )
+        let hitRect = activeRoofHitRect(config: config)
         return hitRect.contains(local) ? self : nil
     }
 
@@ -41,10 +38,7 @@ extension PetRoofCALayerView {
     override func mouseMoved(with event: NSEvent) {
         guard let config, config.isPetEnabled else { return }
         let local = convert(event.locationInWindow, from: nil)
-        let hitRect = petState.petHitRectInBar(
-            roofHeight: Double(config.roofHeight),
-            petScale: Double(config.petScale)
-        )
+        let hitRect = activeRoofHitRect(config: config)
         let inside = hitRect.contains(local)
         isPointerInsidePet = inside
         updateCursorForCurrentState()
@@ -53,8 +47,14 @@ extension PetRoofCALayerView {
         let dt = min(0.1, max(0.005, now - lastHoverCheckUptime))
         lastHoverCheckUptime = now
 
-        let nearPet = abs(Double(local.x) - petState.x) <= 56.0 && Double(local.y) <= Double(config.roofHeight) + 6.0
         let swarmHoverChanged = updateSwarmHoverMember(at: local, config: config)
+        if swarmState.boat.isVisible {
+            if swarmHoverChanged {
+                renderCurrentFrame()
+            }
+            return
+        }
+        let nearPet = abs(Double(local.x) - petState.x) <= 56.0 && Double(local.y) <= Double(config.roofHeight) + 6.0
         if nearPet || inside {
             let didStroke = petState.updateHoverStroke(
                 localX: Double(local.x),
@@ -102,7 +102,7 @@ extension PetRoofCALayerView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let config, config.isPetEnabled, let startPt = mouseDownLocalPoint else { return }
+        guard let config, config.isPetEnabled, !swarmState.boat.isVisible, let startPt = mouseDownLocalPoint else { return }
         let local = convert(event.locationInWindow, from: nil)
         let movedDist = hypot(local.x - startPt.x, local.y - startPt.y)
         if !isDraggingPet && movedDist >= 4.0 {
@@ -210,14 +210,24 @@ extension PetRoofCALayerView {
             interactionBridge?.resetHitSurface()
             return
         }
-        let rect = petState.petHitRectInBar(
-            roofHeight: Double(config.roofHeight),
-            petScale: Double(config.petScale)
-        )
+        let rect = activeRoofHitRect(config: config)
         interactionBridge?.updateHitSurface(
             rectInBar: rect,
             roofHeight: config.roofHeight,
             isDragging: isDraggingPet
+        )
+    }
+
+    private func activeRoofHitRect(config: PetOverlayConfig) -> CGRect {
+        if swarmState.boat.isVisible {
+            return swarmState.boat.boatHitRectInBar(
+                roofHeight: Double(config.roofHeight),
+                petScale: Double(config.petScale)
+            )
+        }
+        return petState.petHitRectInBar(
+            roofHeight: Double(config.roofHeight),
+            petScale: Double(config.petScale)
         )
     }
 
@@ -235,6 +245,13 @@ extension PetRoofCALayerView {
     private func performSingleTap() {
         pendingSingleClickWorkItem = nil
         guard let config, config.isPetEnabled else { return }
+        if swarmState.boat.isVisible {
+            for idx in swarmState.boat.seats.indices {
+                swarmState.boat.seats[idx].popBounce = 0.9
+            }
+            updateTimerAndRenderIfNeeded()
+            return
+        }
         let context = ComposerStatusBarPetTapContext(
             companion: config.petCompanion,
             activityState: config.activityState,

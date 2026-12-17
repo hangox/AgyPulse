@@ -77,32 +77,11 @@ public struct ComposerStatusBarPetSwarmDemoDirector: Equatable, Sendable {
         interactions: [SwarmInteractionEvent] = [],
         latestSeq: Int = 100
     ) -> SwarmSessionSnapshot {
-        let qaWorking = cycleTime >= 6.4 && cycleTime < 14.5
-        let members: [SwarmMemberSnapshot] = [
-            SwarmMemberSnapshot(
-                name: "coordinator",
-                conversationId: "demo-swarm",
-                role: "coordinator",
-                activity: cycleTime < 14.5 ? .working : .waiting
-            ),
-            SwarmMemberSnapshot(
-                name: "developer",
-                conversationId: "demo-dev",
-                role: "worker",
-                activity: (cycleTime >= 1.0 && cycleTime < 14.8) ? .working : .waiting
-            ),
-            SwarmMemberSnapshot(
-                name: "qa",
-                conversationId: "demo-qa",
-                role: "worker",
-                activity: qaWorking ? .working : .waiting
-            ),
-            SwarmMemberSnapshot(
-                name: "designer",
-                conversationId: "demo-design",
-                role: "worker",
-                activity: (cycleTime >= 1.2 && cycleTime < 14.0) ? .working : .waiting
-            )
+        let members = [
+            makeDemoCoord(at: cycleTime),
+            makeDemoDeveloper(at: cycleTime),
+            makeDemoQA(at: cycleTime),
+            makeDemoDesigner(at: cycleTime)
         ]
         return SwarmSessionSnapshot(
             mode: .swarm,
@@ -111,6 +90,52 @@ public struct ComposerStatusBarPetSwarmDemoDirector: Equatable, Sendable {
             members: members,
             recentInteractions: interactions,
             latestSeq: latestSeq
+        )
+    }
+
+    private static func makeDemoCoord(at cycleTime: Double) -> SwarmMemberSnapshot {
+        let working = cycleTime < 14.5
+        let kind: SwarmMemberWorkKind = working ? (cycleTime < 5.0 ? .thinking : .streaming) : .idle
+        let label = working
+            ? (cycleTime < 5.0 ? L10n.tr("拆解协作任务", en: "Planning tasks") : L10n.tr("汇总验收", en: "Reviewing"))
+            : ""
+        return SwarmMemberSnapshot(
+            name: "coordinator", conversationId: "demo-swarm", role: "coordinator",
+            activity: working ? .working : .waiting, workKind: kind, workLabel: label
+        )
+    }
+
+    private static func makeDemoDeveloper(at cycleTime: Double) -> SwarmMemberSnapshot {
+        let working = cycleTime >= 1.0 && cycleTime < 14.8
+        return SwarmMemberSnapshot(
+            name: "developer", conversationId: "demo-dev", role: "worker",
+            activity: working ? .working : .waiting,
+            workKind: working ? .streaming : .idle,
+            workLabel: working ? L10n.tr("编辑 StatusBar.swift", en: "Edit StatusBar.swift") : ""
+        )
+    }
+
+    private static func makeDemoQA(at cycleTime: Double) -> SwarmMemberSnapshot {
+        let working = cycleTime >= 6.4 && cycleTime < 14.5
+        let blocked = cycleTime >= 11.0 && cycleTime < 12.6
+        let label = working
+            ? (blocked ? L10n.tr("待确认 · 权限检查", en: "Confirm · Access") : L10n.tr("终端 swift test", en: "Shell swift test"))
+            : ""
+        return SwarmMemberSnapshot(
+            name: "qa", conversationId: "demo-qa", role: "worker",
+            activity: working ? .working : .waiting,
+            workKind: working ? (blocked ? .blocked : .tool) : .idle,
+            workLabel: label
+        )
+    }
+
+    private static func makeDemoDesigner(at cycleTime: Double) -> SwarmMemberSnapshot {
+        let working = cycleTime >= 1.2 && cycleTime < 14.0
+        return SwarmMemberSnapshot(
+            name: "designer", conversationId: "demo-design", role: "worker",
+            activity: working ? .working : .waiting,
+            workKind: working ? .reading : .idle,
+            workLabel: working ? L10n.tr("读取 SemanticTokens", en: "Read SemanticTokens") : ""
         )
     }
 
@@ -135,23 +160,38 @@ private extension ComposerStatusBarPetSwarmDemoDirector {
 
     mutating func triggerMilestoneIfNeeded(at cycleTime: Double) -> Milestone {
         if cycleTime >= 0.15 && emittedMilestones.insert(1).inserted {
-            appendEvent(sender: "coordinator", targets: ["developer", "qa", "designer"], kind: .briefSpawn)
+            appendEvent(
+                sender: "coordinator", targets: ["developer", "qa", "designer"],
+                kind: .briefSpawn, summaryText: L10n.tr("全员登船分工", en: "Board & assign")
+            )
             return .spawnBrief
         }
         if cycleTime >= 3.8 && emittedMilestones.insert(2).inserted {
-            appendEvent(sender: "coordinator", targets: ["developer"], kind: .directMessage)
+            appendEvent(
+                sender: "coordinator", targets: ["developer"],
+                kind: .directMessage, summaryText: L10n.tr("交接状态条绘制", en: "Handoff bar UI")
+            )
             return .coordToDev
         }
         if cycleTime >= 6.2 && emittedMilestones.insert(3).inserted {
-            appendEvent(sender: "developer", targets: ["qa"], kind: .directMessage)
+            appendEvent(
+                sender: "developer", targets: ["qa"],
+                kind: .directMessage, summaryText: L10n.tr("交接测试验收", en: "Handoff QA tests")
+            )
             return .devWakeQa
         }
         if cycleTime >= 8.6 && emittedMilestones.insert(4).inserted {
-            appendEvent(sender: "developer", targets: ["designer"], kind: .directMessage)
+            appendEvent(
+                sender: "developer", targets: ["designer"],
+                kind: .directMessage, summaryText: L10n.tr("对齐双外观色板", en: "Check palette")
+            )
             return .closeMeet
         }
         if cycleTime >= 10.8 && emittedMilestones.insert(5).inserted {
-            appendEvent(sender: "coordinator", targets: [], kind: .broadcastAll)
+            appendEvent(
+                sender: "coordinator", targets: [],
+                kind: .broadcastAll, summaryText: L10n.tr("同步最新进度", en: "Sync progress")
+            )
             return .broadcastAll
         }
         if cycleTime >= 13.0 && emittedMilestones.insert(6).inserted {
@@ -159,7 +199,8 @@ private extension ComposerStatusBarPetSwarmDemoDirector {
                 sender: "qa",
                 targets: ["coordinator"],
                 kind: .directMessage,
-                isCompletionHint: true
+                isCompletionHint: true,
+                summaryText: L10n.tr("验收全部通过", en: "All tests passed")
             )
             return .qaCompleteReport
         }
@@ -173,7 +214,8 @@ private extension ComposerStatusBarPetSwarmDemoDirector {
         sender: String,
         targets: [String],
         kind: SwarmInteractionKind,
-        isCompletionHint: Bool = false
+        isCompletionHint: Bool = false,
+        summaryText: String = ""
     ) {
         seqCounter += 1
         accumulatedInteractions.append(
@@ -183,7 +225,8 @@ private extension ComposerStatusBarPetSwarmDemoDirector {
                 targets: targets,
                 kind: kind,
                 timestampSec: elapsedSec,
-                isCompletionHint: isCompletionHint
+                isCompletionHint: isCompletionHint,
+                summaryText: summaryText
             )
         )
         if accumulatedInteractions.count > 24 {

@@ -615,6 +615,21 @@ function copyCornerPetResources(resourcesDir: string): void {
   ]);
 }
 
+/** 若存在 Resources/SwarmDragonBoat，将其完整拷贝至应用包 Contents/Resources/SwarmDragonBoat */
+function copySwarmDragonBoatResources(resourcesDir: string): void {
+  const dragonBoatSrcDir = join(ROOT_DIR, "Resources", "SwarmDragonBoat");
+  if (!existsSync(dragonBoatSrcDir) || !statSync(dragonBoatSrcDir).isDirectory()) {
+    return;
+  }
+  const dragonBoatDstDir = join(resourcesDir, "SwarmDragonBoat");
+  runStep("拷贝 Swarm 龙舟 2.5D 拆件纹理资源 (SwarmDragonBoat)", [
+    "/usr/bin/ditto",
+    "--norsrc",
+    dragonBoatSrcDir,
+    dragonBoatDstDir,
+  ]);
+}
+
 /** 校验已签名应用包的完整性与 Designated Requirement 稳定性 */
 function verifySignedBundle(
   bundlePath: string,
@@ -1097,6 +1112,7 @@ function main(): void {
   compileAppIcon(RESOURCES_DIR);
   copyLocalizationResources(RESOURCES_DIR);
   copyCornerPetResources(RESOURCES_DIR);
+  copySwarmDragonBoatResources(RESOURCES_DIR);
   embedSparkleFramework(binDir, FRAMEWORKS_DIR);
 
   // 3. 由内向外逐层签名与校验，按需公证装订与生成 appcast.xml

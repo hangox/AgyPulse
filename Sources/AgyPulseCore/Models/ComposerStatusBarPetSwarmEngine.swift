@@ -22,6 +22,13 @@ public struct ComposerStatusBarPetSwarmState: Equatable, Sendable {
     public var hostNameTagTimer: Double = 0
     public var hostMeetPauseTimer: Double = 0
     public var hostInteractionCooldown: Double = 0
+    /// 方案 C：3D 软绒萌宠观光艇 + 聚光灯点名状态机
+    public var boat: SwarmBoatState = SwarmBoatState()
+    /// 最近观察到的连续单人会话 ID 与稳定停留时长（用于区分「同会话原地开 Swarm」与「切换会话」）
+    public var observedSoloConversationId: String?
+    public var observedSoloStableSec: Double = 0
+    /// 当前龙舟实例所属的 coordinatorConversationId
+    public var activeBoatCoordinatorId: String?
 
     public init() {}
 
@@ -71,7 +78,7 @@ public struct ComposerStatusBarPetSwarmState: Equatable, Sendable {
 
         stepHostTimers(dt: dt, hostState: &hostState)
         syncMembers(input: input, barWidth: width, hostState: &hostState)
-        consumeInteractions(
+        let newInteractions = consumeInteractions(
             swarm: input.swarm,
             hostState: &hostState,
             reduceMotion: input.reduceMotion
@@ -82,6 +89,12 @@ public struct ComposerStatusBarPetSwarmState: Equatable, Sendable {
             stepGuests(dt: dt, barWidth: width, input: input)
         }
         stepProjectilesAndWaves(dt: dt, hostState: &hostState)
+        stepBoat(
+            input: input,
+            barWidth: width,
+            hostState: &hostState,
+            newInteractions: newInteractions
+        )
     }
 
     static func fnv1a64(_ text: String) -> UInt64 {
@@ -123,7 +136,7 @@ private extension ComposerStatusBarPetSwarmState {
         barWidth: Double,
         hostState: inout ComposerStatusBarPetState
     ) {
-        guard let swarm = input.swarm else {
+        guard let swarm = input.swarm, Self.shouldShowTeamVehicle(for: swarm) else {
             markAllGuestsExiting()
             overflowCount = 0
             focusedMemberName = nil

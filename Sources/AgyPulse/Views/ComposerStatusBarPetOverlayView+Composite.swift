@@ -50,8 +50,9 @@ extension PetRoofCALayerView {
             x: -40.0, y: -120.0,
             width: bounds.width + 80.0, height: config.roofHeight + 121.0
         )
-        updateGroundShadowLayer(config: config, scale: scale, colorSpace: colorSpace)
-        updateBodyLayer(request: request, scale: scale, colorSpace: colorSpace)
+        let boatActive = swarmState.boat.isVisible
+        updateGroundShadowLayer(config: config, scale: scale, colorSpace: colorSpace, hiddenByBoat: boatActive)
+        updateBodyLayer(request: request, scale: scale, colorSpace: colorSpace, hiddenByBoat: boatActive)
         renderSwarmGuestLayers(config: config, scale: scale, colorSpace: colorSpace)
         renderWorldEffectsLayers(request: request, config: config, scale: scale)
         CATransaction.commit()
@@ -65,32 +66,41 @@ extension PetRoofCALayerView {
     ) {
         let swarmContext = makeSwarmRenderContext(config: config)
         let showSwarmFX = config.isSwarmActive || hasActiveSwarmRenderables
+        let boatActive = swarmState.boat.isVisible
         let backRect = combineEffectsRect(
-            ComposerStatusBarPetEffectsBounds.backEffectsRect(
-                state: petState, roofY: config.roofHeight, containerSize: bounds.size, petScale: config.petScale
-            ),
+            boatActive
+                ? nil
+                : ComposerStatusBarPetEffectsBounds.backEffectsRect(
+                    state: petState, roofY: config.roofHeight, containerSize: bounds.size, petScale: config.petScale
+                ),
             showSwarmFX ? ComposerStatusBarPetSwarmEffectsBounds.backEffectsRect(context: swarmContext) : nil
         )
         let backFp = backRect.map {
             PetWorldEffectsFingerprint.back(rect: $0, request: request, swarmContext: swarmContext, showSwarmFX: showSwarmFX)
         }
         updateWorldEffectsLayer(backEffectsLayer, rect: backRect, scale: scale, fingerprint: backFp) { ctx in
-            ComposerStatusBarPetRenderer.drawBackWorldEffects(in: ctx, request: request)
+            if !boatActive {
+                ComposerStatusBarPetRenderer.drawBackWorldEffects(in: ctx, request: request)
+            }
             if showSwarmFX {
                 ComposerStatusBarPetRenderer.drawSwarmBackWorldEffects(in: ctx, context: swarmContext)
             }
         }
         let frontRect = combineEffectsRect(
-            ComposerStatusBarPetEffectsBounds.frontEffectsRect(
-                state: petState, roofY: config.roofHeight, containerSize: bounds.size, petScale: config.petScale
-            ),
+            boatActive
+                ? nil
+                : ComposerStatusBarPetEffectsBounds.frontEffectsRect(
+                    state: petState, roofY: config.roofHeight, containerSize: bounds.size, petScale: config.petScale
+                ),
             showSwarmFX ? ComposerStatusBarPetSwarmEffectsBounds.frontEffectsRect(context: swarmContext) : nil
         )
         let frontFp = frontRect.map {
             PetWorldEffectsFingerprint.front(rect: $0, request: request, swarmContext: swarmContext, showSwarmFX: showSwarmFX)
         }
         updateWorldEffectsLayer(frontEffectsLayer, rect: frontRect, scale: scale, fingerprint: frontFp) { ctx in
-            ComposerStatusBarPetRenderer.drawFrontWorldEffects(in: ctx, request: request)
+            if !boatActive {
+                ComposerStatusBarPetRenderer.drawFrontWorldEffects(in: ctx, request: request)
+            }
             if showSwarmFX {
                 ComposerStatusBarPetRenderer.drawSwarmFrontWorldEffects(in: ctx, context: swarmContext)
             }
@@ -126,8 +136,13 @@ extension PetRoofCALayerView {
     private func updateGroundShadowLayer(
         config: PetOverlayConfig,
         scale: CGFloat,
-        colorSpace: CGColorSpace
+        colorSpace: CGColorSpace,
+        hiddenByBoat: Bool
     ) {
+        if hiddenByBoat {
+            groundShadowLayer.isHidden = true
+            return
+        }
         let isOverSplitGap = config.splitGap.map {
             petState.x >= Double($0.gapMinXInBar) - 4.0 && petState.x <= Double($0.gapMaxXInBar) + 4.0
         } ?? false
@@ -157,8 +172,13 @@ extension PetRoofCALayerView {
     private func updateBodyLayer(
         request: ComposerStatusBarPetRenderer.RenderRequest,
         scale: CGFloat,
-        colorSpace: CGColorSpace
+        colorSpace: CGColorSpace,
+        hiddenByBoat: Bool
     ) {
+        if hiddenByBoat {
+            bodyLayer.isHidden = true
+            return
+        }
         let canvas = ComposerStatusBarPetBodyCanvas.spec(for: request.companion, customPet: request.customPet)
         let targetBounds = CGRect(origin: .zero, size: canvas.size)
         if bodyLayer.bounds != targetBounds {
@@ -210,12 +230,16 @@ extension PetRoofCALayerView {
             layer.lastRenderedFingerprint = nil
             return
         }
-        let unchanged = !layer.isHidden
+        let samePixels = !layer.isHidden
             && layer.contents != nil
-            && layer.frame == rect
+            && layer.bounds.size == rect.size
             && abs(layer.contentsScale - scale) < 0.01
             && layer.lastRenderedFingerprint == fingerprint
-        if unchanged {
+        if samePixels {
+            if layer.frame.origin != rect.origin {
+                layer.position = rect.origin
+                layer.worldOrigin = rect.origin
+            }
             return
         }
         layer.isHidden = false

@@ -2,34 +2,36 @@ import Foundation
 
 /// 屋顶多宠编队交互事件消费、传信物飞行、近距碰头与全员广播呼应扩展
 extension ComposerStatusBarPetSwarmState {
+    @discardableResult
     mutating func consumeInteractions(
         swarm: SwarmSessionSnapshot?,
         hostState: inout ComposerStatusBarPetState,
         reduceMotion: Bool
-    ) {
-        guard let swarm else { return }
+    ) -> [SwarmInteractionEvent] {
+        guard let swarm else { return [] }
         let headSeq = max(swarm.latestSeq, swarm.recentInteractions.map(\.seq).max() ?? 0)
 
         guard let cursor = lastConsumedSeq else {
             // 首帧对齐历史游标，避免冷启动瞬间回放旧消息
             lastConsumedSeq = headSeq
-            return
+            return []
         }
         if headSeq < cursor {
             lastConsumedSeq = headSeq
-            return
+            return []
         }
 
         let newEvents = swarm.recentInteractions
             .filter { $0.seq > cursor }
             .sorted { $0.seq < $1.seq }
-        guard !newEvents.isEmpty else { return }
+        guard !newEvents.isEmpty else { return [] }
         lastConsumedSeq = max(cursor, newEvents.last?.seq ?? cursor)
 
-        guard !reduceMotion else { return }
+        guard !reduceMotion else { return [] }
         for event in newEvents {
             dispatchInteractionEvent(event, hostState: &hostState)
         }
+        return newEvents
     }
 
     mutating func stepProjectilesAndWaves(

@@ -13,6 +13,16 @@ public enum SwarmMemberActivity: String, Codable, Equatable, Sendable {
     case killed
 }
 
+/// 协同成员当前具体工作语义分类（用于聚光灯光色与标牌展示）
+public enum SwarmMemberWorkKind: String, Codable, Equatable, Sendable {
+    case idle
+    case streaming
+    case tool
+    case thinking
+    case reading
+    case blocked
+}
+
 /// 协同成员运行时快照
 public struct SwarmMemberSnapshot: Codable, Equatable, Sendable {
     public var name: String
@@ -22,6 +32,10 @@ public struct SwarmMemberSnapshot: Codable, Equatable, Sendable {
     public var activity: SwarmMemberActivity
     public var lastReadSeq: Int
     public var isKilled: Bool
+    /// 当前具体工作语义分类（纯只读映射）
+    public var workKind: SwarmMemberWorkKind
+    /// 当前正在执行的具体动作短标牌（如 "编辑 StatusBar.swift"）
+    public var workLabel: String
 
     public init(
         name: String,
@@ -29,7 +43,9 @@ public struct SwarmMemberSnapshot: Codable, Equatable, Sendable {
         role: String,
         activity: SwarmMemberActivity,
         lastReadSeq: Int = 0,
-        isKilled: Bool = false
+        isKilled: Bool = false,
+        workKind: SwarmMemberWorkKind = .idle,
+        workLabel: String = ""
     ) {
         self.name = name
         self.conversationId = conversationId
@@ -37,6 +53,8 @@ public struct SwarmMemberSnapshot: Codable, Equatable, Sendable {
         self.activity = activity
         self.lastReadSeq = lastReadSeq
         self.isKilled = isKilled
+        self.workKind = workKind
+        self.workLabel = workLabel
     }
 }
 
@@ -56,6 +74,8 @@ public struct SwarmInteractionEvent: Codable, Equatable, Sendable {
     public var kind: SwarmInteractionKind
     public var timestampSec: Double
     public var isCompletionHint: Bool
+    /// 清洗后的交互短句摘要（最多 24 字符，供无 SQLite 动作时的降级文案）
+    public var summaryText: String
 
     public init(
         seq: Int,
@@ -63,7 +83,8 @@ public struct SwarmInteractionEvent: Codable, Equatable, Sendable {
         targets: [String] = [],
         kind: SwarmInteractionKind,
         timestampSec: Double = 0,
-        isCompletionHint: Bool = false
+        isCompletionHint: Bool = false,
+        summaryText: String = ""
     ) {
         self.seq = seq
         self.sender = sender
@@ -71,6 +92,7 @@ public struct SwarmInteractionEvent: Codable, Equatable, Sendable {
         self.kind = kind
         self.timestampSec = timestampSec
         self.isCompletionHint = isCompletionHint
+        self.summaryText = summaryText
     }
 }
 

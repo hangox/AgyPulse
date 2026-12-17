@@ -133,14 +133,33 @@ extension SwarmSessionDetector {
             kind = .broadcast
         }
 
+        let summaryText = extractCleanBoardSummary(text)
+
         return SwarmInteractionEvent(
             seq: seq,
             sender: sender,
             targets: targets,
             kind: kind,
             timestampSec: timestampSec,
-            isCompletionHint: isCompletionMessage(text)
+            isCompletionHint: isCompletionMessage(text),
+            summaryText: summaryText
         )
+    }
+
+    private func extractCleanBoardSummary(_ text: String) -> String {
+        guard !text.isEmpty else { return "" }
+        let firstLine = text
+            .split(whereSeparator: \.isNewline)
+            .first
+            .map(String.init) ?? text
+        let strippedMention: String
+        if let regex = Self.mentionRegex {
+            let fullRange = NSRange(location: 0, length: (firstLine as NSString).length)
+            strippedMention = regex.stringByReplacingMatches(in: firstLine, range: fullRange, withTemplate: "")
+        } else {
+            strippedMention = firstLine
+        }
+        return ToolActionFormatter.cleanOneLine(strippedMention, maxLen: 24)
     }
 
     private func extractMentionTargets(
