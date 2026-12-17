@@ -74,7 +74,7 @@ extension ComposerStatusBarController {
         guard lastTrackedState.isAntigravityActive || inHostFrame else { return }
 
         let now = ProcessInfo.processInfo.systemUptime
-        guard (now - lastScrollBoostUptime) >= 0.06 else { return }
+        guard (now - lastScrollBoostUptime) >= 0.20 else { return }
         lastScrollBoostUptime = now
         pendingForceFloatingControlCheck = true
         boostHotTracking(duration: 0.7)

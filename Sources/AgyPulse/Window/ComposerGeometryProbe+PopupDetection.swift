@@ -34,7 +34,13 @@ extension ComposerGeometryProbe {
         let dueByThrottle = lastPopupProbeUptimeNs == 0
             || nowNs < lastPopupProbeUptimeNs
             || (nowNs - lastPopupProbeUptimeNs) >= throttleNs
-        if options.forcePopupCheck || ((options.isHostActive || cachedPopupObscured) && dueByThrottle) {
+        let forcedAllowed = options.forcePopupCheck && (
+            options.forceRebind
+                || lastPopupProbeUptimeNs == 0
+                || nowNs < lastPopupProbeUptimeNs
+                || (nowNs - lastPopupProbeUptimeNs) >= Self.minForcedPopupIntervalNs
+        )
+        if forcedAllowed || ((options.isHostActive || cachedPopupObscured) && dueByThrottle) {
             cachedPopupObscured = detectPopupOverlap(
                 pid: pid,
                 hostWindowID: hostWindowID,

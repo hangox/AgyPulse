@@ -6,7 +6,7 @@ import Foundation
 /// Antigravity 宿主内部应用级模态弹窗（原生 Sheet、WebView 图片灯箱蒙层、居中 Dialog）四通道低开销探针
 @MainActor
 final class HostInternalModalProbe {
-    private static let steadyProbeIntervalNs: UInt64 = 3_000_000_000
+    private static let steadyProbeIntervalNs: UInt64 = 5_000_000_000
     private static let activeModalRecoveryIntervalNs: UInt64 = 800_000_000
     private static let forcedProbeMinIntervalNs: UInt64 = 150_000_000
 
@@ -379,9 +379,9 @@ private extension HostInternalModalProbe {
     }
 
     func hasVisibleModalContentChild(in container: AXUIElement) -> Bool {
-        for child in WindowGeometryProbe.readAXChildrenAttribute(container).prefix(12) {
+        for child in WindowGeometryProbe.readAXChildrenAttribute(container).prefix(4) {
             if isVisibleNonIgnoredContentElement(child) { return true }
-            for grandChild in WindowGeometryProbe.readAXChildrenAttribute(child).prefix(8)
+            for grandChild in WindowGeometryProbe.readAXChildrenAttribute(child).prefix(3)
                 where isVisibleNonIgnoredContentElement(grandChild) {
                 return true
             }
@@ -390,10 +390,11 @@ private extension HostInternalModalProbe {
     }
 
     func isVisibleNonIgnoredContentElement(_ element: AXUIElement) -> Bool {
-        let desc = readDescriptor(element, hostFrameQuartz: .zero, checkVisibleChildIfFullscreen: false)
-        guard !HostInternalModalEvaluator.isToastOrIgnoredPortal(desc), let frame = desc.frameQuartz else {
+        guard let frame = WindowGeometryProbe.readAXFrameQuartz(element),
+              frame.width >= 40, frame.height >= 24 else {
             return false
         }
-        return frame.width >= 40 && frame.height >= 24
+        let desc = readDescriptor(element, hostFrameQuartz: .zero, checkVisibleChildIfFullscreen: false)
+        return !HostInternalModalEvaluator.isToastOrIgnoredPortal(desc)
     }
 }

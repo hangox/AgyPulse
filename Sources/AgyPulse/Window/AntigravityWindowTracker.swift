@@ -82,6 +82,7 @@ public final class AntigravityWindowTracker: ObservableObject {
     let internalModalProbe: HostInternalModalProbe
     var lastHoverPreElevationCheckPoint: CGPoint?
     var lastHoverPreElevationCheckUptimeNs: UInt64 = 0
+    var lastFullProbeCGWindowIDs: Set<Int> = []
 
     public init(
         hostProvider: any HostWindowProvider = AntigravityWindowProvider.shared,
@@ -128,6 +129,7 @@ public final class AntigravityWindowTracker: ObservableObject {
         cachedHostApp = nil
         resetRouteStabilizerAndRecheck()
         lastRouteProbeUptimeNs = 0
+        lastFullProbeCGWindowIDs.removeAll()
         overviewRecheckTask?.cancel()
         overviewRecheckTask = nil
         wasSystemDesktopOverviewActive = false

@@ -233,6 +233,16 @@ extension ComposerStatusBarController {
             }
             return
         }
+        let now = ProcessInfo.processInfo.systemUptime
+        if !panel.ignoresMouseEvents,
+           let lastPt = lastMousePassthroughPoint,
+           abs(screenPoint.x - lastPt.x) < 4.0,
+           abs(screenPoint.y - lastPt.y) < 4.0,
+           (now - lastMousePassthroughUptime) < 0.04 {
+            return
+        }
+        lastMousePassthroughPoint = screenPoint
+        lastMousePassthroughUptime = now
         let pointInPanel = CGPoint(
             x: screenPoint.x - panel.frame.minX,
             y: screenPoint.y - panel.frame.minY

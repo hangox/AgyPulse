@@ -200,7 +200,8 @@ extension OverlayViewModel {
 
     func applyFetchedTelemetrySnapshot(_ fetched: TelemetrySnapshot, requestedLimit: Int) {
         let displayChanged = !snapshot.hasSameDisplayContent(as: fetched)
-        if let primaryID = trackedWindow.hostWindowID {
+        if let primaryID = trackedWindow.hostWindowID,
+           displayChanged || snapshotsByHostWindowID[primaryID] == nil {
             snapshotsByHostWindowID[primaryID] = fetched
         }
         if displayChanged {

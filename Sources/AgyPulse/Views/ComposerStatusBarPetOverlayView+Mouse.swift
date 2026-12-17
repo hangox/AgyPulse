@@ -210,6 +210,11 @@ extension PetRoofCALayerView {
             interactionBridge?.resetHitSurface()
             return
         }
+        if swarmState.boat.isVisible && !isDraggingPet {
+            let now = ProcessInfo.processInfo.systemUptime
+            guard (now - lastHitSurfaceReportUptime) >= 0.08 else { return }
+            lastHitSurfaceReportUptime = now
+        }
         let rect = activeRoofHitRect(config: config)
         interactionBridge?.updateHitSurface(
             rectInBar: rect,

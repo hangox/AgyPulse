@@ -131,6 +131,9 @@ public final class ComposerStatusBarController {
     var pendingForceFloatingControlCheck = false
     var lastLayoutEventReprobeUptime: TimeInterval = 0
     var lastScrollBoostUptime: TimeInterval = 0
+    var lastKeyboardReprobeUptime: TimeInterval = 0
+    var lastMousePassthroughPoint: CGPoint?
+    var lastMousePassthroughUptime: TimeInterval = 0
     var hoverAvoidanceState = ComposerHoverAvoidanceState()
 
     var axObserver: AXObserver?

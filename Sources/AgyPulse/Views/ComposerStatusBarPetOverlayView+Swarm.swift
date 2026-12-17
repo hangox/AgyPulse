@@ -40,14 +40,12 @@ extension PetRoofCALayerView {
             let needsHigh = boat.transitionPhase == .entering
                 || boat.transitionPhase == .exiting
                 || !boat.activeSweeps.isEmpty
-                || boat.isJumpingGap
-                || boat.shakeTimer > 0
-                || boat.seats.contains { $0.popBounce > 0.02 }
-            if needsHigh { return .high }
-            let needsStandard = boat.seats.contains { $0.activity == .working }
                 || !boat.ripples.isEmpty
                 || !boat.drumWaves.isEmpty
-            return needsStandard ? .standard : .lowPower
+                || boat.isJumpingGap
+                || boat.shakeTimer > 0
+                || boat.seats.contains { $0.activity == .working || $0.popBounce > 0.02 }
+            return needsHigh ? .high : .standard
         }
         let hostCadence = petState.preferredCadence
         if !swarmState.projectiles.isEmpty || !swarmState.broadcastWaves.isEmpty {
@@ -72,15 +70,17 @@ extension PetRoofCALayerView {
             return
         }
         wasSwarmDemoEnabled = false
-        let activeSwarm = config.swarmPetsEnabled ? config.swarmSession : nil
-        let hostDriver = ComposerStatusBarPetSwarmState.resolveHostDriver(
-            swarm: activeSwarm,
-            activeConversationId: config.conversationId,
-            activeActivity: config.activityState,
-            activeStreamTps: config.streamTps,
-            clockSec: lastTickUptime
-        )
-        stepSinglePetSimulation(dt: dt, config: config, hostDriver: hostDriver)
+        if !(swarmState.boat.isVisible && swarmState.boat.transitionPhase == .cruising) {
+            let activeSwarm = config.swarmPetsEnabled ? config.swarmSession : nil
+            let hostDriver = ComposerStatusBarPetSwarmState.resolveHostDriver(
+                swarm: activeSwarm,
+                activeConversationId: config.conversationId,
+                activeActivity: config.activityState,
+                activeStreamTps: config.streamTps,
+                clockSec: lastTickUptime
+            )
+            stepSinglePetSimulation(dt: dt, config: config, hostDriver: hostDriver)
+        }
 
         let shouldStepSwarm = config.swarmPetsEnabled && (config.swarmSession != nil || hasActiveSwarmRenderables)
         if shouldStepSwarm {

@@ -24,7 +24,12 @@ extension ComposerGeometryProbe {
         let dueByThrottle = lastExposureProbeUptimeNs == 0
             || nowNs < lastExposureProbeUptimeNs
             || (nowNs - lastExposureProbeUptimeNs) >= Self.exposureProbeThrottleNs
-        let forceCheck = options.forceRebind || options.forcePopupCheck
+        let forcedPopupAllowed = options.forcePopupCheck && (
+            lastExposureProbeUptimeNs == 0
+                || nowNs < lastExposureProbeUptimeNs
+                || (nowNs - lastExposureProbeUptimeNs) >= Self.minForcedExposureIntervalNs
+        )
+        let forceCheck = options.forceRebind || forcedPopupAllowed
         if forceCheck || ((options.isHostActive || !cachedComposerExposed) && dueByThrottle) {
             cachedComposerExposed = checkComposerExposedInAX(
                 pid: context.pid,

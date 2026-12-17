@@ -92,7 +92,9 @@ extension ComposerStatusBarPetRenderer {
             let orbY = inv * inv * anchorY + 2.0 * inv * p * arcTopY + p * p * anchorY
             let orbR = 2.4 * ps
             if layout.isDark {
-                ctx.setShadow(offset: .zero, blur: 5.0 * ps, color: color)
+                let haloR = 4.5 * ps
+                ctx.setFillColor(color.copy(alpha: 0.28 * CGFloat(boat.visibility)) ?? color)
+                ctx.fillEllipse(in: CGRect(x: orbX - haloR, y: orbY - haloR, width: haloR * 2.0, height: haloR * 2.0))
                 ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: CGFloat(boat.visibility)))
             } else {
                 ctx.setFillColor(color.copy(alpha: CGFloat(boat.visibility)) ?? color)
@@ -124,7 +126,6 @@ extension ComposerStatusBarPetRenderer {
         }
 
         drawPlacedBoatCallouts(in: ctx, candidates: candidates, baseY: baseY, context: context, ps: ps)
-        drawBoatOverflowBadgeIfNeeded(in: ctx, context: context)
     }
 }
 
@@ -240,40 +241,6 @@ private extension ComposerStatusBarPetRenderer {
             ctx.setLineDash(phase: 0, lengths: [])
         }
         drawFlippedCGImage(in: ctx, image: item.badgeImage, rect: rect)
-        ctx.restoreGState()
-    }
-
-    static func drawBoatOverflowBadgeIfNeeded(in ctx: CGContext, context: SwarmWorldRenderContext) {
-        let count = context.swarmState.overflowCount
-        guard count > 0 else { return }
-        let ps = max(0.5, context.petScale)
-        let fg = NSColor(cgColor: PetEmoji3DPalette.cgColor(context.isDark ? 0xE6F0FF : 0x2E384D)) ?? .labelColor
-        let attr = NSAttributedString(
-            string: "+\(count)",
-            attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 8.6 * ps, weight: .semibold), .foregroundColor: fg]
-        )
-        let pillW = ceil(attr.size().width) + 10.0 * ps
-        let pillH = 14.5 * ps
-        let rect = CGRect(
-            x: max(4.0, context.size.width - pillW - 6.0),
-            y: max(2.0, context.roofY - 22.0 * ps),
-            width: pillW,
-            height: pillH
-        )
-        let path = CGPath(roundedRect: rect, cornerWidth: pillH * 0.5, cornerHeight: pillH * 0.5, transform: nil)
-        ctx.saveGState()
-        ctx.setFillColor(PetEmoji3DPalette.cgColor(context.isDark ? 0x1C2433 : 0xFFFFFF, alpha: 0.88))
-        ctx.addPath(path)
-        ctx.fillPath()
-        ctx.setStrokeColor(PetEmoji3DPalette.cgColor(context.isDark ? 0xFFFFFF : 0x141F33, alpha: 0.16))
-        ctx.setLineWidth(0.75 * ps)
-        ctx.addPath(path)
-        ctx.strokePath()
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
-        let sz = attr.size()
-        attr.draw(at: NSPoint(x: rect.minX + (rect.width - sz.width) * 0.5, y: rect.minY + (rect.height - sz.height) * 0.5 - 0.5))
-        NSGraphicsContext.restoreGraphicsState()
         ctx.restoreGState()
     }
 }

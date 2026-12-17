@@ -22,7 +22,13 @@ extension ComposerGeometryProbe {
         let dueByThrottle = lastFloatingControlProbeUptimeNs == 0
             || nowNs < lastFloatingControlProbeUptimeNs
             || (nowNs - lastFloatingControlProbeUptimeNs) >= throttleNs
-        let shouldProbe = options.forceFloatingControlCheck
+        let forcedAllowed = options.forceFloatingControlCheck && (
+            options.forceRebind
+                || lastFloatingControlProbeUptimeNs == 0
+                || nowNs < lastFloatingControlProbeUptimeNs
+                || (nowNs - lastFloatingControlProbeUptimeNs) >= Self.minForcedFloatingIntervalNs
+        )
+        let shouldProbe = forcedAllowed
             || (options.isHostActive && dueByThrottle)
             || (cachedFloatingControlQuartz != nil && dueByThrottle)
         if shouldProbe {

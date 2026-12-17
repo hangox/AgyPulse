@@ -220,6 +220,9 @@ extension OverlayViewModel {
                 guard self.trackedWindow.visibleHostWindows.contains(where: { $0.windowID == hostID }) else {
                     return
                 }
+                if self.snapshotsByHostWindowID[hostID]?.hasSameDisplayContent(as: fetched) == true {
+                    return
+                }
                 self.snapshotsByHostWindowID[hostID] = fetched
                 self.refreshComposerStatusBarDisplayModel(forHostWindowID: hostID)
             }
@@ -228,6 +231,7 @@ extension OverlayViewModel {
 
     private func pruneStaleHostCaches(for tracked: TrackedWindowState) {
         let activeIDs = Set(CompanionHostProjection.resolveEffectiveVisibleHosts(from: tracked).map(\.windowID))
+        guard snapshotsByHostWindowID.keys.contains(where: { !activeIDs.contains($0) }) else { return }
         snapshotsByHostWindowID = snapshotsByHostWindowID.filter { activeIDs.contains($0.key) }
     }
 

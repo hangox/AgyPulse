@@ -200,12 +200,13 @@ extension ComposerStatusBarController {
               lastTrackedState.isAntigravityActive else {
             return
         }
-        pendingForcePopupCheck = true
-        pendingForceFloatingControlCheck = true
         boostHotTracking(duration: Self.hotWindowDurationSec)
+        let now = ProcessInfo.processInfo.systemUptime
+        guard (now - lastKeyboardReprobeUptime) >= 0.18 else { return }
+        lastKeyboardReprobeUptime = now
+        pendingForcePopupCheck = true
         if !isHostWindowTransitioning {
-            scheduleCoalescedReprobe(forceRebind: false)
-            schedulePopupRecheck(delayNs: 60_000_000)
+            schedulePopupRecheck(delayNs: 180_000_000)
         }
     }
 }

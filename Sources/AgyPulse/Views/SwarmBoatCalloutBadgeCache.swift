@@ -36,11 +36,51 @@ final class SwarmBoatCalloutBadgeCache {
         let colorSpaceName: String
     }
 
+    struct OverflowEntry {
+        let image: CGImage
+        let size: CGSize
+    }
+
+    private struct OverflowCacheKey: Hashable {
+        let count: Int
+        let isDark: Bool
+        let petScaleQuarter: Int
+        let backingScaleQuarter: Int
+        let colorSpaceName: String
+    }
+
     private let maxEntries = 48
     private var entries: [CacheKey: Entry] = [:]
     private var lruOrder: [CacheKey] = []
+    private var overflowEntries: [OverflowCacheKey: OverflowEntry] = [:]
 
     private init() {}
+
+    func overflowBadge(
+        count: Int,
+        petScale: CGFloat,
+        isDark: Bool,
+        backingScale: CGFloat,
+        colorSpace: CGColorSpace?
+    ) -> OverflowEntry? {
+        guard count > 0 else { return nil }
+        let ps = max(0.5, petScale)
+        let effScale = max(1.0, backingScale)
+        let key = OverflowCacheKey(
+            count: count,
+            isDark: isDark,
+            petScaleQuarter: Int((ps * 4.0).rounded()),
+            backingScaleQuarter: Int((effScale * 4.0).rounded()),
+            colorSpaceName: (colorSpace?.name as String?) ?? "sRGB"
+        )
+        if let cached = overflowEntries[key] { return cached }
+        guard let built = renderOverflowBadge(count: count, ps: ps, isDark: isDark, scale: effScale, colorSpace: colorSpace) else {
+            return nil
+        }
+        if overflowEntries.count >= 16 { overflowEntries.removeAll() }
+        overflowEntries[key] = built
+        return built
+    }
 
     func badge(for request: Request) -> Entry? {
         let ps = max(0.5, request.petScale)
@@ -117,6 +157,39 @@ final class SwarmBoatCalloutBadgeCache {
 
         guard let image = ctx.makeImage() else { return nil }
         return Entry(image: image, size: canvasSize, dotColor: dotColor, isBlocked: isBlocked)
+    }
+
+    private func renderOverflowBadge(
+        count: Int, ps: CGFloat, isDark: Bool, scale: CGFloat, colorSpace: CGColorSpace?
+    ) -> OverflowEntry? {
+        let fg = NSColor(cgColor: PetEmoji3DPalette.cgColor(isDark ? 0xE6F0FF : 0x2E384D)) ?? .labelColor
+        let attr = NSAttributedString(
+            string: "+\(count)",
+            attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 8.6 * ps, weight: .semibold), .foregroundColor: fg]
+        )
+        let sz = attr.size()
+        let pillW = ceil(sz.width) + 10.0 * ps
+        let pillH = 14.5 * ps
+        let pad: CGFloat = 1.0
+        let canvasSize = CGSize(width: ceil(pillW + pad * 2.0), height: ceil(pillH + pad * 2.0))
+        guard let ctx = NativeBitmapContextFactory.makeFlippedContext(
+            size: canvasSize, scale: scale, colorSpace: colorSpace
+        ) else { return nil }
+        let rect = CGRect(x: pad, y: pad, width: pillW, height: pillH)
+        let path = CGPath(roundedRect: rect, cornerWidth: pillH * 0.5, cornerHeight: pillH * 0.5, transform: nil)
+        ctx.setFillColor(PetEmoji3DPalette.cgColor(isDark ? 0x1C2433 : 0xFFFFFF, alpha: 0.88))
+        ctx.addPath(path)
+        ctx.fillPath()
+        ctx.setStrokeColor(PetEmoji3DPalette.cgColor(isDark ? 0xFFFFFF : 0x141F33, alpha: 0.16))
+        ctx.setLineWidth(0.75 * ps)
+        ctx.addPath(path)
+        ctx.strokePath()
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        attr.draw(at: NSPoint(x: rect.minX + (rect.width - sz.width) * 0.5, y: rect.minY + (rect.height - sz.height) * 0.5 - 0.5))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let image = ctx.makeImage() else { return nil }
+        return OverflowEntry(image: image, size: canvasSize)
     }
 
     private func promote(_ key: CacheKey) {

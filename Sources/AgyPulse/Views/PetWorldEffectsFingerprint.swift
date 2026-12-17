@@ -67,9 +67,9 @@ enum PetWorldEffectsFingerprint {
         request: ComposerStatusBarPetRenderer.RenderRequest,
         swarmContext: ComposerStatusBarPetRenderer.SwarmWorldRenderContext
     ) {
-        // 常规平移时不把 rect.minX 混入内容指纹，交由 CALayer 硬件平移已有位图；仅触及容器边或有固定角标时精准重绘
+        // 常规平移时不把 rect.minX 混入内容指纹，交由 CALayer 硬件平移已有位图；仅触及容器边时精准重绘
         let touchesHorizontalEdge = rect.minX <= 8.0 || rect.maxX >= swarmContext.size.width - 8.0
-        if touchesHorizontalEdge || swarmContext.swarmState.overflowCount > 0 {
+        if touchesHorizontalEdge {
             h.combine(Int(rect.minX.rounded()))
         }
         h.combine(Int((rect.minY * 2.0).rounded()))
@@ -142,16 +142,16 @@ enum PetWorldEffectsFingerprint {
         h.combine(boat.direction >= 0)
         h.combine(boat.isJumpingGap)
         h.combine(Int((boat.visibility * 50.0).rounded()))
-        h.combine(Int(((boat.centerX - Double(rect.minX)) * 2.0).rounded()))
+        h.combine(Int(((boat.centerX - Double(rect.minX)) * 4.0).rounded()))
         h.combine(Int((boat.hullWidth * 2.0).rounded()))
         h.combine(Int((boat.jumpY * 2.0).rounded()))
         let hasAnimatedWake = boat.transitionPhase == .entering
             || (boat.transitionPhase == .cruising && boat.seats.contains { $0.activity == .working })
         if boat.transitionPhase == .entering || boat.transitionPhase == .exiting {
-            h.combine(Int((boat.transitionElapsed * 30.0).rounded()))
+            h.combine(Int((boat.transitionElapsed * 60.0).rounded()))
         }
         if hasAnimatedWake {
-            h.combine(Int((boat.clockSec * 8.0).rounded()))
+            h.combine(Int((boat.clockSec * 30.0).rounded()))
         }
     }
 
@@ -167,15 +167,14 @@ enum PetWorldEffectsFingerprint {
         h.combine(boat.transitionPhase)
         h.combine(Int((boat.visibility * 50.0).rounded()))
         if isTransitioning { h.combine(Int((boat.transitionElapsed * 60.0).rounded())) }
-        h.combine(Int(((boat.centerX - Double(rect.minX)) * 2.0).rounded()))
+        h.combine(Int(((boat.centerX - Double(rect.minX)) * 4.0).rounded()))
         h.combine(boat.direction >= 0)
         h.combine(Int((boat.jumpY * 2.0).rounded()))
         h.combine(Int((boat.shakeTimer * 40.0).rounded()))
         h.combine(Int((boat.hullWidth * 2.0).rounded()))
-        let clockHz = isTransitioning ? 24.0 : (isCruisingActive ? 12.0 : 2.0)
+        let clockHz = (isTransitioning || isCruisingActive) ? 60.0 : 12.0
         h.combine(Int((boat.clockSec * clockHz).rounded()))
         h.combine(swarmContext.hoveredMemberName)
-        h.combine(swarmContext.swarmState.overflowCount)
         h.combine(swarmContext.renderStyle)
         h.combine(swarmContext.customPet?.contentFingerprint)
         h.combine(boat.drumWaves.count)

@@ -23,6 +23,7 @@ extension AntigravityWindowTracker {
             onScreenWindows: onScreenWindows,
             trusted: trusted
         )
+        lastFullProbeCGWindowIDs = Set(filterLiveCGMainHostEntries(pid: pid, in: onScreenWindows).map(\.entry.windowID))
         let selectionCandidates = candidates.map { item in
             HostWindowSelectionCandidate(
                 windowID: item.windowID,
@@ -74,15 +75,21 @@ extension AntigravityWindowTracker {
     ) -> HostWindowProbeBatch? {
         guard canEvaluateSteadyHostBatch else { return nil }
         let liveHostEntries = filterLiveCGMainHostEntries(pid: pid, in: onScreenWindows)
-        guard liveHostEntries.count == state.visibleHostWindows.count else { return nil }
+        let liveIDs = Set(liveHostEntries.map(\.entry.windowID))
+        let matchesCount = liveHostEntries.count == state.visibleHostWindows.count
+        let matchesFullSnapshot = !lastFullProbeCGWindowIDs.isEmpty && liveIDs == lastFullProbeCGWindowIDs
+        guard matchesCount || matchesFullSnapshot else { return nil }
 
-        guard let candidates = buildSteadyHostCandidates(
-            liveEntries: liveHostEntries,
-            isFrontAntigravity: isFrontAntigravity,
-            knownHostID: state.hostWindowID
-        ),
-        let knownHostID = state.hostWindowID,
-        let primary = candidates.first(where: { $0.windowID == knownHostID }) else {
+        let knownIDs = Set(state.visibleHostWindows.map(\.windowID))
+        let matchedEntries = matchesCount ? liveHostEntries : liveHostEntries.filter { knownIDs.contains($0.entry.windowID) }
+        guard matchedEntries.count == state.visibleHostWindows.count,
+              let candidates = buildSteadyHostCandidates(
+                  liveEntries: matchedEntries,
+                  isFrontAntigravity: isFrontAntigravity,
+                  knownHostID: state.hostWindowID
+              ),
+              let knownHostID = state.hostWindowID,
+              let primary = candidates.first(where: { $0.windowID == knownHostID }) else {
             return nil
         }
         let primarySnapshot = WindowGeometrySnapshot(
@@ -151,6 +158,9 @@ private extension AntigravityWindowTracker {
               !state.visibleHostWindows.isEmpty,
               !forceNextRouteProbe else {
             return false
+        }
+        guard hostProvider.core.descriptor.supportsWindowURLRouteSignal else {
+            return true
         }
         let nowNs = DispatchTime.now().uptimeNanoseconds
         return lastRouteProbeUptimeNs > 0

@@ -4,8 +4,8 @@ import Foundation
 
 /// AntigravityWindowTracker 的 AXWebArea.AXURL 路由信号节流采样、450ms 空窗稳态保护与点击交互 90ms 秒切扩展
 extension AntigravityWindowTracker {
-    /// 保底重扫 AXWebArea.AXURL 的最短周期（2.0s，防止后台轮询高频遍历 AX 树；点击/切窗仍保留 90ms 秒切）
-    static let routeProbeThrottleNs: UInt64 = 2_000_000_000
+    /// 保底重扫 AXWebArea.AXURL 的最短周期（4.0s，防止后台轮询高频遍历 AX 树；点击/切窗仍保留 90ms 秒切）
+    static let routeProbeThrottleNs: UInt64 = 4_000_000_000
     /// 宿主窗口左键交互后的路由重检防抖延迟（90ms，覆盖 Electron SPA 切路由瞬间）
     static let postInteractionRouteDelayNs: UInt64 = 90_000_000
     /// 遇瞬态空窗时调度重探 AXWebArea.AXURL 的延迟（140ms）

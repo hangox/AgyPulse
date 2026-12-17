@@ -3,6 +3,11 @@ import CoreGraphics
 
 /// Swarm 多宠与龙舟前景/背景特效世界包围盒及指纹计算（独立拆分以保持文件精简）
 enum ComposerStatusBarPetSwarmEffectsBounds {
+    private struct VerticalBand {
+        let y: CGFloat
+        let height: CGFloat
+    }
+
     static func backEffectsRect(context: ComposerStatusBarPetRenderer.SwarmWorldRenderContext) -> CGRect? {
         guard context.size.width > 1, context.size.height > 1 else { return nil }
         if context.swarmState.boat.isVisible {
@@ -11,13 +16,12 @@ enum ComposerStatusBarPetSwarmEffectsBounds {
             let halfW = CGFloat(boat.hullWidth * 0.58) * ps + 28.0 * ps
             let height = (boat.isJumpingGap ? 20.0 : 12.0) * ps
             let topOffset = (boat.isJumpingGap ? 14.0 : 6.0) * ps
-            let rect = CGRect(
-                x: CGFloat(boat.centerX) - halfW,
-                y: max(0, context.roofY - topOffset),
-                width: halfW * 2.0,
-                height: height
+            return makeFixedSpanClampedRect(
+                centerX: CGFloat(boat.centerX),
+                halfSpan: halfW,
+                band: VerticalBand(y: context.roofY - topOffset, height: height),
+                containerSize: context.size
             )
-            return clampToContainer(rect, containerSize: context.size)
         }
         var unionRect = CGRect.null
         for guest in context.swarmState.guests {
@@ -71,24 +75,33 @@ enum ComposerStatusBarPetSwarmEffectsBounds {
     ) -> CGRect? {
         let boat = context.swarmState.boat
         let isTransitioning = boat.transitionPhase == .entering || boat.transitionPhase == .exiting
-        let calloutCount = boat.seats.filter {
-            $0.activity == .working || context.hoveredMemberName == $0.memberName
-        }.count
-        let extraPad: CGFloat = isTransitioning
-            ? 130.0
-            : (calloutCount == 0 ? 28.0 : (calloutCount <= 2 ? 76.0 : 118.0))
+        let extraPad: CGFloat = isTransitioning ? 130.0 : 118.0
         let halfSpan = CGFloat(boat.hullWidth * 0.5) * ps + extraPad * ps
-        let minX = max(0.0, CGFloat(boat.centerX) - halfSpan)
-        let maxX = min(context.size.width, CGFloat(boat.centerX) + halfSpan)
-        var rect = CGRect(x: minX, y: 0, width: max(1.0, maxX - minX), height: context.roofY + 6.0)
-        if context.swarmState.overflowCount > 0 {
-            let badgeRect = CGRect(
-                x: max(0, context.size.width - 54.0 * ps), y: max(0, context.roofY - 34.0 * ps),
-                width: 54.0 * ps, height: 28.0 * ps
-            )
-            rect = rect.union(badgeRect)
-        }
-        return clampToContainer(rect, containerSize: context.size)
+        return makeFixedSpanClampedRect(
+            centerX: CGFloat(boat.centerX),
+            halfSpan: halfSpan,
+            band: VerticalBand(y: 0, height: context.roofY + 6.0),
+            containerSize: context.size
+        )
+    }
+
+    /// 以恒定整数宽度与 Retina 0.5pt 像素步进计算水平夹紧包围盒，避免平移时宽度 ±1px 跳变与 1pt 抽搐
+    private static func makeFixedSpanClampedRect(
+        centerX: CGFloat,
+        halfSpan: CGFloat,
+        band: VerticalBand,
+        containerSize: CGSize
+    ) -> CGRect? {
+        let maxW = max(0.0, containerSize.width)
+        let totalW = min(maxW, ceil(halfSpan * 2.0))
+        guard totalW >= 1.0 else { return nil }
+        let clampedMinX = max(0.0, min(maxW - totalW, centerX - totalW * 0.5))
+        let alignedMinX = max(0.0, min(maxW - totalW, (clampedMinX * 2.0).rounded() * 0.5))
+        let y0 = max(0.0, floor(band.y))
+        let maxH = max(0.0, containerSize.height - y0)
+        let height = min(maxH, ceil(band.height))
+        guard height >= 1.0 else { return nil }
+        return CGRect(x: alignedMinX, y: y0, width: totalW, height: height)
     }
 
     private static func guestEffectsRect(_ guest: SwarmPetMemberRuntime, roofY: CGFloat) -> CGRect {

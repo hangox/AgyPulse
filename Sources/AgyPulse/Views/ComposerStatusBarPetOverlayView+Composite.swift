@@ -16,6 +16,9 @@ extension PetRoofCALayerView {
         bodyLayer.anchorPoint = ComposerStatusBarPetBodyCanvas.anchorPoint
         backEffectsLayer.isHidden = true
         frontEffectsLayer.isHidden = true
+        swarmOverflowBadgeLayer.anchorPoint = .zero
+        swarmOverflowBadgeLayer.zPosition = 55
+        swarmOverflowBadgeLayer.isHidden = true
 
         layer?.addSublayer(groundShadowLayer)
         layer?.addSublayer(stageContainerLayer)
@@ -23,6 +26,7 @@ extension PetRoofCALayerView {
         stageContainerLayer.addSublayer(swarmGuestClipLayer)
         stageContainerLayer.addSublayer(bodyLayer)
         stageContainerLayer.addSublayer(frontEffectsLayer)
+        stageContainerLayer.addSublayer(swarmOverflowBadgeLayer)
     }
 
     func renderCurrentFrame() {
@@ -55,8 +59,36 @@ extension PetRoofCALayerView {
         updateBodyLayer(request: request, scale: scale, colorSpace: colorSpace, hiddenByBoat: boatActive)
         renderSwarmGuestLayers(config: config, scale: scale, colorSpace: colorSpace)
         renderWorldEffectsLayers(request: request, config: config, scale: scale)
+        updateSwarmOverflowBadgeLayer(config: config, scale: scale, colorSpace: colorSpace)
         CATransaction.commit()
         reportHitSurface()
+    }
+
+    private func updateSwarmOverflowBadgeLayer(
+        config: PetOverlayConfig, scale: CGFloat, colorSpace: CGColorSpace
+    ) {
+        let count = swarmState.overflowCount
+        guard swarmState.boat.isVisible, count > 0,
+              let badge = SwarmBoatCalloutBadgeCache.shared.overflowBadge(
+                  count: count, petScale: config.petScale, isDark: config.isDarkBackdrop,
+                  backingScale: scale, colorSpace: colorSpace
+              ) else {
+            if !swarmOverflowBadgeLayer.isHidden {
+                swarmOverflowBadgeLayer.isHidden = true
+                swarmOverflowBadgeLayer.contents = nil
+            }
+            return
+        }
+        let ps = max(0.5, config.petScale)
+        let origin = CGPoint(
+            x: max(4.0, bounds.width - badge.size.width - 6.0),
+            y: max(2.0, config.roofHeight - 22.0 * ps)
+        )
+        swarmOverflowBadgeLayer.isHidden = false
+        swarmOverflowBadgeLayer.contentsScale = scale
+        swarmOverflowBadgeLayer.bounds = CGRect(origin: .zero, size: badge.size)
+        swarmOverflowBadgeLayer.position = origin
+        swarmOverflowBadgeLayer.contents = badge.image
     }
 
     private func renderWorldEffectsLayers(
@@ -255,7 +287,7 @@ extension PetRoofCALayerView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         stageContainerLayer.transform = CATransform3DIdentity
-        for sublayer in [groundShadowLayer, bodyLayer] {
+        for sublayer in [groundShadowLayer, bodyLayer, swarmOverflowBadgeLayer] {
             sublayer.isHidden = true
             sublayer.contents = nil
         }

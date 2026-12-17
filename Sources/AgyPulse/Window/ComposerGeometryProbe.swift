@@ -9,7 +9,10 @@ public final class ComposerGeometryProbe {
     static let composerDOMIdentifier = "antigravity.agentSidePanelInputBox"
     static let composerCSSClassHint = "surface-composer"
     static let codexLiveHintsThrottleNs: UInt64 = 600_000_000
-    static let coldProbeRetryCooldownNs: UInt64 = 120_000_000
+    static let coldProbeRetryCooldownNs: UInt64 = 320_000_000
+    static let minForcedPopupIntervalNs: UInt64 = 220_000_000
+    static let minForcedFloatingIntervalNs: UInt64 = 240_000_000
+    static let minForcedExposureIntervalNs: UInt64 = 160_000_000
     static let minValidWidth: CGFloat = 180
     static let minValidHeight: CGFloat = 40
     static let parentAncestorSearchDepth = 8
@@ -82,6 +85,7 @@ public final class ComposerGeometryProbe {
         }
 
         if cachedPID != pid || cachedHostWindowID != hostWindowID {
+            lastFailedColdProbeNs = 0
             clearCachedNodes(clearGhostSignatures: true)
         }
 
@@ -155,7 +159,6 @@ private struct FallbackComposerNodes {
 
 private extension ComposerGeometryProbe {
     func clearCachedNodes(clearGhostSignatures: Bool = false) {
-        lastFailedColdProbeNs = 0
         cachedWebArea = nil
         cachedComposerElement = nil
         cachedStackWrapperElement = nil
@@ -183,23 +186,25 @@ private extension ComposerGeometryProbe {
         hostFrameQuartz: CGRect,
         options: ProbeOptions
     ) -> ComposerAnchorSnapshot? {
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+        if !options.forceRebind,
+           lastFailedColdProbeNs > 0,
+           nowNs >= lastFailedColdProbeNs,
+           (nowNs - lastFailedColdProbeNs) < Self.coldProbeRetryCooldownNs {
+            return nil
+        }
+
         let fallbackNodes: FallbackComposerNodes? = cachedComposerElement.flatMap { composer in
             guard options.forceRebind else { return nil }
             return FallbackComposerNodes(webArea: cachedWebArea, composer: composer, wrapper: cachedStackWrapperElement)
         }
 
         clearCachedNodes()
-        let nowNs = DispatchTime.now().uptimeNanoseconds
-        if !options.forceRebind,
-           nowNs >= lastFailedColdProbeNs,
-           (nowNs - lastFailedColdProbeNs) < Self.coldProbeRetryCooldownNs {
-            return nil
-        }
-
         if rebindComposerNodes(pid: pid, hostWindowID: hostWindowID, hostFrameQuartz: hostFrameQuartz),
            let reboundSnapshot = resolveSnapshotFromCachedNodes(
                pid: pid, hostWindowID: hostWindowID, hostFrameQuartz: hostFrameQuartz, options: options
            ) {
+            lastFailedColdProbeNs = 0
             return reboundSnapshot
         }
 
@@ -213,6 +218,7 @@ private extension ComposerGeometryProbe {
             if let fallbackSnapshot = resolveSnapshotFromCachedNodes(
                 pid: pid, hostWindowID: hostWindowID, hostFrameQuartz: hostFrameQuartz, options: options
             ) {
+                lastFailedColdProbeNs = 0
                 return fallbackSnapshot
             }
             clearCachedNodes()

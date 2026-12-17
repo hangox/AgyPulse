@@ -161,12 +161,25 @@ extension OverlayViewModel {
         extraTop: CGFloat
     ) {
         let nextState = evaluateStatusBarViewState(forHostWindowID: hostID)
-        let nextDrawerModel = ComposerStatusBarDrawerEvaluator.evaluate(
-            snapshot: snapshot(forHostWindowID: hostID),
-            preferences: resolvedDropletPreferencesForStatusBar(host: .antigravity)
-        )
-        if composerStatusBarDrawerModelsByHost[hostID] != nextDrawerModel {
-            composerStatusBarDrawerModelsByHost[hostID] = nextDrawerModel
+        let shouldEvalDrawer = isStatusBarDrawerExpanded(forHostWindowID: hostID)
+            || composerStatusBarDrawerModelsByHost[hostID] == nil
+        let nextDrawerModel: ComposerStatusBarDrawerModel
+        if shouldEvalDrawer {
+            let evaluated = ComposerStatusBarDrawerEvaluator.evaluate(
+                snapshot: snapshot(forHostWindowID: hostID),
+                preferences: resolvedDropletPreferencesForStatusBar(host: .antigravity)
+            )
+            if composerStatusBarDrawerModelsByHost[hostID] != evaluated {
+                composerStatusBarDrawerModelsByHost[hostID] = evaluated
+            }
+            nextDrawerModel = evaluated
+        } else if let cached = composerStatusBarDrawerModelsByHost[hostID] {
+            nextDrawerModel = cached
+        } else {
+            nextDrawerModel = ComposerStatusBarDrawerEvaluator.evaluate(
+                snapshot: snapshot(forHostWindowID: hostID),
+                preferences: resolvedDropletPreferencesForStatusBar(host: .antigravity)
+            )
         }
         if composerStatusBarStatesByHost[hostID] != nextState {
             composerStatusBarStatesByHost[hostID] = nextState

@@ -45,7 +45,7 @@ extension LiquidBridgeAnimatedBarView {
         let outerLeadingPadding = max(0, style.horizontalPadding - dotLeadingBleed)
         return VStack(alignment: .leading, spacing: style.rowSpacing) {
             ForEach(Array(displayModel.rows.enumerated()), id: \.element.id) { rowIndex, row in
-                contentBridge.rowView(
+                bridgeRowView(
                     row,
                     showDot: rowIndex == 0 && style.showActivityDot,
                     style: style,
@@ -113,20 +113,20 @@ extension LiquidBridgeAnimatedBarView {
             showDividers: style.showDividers
         ) {
             if showDot {
-                contentBridge.activityPulseDot
+                bridgeActivityPulseDot
             } else {
                 Color.clear.frame(width: 0, height: style.rowHeight)
             }
 
             ForEach(Array(migration.orderedItems.enumerated()), id: \.element.id) { idx, item in
-                contentBridge.segmentView(item.segment, style: style)
+                bridgeSegmentView(item.segment, style: style)
                     .opacity(opacities.itemOpacities[idx])
             }
 
             if migration.orderedItems.count > 1 {
                 ForEach(1..<migration.orderedItems.count, id: \.self) { idx in
                     if style.showDividers {
-                        contentBridge.segmentDivider
+                        bridgeSegmentDivider
                             .opacity(opacities.dividerOpacities[idx - 1])
                     } else {
                         Color.clear.frame(width: 0, height: 11)
@@ -137,16 +137,38 @@ extension LiquidBridgeAnimatedBarView {
         .frame(height: style.rowHeight)
     }
 
-    var contentBridge: ComposerStatusBarContentView {
-        ComposerStatusBarContentView(
-            displayModel: displayModel,
-            isDarkBackdrop: isDarkBackdrop,
-            motionStyle: motionStyle,
-            showsExternalShadow: showsExternalShadow,
-            splitGap: nil,
-            totalBarWidth: resolvedWidth,
-            onTogglePanel: onTogglePanel
+    private func bridgeRowView(
+        _ row: ComposerStatusBarRow,
+        showDot: Bool,
+        style: ComposerStatusBarStyleSpec,
+        hiddenMorphSlots: Set<DrawerMorphSlot>
+    ) -> some View {
+        ComposerStatusBarRowContentView(
+            row: row, showDot: showDot, activityState: displayModel.activityState,
+            motionStyle: motionStyle, style: style, isDarkBackdrop: isDarkBackdrop, hiddenMorphSlots: hiddenMorphSlots
         )
+    }
+
+    private var bridgeActivityPulseDot: some View {
+        ComposerStatusBarActivityDotView(
+            activityState: displayModel.activityState,
+            motionStyle: motionStyle,
+            isDarkBackdrop: isDarkBackdrop,
+            uiScale: displayModel.style.uiScale
+        )
+    }
+
+    private var bridgeSegmentDivider: some View {
+        let dividerColor = isDarkBackdrop
+            ? SemanticTokens.darkCoolEdgeBase.color.opacity(0.14)
+            : Color.black.opacity(0.09)
+        return Rectangle()
+            .fill(dividerColor)
+            .frame(width: 0.5, height: 11.0 * displayModel.style.uiScale)
+    }
+
+    private func bridgeSegmentView(_ segment: ComposerStatusBarSegment, style: ComposerStatusBarStyleSpec) -> some View {
+        ComposerStatusBarSegmentView(segment: segment, style: style, isDarkBackdrop: isDarkBackdrop)
     }
 
     func resolvedFillColor(style: ComposerStatusBarStyleSpec) -> Color {

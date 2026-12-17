@@ -31,6 +31,7 @@ struct ComposerStatusBarPetOverlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let quantizedStreamTps = (streamTps / 10.0).rounded() * 10.0
         let config = PetOverlayConfig(
             petCompanion: petCompanion,
             customPet: customPet,
@@ -39,7 +40,7 @@ struct ComposerStatusBarPetOverlayView: View {
             aobaiPullMode: aobaiPullMode,
             petScale: petScale,
             activityState: activityState,
-            streamTps: streamTps,
+            streamTps: quantizedStreamTps,
             isDarkBackdrop: isDarkBackdrop,
             isCriticalContext: isCriticalContext,
             splitGap: splitGap,
@@ -128,6 +129,7 @@ final class PetRoofCALayerView: NSView {
     let swarmGuestClipLayer = CALayer()
     let bodyLayer = CALayer()
     let frontEffectsLayer = PetWorldEffectsLayer()
+    let swarmOverflowBadgeLayer = CALayer()
     let bodyCache = PetBodySpriteCache()
     let groundShadowCache = PetGroundShadowCache()
     var lastRenderedBodyKey: PetBodySpriteCacheKey?
@@ -138,9 +140,14 @@ final class PetRoofCALayerView: NSView {
     var petState = ComposerStatusBarPetState(initialX: 120)
     private var lastReactionToken = 0
     private var lastDrawerExpanded: Bool?
-    private var timer: Timer?
-    private var currentInterval: TimeInterval = 0
+    var displayLink: CADisplayLink?
+    var displayLinkProxy: AnyObject?
+    var currentCadence: ComposerStatusBarPetCadence?
     var lastTickUptime: TimeInterval = ProcessInfo.processInfo.systemUptime
+    private var lastLayoutSize: CGSize = .zero
+    private var lastBeamSyncCenterX: CGFloat?
+    private var lastBeamSyncAlpha: Float?
+    var lastHitSurfaceReportUptime: TimeInterval = 0
     private weak var petBeamSync: ComposerStatusBarPetBeamSync?
     weak var interactionBridge: ComposerStatusBarPetInteractionBridge?
     var onInteractionEvent: ((ComposerStatusBarPetInteractionEvent) -> Void)?
@@ -160,7 +167,7 @@ final class PetRoofCALayerView: NSView {
 
     override var isFlipped: Bool { true }
 
-    private var isEffectivelyVisible: Bool {
+    var isEffectivelyVisible: Bool {
         guard let win = window else { return false }
         return win.isVisible && win.occlusionState.contains(.visible)
     }
@@ -194,6 +201,10 @@ final class PetRoofCALayerView: NSView {
 
     override func layout() {
         super.layout()
+        guard abs(bounds.width - lastLayoutSize.width) > 0.5 || abs(bounds.height - lastLayoutSize.height) > 0.5 else {
+            return
+        }
+        lastLayoutSize = bounds.size
         if config != nil {
             renderCurrentFrame()
         }
@@ -323,74 +334,20 @@ final class PetRoofCALayerView: NSView {
         stepSimulation(dt: 0.016)
     }
 
-    func updateTimerAndRenderIfNeeded() {
-        guard let config, config.isPetEnabled, isEffectivelyVisible else {
-            stopTimer()
-            return
-        }
-        if config.reduceMotion {
-            stopTimer()
-            stepSimulation(dt: 0.016)
-            renderCurrentFrame()
-            return
-        }
-        let target = targetInterval(for: resolvedSwarmCadence)
-        if timer == nil || abs(currentInterval - target) > 0.002 {
-            scheduleTimer(interval: target)
-        }
-        renderCurrentFrame()
-    }
-
-    private func targetInterval(for cadence: ComposerStatusBarPetCadence) -> TimeInterval {
-        switch cadence {
-        case .lowPower: return 1.0 / 10.0
-        case .standard: return 1.0 / 30.0
-        case .high: return 1.0 / 60.0
-        }
-    }
-
-    private func scheduleTimer(interval: TimeInterval) {
-        stopTimer()
-        currentInterval = interval
-        lastTickUptime = ProcessInfo.processInfo.systemUptime
-        let scheduled = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.handleTick()
-            }
-        }
-        RunLoop.main.add(scheduled, forMode: .common)
-        timer = scheduled
-    }
-
-    private func stopTimer() {
-        timer?.invalidate()
-        timer = nil
-        currentInterval = 0
-    }
-
-    private func handleTick() {
-        guard let config, config.isPetEnabled, isEffectivelyVisible else {
-            stopTimer()
-            return
-        }
-        let now = ProcessInfo.processInfo.systemUptime
-        let dt = now - lastTickUptime
-        lastTickUptime = now
-        stepSimulation(dt: dt)
-        renderCurrentFrame()
-
-        let desiredInterval = targetInterval(for: resolvedSwarmCadence)
-        if abs(desiredInterval - currentInterval) > 0.002 {
-            scheduleTimer(interval: desiredInterval)
-        }
-    }
-
-    private func stepSimulation(dt: Double) {
+    func stepSimulation(dt: Double) {
         guard let config, bounds.width > 40 else { return }
         stepSwarmOrSingleSimulation(dt: dt, config: config)
 
-        let beamX = CGFloat(petState.syncedBeamCenterX(for: config.activityState))
+        let beamX = swarmState.boat.isVisible
+            ? CGFloat(swarmState.boat.centerX)
+            : CGFloat(petState.syncedBeamCenterX(for: config.activityState))
         let beamAlpha = Float(petState.syncedBeamAlphaMultiplier(for: config.activityState))
-        petBeamSync?.update(centerX: beamX, alpha: beamAlpha)
+        let movedEnough = lastBeamSyncCenterX.map { abs($0 - beamX) >= 0.5 } ?? true
+        let alphaChanged = lastBeamSyncAlpha.map { abs($0 - beamAlpha) >= 0.02 } ?? true
+        if movedEnough || alphaChanged {
+            lastBeamSyncCenterX = beamX
+            lastBeamSyncAlpha = beamAlpha
+            petBeamSync?.update(centerX: beamX, alpha: beamAlpha)
+        }
     }
 }
