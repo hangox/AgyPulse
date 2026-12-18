@@ -62,7 +62,11 @@ public final class SessionTreeUsageTracker: Sendable {
     struct TrackerCacheState {
         var entries: [String: CachedChildEntry] = [:]
         var lruOrder: [String] = []
+        var rootSnapshots: [String: SessionTreeUsageSnapshot] = [:]
+        var rootLruOrder: [String] = []
     }
+
+    static let maxCachedRootSnapshots = 16
 
     struct CandidateChildNode {
         let conversationId: String
@@ -73,13 +77,42 @@ public final class SessionTreeUsageTracker: Sendable {
     }
 
     private let antigravityDir: URL
-    private let cacheLock = OSAllocatedUnfairLock(initialState: TrackerCacheState())
+    let cacheLock = OSAllocatedUnfairLock(initialState: TrackerCacheState())
 
     public init(
         antigravityDir: URL = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".gemini/antigravity")
     ) {
         self.antigravityDir = antigravityDir
+    }
+
+    /// 零 I/O 读取内存中已缓存的根会话衍生树汇总
+    public func cachedTreeUsage(rootConversationId: String) -> SessionTreeUsageSnapshot? {
+        let trimmedRoot = rootConversationId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedRoot.isEmpty else { return nil }
+        return cacheLock.withLock { $0.rootSnapshots[trimmedRoot] }
+    }
+
+    /// 零磁盘 I/O 快速判断指定根会话在内存中是否存在潜在衍生子会话（parent 或 Swarm）
+    public func hasPotentialDescendants(
+        rootConversationId: String,
+        summaryStatuses: [String: ConversationSummaryRunStatus],
+        swarmSession: SwarmSessionSnapshot?
+    ) -> Bool {
+        let trimmedRoot = rootConversationId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard ConversationSQLiteReader.isValidConversationId(trimmedRoot) else { return false }
+        if let swarmSession,
+           swarmSession.coordinatorConversationId == trimmedRoot,
+           swarmSession.members.contains(where: {
+               let memberId = $0.conversationId.trimmingCharacters(in: .whitespacesAndNewlines)
+               return memberId != trimmedRoot && ConversationSQLiteReader.isValidConversationId(memberId)
+           }) {
+            return true
+        }
+        return summaryStatuses.contains { convId, status in
+            ConversationSQLiteReader.isValidConversationId(convId)
+                && status.parentConversationId.trimmingCharacters(in: .whitespacesAndNewlines) == trimmedRoot
+        }
     }
 
     /// 汇总指定根会话名下全部衍生子会话的消耗明细（零 step_payload 解包，命中 LRU 指纹直接 O(1) 返回）
@@ -99,6 +132,7 @@ public final class SessionTreeUsageTracker: Sendable {
             swarmSession: swarmSession
         )
         guard !candidates.isEmpty else {
+            storeRootSnapshot(.empty, for: trimmedRoot)
             return .empty
         }
 
@@ -114,17 +148,11 @@ public final class SessionTreeUsageTracker: Sendable {
             }
             children.append(
                 DerivedChildSessionUsage(
-                    conversationId: node.conversationId,
-                    displayName: node.displayName,
-                    isSwarmMember: node.isSwarmMember,
-                    depth: node.depth,
-                    isRunning: node.isRunning,
-                    stepCount: totals.stepCount,
-                    inputTokens: totals.inputTokens,
-                    cachedTokens: totals.cachedTokens,
-                    outputTokens: totals.outputTokens,
-                    thinkingTokens: totals.thinkingTokens,
-                    candidateTokens: totals.candidateTokens,
+                    conversationId: node.conversationId, displayName: node.displayName,
+                    isSwarmMember: node.isSwarmMember, depth: node.depth, isRunning: node.isRunning,
+                    stepCount: totals.stepCount, inputTokens: totals.inputTokens,
+                    cachedTokens: totals.cachedTokens, outputTokens: totals.outputTokens,
+                    thinkingTokens: totals.thinkingTokens, candidateTokens: totals.candidateTokens,
                     totalDurationSec: ProtobufWireDecoder.roundTo1(totals.totalDurationSec)
                 )
             )
@@ -136,12 +164,26 @@ public final class SessionTreeUsageTracker: Sendable {
             }
             return lhs.displayName < rhs.displayName
         }
-        return SessionTreeUsageSnapshot(children: children)
+        let resolved = SessionTreeUsageSnapshot(children: children)
+        storeRootSnapshot(resolved, for: trimmedRoot)
+        return resolved
     }
 
     /// 仅供测试观测的当前 LRU 缓存条目数
     func cachedEntryCount() -> Int {
         cacheLock.withLock { $0.entries.count }
+    }
+
+    func storeRootSnapshot(_ snapshot: SessionTreeUsageSnapshot, for rootId: String) {
+        cacheLock.withLock { state in
+            state.rootSnapshots[rootId] = snapshot
+            state.rootLruOrder.removeAll { $0 == rootId }
+            state.rootLruOrder.append(rootId)
+            while state.rootLruOrder.count > Self.maxCachedRootSnapshots {
+                let evicted = state.rootLruOrder.removeFirst()
+                state.rootSnapshots.removeValue(forKey: evicted)
+            }
+        }
     }
 }
 
@@ -154,9 +196,7 @@ private extension SessionTreeUsageTracker {
         var childrenByParent: [String: [(id: String, status: ConversationSummaryRunStatus)]] = [:]
         for (convId, status) in summaryStatuses {
             let parentId = status.parentConversationId.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !parentId.isEmpty, ConversationSQLiteReader.isValidConversationId(convId) else {
-                continue
-            }
+            guard !parentId.isEmpty, ConversationSQLiteReader.isValidConversationId(convId) else { continue }
             childrenByParent[parentId, default: []].append((convId, status))
         }
 
@@ -169,7 +209,6 @@ private extension SessionTreeUsageTracker {
             let (currentId, depth) = queue[cursor]
             cursor += 1
             guard depth < Self.maxTraversalDepth else { continue }
-
             for (childId, status) in childrenByParent[currentId] ?? [] {
                 guard visited.insert(childId).inserted else { continue }
                 let nextDepth = depth + 1
@@ -177,20 +216,13 @@ private extension SessionTreeUsageTracker {
                 nodesById[childId] = CandidateChildNode(
                     conversationId: childId,
                     displayName: resolvedDisplayName(agentName: status.agentName, conversationId: childId),
-                    isSwarmMember: false,
-                    depth: nextDepth,
-                    isRunning: running
+                    isSwarmMember: false, depth: nextDepth, isRunning: running
                 )
                 queue.append((childId, nextDepth))
                 if nodesById.count >= Self.maxDescendants { break }
             }
         }
-
-        mergeSwarmMembers(
-            rootId: rootId,
-            swarmSession: swarmSession,
-            into: &nodesById
-        )
+        mergeSwarmMembers(rootId: rootId, swarmSession: swarmSession, into: &nodesById)
         return Array(nodesById.values)
     }
 

@@ -67,15 +67,14 @@ struct ComposerStatusBarDrawerHeaderRow: View {
     }
 }
 
-/// 开放式 3/4/5 列摘要流：5h 额度 | 周用量 | 生成速率 (| 本会话) (| 今日消耗)（仅 0.5pt 竖线分隔，零内部方框）
+/// 开放式 3/4/5 列摘要流：(5h 额度 | )周用量 | 生成速率 (| 本会话) (| 今日消耗)（仅 0.5pt 竖线分隔，零内部方框）
 struct ComposerStatusBarDrawerSummaryColumns: View {
     let quota5h: ComposerStatusBarDrawerQuotaColumn
     let quotaWeekly: ComposerStatusBarDrawerQuotaColumn
     let speed: ComposerStatusBarDrawerSpeedColumn
     var session: ComposerStatusBarDrawerSessionColumn = .empty
     var today: ComposerStatusBarDrawerTodayColumn = .empty
-    var showsSessionColumn: Bool = false
-    var showsTodayColumn: Bool = false
+    var summaryColumns = SummaryColumnVisibility(shows5hColumn: true, showsSessionColumn: false, showsTodayColumn: false)
     let isDarkBackdrop: Bool
     var kineticMetrics: DrawerKineticMetrics = .full
     var hiddenMorphSlots: Set<DrawerMorphSlot> = []
@@ -85,13 +84,16 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
 
     var body: some View {
         let dividerColor = ComposerStatusBarSharedStyle.dividerColor(isDarkBackdrop: isDarkBackdrop)
-        let columnSpacing: CGFloat = showsTodayColumn ? 9 : (showsSessionColumn ? 12 : 14)
+        let visibleCount = summaryColumns.visibleColumnCount
+        let columnSpacing: CGFloat = visibleCount >= 5 ? 9 : (visibleCount == 4 ? 12 : 14)
 
         HStack(alignment: .top, spacing: columnSpacing) {
-            quotaColumnView(quota5h, morphSlot: .quota5h, barFill: kineticMetrics.quota5hBarFill)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if summaryColumns.shows5hColumn {
+                quotaColumnView(quota5h, morphSlot: .quota5h, barFill: kineticMetrics.quota5hBarFill)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-            summaryVerticalDivider(color: dividerColor)
+                summaryVerticalDivider(color: dividerColor)
+            }
 
             weeklyQuotaColumnView
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,14 +103,14 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
             speedColumnView
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            if showsSessionColumn {
+            if summaryColumns.showsSessionColumn {
                 summaryVerticalDivider(color: dividerColor)
 
                 sessionColumnView
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            if showsTodayColumn {
+            if summaryColumns.showsTodayColumn {
                 summaryVerticalDivider(color: dividerColor)
 
                 todayColumnView
@@ -202,12 +204,41 @@ private extension ComposerStatusBarDrawerSummaryColumns {
 
             quotaProgressBar(fillRatio: fillRatio, barFill: barFill, valueColor: valueColor)
 
-            if let dailyDropText = column.dailyDropText {
-                Text(dailyDropText)
-                    .font(.system(size: 10, weight: .regular, design: .monospaced))
-                    .monospacedDigit()
-                    .foregroundStyle(mutedText)
-                    .lineLimit(1)
+            quotaFootnotesRow(
+                dailyDropText: column.dailyDropText,
+                trailingNoteText: column.trailingNoteText,
+                secondaryText: secondaryText,
+                mutedText: mutedText
+            )
+        }
+    }
+
+    @ViewBuilder
+    func quotaFootnotesRow(
+        dailyDropText: String?,
+        trailingNoteText: String?,
+        secondaryText: Color,
+        mutedText: Color
+    ) -> some View {
+        if dailyDropText != nil || trailingNoteText != nil {
+            HStack(spacing: 4) {
+                if let dailyDropText {
+                    Text(dailyDropText)
+                        .font(.system(size: 10, weight: .regular, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(mutedText)
+                        .lineLimit(1)
+                }
+                if dailyDropText != nil && trailingNoteText != nil {
+                    Spacer(minLength: 4)
+                }
+                if let trailingNoteText {
+                    Text(trailingNoteText)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(secondaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
             }
         }
     }

@@ -7,6 +7,8 @@ enum ComposerStatusBarSharedStyle {
         switch tone {
         case .neutral:
             return SemanticTokens.textPrimarySpec.color(isDark: isDarkBackdrop)
+        case .muted:
+            return SemanticTokens.textSecondarySpec.color(isDark: isDarkBackdrop)
         case .accent:
             return SemanticTokens.accentSpec.color(isDark: isDarkBackdrop)
         case .healthy:

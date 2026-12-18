@@ -38,6 +38,7 @@ public enum ComposerStatusBarEvaluator {
             miniDisplay: miniDisplay, matchedQuotas: matchedQuotas,
             availableWidth: availableWidth, style: scaledStyle,
             showQuotaDecimals: preferences.showQuotaDecimals,
+            isSessionLoading: snapshot.loadingState.isSessionLoading,
             cacheFreshness: cacheFreshness, now: now
         )
         let segments = assembleSegments(input)
@@ -116,6 +117,7 @@ extension ComposerStatusBarEvaluator {
         let availableWidth: CGFloat
         let style: ComposerStatusBarStyleSpec
         let showQuotaDecimals: Bool
+        let isSessionLoading: Bool
         let cacheFreshness: CacheFreshnessStatus?
         let now: Date
     }
@@ -161,7 +163,10 @@ extension ComposerStatusBarEvaluator {
         tier: NarrowFitTier
     ) -> [ComposerStatusBarSegment] {
         var segments: [ComposerStatusBarSegment] = [
-            buildContextSegment(stats: input.stats, miniDisplay: input.miniDisplay, includeDetail: tier.includeContextDetail),
+            buildContextSegment(
+                stats: input.stats, miniDisplay: input.miniDisplay,
+                includeDetail: tier.includeContextDetail, isSessionLoading: input.isSessionLoading
+            ),
         ]
         if let bucket5h = input.matchedQuotas.bucket5h {
             let label = tier.includeGroupPrefix ? "\(input.matchedQuotas.groupPrefix) 5h" : "5h"
@@ -208,16 +213,14 @@ extension ComposerStatusBarEvaluator {
     static func buildContextSegment(
         stats: ConversationStatsSnapshot,
         miniDisplay: MiniDotRingDisplay,
-        includeDetail: Bool
+        includeDetail: Bool,
+        isSessionLoading: Bool = false
     ) -> ComposerStatusBarSegment {
         if stats.liveActivity.state == .compacting {
             let elapsed = max(0, Int(stats.liveActivity.elapsedSec.rounded()))
             return ComposerStatusBarSegment(
-                id: "context",
-                label: L10n.tr("压缩中", en: "Compacting"),
-                value: "\(elapsed)s",
-                detail: nil,
-                tone: .compacting
+                id: "context", label: L10n.tr("压缩中", en: "Compacting"),
+                value: "\(elapsed)s", detail: nil, tone: .compacting
             )
         }
         let pct = Int((miniDisplay.contextRatio * 100.0).rounded())
@@ -226,19 +229,16 @@ extension ComposerStatusBarEvaluator {
         let capStr = TelemetryCopyFormatter.formatCompactTokens(miniDisplay.contextCapTokens)
         let tone: ComposerStatusBarTone
         switch miniDisplay.severity {
-        case .normal:
-            tone = .healthy
-        case .elevated:
-            tone = .warning
-        case .critical:
-            tone = .critical
+        case .normal: tone = .healthy
+        case .elevated: tone = .warning
+        case .critical: tone = .critical
         }
+        let emptyValue = isSessionLoading ? "…" : "0%"
         return ComposerStatusBarSegment(
-            id: "context",
-            label: L10n.tr("上下文", en: "Ctx"),
-            value: hasSteps ? "\(pct)%" : "-",
+            id: "context", label: L10n.tr("上下文", en: "Ctx"),
+            value: hasSteps ? "\(pct)%" : emptyValue,
             detail: (hasSteps && includeDetail) ? "\(curStr)/\(capStr)" : nil,
-            tone: hasSteps ? tone : .neutral
+            tone: hasSteps ? tone : .muted
         )
     }
 

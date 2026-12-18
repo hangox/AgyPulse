@@ -37,6 +37,7 @@ public struct ComposerStatusBarDrawerHeader: Equatable, Sendable {
 /// 抽屉主视觉上下文带宽模型（100% 源自本地 SQLite 真实读取的 cachedTokens 与 inputTokens）
 public struct ComposerStatusBarDrawerContext: Equatable, Sendable {
     public let hasSteps: Bool
+    public let isLoading: Bool
     public let usagePercent: Int
     public let severity: ContextRingSeverity
     public let usedTokens: Int
@@ -69,6 +70,7 @@ public struct ComposerStatusBarDrawerContext: Equatable, Sendable {
 
     public init(
         hasSteps: Bool,
+        isLoading: Bool = false,
         usagePercent: Int,
         severity: ContextRingSeverity,
         usedTokens: Int,
@@ -86,6 +88,7 @@ public struct ComposerStatusBarDrawerContext: Equatable, Sendable {
         compositionSegments: [ComposerStatusBarDrawerContextSegment] = []
     ) {
         self.hasSteps = hasSteps
+        self.isLoading = isLoading
         self.usagePercent = usagePercent
         self.severity = severity
         self.usedTokens = usedTokens
@@ -108,30 +111,36 @@ public struct ComposerStatusBarDrawerContext: Equatable, Sendable {
 public struct ComposerStatusBarDrawerQuotaColumn: Equatable, Sendable {
     public let title: String
     public let hasData: Bool
+    public let isLoading: Bool
     public let remainingPct: Double
     public let percentText: String
     public let resetCountdownText: String
     public let tone: ComposerStatusBarTone
     public let dailyDropText: String?
+    public let trailingNoteText: String?
     public let weeklyCycle: WeeklyQuotaCycleBreakdown?
 
     public init(
         title: String,
         hasData: Bool,
+        isLoading: Bool = false,
         remainingPct: Double,
         percentText: String,
         resetCountdownText: String,
         tone: ComposerStatusBarTone,
         dailyDropText: String? = nil,
+        trailingNoteText: String? = nil,
         weeklyCycle: WeeklyQuotaCycleBreakdown? = nil
     ) {
         self.title = title
         self.hasData = hasData
+        self.isLoading = isLoading
         self.remainingPct = remainingPct
         self.percentText = percentText
         self.resetCountdownText = resetCountdownText
         self.tone = tone
         self.dailyDropText = dailyDropText
+        self.trailingNoteText = trailingNoteText
         self.weeklyCycle = weeklyCycle
     }
 }
@@ -317,6 +326,11 @@ public struct ComposerStatusBarDrawerModel: Equatable, Sendable {
 
     public var hasDiagnostics: Bool {
         contextDiagnostics != nil
+    }
+
+    /// 当前账号/套餐明确不存在 5h 窗口限制（已拉到周用量但无 5h 窗口）
+    public var omits5hQuotaColumn: Bool {
+        !quota5h.hasData && quotaWeekly.hasData
     }
 
     public init(

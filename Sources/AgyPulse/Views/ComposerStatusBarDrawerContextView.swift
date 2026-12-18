@@ -41,8 +41,9 @@ struct ComposerStatusBarDrawerContextBand: View {
     }
 
     private func topMetricRow(severityColor: Color, primaryText: Color, mutedText: Color) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(context.hasSteps ? "\(context.usagePercent)%" : "-%")
+        let contextPercentText = (context.isLoading && !context.hasSteps) ? "…" : "\(context.usagePercent)%"
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(contextPercentText)
                 .font(.system(size: 27, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(severityColor)
@@ -90,8 +91,20 @@ struct ComposerStatusBarDrawerContextBand: View {
     }
 
     private var contextMetricSubtitle: String {
-        let usedText = TelemetryCopyFormatter.formatCompactTokens(context.usedTokens)
         let capText = TelemetryCopyFormatter.formatCompactTokens(context.capTokens)
+        guard context.hasSteps else {
+            if context.isLoading {
+                return L10n.tr(
+                    "正在读取活跃会话上下文…",
+                    en: "Loading active session context…"
+                )
+            }
+            return L10n.tr(
+                "新会话 · 上限 \(capText)，发送首条消息后开始统计",
+                en: "New chat · Cap \(capText), starts after first message"
+            )
+        }
+        let usedText = TelemetryCopyFormatter.formatCompactTokens(context.usedTokens)
         if context.exceededCompactTokens > 0 {
             let overText = TelemetryCopyFormatter.formatCompactTokens(context.exceededCompactTokens)
             return L10n.tr(

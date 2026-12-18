@@ -16,6 +16,24 @@ public struct ComposerStatusBarDrawerTransitionSpec: Equatable, Sendable {
     }
 }
 
+/// 抽屉中段摘要流可见列组合（支持在无 5h 限额时自动隐藏 5h 列并顺位提列）
+public struct SummaryColumnVisibility: Equatable, Sendable {
+    public let shows5hColumn: Bool
+    public let showsSessionColumn: Bool
+    public let showsTodayColumn: Bool
+
+    /// 当前实际渲染的列总数（周用量与生成速率恒显示）
+    public var visibleColumnCount: Int {
+        2 + (shows5hColumn ? 1 : 0) + (showsSessionColumn ? 1 : 0) + (showsTodayColumn ? 1 : 0)
+    }
+
+    public init(shows5hColumn: Bool = true, showsSessionColumn: Bool, showsTodayColumn: Bool) {
+        self.shows5hColumn = shows5hColumn
+        self.showsSessionColumn = showsSessionColumn
+        self.showsTodayColumn = showsTodayColumn
+    }
+}
+
 /// 一体式状态条展开抽屉的纯几何求解器与穿透判定（无 AppKit 副作用，可全量单测）
 public enum ComposerStatusBarDrawerLayoutPlanner {
     /// 抽屉展开态顶部主圆角半径（与主视觉玻璃大面板保持流畅柔和弧度）
@@ -32,6 +50,25 @@ public enum ComposerStatusBarDrawerLayoutPlanner {
     public static let fiveColumnMinWidth: CGFloat = 760
     /// 空间受限下仍允许打开的最小抽屉高度阈值（包含底缘状态条与可滚动回退区）
     public static let minimumReadableTotalHeight: CGFloat = 132
+
+    /// 根据抽屉宽度与是否缺省 5h 限额求解摘要流可见列组合
+    public static func resolveSummaryColumns(
+        drawerWidth: CGFloat,
+        omits5hQuotaColumn: Bool
+    ) -> SummaryColumnVisibility {
+        if !omits5hQuotaColumn {
+            return SummaryColumnVisibility(
+                shows5hColumn: true,
+                showsSessionColumn: drawerWidth >= fourColumnMinWidth,
+                showsTodayColumn: drawerWidth >= fiveColumnMinWidth
+            )
+        }
+        return SummaryColumnVisibility(
+            shows5hColumn: false,
+            showsSessionColumn: true,
+            showsTodayColumn: drawerWidth >= fourColumnMinWidth
+        )
+    }
 
     /// 按状态条 UI 缩放计算展开态底缘收起微栏实际高度（供布局规划器与视图共享，避免高度口径漂移）
     public static func footerBarHeight(forUIScale uiScale: CGFloat) -> CGFloat {

@@ -72,26 +72,28 @@ public struct CodexThreadResolution: Equatable, Sendable {
 
 /// 只读读取 `~/.codex/state_5.sqlite` 线程索引与 `~/.codex/.codex-global-state.sqlite` 主题配置
 public final class CodexStateSQLiteReader: @unchecked Sendable {
-    fileprivate struct DBStamp: Equatable {
+    struct DBStamp: Equatable {
         let main: FileStamp?
         let wal: FileStamp?
     }
 
-    private struct CacheState {
+    struct CacheState {
         var threadsStamp: DBStamp?
         var threads: [CodexThreadRecord] = []
+        var titleFallbackStamp: DBStamp?
+        var titleFallbackResults: [String: CodexThreadRecord?] = [:]
         var themeStamp: DBStamp?
         var themeSnapshot: AntigravityThemeSnapshot = .unavailable
     }
 
-    private static let blankWindowTitles: Set<String> = [
+    static let blankWindowTitles: Set<String> = [
         "chatgpt", "codex", "new chat", "new thread", "新对话", "新线程", "新建对话",
     ]
 
     public let codexDir: URL
     public let stateDBURL: URL
     public let globalStateDBURL: URL
-    private let lock = OSAllocatedUnfairLock(initialState: CacheState())
+    let lock = OSAllocatedUnfairLock(initialState: CacheState())
 
     public init(
         codexDir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
@@ -240,7 +242,12 @@ public final class CodexStateSQLiteReader: @unchecked Sendable {
     }
 }
 
-private extension CodexStateSQLiteReader {
+extension CodexStateSQLiteReader {
+    static func isBlankWindowTitle(_ raw: String?) -> Bool {
+        let normalized = normalizeTitle(raw)
+        return normalized.isEmpty || blankWindowTitles.contains(normalized.lowercased())
+    }
+
     static func normalizeTitle(_ raw: String?) -> String {
         guard let raw else { return "" }
         return raw.trimmingCharacters(in: .whitespacesAndNewlines)

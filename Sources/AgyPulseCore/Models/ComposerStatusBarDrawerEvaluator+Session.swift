@@ -42,7 +42,7 @@ extension ComposerStatusBarDrawerEvaluator {
         let effective = snapshot.effectiveSessionUsage
         let totalTokens = effective.totalTokens
         guard effective.totalStepCount > 0, totalTokens > 0 else {
-            return makeEmptySessionColumn()
+            return makeEmptySessionColumn(isSessionLoading: snapshot.loadingState.isSessionLoading)
         }
 
         let netTokens = effective.totalNetTokens
@@ -55,7 +55,10 @@ extension ComposerStatusBarDrawerEvaluator {
             groupPrefix: groupPrefix,
             metricsPolicy: metricsPolicy
         )
-        let copy = sessionBadgeAndSubtitle(for: effective, stepCount: stepCount)
+        var copy = sessionBadgeAndSubtitle(for: effective, stepCount: stepCount)
+        if snapshot.loadingState.isSessionTreeLoading {
+            copy.subtitle += L10n.tr(" · 汇总子会话…", en: " · Syncing sub…")
+        }
 
         return ComposerStatusBarDrawerSessionColumn(
             hasData: true,
@@ -106,8 +109,11 @@ extension ComposerStatusBarDrawerEvaluator {
         )
     }
 
-    private static func makeEmptySessionColumn() -> ComposerStatusBarDrawerSessionColumn {
-        ComposerStatusBarDrawerSessionColumn(
+    private static func makeEmptySessionColumn(isSessionLoading: Bool) -> ComposerStatusBarDrawerSessionColumn {
+        let subtitle = isSessionLoading
+            ? L10n.tr("正在读取会话…", en: "Loading session…")
+            : L10n.tr("等待会话记录", en: "No usage yet")
+        return ComposerStatusBarDrawerSessionColumn(
             hasData: false,
             columnTitle: L10n.tr("本会话", en: "Session"),
             totalTokens: 0,
@@ -121,7 +127,7 @@ extension ComposerStatusBarDrawerEvaluator {
             totalDurationSec: 0,
             totalTokensText: "-",
             metaBadgeText: "-",
-            subtitleText: L10n.tr("等待会话记录", en: "No usage yet"),
+            subtitleText: subtitle,
             netTokensText: "0",
             cacheHitText: "0.0%",
             sessionSharePct: nil,

@@ -24,8 +24,21 @@ extension ComposerStatusBarEvaluator {
                     en: "Context: \(pct)% (\(curStr) / \(capStr))"
                 )
             )
+        } else if snapshot.loadingState.isSessionLoading {
+            lines.append(
+                L10n.tr(
+                    "当前上下文：正在加载活跃会话…",
+                    en: "Context: Loading active session…"
+                )
+            )
         } else {
-            lines.append(L10n.tr("当前上下文：暂无步骤数据", en: "Context: No step data yet"))
+            let capStr = TelemetryCopyFormatter.formatCompactTokens(miniDisplay.contextCapTokens)
+            lines.append(
+                L10n.tr(
+                    "当前上下文：0%（新会话，发送首条消息后开始统计 · 上限 \(capStr)）",
+                    en: "Context: 0% (New chat, starts after first message · Cap \(capStr))"
+                )
+            )
         }
 
         appendQuotaTooltipLines(

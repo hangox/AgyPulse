@@ -49,6 +49,18 @@ final class ComposerStatusBarDrawerMorphTests: XCTestCase {
         )
         XCTAssertFalse(threeColSlots.contains(.session))
         XCTAssertFalse(threeColSlots.contains(.today))
+
+        let weeklyOnlySlots = ComposerStatusBarDrawerMorphPlanner.resolvableMorphSlots(
+            displayModel: standardDisplay,
+            needsScrollFallback: false,
+            shows5hInSummary: false,
+            showsSessionInSummary: true,
+            showsTodayInSummary: true
+        )
+        XCTAssertFalse(weeklyOnlySlots.contains(.quota5h))
+        XCTAssertTrue(weeklyOnlySlots.contains(.quotaWeekly))
+        XCTAssertTrue(weeklyOnlySlots.contains(.session))
+        XCTAssertTrue(weeklyOnlySlots.contains(.today))
     }
 
     func testFlightSampleConvergesAtEndpointsAndStaysInsideDrawerCeiling() {

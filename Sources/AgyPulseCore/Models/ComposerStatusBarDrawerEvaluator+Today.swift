@@ -93,7 +93,11 @@ extension ComposerStatusBarDrawerEvaluator {
         if let yesterday = daily.yesterdayBrief {
             return makeYesterdayFallbackColumn(yesterday: yesterday, daily: daily, shared: shared)
         }
-        return makeEmptyTodayColumn(shared: shared, devices: daily.deviceBreakdowns)
+        return makeEmptyTodayColumn(
+            shared: shared,
+            devices: daily.deviceBreakdowns,
+            isDailyLoading: snapshot.loadingState.isDailyUsageLoading
+        )
     }
 
     private static func makePopulatedTodayColumn(
@@ -183,16 +187,20 @@ extension ComposerStatusBarDrawerEvaluator {
 
     private static func makeEmptyTodayColumn(
         shared: TodaySharedMetrics,
-        devices: [DailyUsageDeviceBreakdown]
+        devices: [DailyUsageDeviceBreakdown],
+        isDailyLoading: Bool
     ) -> ComposerStatusBarDrawerTodayColumn {
-        ComposerStatusBarDrawerTodayColumn(
+        let subtitle = isDailyLoading
+            ? L10n.tr("正在统计今日…", en: "Loading today…")
+            : L10n.tr("等待今日记录", en: "No usage yet")
+        return ComposerStatusBarDrawerTodayColumn(
             hasData: false,
             columnTitle: L10n.tr("今日消耗", en: "Today"),
             isShowingYesterdayFallback: false,
             totalTokens: 0, inputTokens: 0, cachedTokens: 0, outputTokens: 0,
             thinkingTokens: 0, candidateTokens: 0, stepCount: 0, conversationCount: 0,
             totalTokensText: "-", metaBadgeText: "-",
-            subtitleText: L10n.tr("等待今日记录", en: "No usage yet"), cacheHitText: "-",
+            subtitleText: subtitle, cacheHitText: "-",
             sessionSharePct: nil, hourlySparkValues: [], modelBreakdowns: [],
             deviceBreakdowns: devices,
             quotaDailyDropWeeklyText: shared.weeklyDropCopy.columnText,

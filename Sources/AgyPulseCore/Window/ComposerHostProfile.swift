@@ -136,6 +136,45 @@ public extension ComposerSemanticSignals {
         return lower.contains("codex")
             || lower.contains("chatgpt")
             || lower.contains("ask anything")
-            || lower.contains("message")
+            || lower.contains("message chatgpt")
+            || lower.contains("message codex")
+    }
+
+    /// 识别 ChatGPT 内置 DotDot 等纯即时消息模块的祖先 CSS 类名特征（非 Codex 会话，不挂载状态条）
+    static func isCodexNonSessionMessagingAncestorClassList(_ classList: [String]) -> Bool {
+        for raw in classList {
+            let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !lower.isEmpty else { continue }
+            if lower == "messaging-root"
+                || lower == "messaging-embedded"
+                || lower == "reply-chain-host"
+                || lower == "conversation-footer"
+                || lower.contains("--messaging-header-inset")
+                || lower.contains("--orbit-messages-content-x") {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// 当输入框缺乏任何模型/权限/主占位语义且仅呈纯聊天发送特征时，判定为非 Codex 会话消息框
+    static func isCodexPureMessagingComposer(
+        signals: ComposerSemanticSignals,
+        textFieldDescription: String,
+        textFieldPlaceholder: String
+    ) -> Bool {
+        guard !signals.hasModelSelector,
+              !signals.hasPermissionSelector,
+              !signals.hasMainPlaceholder else {
+            return false
+        }
+        let desc = textFieldDescription.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let placeholder = textFieldPlaceholder.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let matchesPureDesc = desc == "消息" || desc == "message"
+        let matchesPurePlaceholder = placeholder == "发送消息"
+            || placeholder == "send a message"
+            || placeholder == "send message"
+            || placeholder == "message"
+        return matchesPureDesc || matchesPurePlaceholder
     }
 }

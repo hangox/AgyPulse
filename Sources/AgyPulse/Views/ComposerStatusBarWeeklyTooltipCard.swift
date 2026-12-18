@@ -70,6 +70,7 @@ struct ComposerStatusBarWeeklySparkBars: View {
 struct ComposerStatusBarWeeklyTooltipCard: View {
     let cycle: WeeklyQuotaCycleBreakdown
     let tone: ComposerStatusBarTone
+    var hasNo5hLimit: Bool = false
     let isDarkBackdrop: Bool
 
     var body: some View {
@@ -156,7 +157,10 @@ private extension ComposerStatusBarWeeklyTooltipCard {
 
                 Spacer(minLength: 4)
 
-                Text(cycle.groupDisplayName)
+                let metaText = hasNo5hLimit
+                    ? "\(cycle.groupDisplayName) · \(L10n.tr("无 5h 限制", en: "No 5h limit"))"
+                    : cycle.groupDisplayName
+                Text(metaText)
                     .font(.system(size: 9.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(mutedText)
                     .lineLimit(1)

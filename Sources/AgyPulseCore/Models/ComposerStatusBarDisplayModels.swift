@@ -4,6 +4,7 @@ import Foundation
 /// 状态条文本的语义强调等级
 public enum ComposerStatusBarTone: Equatable, Sendable {
     case neutral
+    case muted
     case accent
     case healthy
     case warning

@@ -60,9 +60,12 @@ final class ComposerStatusBarDrawerTests: XCTestCase {
             now: now
         )
         XCTAssertFalse(emptyModel.context.hasSteps)
+        XCTAssertEqual(emptyModel.context.usagePercent, 0)
         XCTAssertEqual(emptyModel.context.cachedTokens, 0)
         XCTAssertEqual(emptyModel.context.inputTokens, 0)
         XCTAssertFalse(emptyModel.quota5h.hasData)
+        XCTAssertFalse(emptyModel.omits5hQuotaColumn)
+        XCTAssertNil(emptyModel.quotaWeekly.trailingNoteText)
         XCTAssertEqual(emptyModel.quota5h.percentText, "-")
         XCTAssertEqual(emptyModel.quotaWeekly.percentText, "-")
         XCTAssertEqual(emptyModel.speed.primaryTpsText, "-")

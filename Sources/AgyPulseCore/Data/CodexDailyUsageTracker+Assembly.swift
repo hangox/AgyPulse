@@ -8,44 +8,34 @@ extension CodexDailyUsageTracker {
         window: ScanWindowContext,
         into entry: inout CachedRolloutUsage
     ) {
-        guard let handle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path)) else { return }
-        defer { try? handle.close() }
-        do {
-            try handle.seek(toOffset: entry.nextByteOffset)
-        } catch {
-            return
-        }
-
-        var carry = Data()
-        var consumedOffset = entry.nextByteOffset
-        while consumedOffset < fileSize {
-            var reachedEOF = false
-            autoreleasepool {
-                guard let chunk = try? handle.read(upToCount: Self.readChunkSize), !chunk.isEmpty else {
-                    reachedEOF = true
-                    return
-                }
-                var buffer = carry.isEmpty ? chunk : (carry + chunk)
-                carry.removeAll(keepingCapacity: true)
-                var lineStart = buffer.startIndex
-                while let nlIndex = buffer[lineStart...].firstIndex(of: 0x0A) {
-                    let slice = buffer[lineStart ..< nlIndex]
-                    consumedOffset += UInt64(buffer.distance(from: lineStart, to: nlIndex) + 1)
-                    if slice.range(of: Self.tokenUsageMarker) != nil {
-                        ingestTokenUsageRecordLine(Data(slice), window: window, into: &entry)
-                    } else if slice.range(of: Self.rateLimitsMarker) != nil {
-                        ingestRateLimitLine(Data(slice), window: window, into: &entry)
+        entry.nextByteOffset = CodexJSONLLineScanner.scanLines(
+            atPath: path,
+            fromOffset: entry.nextByteOffset,
+            fileSize: fileSize,
+            chunkSize: Self.readChunkSize,
+            decide: { prefix in
+                let head = CodexJSONLLineScanner.extractHeadSummary(from: prefix)
+                switch head.type {
+                case .tokenUsageRecord:
+                    return .keep(maxBytes: Self.maxEventLineBytes)
+                case .eventMsg:
+                    if let subType = head.payloadType, subType != "token_count" {
+                        return .skip
                     }
-                    lineStart = buffer.index(after: nlIndex)
+                    return .keep(maxBytes: Self.maxEventLineBytes)
+                case .responseItem, .compacted, .turnContext, .other:
+                    return .skip
                 }
-                if lineStart < buffer.endIndex {
-                    carry = Data(buffer[lineStart...])
+            },
+            onLine: { data, wasTruncated in
+                guard !wasTruncated else { return }
+                if data.range(of: Self.tokenUsageMarker) != nil {
+                    ingestTokenUsageRecordLine(data, window: window, into: &entry)
+                } else if data.range(of: Self.rateLimitsMarker) != nil {
+                    ingestRateLimitLine(data, window: window, into: &entry)
                 }
-                buffer.removeAll(keepingCapacity: false)
             }
-            if reachedEOF { break }
-        }
-        entry.nextByteOffset = consumedOffset
+        )
     }
 
     func assembleSnapshotAndCacheProfile(

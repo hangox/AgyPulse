@@ -296,6 +296,16 @@ private extension ComposerGeometryProbe {
             return nil
         }
 
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+        let shouldCheckExclusion = options.forceRebind
+            || lastExposureProbeUptimeNs == 0
+            || nowNs < lastExposureProbeUptimeNs
+            || (nowNs - lastExposureProbeUptimeNs) >= Self.exposureProbeThrottleNs
+        if shouldCheckExclusion && hostProvider.isCachedComposerExcluded(composer) {
+            clearCachedNodes()
+            return nil
+        }
+
         let isExposed = resolveComposerExposureWithThrottle(
             context: ExposureCheckInput(
                 pid: pid,

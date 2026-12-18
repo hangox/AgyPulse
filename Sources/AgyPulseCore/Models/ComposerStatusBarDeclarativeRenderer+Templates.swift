@@ -18,7 +18,9 @@ extension ComposerStatusBarDeclarativeRenderer {
         let replacements: [String: String] = [
             "{{model}}": context.activeModel,
             "{{preselected_model}}": context.snapshot.preselectedModelLabel ?? "-",
-            "{{context_pct}}": stats.totalSteps > 0 ? "\(Int((context.miniDisplay.contextRatio * 100.0).rounded()))%" : "-",
+            "{{context_pct}}": stats.totalSteps > 0
+                ? "\(Int((context.miniDisplay.contextRatio * 100.0).rounded()))%"
+                : (context.snapshot.loadingState.isSessionLoading ? "…" : "0%"),
             "{{context_tokens}}": stats.totalSteps > 0 ? TelemetryCopyFormatter.formatCompactTokens(summary.latestContextTokens) : "-",
             "{{context_cap}}": TelemetryCopyFormatter.formatCompactTokens(context.miniDisplay.contextCapTokens),
             "{{compact_count}}": "\(summary.compactCount)",

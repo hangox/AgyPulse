@@ -6,12 +6,15 @@ public final class TelemetryService: Sendable {
     struct BackgroundSyncState {
         var isQuotaSyncRunning: Bool = false
         var onQuotaRefreshed: (@Sendable ([QuotaBucket]) -> Void)?
+        var onQuotaLoadingStateChanged: (@Sendable (Bool) -> Void)?
         var isCacheTTLScanRunning: Bool = false
         var lastIncrementalFingerprintByConv: [String: String] = [:]
         var onCacheTTLRefreshed: (@Sendable (CacheTTLProfileSnapshot) -> Void)?
         var isDailyUsageScanRunning: Bool = false
         var lastDailyFingerprintByConv: [String: String] = [:]
         var onDailyUsageRefreshed: (@Sendable (DailyUsageSnapshot) -> Void)?
+        var isSessionTreeScanRunning: Bool = false
+        var onSessionTreeUsageRefreshed: (@Sendable (String, SessionTreeUsageSnapshot) -> Void)?
     }
 
     public let sqliteReader: ConversationSQLiteReader
@@ -20,9 +23,9 @@ public final class TelemetryService: Sendable {
     public let modelCatalog: ModelCatalog
     public let cacheTTLTracker: CacheTTLProfileTracker
     public let dailyUsageTracker: DailyUsageTracker
-    private let antigravityDir: URL
+    let antigravityDir: URL
     private let swarmDetector = SwarmSessionDetector()
-    private let sessionTreeUsageTracker: SessionTreeUsageTracker
+    let sessionTreeUsageTracker: SessionTreeUsageTracker
     private let nowProvider: @Sendable () -> Date
     let syncStateLock = OSAllocatedUnfairLock(initialState: BackgroundSyncState())
 
@@ -171,8 +174,18 @@ private extension TelemetryService {
             antigravityDir: antigravityDir, targetId: request.target.id,
             liveActivity: stats.liveActivity, summaryStatuses: summaryStatuses, sqliteReader: sqliteReader
         )
-        let sessionTreeUsage = sessionTreeUsageTracker.resolveTreeUsage(
+        let cachedTree = sessionTreeUsageTracker.cachedTreeUsage(rootConversationId: request.target.id)
+        let hasDescendants = sessionTreeUsageTracker.hasPotentialDescendants(
             rootConversationId: request.target.id, summaryStatuses: summaryStatuses, swarmSession: swarmSession
+        )
+        if hasDescendants {
+            triggerBackgroundSessionTreeRefreshIfNeeded(
+                rootConversationId: request.target.id, summaryStatuses: summaryStatuses, swarmSession: swarmSession
+            )
+        }
+        let dailySnapshot = dailyUsageTracker.currentSnapshot()
+        let loadingState = buildLoadingState(
+            quotas: quotas, dailyUsage: dailySnapshot, hasDescendants: hasDescendants, cachedTree: cachedTree
         )
         return TelemetrySnapshot(
             conversationId: request.target.id,
@@ -187,9 +200,10 @@ private extension TelemetryService {
             quotas: quotas,
             timestampMs: Int64((nowProvider().timeIntervalSince1970 * 1000.0).rounded()),
             cacheTTLProfile: cacheTTLTracker.currentProfile(),
-            dailyUsage: dailyUsageTracker.currentSnapshot(),
+            dailyUsage: dailySnapshot,
             swarmSession: swarmSession,
-            sessionTreeUsage: sessionTreeUsage
+            sessionTreeUsage: cachedTree ?? .empty,
+            loadingState: loadingState
         )
     }
     func makeBlankNewSessionSnapshot(
@@ -215,6 +229,13 @@ private extension TelemetryService {
             elapsedSec: 0
         )
         let timestampMs = Int64((nowProvider().timeIntervalSince1970 * 1000.0).rounded())
+        let dailySnapshot = dailyUsageTracker.currentSnapshot()
+        let loadingState = buildLoadingState(
+            quotas: quotas,
+            dailyUsage: dailySnapshot,
+            hasDescendants: false,
+            cachedTree: nil
+        )
         return TelemetrySnapshot(
             conversationId: "",
             conversationTitle: L10n.tr("新会话", en: "New Session"),
@@ -226,7 +247,8 @@ private extension TelemetryService {
             quotas: quotas,
             timestampMs: timestampMs,
             cacheTTLProfile: cacheTTLTracker.currentProfile(),
-            dailyUsage: dailyUsageTracker.currentSnapshot()
+            dailyUsage: dailySnapshot,
+            loadingState: loadingState
         )
     }
 
@@ -298,43 +320,7 @@ private extension TelemetryService {
     }
 
     func triggerBackgroundQuotaRefreshIfNeeded() async {
-        let modelStale = await quotaClient.isModelCatalogStale()
-        let quotaStale = await quotaClient.isQuotaCacheStale()
-        guard modelStale || quotaStale else { return }
-
-        let canStart = syncStateLock.withLock { state -> Bool in
-            guard !state.isQuotaSyncRunning else { return false }
-            state.isQuotaSyncRunning = true
-            return true
-        }
-        guard canStart else { return }
-
-        let client = quotaClient
-        let lock = syncStateLock
-        let dailyTracker = dailyUsageTracker
-        Task.detached(priority: .utility) {
-            defer {
-                lock.withLock { $0.isQuotaSyncRunning = false }
-            }
-            var shouldFetchQuota = quotaStale
-            if !shouldFetchQuota {
-                shouldFetchQuota = await client.isQuotaCacheStale()
-            }
-            let refreshed = shouldFetchQuota
-                ? await client.fetchQuotaSummary()
-                : await client.cachedQuotaSnapshot()
-            if !refreshed.isEmpty {
-                let callback = lock.withLock { $0.onQuotaRefreshed }
-                callback?(refreshed)
-                if let dailySnapshot = dailyTracker.recordQuotas(refreshed) {
-                    let dailyCallback = lock.withLock { $0.onDailyUsageRefreshed }
-                    dailyCallback?(dailySnapshot)
-                }
-            }
-            if modelStale {
-                _ = await client.syncModelCatalog()
-            }
-        }
+        await triggerBackgroundQuotaRefresh(force: false)
     }
 
     func triggerBackgroundCacheTTLRefreshIfNeeded(

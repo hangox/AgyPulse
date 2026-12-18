@@ -156,6 +156,112 @@ final class ComposerStatusBarDrawerLayoutTests: XCTestCase {
         XCTAssertFalse(fullResolved.needsScrollFallback)
         XCTAssertEqual(fullResolved.totalHeight, 362, accuracy: 0.5)
     }
+
+    func testResolveSummaryColumnsPromotesSessionAndTodayWhen5hQuotaOmitted() {
+        let with5hNarrow = ComposerStatusBarDrawerLayoutPlanner.resolveSummaryColumns(
+            drawerWidth: 550, omits5hQuotaColumn: false
+        )
+        XCTAssertEqual(with5hNarrow, SummaryColumnVisibility(shows5hColumn: true, showsSessionColumn: false, showsTodayColumn: false))
+        XCTAssertEqual(with5hNarrow.visibleColumnCount, 3)
+
+        let with5hMid = ComposerStatusBarDrawerLayoutPlanner.resolveSummaryColumns(
+            drawerWidth: 650, omits5hQuotaColumn: false
+        )
+        XCTAssertEqual(with5hMid, SummaryColumnVisibility(shows5hColumn: true, showsSessionColumn: true, showsTodayColumn: false))
+        XCTAssertEqual(with5hMid.visibleColumnCount, 4)
+
+        let with5hWide = ComposerStatusBarDrawerLayoutPlanner.resolveSummaryColumns(
+            drawerWidth: 780, omits5hQuotaColumn: false
+        )
+        XCTAssertEqual(with5hWide, SummaryColumnVisibility(shows5hColumn: true, showsSessionColumn: true, showsTodayColumn: true))
+        XCTAssertEqual(with5hWide.visibleColumnCount, 5)
+
+        let no5hNarrow = ComposerStatusBarDrawerLayoutPlanner.resolveSummaryColumns(
+            drawerWidth: 550, omits5hQuotaColumn: true
+        )
+        XCTAssertEqual(no5hNarrow, SummaryColumnVisibility(shows5hColumn: false, showsSessionColumn: true, showsTodayColumn: false))
+        XCTAssertEqual(no5hNarrow.visibleColumnCount, 3)
+
+        let no5hMid = ComposerStatusBarDrawerLayoutPlanner.resolveSummaryColumns(
+            drawerWidth: 650, omits5hQuotaColumn: true
+        )
+        XCTAssertEqual(no5hMid, SummaryColumnVisibility(shows5hColumn: false, showsSessionColumn: true, showsTodayColumn: true))
+        XCTAssertEqual(no5hMid.visibleColumnCount, 4)
+    }
+
+    func testEmptySessionShowsMutedZeroPercentContextAndClearTooltip() {
+        let now = Date(timeIntervalSince1970: 1_795_400_000)
+        let iso = ISO8601DateFormatter()
+        let quotas = [
+            QuotaBucket(
+                id: "gemini-5h", group: "Gemini Models", window: "5h",
+                remainingPct: 90, resetTime: iso.string(from: now.addingTimeInterval(3600))
+            ),
+        ]
+        let emptySnapshot = TelemetrySnapshot(
+            conversationId: "empty-chat",
+            conversationTitle: "新对话",
+            recentConversations: [],
+            stats: .empty(),
+            quotas: quotas,
+            timestampMs: 0
+        )
+        let evaluated = ComposerStatusBarEvaluator.evaluate(
+            snapshot: emptySnapshot,
+            preferences: DropletDisplayPreferences(contextCapMode: .practical500k),
+            availableWidth: 680,
+            now: now
+        )
+
+        let ctxSeg = evaluated.segments.first { $0.id == "context" }
+        XCTAssertEqual(ctxSeg?.value, "0%")
+        XCTAssertEqual(ctxSeg?.tone, .muted)
+        XCTAssertNil(ctxSeg?.detail)
+        XCTAssertTrue(evaluated.tooltipText.contains("当前上下文：0%"))
+        XCTAssertFalse(evaluated.tooltipText.contains("暂无步骤数据"))
+    }
+
+    func testWeeklyOnlyQuotaOmits5hColumnAndAttachesWeeklyTrailingNote() {
+        let now = Date(timeIntervalSince1970: 1_795_400_000)
+        let iso = ISO8601DateFormatter()
+        let step = StepMetrics(
+            idx: 1, modelId: 1, modelLabel: "GPT-5", ttftSec: 0.9, streamSec: 1.5, totalSec: 2.4,
+            inputTokens: 10_000, cachedTokens: 40_000, contextTokens: 50_000,
+            thinkingTokens: 100, candidateTokens: 400, outputTokens: 500,
+            streamTps: 45.0, e2eTps: 40.0, displayTps: 45.0, isOneShot: false, actions: [], thinkingPreview: ""
+        )
+        let summary = ConversationSummaryMetrics(
+            stepCount: 1, latestStreamTps: 45.0, latestE2eTps: 40.0, latestTtftSec: 0.9,
+            latestContextTokens: 50_000, latestOutputTokens: 500, avgStreamTps: 45.0, avgE2eTps: 40.0,
+            peakStreamTps: 45.0, sumInput: 10_000, sumCached: 40_000, sumOutput: 500,
+            sumThink: 100, sumCandidate: 400, cacheHitRate: 80.0
+        )
+        let stats = ConversationStatsSnapshot(
+            conversationId: "codex-weekly", exists: true, activeModel: "GPT-5", modelsUsed: ["GPT-5"],
+            liveActivity: .idleWaiting, steps: [step], trendSteps: [step], totalSteps: 1,
+            hasMoreSteps: false, cappedByMaxLimit: false, appliedLimit: 40, maxStepLimit: 2000,
+            stepsFingerprint: "fp-1", summary: summary
+        )
+        let quotas = [
+            QuotaBucket(
+                id: "codex-primary-weekly", group: "ChatGPT", window: "weekly",
+                remainingPct: 80.0, resetTime: iso.string(from: now.addingTimeInterval(4 * 86400 + 5 * 3600))
+            ),
+        ]
+        let snapshot = TelemetrySnapshot(
+            conversationId: "codex-weekly", conversationTitle: "Codex 周限额",
+            recentConversations: [], stats: stats, quotas: quotas,
+            timestampMs: Int64(now.timeIntervalSince1970 * 1000)
+        )
+        let model = ComposerStatusBarDrawerEvaluator.evaluate(
+            snapshot: snapshot, preferences: .defaultPreferences, metricsPolicy: CodexMetricsPolicy.shared, now: now
+        )
+        XCTAssertFalse(model.quota5h.hasData)
+        XCTAssertTrue(model.quotaWeekly.hasData)
+        XCTAssertTrue(model.omits5hQuotaColumn)
+        XCTAssertEqual(model.quotaWeekly.trailingNoteText, L10n.tr("无 5h 限制", en: "No 5h limit"))
+        XCTAssertNotNil(model.quotaWeekly.weeklyCycle)
+    }
 }
 
 private extension ComposerStatusBarDrawerLayoutTests {

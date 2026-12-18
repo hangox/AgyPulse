@@ -31,6 +31,31 @@ extension CodexRolloutParser {
         }
     }
 
+    /// 仅从超大截断行的行首摘要更新实时运行态（避免数 MB `response_item` / `compacted` 全量反序列化）
+    func processTruncatedJSONLHead(_ headData: Data, into acc: inout ParsedSessionAccumulator) {
+        let head = CodexJSONLLineScanner.extractHeadSummary(from: headData)
+        let ts = Self.parseTimestampSec(head.timestamp) ?? acc.lastEventTimestampSec
+        if ts > acc.lastEventTimestampSec {
+            acc.lastEventTimestampSec = ts
+        }
+        switch head.type {
+        case .compacted:
+            acc.compactCount += 1
+            acc.currentPhase = .thinking
+        case .responseItem:
+            guard let subType = head.payloadType else { return }
+            handleResponseItemHeader(
+                subType: subType,
+                role: head.payloadRole,
+                name: head.payloadName,
+                ts: ts,
+                into: &acc
+            )
+        default:
+            break
+        }
+    }
+
     /// 将 Codex `rate_limits` 字典映射为 AgyPulse 通用 `[QuotaBucket]`
     public static func parseRateLimitBuckets(from dict: [String: Any]) -> [QuotaBucket] {
         var buckets: [QuotaBucket] = []
@@ -183,13 +208,29 @@ private extension CodexRolloutParser {
 
     func handleResponseItem(_ payload: [String: Any]?, ts: Double, into acc: inout ParsedSessionAccumulator) {
         guard let payload, let subType = payload["type"] as? String else { return }
+        handleResponseItemHeader(
+            subType: subType,
+            role: payload["role"] as? String,
+            name: payload["name"] as? String,
+            ts: ts,
+            into: &acc
+        )
+    }
+
+    func handleResponseItemHeader(
+        subType: String,
+        role: String?,
+        name: String?,
+        ts: Double,
+        into acc: inout ParsedSessionAccumulator
+    ) {
         switch subType {
         case "reasoning":
             markStreamStartAndPhase(.thinking, ts: ts, into: &acc)
         case "message":
-            handleMessageItem(role: (payload["role"] as? String)?.lowercased() ?? "", ts: ts, into: &acc)
+            handleMessageItem(role: role?.lowercased() ?? "", ts: ts, into: &acc)
         case "custom_tool_call", "function_call":
-            handleToolCallItem(name: (payload["name"] as? String) ?? "tool", into: &acc)
+            handleToolCallItem(name: name ?? "tool", into: &acc)
         case "custom_tool_call_output", "function_call_output":
             resetInferenceAfterToolOutput(ts: ts, into: &acc)
         default:

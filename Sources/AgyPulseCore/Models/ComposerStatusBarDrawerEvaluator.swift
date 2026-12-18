@@ -15,34 +15,42 @@ public enum ComposerStatusBarDrawerEvaluator {
             stats: stats, fallbackModelLabel: snapshot.preselectedModelLabel, emptyPlaceholder: "-"
         )
         let matched = metricsPolicy.matchQuotaPair(forModelName: activeModel, quotas: snapshot.quotas)
-        let contextModel = buildContext(stats: stats, miniDisplay: miniDisplay, modelName: activeModel, metricsPolicy: metricsPolicy)
+        let contextModel = buildContext(
+            stats: stats, miniDisplay: miniDisplay, modelName: activeModel,
+            isSessionLoading: snapshot.loadingState.isSessionLoading, metricsPolicy: metricsPolicy
+        )
         let dailyDrop = snapshot.dailyUsage.quotaDrop(
             forGroupPrefix: matched.groupPrefix, groupKeyResolver: metricsPolicy.normalizedQuotaGroupKey(from:)
         )
         let dropCopy = Self.formatWeeklyDailyDropCopy(record: dailyDrop)
+        let weeklyTrailingNote: String? = (matched.bucket5h == nil && matched.bucketWeekly != nil)
+            ? L10n.tr("无 5h 限制", en: "No 5h limit")
+            : nil
+        let isQuotaLoading = snapshot.loadingState.isQuotaLoading
+        let weeklyFootnotes = QuotaColumnFootnotes(
+            dailyDropText: dropCopy.columnText, trailingNoteText: weeklyTrailingNote, isLoading: isQuotaLoading
+        )
         let baseWeekly = buildQuotaColumn(
             title: L10n.tr("周用量", en: "Weekly"), bucket: matched.bucketWeekly,
-            showDecimals: preferences.showQuotaDecimals, dailyDropText: dropCopy.columnText, now: now
+            showDecimals: preferences.showQuotaDecimals, footnotes: weeklyFootnotes, now: now
         )
+        let q5hFootnotes = QuotaColumnFootnotes(dailyDropText: nil, trailingNoteText: nil, isLoading: isQuotaLoading)
         return ComposerStatusBarDrawerModel(
             header: buildHeader(snapshot: snapshot, activeModel: activeModel),
             context: contextModel,
             quota5h: buildQuotaColumn(
                 title: L10n.tr("5h 额度", en: "5h Quota"), bucket: matched.bucket5h,
-                showDecimals: preferences.showQuotaDecimals, now: now
+                showDecimals: preferences.showQuotaDecimals, footnotes: q5hFootnotes, now: now
             ),
             quotaWeekly: Self.attachWeeklyCycle(
                 to: baseWeekly, bucket: matched.bucketWeekly, groupPrefix: matched.groupPrefix,
                 dailyUsage: snapshot.dailyUsage, metricsPolicy: metricsPolicy, now: now
             ),
             speed: buildSpeedColumn(stats: stats),
-            session: Self.buildSessionColumn(
-                snapshot: snapshot, groupPrefix: matched.groupPrefix, metricsPolicy: metricsPolicy
-            ),
+            session: Self.buildSessionColumn(snapshot: snapshot, groupPrefix: matched.groupPrefix, metricsPolicy: metricsPolicy),
             today: Self.buildTodayColumn(
                 snapshot: snapshot, groupPrefix: matched.groupPrefix,
-                weeklyResetISO: matched.bucketWeekly?.resetTime, weeklyDropCopy: dropCopy,
-                metricsPolicy: metricsPolicy, now: now
+                weeklyResetISO: matched.bucketWeekly?.resetTime, weeklyDropCopy: dropCopy, metricsPolicy: metricsPolicy, now: now
             ),
             contextDiagnostics: buildContextDiagnostics(
                 trendSteps: stats.trendSteps, capTokens: miniDisplay.contextCapTokens,
@@ -58,15 +66,23 @@ public enum ComposerStatusBarDrawerEvaluator {
         let rawTitle = snapshot.conversationTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = rawTitle.isEmpty ? L10n.tr("当前会话", en: "Current Session") : rawTitle
         let activityTitle = snapshot.stats.liveActivity.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let fallbackActivity = snapshot.stats.totalSteps > 0
-            ? LiveActivity.idleWaiting.title
-            : LiveActivity.waitingForData.title
+        let isLoadingEmptySession = snapshot.loadingState.isSessionLoading && snapshot.stats.totalSteps == 0
+        let resolvedActivity: String
+        if isLoadingEmptySession {
+            resolvedActivity = L10n.tr("正在加载会话…", en: "Loading session…")
+        } else if !activityTitle.isEmpty {
+            resolvedActivity = activityTitle
+        } else if snapshot.stats.totalSteps > 0 {
+            resolvedActivity = LiveActivity.idleWaiting.title
+        } else {
+            resolvedActivity = LiveActivity.waitingForData.title
+        }
 
         return ComposerStatusBarDrawerHeader(
             activityState: snapshot.stats.liveActivity.state,
             conversationTitle: title,
             modelLabel: activeModel,
-            liveActivityTitle: activityTitle.isEmpty ? fallbackActivity : activityTitle
+            liveActivityTitle: resolvedActivity
         )
     }
 
@@ -74,6 +90,7 @@ public enum ComposerStatusBarDrawerEvaluator {
         stats: ConversationStatsSnapshot,
         miniDisplay: MiniDotRingDisplay,
         modelName: String,
+        isSessionLoading: Bool,
         metricsPolicy: any HostMetricsPolicy
     ) -> ComposerStatusBarDrawerContext {
         let capTokens = max(1, miniDisplay.contextCapTokens)
@@ -106,6 +123,7 @@ public enum ComposerStatusBarDrawerEvaluator {
 
         return ComposerStatusBarDrawerContext(
             hasSteps: hasSteps,
+            isLoading: isSessionLoading && !hasSteps,
             usagePercent: usagePercent,
             severity: miniDisplay.severity,
             usedTokens: usedTokens,
@@ -124,22 +142,32 @@ public enum ComposerStatusBarDrawerEvaluator {
         )
     }
 
+    private struct QuotaColumnFootnotes {
+        let dailyDropText: String?
+        let trailingNoteText: String?
+        let isLoading: Bool
+
+        static let empty = QuotaColumnFootnotes(dailyDropText: nil, trailingNoteText: nil, isLoading: false)
+    }
+
     private static func buildQuotaColumn(
         title: String,
         bucket: QuotaBucket?,
         showDecimals: Bool,
-        dailyDropText: String? = nil,
+        footnotes: QuotaColumnFootnotes = .empty,
         now: Date
     ) -> ComposerStatusBarDrawerQuotaColumn {
         guard let bucket else {
             return ComposerStatusBarDrawerQuotaColumn(
                 title: title,
                 hasData: false,
+                isLoading: footnotes.isLoading,
                 remainingPct: 0,
-                percentText: "-",
-                resetCountdownText: "-",
+                percentText: footnotes.isLoading ? "…" : "-",
+                resetCountdownText: footnotes.isLoading ? L10n.tr("加载中…", en: "Loading…") : "-",
                 tone: .neutral,
-                dailyDropText: dailyDropText
+                dailyDropText: footnotes.dailyDropText,
+                trailingNoteText: footnotes.trailingNoteText
             )
         }
         let clampedPct = max(0.0, min(100.0, bucket.remainingPct))
@@ -163,7 +191,8 @@ public enum ComposerStatusBarDrawerEvaluator {
             percentText: pctText,
             resetCountdownText: resetText,
             tone: ComposerStatusBarEvaluator.quotaTone(for: clampedPct),
-            dailyDropText: dailyDropText
+            dailyDropText: footnotes.dailyDropText,
+            trailingNoteText: footnotes.trailingNoteText
         )
     }
 

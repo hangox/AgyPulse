@@ -258,7 +258,7 @@ private extension ComposerStatusBarDrawerMorphOverlay {
 
     func contextDescriptor(sourceText: String, sourceColor: Color) -> TextMorphDescriptor {
         let ctx = drawerModel.context
-        let targetText = ctx.hasSteps ? "\(ctx.usagePercent)%" : "-%"
+        let targetText = (ctx.isLoading && !ctx.hasSteps) ? "…" : "\(ctx.usagePercent)%"
         let targetColor = ComposerStatusBarSharedStyle.severityColor(
             ctx.severity,
             hasSteps: ctx.hasSteps,

@@ -99,6 +99,28 @@ public struct QuotaBucket: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// 遥测各子通道异步懒加载状态（显式区分「首次加载中」与「已就绪但为空」）
+public struct TelemetryLoadingState: Equatable, Codable, Sendable {
+    public var isSessionLoading: Bool
+    public var isQuotaLoading: Bool
+    public var isDailyUsageLoading: Bool
+    public var isSessionTreeLoading: Bool
+
+    public static let idle = TelemetryLoadingState()
+
+    public init(
+        isSessionLoading: Bool = false,
+        isQuotaLoading: Bool = false,
+        isDailyUsageLoading: Bool = false,
+        isSessionTreeLoading: Bool = false
+    ) {
+        self.isSessionLoading = isSessionLoading
+        self.isQuotaLoading = isQuotaLoading
+        self.isDailyUsageLoading = isDailyUsageLoading
+        self.isSessionTreeLoading = isSessionTreeLoading
+    }
+}
+
 /// TelemetryService 聚合输出的顶层界面数据快照
 public struct TelemetrySnapshot: Codable, Equatable, Sendable {
     public var conversationId: String
@@ -114,6 +136,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
     public var dailyUsage: DailyUsageSnapshot
     public var swarmSession: SwarmSessionSnapshot?
     public var sessionTreeUsage: SessionTreeUsageSnapshot
+    public var loadingState: TelemetryLoadingState
 
     public init(
         conversationId: String,
@@ -128,7 +151,8 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
         cacheTTLProfile: CacheTTLProfileSnapshot = .empty,
         dailyUsage: DailyUsageSnapshot = .empty,
         swarmSession: SwarmSessionSnapshot? = nil,
-        sessionTreeUsage: SessionTreeUsageSnapshot = .empty
+        sessionTreeUsage: SessionTreeUsageSnapshot = .empty,
+        loadingState: TelemetryLoadingState = .idle
     ) {
         self.conversationId = conversationId
         self.conversationTitle = conversationTitle
@@ -143,6 +167,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
         self.dailyUsage = dailyUsage
         self.swarmSession = swarmSession
         self.sessionTreeUsage = sessionTreeUsage
+        self.loadingState = loadingState
     }
 
     public init(from decoder: Decoder) throws {
@@ -169,6 +194,10 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
             SessionTreeUsageSnapshot.self,
             forKey: .sessionTreeUsage
         ) ?? .empty
+        self.loadingState = try container.decodeIfPresent(
+            TelemetryLoadingState.self,
+            forKey: .loadingState
+        ) ?? .idle
     }
 
     /// 忽略单调时间戳比较实际业务展示内容是否完全一致（避免轮询无变化时误触发 SwiftUI 重绘）
@@ -185,6 +214,7 @@ public struct TelemetrySnapshot: Codable, Equatable, Sendable {
             && dailyUsage == other.dailyUsage
             && swarmSession == other.swarmSession
             && sessionTreeUsage == other.sessionTreeUsage
+            && loadingState == other.loadingState
     }
 }
 

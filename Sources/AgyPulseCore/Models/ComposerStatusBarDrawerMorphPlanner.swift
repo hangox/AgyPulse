@@ -154,6 +154,7 @@ public enum ComposerStatusBarDrawerMorphPlanner {
     public static func resolvableMorphSlots(
         displayModel: ComposerStatusBarDisplayModel,
         needsScrollFallback: Bool,
+        shows5hInSummary: Bool = true,
         showsSessionInSummary: Bool = true,
         showsTodayInSummary: Bool = true
     ) -> Set<DrawerMorphSlot> {
@@ -165,6 +166,7 @@ public enum ComposerStatusBarDrawerMorphPlanner {
         if let firstRow = displayModel.rows.first {
             for segment in firstRow.leading + firstRow.trailing {
                 guard let matched = DrawerMorphSlot.slot(forSegmentID: segment.id) else { continue }
+                if matched == .quota5h && !shows5hInSummary { continue }
                 if matched == .session && !showsSessionInSummary { continue }
                 if matched == .today && !showsTodayInSummary { continue }
                 slots.insert(matched)

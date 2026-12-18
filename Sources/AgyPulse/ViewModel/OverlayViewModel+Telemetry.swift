@@ -40,8 +40,21 @@ extension OverlayViewModel {
                 let effective = latestQuotas.isEmpty ? refreshedQuotas : latestQuotas
                 guard rev >= self.lastAppliedQuotaRevision else { return }
                 self.lastAppliedQuotaRevision = rev
-                guard self.snapshot.quotas != effective else { return }
-                self.snapshot.quotas = effective
+                var didChange = false
+                if self.snapshot.quotas != effective || self.snapshot.loadingState.isQuotaLoading {
+                    self.snapshot.quotas = effective
+                    self.snapshot.loadingState.isQuotaLoading = false
+                    didChange = true
+                }
+                for hostID in self.snapshotsByHostWindowID.keys {
+                    if self.snapshotsByHostWindowID[hostID]?.quotas != effective
+                        || self.snapshotsByHostWindowID[hostID]?.loadingState.isQuotaLoading == true {
+                        self.snapshotsByHostWindowID[hostID]?.quotas = effective
+                        self.snapshotsByHostWindowID[hostID]?.loadingState.isQuotaLoading = false
+                        didChange = true
+                    }
+                }
+                guard didChange else { return }
                 self.lastStatusBarDisplayRefreshUptime = ProcessInfo.processInfo.systemUptime
                 self.refreshComposerStatusBarDisplayModel()
                 self.recordAuditQuotaObservation(effective)
@@ -177,14 +190,12 @@ extension OverlayViewModel {
         pendingForceRecentListRefresh = false
         pendingForceQuotaRefresh = false
 
+        if forceQuota {
+            Task { [telemetryService] in await telemetryService.triggerBackgroundQuotaRefresh(force: true) }
+        }
         var fetched = await telemetryService.fetchSnapshot(
-            conversationId: reqConv,
-            windowTitle: winTitle,
-            routeSignal: trackedWindow.hostRouteSignal,
-            stepLimit: reqLimit,
-            waitForRemoteQuota: false,
-            forceRefreshRecentList: forceRecent,
-            forceRefreshQuota: forceQuota
+            conversationId: reqConv, windowTitle: winTitle, routeSignal: trackedWindow.hostRouteSignal,
+            stepLimit: reqLimit, waitForRemoteQuota: false, forceRefreshRecentList: forceRecent, forceRefreshQuota: false
         )
         // 若请求期间用户切换了目标会话，丢弃过期的旧会话响应
         guard reqConv == selectedConversationId else { return }

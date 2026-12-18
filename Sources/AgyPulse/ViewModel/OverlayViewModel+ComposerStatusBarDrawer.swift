@@ -74,15 +74,73 @@ extension OverlayViewModel {
         }
     }
 
-    func applyDailyUsageUpdate(_ nextDaily: DailyUsageSnapshot) {
+    func installBackgroundLazyLoadHandlers() {
+        telemetryService.setBackgroundQuotaLoadingStateHandler { [weak self] isLoading in
+            Task { @MainActor [weak self] in
+                self?.applyQuotaLoadingState(isLoading)
+            }
+        }
+        telemetryService.setBackgroundSessionTreeRefreshedHandler { [weak self] rootConvID, treeUsage in
+            Task { @MainActor [weak self] in
+                self?.applySessionTreeUsageUpdate(rootConversationId: rootConvID, treeUsage: treeUsage)
+            }
+        }
+    }
+
+    private func applyQuotaLoadingState(_ isLoading: Bool) {
         var didChange = false
-        if snapshot.dailyUsage != nextDaily {
-            snapshot.dailyUsage = nextDaily
+        let mainLoading = isLoading && snapshot.quotas.isEmpty
+        if snapshot.loadingState.isQuotaLoading != mainLoading {
+            snapshot.loadingState.isQuotaLoading = mainLoading
             didChange = true
         }
-        for hostID in snapshotsByHostWindowID.keys where snapshotsByHostWindowID[hostID]?.dailyUsage != nextDaily {
-            snapshotsByHostWindowID[hostID]?.dailyUsage = nextDaily
+        for hostID in snapshotsByHostWindowID.keys {
+            let hostLoading = isLoading && (snapshotsByHostWindowID[hostID]?.quotas.isEmpty ?? true)
+            if snapshotsByHostWindowID[hostID]?.loadingState.isQuotaLoading != hostLoading {
+                snapshotsByHostWindowID[hostID]?.loadingState.isQuotaLoading = hostLoading
+                didChange = true
+            }
+        }
+        guard didChange else { return }
+        lastStatusBarDisplayRefreshUptime = ProcessInfo.processInfo.systemUptime
+        refreshComposerStatusBarDisplayModel()
+    }
+
+    private func applySessionTreeUsageUpdate(rootConversationId: String, treeUsage: SessionTreeUsageSnapshot) {
+        var didChange = false
+        if snapshot.conversationId == rootConversationId,
+           snapshot.sessionTreeUsage != treeUsage || snapshot.loadingState.isSessionTreeLoading {
+            snapshot.sessionTreeUsage = treeUsage
+            snapshot.loadingState.isSessionTreeLoading = false
             didChange = true
+        }
+        for hostID in snapshotsByHostWindowID.keys where snapshotsByHostWindowID[hostID]?.conversationId == rootConversationId {
+            if snapshotsByHostWindowID[hostID]?.sessionTreeUsage != treeUsage
+                || snapshotsByHostWindowID[hostID]?.loadingState.isSessionTreeLoading == true {
+                snapshotsByHostWindowID[hostID]?.sessionTreeUsage = treeUsage
+                snapshotsByHostWindowID[hostID]?.loadingState.isSessionTreeLoading = false
+                didChange = true
+            }
+        }
+        guard didChange else { return }
+        lastStatusBarDisplayRefreshUptime = ProcessInfo.processInfo.systemUptime
+        refreshComposerStatusBarDisplayModel()
+    }
+
+    func applyDailyUsageUpdate(_ nextDaily: DailyUsageSnapshot) {
+        var didChange = false
+        if snapshot.dailyUsage != nextDaily || snapshot.loadingState.isDailyUsageLoading {
+            snapshot.dailyUsage = nextDaily
+            snapshot.loadingState.isDailyUsageLoading = false
+            didChange = true
+        }
+        for hostID in snapshotsByHostWindowID.keys {
+            if snapshotsByHostWindowID[hostID]?.dailyUsage != nextDaily
+                || snapshotsByHostWindowID[hostID]?.loadingState.isDailyUsageLoading == true {
+                snapshotsByHostWindowID[hostID]?.dailyUsage = nextDaily
+                snapshotsByHostWindowID[hostID]?.loadingState.isDailyUsageLoading = false
+                didChange = true
+            }
         }
         guard didChange else { return }
         lastStatusBarDisplayRefreshUptime = ProcessInfo.processInfo.systemUptime

@@ -74,11 +74,12 @@ public enum ComposerStatusBarItemAlign: String, Codable, Equatable, Sendable {
 }
 
 public enum ComposerStatusBarToneName: String, Codable, Equatable, Sendable {
-    case neutral, accent, healthy, warning, critical, compacting
+    case neutral, muted, accent, healthy, warning, critical, compacting
 
     public var tone: ComposerStatusBarTone {
         switch self {
         case .neutral: return .neutral
+        case .muted: return .muted
         case .accent: return .accent
         case .healthy: return .healthy
         case .warning: return .warning

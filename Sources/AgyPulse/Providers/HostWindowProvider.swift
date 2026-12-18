@@ -21,6 +21,14 @@ public protocol HostWindowProvider: AnyObject {
         stackWrapper: AXUIElement?
     ) -> CodexComposerLiveHints?
     func isComposerExposureElement(_ node: AXUIElement, domId: String, classList: [String]) -> Bool
+    func isCachedComposerExcluded(_ composer: AXUIElement) -> Bool
+}
+
+public extension HostWindowProvider {
+    func isCachedComposerExcluded(_ composer: AXUIElement) -> Bool {
+        _ = composer
+        return false
+    }
 }
 
 @MainActor

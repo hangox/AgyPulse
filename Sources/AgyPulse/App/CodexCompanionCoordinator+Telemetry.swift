@@ -230,7 +230,8 @@ extension CodexCompanionCoordinator {
             let fetched = await telemetryService.fetchSnapshot(
                 windowTitle: host.title,
                 liveHints: hints,
-                forceRefreshDailyUsage: forceDailyUsage && index == 0
+                forceRefreshDailyUsage: forceDailyUsage && index == 0,
+                waitForDailyUsage: false
             )
             guard !Task.isCancelled else { return }
             let previous = snapshotsByHost[hostID]
@@ -248,6 +249,38 @@ extension CodexCompanionCoordinator {
         let nowUptime = ProcessInfo.processInfo.systemUptime
         if anyChanged || lastDisplayRefreshUptime == 0 || (nowUptime - lastDisplayRefreshUptime) >= 20.0 {
             lastDisplayRefreshUptime = nowUptime
+            refreshAllDisplayModels()
+        }
+    }
+
+    func installBackgroundDailyUsageHandler() {
+        telemetryService.setBackgroundDailyUsageRefreshedHandler { [weak self] dailyUsage, cacheTTLProfile in
+            Task { @MainActor [weak self] in
+                self?.applyBackgroundDailyUsageRefresh(
+                    dailyUsage: dailyUsage,
+                    cacheTTLProfile: cacheTTLProfile
+                )
+            }
+        }
+    }
+
+    func applyBackgroundDailyUsageRefresh(
+        dailyUsage: DailyUsageSnapshot,
+        cacheTTLProfile: CacheTTLProfileSnapshot
+    ) {
+        var anyUpdated = false
+        for hostID in snapshotsByHost.keys {
+            guard var current = snapshotsByHost[hostID] else { continue }
+            guard current.dailyUsage != dailyUsage || current.cacheTTLProfile != cacheTTLProfile else {
+                continue
+            }
+            current.dailyUsage = dailyUsage
+            current.cacheTTLProfile = cacheTTLProfile
+            snapshotsByHost[hostID] = current
+            anyUpdated = true
+        }
+        if anyUpdated {
+            lastDisplayRefreshUptime = ProcessInfo.processInfo.systemUptime
             refreshAllDisplayModels()
         }
     }

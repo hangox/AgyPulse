@@ -35,11 +35,13 @@ extension ComposerStatusBarDrawerEvaluator {
         return ComposerStatusBarDrawerQuotaColumn(
             title: column.title,
             hasData: column.hasData,
+            isLoading: column.isLoading,
             remainingPct: column.remainingPct,
             percentText: column.percentText,
             resetCountdownText: column.resetCountdownText,
             tone: column.tone,
             dailyDropText: column.dailyDropText,
+            trailingNoteText: column.trailingNoteText,
             weeklyCycle: cycle
         )
     }

@@ -20,16 +20,19 @@ struct ComposerStatusBarDrawerView: View {
     let hiddenMorphSlots: Set<DrawerMorphSlot>
     let onDismissByBarTap: () -> Void
 
-    @State private var hoveredContextCategory: ContextCompositionCategory?
-    @State private var isContextTrackHovered = false
-    @State private var isSessionHovered = false
-    @State private var isTodayHovered = false
-    @State private var isWeeklyHovered = false
+    @State var hoveredContextCategory: ContextCompositionCategory?
+    @State var isContextTrackHovered = false
+    @State var tooltipHoverMachine = DrawerTooltipHoverStateMachine()
+    @State var tooltipDismissTask: Task<Void, Never>?
     @State private var measuredBodyHeight: CGFloat = 0
 
     var body: some View {
-        let showsSessionColumn = drawerWidth >= ComposerStatusBarDrawerLayoutPlanner.fourColumnMinWidth
-        let showsTodayColumn = drawerWidth >= ComposerStatusBarDrawerLayoutPlanner.fiveColumnMinWidth
+        let summaryColumns = ComposerStatusBarDrawerLayoutPlanner.resolveSummaryColumns(
+            drawerWidth: drawerWidth,
+            omits5hQuotaColumn: drawerModel.omits5hQuotaColumn
+        )
+        let showsSessionColumn = summaryColumns.showsSessionColumn
+        let showsTodayColumn = summaryColumns.showsTodayColumn
         let footerHeight = ComposerStatusBarDrawerLayoutPlanner.footerBarHeight(forUIScale: barDisplayModel.style.uiScale)
         let effectiveNeedsScroll = needsScrollFallback || (measuredBodyHeight > max(0, contentHeight - footerHeight - 0.5) + 1.0)
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -61,8 +64,7 @@ struct ComposerStatusBarDrawerView: View {
         VStack(spacing: 0) {
             scrollableOrDirectBody(
                 dividerColor: dividerColor,
-                showsSessionColumn: showsSessionColumn,
-                showsTodayColumn: showsTodayColumn,
+                summaryColumns: summaryColumns,
                 useScrollFallback: effectiveNeedsScroll
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -84,10 +86,10 @@ struct ComposerStatusBarDrawerView: View {
                 fallbackSessionSegment: fallbackSessionSegment,
                 fallbackTodaySegment: fallbackTodaySegment,
                 onSessionHoverChange: { hovering in
-                    isSessionHovered = hovering
+                    handleTriggerHover(.session, isHovered: hovering)
                 },
                 onTodayHoverChange: { hovering in
-                    isTodayHovered = hovering
+                    handleTriggerHover(.today, isHovered: hovering)
                 },
                 handleScale: kineticMetrics.footerHandleScale,
                 onTap: onDismissByBarTap
@@ -108,27 +110,20 @@ struct ComposerStatusBarDrawerView: View {
             isPresented: isPresented,
             isDarkBackdrop: isDarkBackdrop,
             hover: DrawerTooltipHoverState(
-                isContextTrackHovered: isContextTrackHovered,
+                activeTooltip: tooltipHoverMachine.activeTooltip,
                 hoveredContextCategory: hoveredContextCategory,
-                isWeeklyHovered: isWeeklyHovered,
-                isSessionHovered: isSessionHovered,
-                isTodayHovered: isTodayHovered
+                onCardHover: handleCardHover
             )
         )
-        .animation(.easeOut(duration: 0.14), value: isContextTrackHovered)
+        .animation(.easeOut(duration: 0.14), value: tooltipHoverMachine.activeTooltip)
         .animation(.easeOut(duration: 0.14), value: hoveredContextCategory)
-        .animation(.easeOut(duration: 0.14), value: isSessionHovered)
-        .animation(.easeOut(duration: 0.14), value: isTodayHovered)
-        .animation(.easeOut(duration: 0.14), value: isWeeklyHovered)
-        .onChange(of: isPresented) { _, presented in
-            if !presented {
-                isContextTrackHovered = false
-                hoveredContextCategory = nil
-                isSessionHovered = false
-                isTodayHovered = false
-                isWeeklyHovered = false
-            }
+        .onChange(of: isContextTrackHovered || hoveredContextCategory != nil) { _, hovered in
+            handleTriggerHover(.context, isHovered: hovered)
         }
+        .onChange(of: isPresented) { _, presented in
+            if !presented { resetTooltipHover() }
+        }
+        .onDisappear { resetTooltipHover() }
         .overlay {
             shape
                 .strokeBorder(
@@ -151,32 +146,22 @@ struct ComposerStatusBarDrawerView: View {
     @ViewBuilder
     private func scrollableOrDirectBody(
         dividerColor: Color,
-        showsSessionColumn: Bool,
-        showsTodayColumn: Bool,
+        summaryColumns: SummaryColumnVisibility,
         useScrollFallback: Bool
     ) -> some View {
         if useScrollFallback {
             ScrollView(.vertical) {
-                drawerSections(
-                    dividerColor: dividerColor,
-                    showsSessionColumn: showsSessionColumn,
-                    showsTodayColumn: showsTodayColumn
-                )
+                drawerSections(dividerColor: dividerColor, summaryColumns: summaryColumns)
             }
             .scrollIndicators(.hidden)
         } else {
-            drawerSections(
-                dividerColor: dividerColor,
-                showsSessionColumn: showsSessionColumn,
-                showsTodayColumn: showsTodayColumn
-            )
+            drawerSections(dividerColor: dividerColor, summaryColumns: summaryColumns)
         }
     }
 
     private func drawerSections(
         dividerColor: Color,
-        showsSessionColumn: Bool,
-        showsTodayColumn: Bool
+        summaryColumns: SummaryColumnVisibility
     ) -> some View {
         VStack(alignment: .leading, spacing: 11) {
             ComposerStatusBarDrawerHeaderRow(
@@ -198,11 +183,12 @@ struct ComposerStatusBarDrawerView: View {
             ComposerStatusBarDrawerSummaryColumns(
                 quota5h: drawerModel.quota5h, quotaWeekly: drawerModel.quotaWeekly,
                 speed: drawerModel.speed, session: drawerModel.session, today: drawerModel.today,
-                showsSessionColumn: showsSessionColumn, showsTodayColumn: showsTodayColumn,
+                summaryColumns: summaryColumns,
                 isDarkBackdrop: isDarkBackdrop, kineticMetrics: kineticMetrics,
                 hiddenMorphSlots: hiddenMorphSlots,
-                isSessionHovered: $isSessionHovered,
-                isTodayHovered: $isTodayHovered, isWeeklyHovered: $isWeeklyHovered
+                isSessionHovered: tooltipTriggerBinding(for: .session),
+                isTodayHovered: tooltipTriggerBinding(for: .today),
+                isWeeklyHovered: tooltipTriggerBinding(for: .weekly)
             )
             .opacity(stageOpacities.summaryOpacity)
 
@@ -313,11 +299,16 @@ struct ComposerStatusBarSurfaceStageView<PetOverlay: View>: View, @MainActor Ani
             kineticProgress: clampedKinetic,
             reduceMotion: reduceMotion
         )
+        let summaryColumns = ComposerStatusBarDrawerLayoutPlanner.resolveSummaryColumns(
+            drawerWidth: resolvedWidth,
+            omits5hQuotaColumn: drawerModel?.omits5hQuotaColumn == true
+        )
         let resolvableSlots = ComposerStatusBarDrawerMorphPlanner.resolvableMorphSlots(
             displayModel: displayModel,
             needsScrollFallback: needsDrawerScrollFallback,
-            showsSessionInSummary: resolvedWidth >= ComposerStatusBarDrawerLayoutPlanner.fourColumnMinWidth,
-            showsTodayInSummary: resolvedWidth >= ComposerStatusBarDrawerLayoutPlanner.fiveColumnMinWidth
+            shows5hInSummary: summaryColumns.shows5hColumn,
+            showsSessionInSummary: summaryColumns.showsSessionColumn,
+            showsTodayInSummary: summaryColumns.showsTodayColumn
         )
         let activeHiddenSlots: Set<DrawerMorphSlot> = opacities.isFlightActive ? resolvableSlots : []
 

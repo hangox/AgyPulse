@@ -69,6 +69,7 @@ public final class CodexCompanionCoordinator {
             return
         }
         isStarted = true
+        installBackgroundDailyUsageHandler()
         installThemeObserver()
         configureWindowTrackerCallbacks()
         startObservingViewModelIfNeeded()
@@ -133,7 +134,7 @@ public final class CodexCompanionCoordinator {
         if let primaryID = trackedWindow.hostWindowID, let cached = snapshotsByHost[primaryID] {
             return cached
         }
-        return Self.makeEmptySnapshot()
+        return makeInitialLoadingSnapshot()
     }
 
     func statusBarViewState(forHostWindowID hostWindowID: Int?) -> ComposerStatusBarViewState {
@@ -226,6 +227,22 @@ public final class CodexCompanionCoordinator {
         for controller in statusBarControllers.values {
             controller.setDrawerExpanded(false)
         }
+    }
+
+    func makeInitialLoadingSnapshot() -> TelemetrySnapshot {
+        let initialDaily = telemetryService.dailyUsageTracker.currentSnapshot()
+        let loadingState = TelemetryLoadingState(
+            isSessionLoading: true,
+            isQuotaLoading: true,
+            isDailyUsageLoading: !initialDaily.hasData && initialDaily.yesterdayBrief == nil,
+            isSessionTreeLoading: false
+        )
+        return TelemetrySnapshot(
+            conversationId: "",
+            conversationTitle: L10n.tr("ChatGPT 会话", en: "ChatGPT Session"),
+            recentConversations: [], stats: .empty(), quotas: [], timestampMs: 0,
+            dailyUsage: initialDaily, loadingState: loadingState
+        )
     }
 
     static func makeEmptySnapshot() -> TelemetrySnapshot {
@@ -349,9 +366,7 @@ extension CodexCompanionCoordinator {
             snapshotsByHost.removeValue(forKey: hostID)
             lastHostFramesByHost.removeValue(forKey: hostID)
             lastObservedSessionKeyByHost.removeValue(forKey: hostID)
-            if expandedDrawerHostWindowID == hostID {
-                expandedDrawerHostWindowID = nil
-            }
+            if expandedDrawerHostWindowID == hostID { expandedDrawerHostWindowID = nil }
         }
         if !isTrackingActive {
             snapshotsByHost.removeAll()
@@ -370,14 +385,9 @@ extension CodexCompanionCoordinator {
 
             controller.setBackdropAppearance(isDark: resolvedDarkBackdrop)
             controller.applyTrackedWindowState(
-                item.projectedTrackedState,
-                hostPID: hostPID,
-                isEnabled: true,
-                isManuallyHidden: false
+                item.projectedTrackedState, hostPID: hostPID, isEnabled: true, isManuallyHidden: false
             )
-            if unfocusedMoved {
-                controller.notifyUnfocusedHostGeometryChanged()
-            }
+            if unfocusedMoved { controller.notifyUnfocusedHostGeometryChanged() }
             refreshDisplayModel(forHostWindowID: item.hostWindowID)
         }
     }

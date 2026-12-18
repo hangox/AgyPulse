@@ -49,6 +49,7 @@ public enum ComposerStatusBarDeclarativeRenderer {
                 availableWidth: availableWidth,
                 style: style,
                 showQuotaDecimals: context.showQuotaDecimals,
+                isSessionLoading: snapshot.loadingState.isSessionLoading,
                 cacheFreshness: context.cacheFreshness,
                 now: now
             )
@@ -268,7 +269,10 @@ extension ComposerStatusBarDeclarativeRenderer {
         switch item.type {
         case .context:
             return ComposerStatusBarEvaluator.buildContextSegment(
-                stats: stats, miniDisplay: context.miniDisplay, includeDetail: item.showDetail ?? true
+                stats: stats,
+                miniDisplay: context.miniDisplay,
+                includeDetail: item.showDetail ?? true,
+                isSessionLoading: context.snapshot.loadingState.isSessionLoading
             )
         case .cache:
             return ComposerStatusBarEvaluator.buildCacheSegment(

@@ -1,13 +1,21 @@
 import Foundation
+import os
 
-/// ChatGPT (Codex) 桌面版纯只读遥测聚合服务（整合线程索引、Rollout 增量流式解析、全局最新配额与今日消耗）
+/// ChatGPT (Codex) 桌面版纯只读遥测聚合服务（整合线程索引、Rollout 增量流式解析、全局最新配额与异步今日消耗）
 public actor CodexTelemetryService {
+    private struct BackgroundDailySyncState {
+        var isRunning = false
+        var pendingForce = false
+        var onRefreshed: (@Sendable (DailyUsageSnapshot, CacheTTLProfileSnapshot) -> Void)?
+    }
+
     public nonisolated let codexDir: URL
     public nonisolated let modelCatalog: CodexModelsCatalogReader
     public nonisolated let stateReader: CodexStateSQLiteReader
     public nonisolated let rolloutParser: CodexRolloutParser
     public nonisolated let dailyUsageTracker: CodexDailyUsageTracker
 
+    private nonisolated let dailySyncLock = OSAllocatedUnfairLock(initialState: BackgroundDailySyncState())
     private var cachedGlobalQuotas: [QuotaBucket] = []
     private var cachedGlobalQuotaTimestampSec: Double = 0
     private var lastGlobalQuotaScanAtSec: Double = 0
@@ -25,16 +33,24 @@ public actor CodexTelemetryService {
         self.dailyUsageTracker = CodexDailyUsageTracker(stateReader: reader, modelCatalog: catalog)
     }
 
+    /// 注册后台异步每日用量刷新完成回调（不阻塞当前活跃会话遥测读取）
+    public nonisolated func setBackgroundDailyUsageRefreshedHandler(
+        _ handler: (@Sendable (DailyUsageSnapshot, CacheTTLProfileSnapshot) -> Void)?
+    ) {
+        dailySyncLock.withLock { $0.onRefreshed = handler }
+    }
+
     /// 零权限读取 ChatGPT (Codex) 当前外观主题配置
     public func readHostThemeSnapshot() -> AntigravityThemeSnapshot {
         stateReader.readThemeSnapshot()
     }
 
-    /// 采集指定 ChatGPT 窗口对应的实时 TelemetrySnapshot（与 Antigravity 共用统一展示数据契约）
+    /// 采集指定 ChatGPT 窗口对应的实时 TelemetrySnapshot（默认零阻塞直出当前会话，7 日消耗按需异步刷新）
     public func fetchSnapshot(
         windowTitle: String?,
         liveHints: CodexComposerLiveHints? = nil,
         forceRefreshDailyUsage: Bool = false,
+        waitForDailyUsage: Bool? = nil,
         now: Date = Date()
     ) -> TelemetrySnapshot {
         let nowSec = now.timeIntervalSince1970
@@ -47,17 +63,14 @@ public actor CodexTelemetryService {
                 mtimeMs: thread.updatedAtSec * 1000.0
             )
         }
-
-        let resolution = CodexStateSQLiteReader.resolveActiveThread(
+        let resolution = resolveThreadWithHistoryFallback(
             windowTitle: windowTitle,
             liveHints: liveHints,
             recentThreads: recentThreads,
             nowSec: nowSec
         )
-
-        var parsedRollout: CodexRolloutSnapshot?
-        if let thread = resolution.thread {
-            parsedRollout = rolloutParser.parseRollout(
+        let parsedRollout = resolution.thread.flatMap { thread in
+            rolloutParser.parseRollout(
                 threadId: thread.id,
                 rolloutPath: thread.rolloutPath,
                 fallbackModelSlug: thread.model,
@@ -66,15 +79,17 @@ public actor CodexTelemetryService {
                 nowSec: nowSec
             )
         }
-
         let effectiveQuotas = resolveLatestGlobalQuotas(
             currentRollout: parsedRollout,
             recentThreads: recentThreads,
             nowSec: nowSec
         )
         dailyUsageTracker.recordQuotaObservation(effectiveQuotas, now: now)
-        let dailyUsage = dailyUsageTracker.refreshIfNeeded(force: forceRefreshDailyUsage, now: now)
-        let cacheTTLProfile = dailyUsageTracker.currentCacheTTLProfile()
+        let (dailyUsage, cacheTTLProfile) = resolveDailyUsageAndProfile(
+            forceRefreshDailyUsage: forceRefreshDailyUsage,
+            waitForDailyUsage: waitForDailyUsage,
+            now: now
+        )
 
         let buildContext = SnapshotBuildContext(
             resolution: resolution,
@@ -93,6 +108,46 @@ public actor CodexTelemetryService {
 }
 
 private extension CodexTelemetryService {
+    func resolveThreadWithHistoryFallback(
+        windowTitle: String?,
+        liveHints: CodexComposerLiveHints?,
+        recentThreads: [CodexThreadRecord],
+        nowSec: Double
+    ) -> CodexThreadResolution {
+        let primary = CodexStateSQLiteReader.resolveActiveThread(
+            windowTitle: windowTitle,
+            liveHints: liveHints,
+            recentThreads: recentThreads,
+            nowSec: nowSec
+        )
+        guard primary.thread == nil,
+              !CodexStateSQLiteReader.isBlankWindowTitle(windowTitle),
+              let fallbackThread = stateReader.findThreadMatchingWindowTitle(windowTitle) else {
+            return primary
+        }
+        return CodexThreadResolution(
+            thread: fallbackThread,
+            matchedByWindowTitle: true,
+            isBlankNewConversation: false
+        )
+    }
+
+    func resolveDailyUsageAndProfile(
+        forceRefreshDailyUsage: Bool,
+        waitForDailyUsage: Bool?,
+        now: Date
+    ) -> (DailyUsageSnapshot, CacheTTLProfileSnapshot) {
+        let shouldWaitDaily = waitForDailyUsage ?? forceRefreshDailyUsage
+        if shouldWaitDaily {
+            let daily = dailyUsageTracker.refreshIfNeeded(force: forceRefreshDailyUsage, now: now)
+            return (daily, dailyUsageTracker.currentCacheTTLProfile())
+        }
+        let cachedDaily = dailyUsageTracker.currentSnapshot(now: now)
+        let cachedProfile = dailyUsageTracker.currentCacheTTLProfile()
+        triggerBackgroundDailyUsageRefreshIfNeeded(force: forceRefreshDailyUsage, now: now)
+        return (cachedDaily, cachedProfile)
+    }
+
     struct SnapshotBuildContext {
         let resolution: CodexThreadResolution
         let recentItems: [ConversationListItem]
@@ -178,7 +233,7 @@ private extension CodexTelemetryService {
             if cachedGlobalQuotas.isEmpty || (stampChanged && throttleDue) {
                 lastGlobalQuotaScanAtSec = nowSec
                 cachedGlobalQuotaSourceStamp = stamp
-                for candidate in recentThreads.prefix(4) where !candidate.rolloutPath.isEmpty {
+                for candidate in recentThreads.prefix(8) where !candidate.rolloutPath.isEmpty {
                     if let tailResult = CodexRolloutParser.readLatestRateLimitsFromTail(rolloutPath: candidate.rolloutPath),
                        !tailResult.quotas.isEmpty {
                         if tailResult.timestampSec >= cachedGlobalQuotaTimestampSec || cachedGlobalQuotas.isEmpty {
@@ -191,5 +246,46 @@ private extension CodexTelemetryService {
             }
         }
         return cachedGlobalQuotas
+    }
+
+    nonisolated func triggerBackgroundDailyUsageRefreshIfNeeded(force: Bool, now: Date) {
+        guard dailyUsageTracker.needsRefresh(force: force, now: now) else { return }
+        let canStart = dailySyncLock.withLock { state -> Bool in
+            if state.isRunning {
+                if force { state.pendingForce = true }
+                return false
+            }
+            state.isRunning = true
+            state.pendingForce = force
+            return true
+        }
+        guard canStart else { return }
+
+        let tracker = dailyUsageTracker
+        let lock = dailySyncLock
+        Task.detached(priority: .utility) {
+            var currentNow = now
+            while true {
+                let shouldForce = lock.withLock { state -> Bool in
+                    let nextForce = state.pendingForce
+                    state.pendingForce = false
+                    return nextForce
+                }
+                let nextDaily = tracker.refreshIfNeeded(force: shouldForce, now: currentNow)
+                let nextProfile = tracker.currentCacheTTLProfile()
+                let callback = lock.withLock { $0.onRefreshed }
+                callback?(nextDaily, nextProfile)
+
+                let keepGoing = lock.withLock { state -> Bool in
+                    if state.pendingForce {
+                        return true
+                    }
+                    state.isRunning = false
+                    return false
+                }
+                if !keepGoing { break }
+                currentNow = Date()
+            }
+        }
     }
 }

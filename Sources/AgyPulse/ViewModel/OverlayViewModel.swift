@@ -189,7 +189,6 @@ public final class OverlayViewModel {
         let initialPreferences = preferencesStore.load()
         L10n.setPreferredLanguage(initialPreferences.appLanguage)
         let initialSyncPrefs = dailyUsageSyncStore.load()
-        let initialRecapPrefs = recapPreferencesStore.load()
         let sysDark = Self.currentSystemIsDark()
         let reader = AntigravityThemeReader(antigravityDir: telemetryService.sqliteReader.antigravityDir)
         let initialHostTheme = reader.readSnapshot()
@@ -210,61 +209,40 @@ public final class OverlayViewModel {
         self.dailyUsageSyncPreferences = initialSyncPrefs
         telemetryService.dailyUsageTracker.updateSyncPreferences(initialSyncPrefs)
         self.petDailyStats = petStatsStore.load()
-        self.recapPreferences = initialRecapPrefs
+        self.recapPreferences = recapPreferencesStore.load()
         self.recapOpenAIAPIKey = recapSecretStore.loadOpenAIAPIKey()
         self.recapCachedCount = recapCacheStore.entryCount()
         self.recapModelCatalog = RecapModelCatalogState(agyModels: recapModelCacheStore.loadAgyModels())
         let initialDark = BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: initialPreferences.contrastMode,
-            sampledLuminance: nil,
-            hostTheme: initialHostTheme,
-            systemIsDark: sysDark,
-            previousIsDark: sysDark
+            mode: initialPreferences.contrastMode, sampledLuminance: nil,
+            hostTheme: initialHostTheme, systemIsDark: sysDark, previousIsDark: sysDark
         )
         self.resolvedDarkBackdrop = initialDark
         self.resolvedComposerStatusBarDarkBackdrop = initialDark
-        self.snapshot = TelemetrySnapshot(
-            conversationId: "",
-            conversationTitle: L10n.tr("自动跟随活跃会话", en: "Following active session"),
-            recentConversations: [],
-            stats: .empty(),
-            quotas: [],
-            timestampMs: 0
+        let initialDaily = telemetryService.dailyUsageTracker.currentSnapshot()
+        self.snapshot = Self.makeInitialLoadingSnapshot(
+            dailyUsage: initialDaily, cacheTTLProfile: telemetryService.cacheTTLTracker.currentProfile()
         )
         syncDerivedHudSlices()
     }
 
-    /// 3D 透明水滴 MiniDot 当前计算出的发丝弧占比与球心读数（叠加后台安检与 SSD 写入预警外环联动）
     public var miniDotDisplay: MiniDotRingDisplay {
         let base = MiniDotRingEvaluator.evaluate(stats: snapshot.stats, preferences: dropletPreferences)
-        let withAudit = applyingAuditSeverityIfNeeded(to: base)
-        return applyingDiskWriteSeverityIfNeeded(to: withAudit)
+        return applyingDiskWriteSeverityIfNeeded(to: applyingAuditSeverityIfNeeded(to: base))
     }
 
-    /// 系统屏幕采样权限是否已开启（仅读取状态，不触发弹窗）
-    public var hasScreenSamplingPermission: Bool {
-        BackdropLuminanceSampler.hasScreenCapturePermission
-    }
+    public var hasScreenSamplingPermission: Bool { BackdropLuminanceSampler.hasScreenCapturePermission }
+    public var shouldShowPanel: Bool { shouldRunTelemetry }
+    public var expandDirection: HUDExpandDirection { anchorPosition.preferredExpandDirection }
 
-    /// 浮窗当前是否处于可见活跃状态（等同于 shouldRunTelemetry）
-    public var shouldShowPanel: Bool {
-        shouldRunTelemetry
-    }
-
-    /// 当前停靠角落决定的展开方向
-    public var expandDirection: HUDExpandDirection {
-        anchorPosition.preferredExpandDirection
-    }
-
-    /// 挂载多窗无焦点伴随池、启动窗口跟踪并按需开启智能轮询
     public func start() {
         guard !hasStarted else { return }
         hasStarted = true
-
         installThemeObserver()
         installBackgroundQuotaHandler()
         installBackgroundCacheTTLHandler()
         installBackgroundDailyUsageHandler()
+        installBackgroundLazyLoadHandlers()
         configureWindowTrackerCallbacks()
         bindWindowTrackerElevationCallbacks()
         startComposerStatusBarConfigCoordinator()
@@ -274,14 +252,15 @@ public final class OverlayViewModel {
         notifyMenuBarIconIfNeeded()
     }
 
-    /// 停止轮询定时器、窗口监听、主题监听与全部多窗面板监视器
     public func stop() {
         hasStarted = false
         stopPollingLoop()
         stopStateFileWatcher()
         telemetryService.setBackgroundQuotaRefreshedHandler(nil)
+        telemetryService.setBackgroundQuotaLoadingStateHandler(nil)
         telemetryService.setBackgroundCacheTTLRefreshedHandler(nil)
         telemetryService.setBackgroundDailyUsageRefreshedHandler(nil)
+        telemetryService.setBackgroundSessionTreeRefreshedHandler(nil)
         cancelBackgroundTasksOnStop()
         if let themeObserver {
             DistributedNotificationCenter.default().removeObserver(themeObserver)
@@ -296,6 +275,28 @@ public final class OverlayViewModel {
 
 /// 停用与重置辅助（拆出保持主类体积精简）
 private extension OverlayViewModel {
+    static func makeInitialLoadingSnapshot(
+        dailyUsage: DailyUsageSnapshot,
+        cacheTTLProfile: CacheTTLProfileSnapshot
+    ) -> TelemetrySnapshot {
+        TelemetrySnapshot(
+            conversationId: "",
+            conversationTitle: L10n.tr("自动跟随活跃会话", en: "Following active session"),
+            recentConversations: [],
+            stats: .empty(),
+            quotas: [],
+            timestampMs: 0,
+            cacheTTLProfile: cacheTTLProfile,
+            dailyUsage: dailyUsage,
+            loadingState: TelemetryLoadingState(
+                isSessionLoading: true,
+                isQuotaLoading: true,
+                isDailyUsageLoading: !dailyUsage.hasData && dailyUsage.yesterdayBrief == nil,
+                isSessionTreeLoading: false
+            )
+        )
+    }
+
     func cancelBackgroundTasksOnStop() {
         toastDismissTask?.cancel()
         taskHintWakeTask?.cancel()
@@ -370,13 +371,9 @@ public extension OverlayViewModel {
 
     /// 停用伴随浮窗全部池实例与清理状态字典（从 stop() 提取以保持主类精简）
     internal func tearDownCompanionPoolsOnStop() {
-        for controller in panelControllers.values {
-            controller.tearDownMonitors()
-        }
+        for controller in panelControllers.values { controller.tearDownMonitors() }
         panelControllers.removeAll()
-        for controller in composerStatusBarControllers.values {
-            controller.tearDown(destroyPanel: true)
-        }
+        for controller in composerStatusBarControllers.values { controller.tearDown(destroyPanel: true) }
         composerStatusBarControllers.removeAll()
         statusBarPetBridgesByHost.removeAll()
         composerStatusBarStatesByHost.removeAll()

@@ -8,6 +8,7 @@ final class CodexWindowProvider: HostWindowProvider {
     static let shared = CodexWindowProvider()
     static let composerClassPrefix = "ComposerLayoutBody"
     static let clippedBodyClassPrefix = "ClippedBody"
+    static let messagingAncestorSearchDepth = 14
 
     let core: any HostCoreProvider = CodexHostCoreProvider.shared
 
@@ -76,6 +77,10 @@ final class CodexWindowProvider: HostWindowProvider {
         _ = domId
         return classList.contains { $0.hasPrefix(Self.composerClassPrefix) }
     }
+
+    func isCachedComposerExcluded(_ composer: AXUIElement) -> Bool {
+        isInsideNonSessionMessagingContainer(from: composer)
+    }
 }
 
 private extension CodexWindowProvider {
@@ -88,6 +93,7 @@ private extension CodexWindowProvider {
     ) -> ComposerGeometryProbe.CandidateMatch? {
         let role = WindowGeometryProbe.readAXStringAttribute(textField, attribute: kAXRoleAttribute) ?? ""
         guard role == "AXTextArea" else { return nil }
+        guard !isInsideNonSessionMessagingContainer(from: textField) else { return nil }
 
         let scan = scanParentHierarchy(from: textField)
         guard let matched = resolveTierMatch(from: textField, scan: scan),
@@ -104,6 +110,9 @@ private extension CodexWindowProvider {
         } textSignalAccumulator: { element, intoSignals in
             self.accumulateTextSignals(element, into: &intoSignals)
         }
+        if isPureMessagingTextField(textField, signals: signals) {
+            return nil
+        }
         let descriptor = ComposerCandidateDescriptor(
             id: candidateID,
             tier: matched.tier,
@@ -116,6 +125,39 @@ private extension CodexWindowProvider {
             composerElement: matched.element,
             stackWrapperElement: matched.wrapper,
             descriptor: descriptor
+        )
+    }
+
+    func isInsideNonSessionMessagingContainer(from element: AXUIElement) -> Bool {
+        var current: AXUIElement? = element
+        for _ in 0 ... Self.messagingAncestorSearchDepth {
+            guard let node = current else { break }
+            let classList = WindowGeometryProbe.readAXStringArrayAttribute(node, attribute: "AXDOMClassList")
+            if ComposerSemanticSignals.isCodexNonSessionMessagingAncestorClassList(classList) {
+                return true
+            }
+            current = WindowGeometryProbe.readAXElementAttribute(node, attribute: kAXParentAttribute)
+        }
+        return false
+    }
+
+    func isPureMessagingTextField(_ textField: AXUIElement, signals: ComposerSemanticSignals) -> Bool {
+        let desc = WindowGeometryProbe.readAXStringAttribute(textField, attribute: kAXDescriptionAttribute)
+            ?? WindowGeometryProbe.readAXStringAttribute(textField, attribute: kAXTitleAttribute)
+            ?? ""
+        let rawPlaceholder = WindowGeometryProbe.readAXStringAttribute(textField, attribute: kAXPlaceholderValueAttribute) ?? ""
+        let placeholder: String
+        if !rawPlaceholder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            placeholder = rawPlaceholder
+        } else {
+            let trimmedValue = (WindowGeometryProbe.readAXStringAttribute(textField, attribute: kAXValueAttribute) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            placeholder = (!trimmedValue.contains("\n") && trimmedValue.count <= 32) ? trimmedValue : ""
+        }
+        return ComposerSemanticSignals.isCodexPureMessagingComposer(
+            signals: signals,
+            textFieldDescription: desc,
+            textFieldPlaceholder: placeholder
         )
     }
 

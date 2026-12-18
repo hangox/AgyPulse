@@ -27,10 +27,16 @@ public struct CodexRolloutSnapshot: Equatable, Sendable {
 /// Codex rollout JSONL 增量流式解析器（有界 5 会话 LRU 缓存 + 64KB 分块只读，严禁全量驻留大文件）
 public final class CodexRolloutParser: @unchecked Sendable {
     static let maxCachedSessions = 5
-    static let readChunkSize = 65_536
+    static let readChunkSize = CodexJSONLLineScanner.defaultChunkSize
+    static let maxEventLineBytes = 262_144
     static let maxRetainedSteps = 40
     static let maxTrendSteps = 24
     static let staleRunningTimeoutSec: Double = 180.0
+    static let rateLimitsMarker = Data("\"rate_limits\"".utf8)
+    static let interestingEventSubTypes: Set<String> = [
+        "task_started", "item_completed", "task_complete",
+        "turn_aborted", "context_compacted", "token_count",
+    ]
 
     struct ParsedSessionAccumulator {
         let threadId: String
@@ -132,10 +138,10 @@ public final class CodexRolloutParser: @unchecked Sendable {
         return buildSnapshot(from: acc, liveHints: liveHints, nowSec: nowSec)
     }
 
-    /// 快速从 rollout 文件尾部只读提取最新配额（用于全局最近更新线程同步账号级配额，最多读尾 128KB）
+    /// 快速从 rollout 文件尾部只读提取最新配额（用于全局最近更新线程同步账号级配额，最多读尾 512KB）
     public static func readLatestRateLimitsFromTail(
         rolloutPath: String,
-        maxTailBytes: Int = 131_072
+        maxTailBytes: Int = 524_288
     ) -> (quotas: [QuotaBucket], timestampSec: Double)? {
         guard !rolloutPath.isEmpty,
               let handle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: rolloutPath)) else {
@@ -161,9 +167,8 @@ public final class CodexRolloutParser: @unchecked Sendable {
             lines.removeFirst()
         }
         for lineSlice in lines.reversed() {
-            guard lineSlice.count >= 40 else { continue }
-            guard let lineStr = String(bytes: lineSlice, encoding: .utf8),
-                  lineStr.contains("\"rate_limits\""),
+            guard lineSlice.count >= 40,
+                  lineSlice.range(of: rateLimitsMarker) != nil,
                   let obj = try? JSONSerialization.jsonObject(with: Data(lineSlice)) as? [String: Any],
                   let payload = obj["payload"] as? [String: Any],
                   let rateLimits = payload["rate_limits"] as? [String: Any] else {
@@ -226,52 +231,41 @@ private extension CodexRolloutParser {
         }
     }
 
-    /// 64KB 流式分块逐行扫描新增字节，严格只在完整换行符后推进 `nextByteOffset`（防半行写入截断）
+    /// O(N) 流式分块逐行扫描新增字节，跳过超大无关正文并严格在 `\n` 后推进 `nextByteOffset`
     func consumeNewBytes(
         from rolloutPath: String,
         fileSize: UInt64,
         into acc: inout ParsedSessionAccumulator
     ) {
-        guard let handle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: rolloutPath)) else {
-            return
-        }
-        defer { try? handle.close() }
-        do {
-            try handle.seek(toOffset: acc.nextByteOffset)
-        } catch {
-            return
-        }
-
-        var carry = Data()
-        var consumedOffset = acc.nextByteOffset
-        while consumedOffset < fileSize {
-            var reachedEOF = false
-            autoreleasepool {
-                guard let chunk = try? handle.read(upToCount: Self.readChunkSize), !chunk.isEmpty else {
-                    reachedEOF = true
-                    return
-                }
-                var buffer = carry.isEmpty ? chunk : (carry + chunk)
-                carry.removeAll(keepingCapacity: true)
-
-                var lineStart = buffer.startIndex
-                while let nlIndex = buffer[lineStart...].firstIndex(of: 0x0A) {
-                    let lineData = buffer[lineStart ..< nlIndex]
-                    let byteLen = buffer.distance(from: lineStart, to: nlIndex) + 1
-                    consumedOffset += UInt64(byteLen)
-                    if !lineData.isEmpty {
-                        processJSONLLine(Data(lineData), into: &acc)
+        acc.nextByteOffset = CodexJSONLLineScanner.scanLines(
+            atPath: rolloutPath,
+            fromOffset: acc.nextByteOffset,
+            fileSize: fileSize,
+            chunkSize: Self.readChunkSize,
+            decide: { prefix in
+                let head = CodexJSONLLineScanner.extractHeadSummary(from: prefix)
+                switch head.type {
+                case .tokenUsageRecord, .turnContext:
+                    return .keep(maxBytes: Self.maxEventLineBytes)
+                case .eventMsg:
+                    if let subType = head.payloadType, !Self.interestingEventSubTypes.contains(subType) {
+                        return .skip
                     }
-                    lineStart = buffer.index(after: nlIndex)
+                    return .keep(maxBytes: Self.maxEventLineBytes)
+                case .compacted, .responseItem:
+                    return .headOnly
+                case .other:
+                    return .skip
                 }
-                if lineStart < buffer.endIndex {
-                    carry = Data(buffer[lineStart...])
+            },
+            onLine: { data, wasTruncated in
+                if wasTruncated {
+                    processTruncatedJSONLHead(data, into: &acc)
+                } else {
+                    processJSONLLine(data, into: &acc)
                 }
-                buffer.removeAll(keepingCapacity: false)
             }
-            if reachedEOF { break }
-        }
-        acc.nextByteOffset = consumedOffset
+        )
     }
 }
 

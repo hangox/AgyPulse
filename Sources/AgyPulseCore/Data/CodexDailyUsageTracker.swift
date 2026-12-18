@@ -3,13 +3,14 @@ import os
 
 /// Codex 本地今日与近 7 日增量消耗统计器（按 rollout 文件偏移量增量续读，支持跨午夜会话）
 public final class CodexDailyUsageTracker: @unchecked Sendable {
-    static let readChunkSize = 65_536
+    static let readChunkSize = CodexJSONLLineScanner.defaultChunkSize
+    static let maxEventLineBytes = 65_536
     static let refreshThrottleSec: TimeInterval = 20.0
     static let maxCachedFiles = 120
     static let tokenUsageMarker = Data("\"token_usage_record\"".utf8)
     static let rateLimitsMarker = Data("\"rate_limits\"".utf8)
 
-    struct DayAccumulator: Sendable {
+    struct DayAccumulator: Codable, Sendable {
         var inputTokens: Int = 0
         var cachedTokens: Int = 0
         var outputTokens: Int = 0
@@ -18,13 +19,13 @@ public final class CodexDailyUsageTracker: @unchecked Sendable {
         var stepCount: Int = 0
     }
 
-    struct HourlyAccumulator: Sendable {
+    struct HourlyAccumulator: Codable, Sendable {
         var totalTokens: Int = 0
         var netTokens: Int = 0
         var stepCount: Int = 0
     }
 
-    struct ModelAccumulator: Sendable {
+    struct ModelAccumulator: Codable, Sendable {
         var label: String
         var inputTokens: Int = 0
         var cachedTokens: Int = 0
@@ -41,14 +42,14 @@ public final class CodexDailyUsageTracker: @unchecked Sendable {
         var lastRemainingPct: Double?
     }
 
-    struct QuotaSample: Sendable {
+    struct QuotaSample: Codable, Sendable {
         let timestampSec: Double
         let dayKey: String
         let remainingPct: Double
         let resetISO: String?
     }
 
-    struct CachedRolloutUsage: Sendable {
+    struct CachedRolloutUsage: Codable, Sendable {
         let rolloutPath: String
         var inode: UInt64
         var nextByteOffset: UInt64
@@ -61,17 +62,36 @@ public final class CodexDailyUsageTracker: @unchecked Sendable {
         var todayByModel: [String: ModelAccumulator] = [:]
         var cacheTTLObservationsByModel: [Int: [CacheTTLObservation]] = [:]
         var weeklyQuotaSamples: [QuotaSample] = []
+
+        mutating func rollOverToNewDay(window: ScanWindowContext) {
+            todayKeyForDetails = window.todayKey
+            todayByHour.removeAll()
+            todayByModel.removeAll()
+            byDay = byDay.filter { window.validDaySet.contains($0.key) }
+            byEpochHour = byEpochHour.filter { $0.key >= window.cutoffEpochHour }
+            weeklyQuotaSamples = weeklyQuotaSamples.filter { window.validDaySet.contains($0.dayKey) }
+            let cutoffSec = Double(window.cutoffEpochHour) * 3600.0
+            var trimmedTTL: [Int: [CacheTTLObservation]] = [:]
+            for (modelId, list) in cacheTTLObservationsByModel {
+                let kept = list.filter { $0.observedAtSec >= cutoffSec }
+                if !kept.isEmpty {
+                    trimmedTTL[modelId] = kept
+                }
+            }
+            cacheTTLObservationsByModel = trimmedTTL
+        }
     }
 
     struct ScanWindowContext {
         let todayKey: String
+        let todayStartSec: Double
         let recentDayKeys: [String]
         let validDaySet: Set<String>
         let cutoffEpochHour: Int
         let calendar: Calendar
     }
 
-    private struct TrackerState {
+    struct TrackerState {
         var cachedByPath: [String: CachedRolloutUsage] = [:]
         var latestSnapshot: DailyUsageSnapshot = .empty
         var latestCacheTTLProfile: CacheTTLProfileSnapshot = .empty
@@ -82,19 +102,35 @@ public final class CodexDailyUsageTracker: @unchecked Sendable {
 
     let stateReader: CodexStateSQLiteReader
     let modelCatalog: CodexModelsCatalogReader
-    private let lock = OSAllocatedUnfairLock(initialState: TrackerState())
+    public let cacheFileURL: URL?
+    let lock: OSAllocatedUnfairLock<TrackerState>
 
     public init(
         stateReader: CodexStateSQLiteReader,
-        modelCatalog: CodexModelsCatalogReader
+        modelCatalog: CodexModelsCatalogReader,
+        cacheFileURL: URL? = nil
     ) {
         self.stateReader = stateReader
         self.modelCatalog = modelCatalog
+        let resolvedCacheURL = cacheFileURL ?? Self.defaultCacheFileURL(for: stateReader.codexDir)
+        self.cacheFileURL = resolvedCacheURL
+        self.lock = OSAllocatedUnfairLock(initialState: Self.loadInitialState(from: resolvedCacheURL))
     }
 
-    /// 返回当前已缓存的今日消耗快照（零磁盘 I/O）
-    public func currentSnapshot() -> DailyUsageSnapshot {
-        lock.withLock { $0.latestSnapshot }
+    /// 返回当前已缓存的今日消耗快照（零磁盘 I/O，跨自然日自动清零今日统计并保留历史）
+    public func currentSnapshot(now: Date = Date()) -> DailyUsageSnapshot {
+        let todayKey = DailyUsageSnapshot.dayKey(for: now)
+        return lock.withLock { state in
+            Self.projectSnapshotForNewDay(state.latestSnapshot, newDateKey: todayKey)
+        }
+    }
+
+    /// 零磁盘 I/O 判断是否需要执行后台增量扫描
+    public func needsRefresh(force: Bool = false, now: Date = Date()) -> Bool {
+        if force { return true }
+        let nowSec = now.timeIntervalSince1970
+        let todayKey = DailyUsageSnapshot.dayKey(for: now)
+        return readValidCachedSnapshot(todayKey: todayKey, nowSec: nowSec) == nil
     }
 
     /// 返回当前拟合的 Codex 专属动态缓存过期阈值画像（零磁盘 I/O）
@@ -134,11 +170,13 @@ public final class CodexDailyUsageTracker: @unchecked Sendable {
         let threads = stateReader.fetchThreadsUpdatedSince(epochSec: sevenDaysStartSec - 3600)
 
         var localCache = snapshotAndRollDateCache(todayKey: todayKey)
-        let activePaths = updateCacheEntries(
+        let prevCount = localCache.count
+        let scanResult = updateCacheEntries(
             for: threads,
             window: scanWindow,
             cache: &localCache
         )
+        let activePaths = scanResult.activePaths
         if localCache.count > Self.maxCachedFiles {
             localCache = localCache.filter { activePaths.contains($0.key) }
         }
@@ -151,13 +189,16 @@ public final class CodexDailyUsageTracker: @unchecked Sendable {
             quotaDropByGroup: quotaDrops,
             nowSec: nowSec
         )
-        let updatedCache = localCache
-        lock.withLock { state in
-            state.cachedByPath = updatedCache
-            state.latestSnapshot = snapshot
-            state.latestCacheTTLProfile = cacheTTLProfile
-            state.lastRefreshAtSec = nowSec
-        }
+        commitAndPersistSnapshot(
+            updatedCache: localCache,
+            prevCount: prevCount,
+            didMutate: scanResult.didMutate,
+            quotaDrops: quotaDrops,
+            snapshot: snapshot,
+            cacheTTLProfile: cacheTTLProfile,
+            todayKey: todayKey,
+            nowSec: nowSec
+        )
         return snapshot
     }
 }
@@ -196,6 +237,7 @@ extension CodexDailyUsageTracker {
         }
         return ScanWindowContext(
             todayKey: todayKey,
+            todayStartSec: todayStart.timeIntervalSince1970,
             recentDayKeys: recentDayKeys,
             validDaySet: Set(recentDayKeys),
             cutoffEpochHour: Int(floor(sevenDaysStart.timeIntervalSince1970 / 3600.0)),
@@ -207,8 +249,9 @@ extension CodexDailyUsageTracker {
         for threads: [CodexThreadRecord],
         window: ScanWindowContext,
         cache: inout [String: CachedRolloutUsage]
-    ) -> Set<String> {
+    ) -> (activePaths: Set<String>, didMutate: Bool) {
         var activePaths: Set<String> = []
+        var didMutate = false
         for thread in threads {
             let path = thread.rolloutPath
             guard !path.isEmpty, activePaths.insert(path).inserted,
@@ -216,28 +259,59 @@ extension CodexDailyUsageTracker {
                   stamp.size > 0 else {
                 continue
             }
-            var entry = cache[path]
-            let needsReset = entry == nil
-                || entry?.inode != stamp.inode
-                || UInt64(stamp.size) < (entry?.nextByteOffset ?? 0)
-                || entry?.todayKeyForDetails != window.todayKey
-            if needsReset {
-                entry = CachedRolloutUsage(
-                    rolloutPath: path,
-                    inode: stamp.inode,
-                    nextByteOffset: 0,
-                    todayKeyForDetails: window.todayKey
-                )
-            }
-            if var mutableEntry = entry {
-                let fileSize = UInt64(stamp.size)
-                if fileSize > mutableEntry.nextByteOffset {
-                    scanRolloutIncremental(path: path, fileSize: fileSize, window: window, into: &mutableEntry)
+            let fileSize = UInt64(stamp.size)
+            var (entry, entryMutated) = resolveEntryForThread(
+                path: path,
+                stamp: stamp,
+                fileSize: fileSize,
+                window: window,
+                existing: cache[path]
+            )
+            if entryMutated { didMutate = true }
+            if fileSize > entry.nextByteOffset {
+                let prevOffset = entry.nextByteOffset
+                scanRolloutIncremental(path: path, fileSize: fileSize, window: window, into: &entry)
+                if entry.nextByteOffset != prevOffset {
+                    didMutate = true
                 }
-                cache[path] = mutableEntry
             }
+            cache[path] = entry
         }
-        return activePaths
+        return (activePaths, didMutate)
+    }
+
+    func resolveEntryForThread(
+        path: String,
+        stamp: FileStamp,
+        fileSize: UInt64,
+        window: ScanWindowContext,
+        existing: CachedRolloutUsage?
+    ) -> (entry: CachedRolloutUsage, didMutate: Bool) {
+        guard var entry = existing,
+              entry.inode == stamp.inode,
+              fileSize >= entry.nextByteOffset else {
+            let fresh = CachedRolloutUsage(
+                rolloutPath: path,
+                inode: stamp.inode,
+                nextByteOffset: 0,
+                todayKeyForDetails: window.todayKey
+            )
+            return (fresh, true)
+        }
+        if entry.todayKeyForDetails != window.todayKey {
+            if (entry.lastStepSec ?? 0) < window.todayStartSec {
+                entry.rollOverToNewDay(window: window)
+                return (entry, true)
+            }
+            let fresh = CachedRolloutUsage(
+                rolloutPath: path,
+                inode: stamp.inode,
+                nextByteOffset: 0,
+                todayKeyForDetails: window.todayKey
+            )
+            return (fresh, true)
+        }
+        return (entry, false)
     }
 
     func applyQuotaBucketObservation(
