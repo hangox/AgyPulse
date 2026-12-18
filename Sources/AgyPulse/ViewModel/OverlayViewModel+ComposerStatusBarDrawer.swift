@@ -196,6 +196,7 @@ extension OverlayViewModel {
     func statusBarDrawerMetrics(
         forHostWindowID hostWindowID: Int?,
         hasDiagnostics: Bool,
+        hasUpdateBanner: Bool = false,
         barHeight: CGFloat,
         uiScale: CGFloat
     ) -> ComposerStatusBarDrawerResolvedMetrics {
@@ -204,6 +205,7 @@ extension OverlayViewModel {
         }
         let fallbackHeight = ComposerStatusBarDrawerLayoutPlanner.idealTotalHeight(
             hasDiagnostics: hasDiagnostics,
+            hasUpdateBanner: hasUpdateBanner,
             barHeight: barHeight,
             uiScale: uiScale
         )
@@ -211,6 +213,31 @@ extension OverlayViewModel {
             expandedHeight: fallbackHeight,
             needsScrollFallback: false
         )
+    }
+
+    func refreshStatusBarDrawerUpdateBannerLayout() {
+        let hasUpdateBanner = AppUpdateManager.shared.inlineUpdatePrompt != nil
+        let barPrefs = resolvedDropletPreferencesForStatusBar(host: .antigravity)
+        let effectivePetScale = DropletDisplayPreferences.resolvedEffectivePetScale(
+            statusBarScale: barPrefs.statusBarScale,
+            petScale: barPrefs.statusBarPetScale
+        )
+        let isPetEnabled = barPrefs.statusBarPetCompanion.isEnabled
+            || activeCustomPet(for: .antigravity) != nil
+        let petRoofHeight: CGFloat = isPetEnabled
+            ? ComposerStatusBarLayoutCalculator.petRoofHeight(forScale: Double(effectivePetScale))
+            : 0
+        for (hostID, controller) in composerStatusBarControllers {
+            let hasDiagnostics = statusBarDrawerModel(forHostWindowID: hostID).hasDiagnostics
+            let uiScale = composerStatusBarStatesByHost[hostID]?.displayModel.style.uiScale
+                ?? CGFloat(barPrefs.statusBarScale)
+            controller.updateDrawerLayoutParameters(
+                hasDiagnostics: hasDiagnostics,
+                hasUpdateBanner: hasUpdateBanner,
+                uiScale: uiScale,
+                petRoofHeight: petRoofHeight
+            )
+        }
     }
 
     func syncSingleHostStatusBarAndDrawer(
@@ -248,6 +275,7 @@ extension OverlayViewModel {
         }
         composerStatusBarControllers[hostID]?.updateDrawerLayoutParameters(
             hasDiagnostics: nextDrawerModel.hasDiagnostics,
+            hasUpdateBanner: AppUpdateManager.shared.inlineUpdatePrompt != nil,
             uiScale: nextState.displayModel.style.uiScale,
             petRoofHeight: petRoofHeight
         )

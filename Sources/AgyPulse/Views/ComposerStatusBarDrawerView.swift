@@ -18,6 +18,9 @@ struct ComposerStatusBarDrawerView: View {
     let stageOpacities: DrawerMorphStageOpacities
     let kineticMetrics: DrawerKineticMetrics
     let hiddenMorphSlots: Set<DrawerMorphSlot>
+    var inlineUpdatePrompt: AppUpdateInlinePromptSnapshot?
+    var onInstallInlineUpdate: (() -> Void)?
+    var onDismissInlineUpdate: (() -> Void)?
     let onDismissByBarTap: () -> Void
 
     @State var hoveredContextCategory: ContextCompositionCategory?
@@ -34,7 +37,11 @@ struct ComposerStatusBarDrawerView: View {
         let showsSessionColumn = summaryColumns.showsSessionColumn
         let showsTodayColumn = summaryColumns.showsTodayColumn
         let footerHeight = ComposerStatusBarDrawerLayoutPlanner.footerBarHeight(forUIScale: barDisplayModel.style.uiScale)
-        let effectiveNeedsScroll = needsScrollFallback || (measuredBodyHeight > max(0, contentHeight - footerHeight - 0.5) + 1.0)
+        let updateBannerHeight: CGFloat = inlineUpdatePrompt != nil
+            ? ComposerStatusBarDrawerLayoutPlanner.updateBannerHeight
+            : 0
+        let effectiveNeedsScroll = needsScrollFallback
+            || (measuredBodyHeight > max(0, contentHeight - footerHeight - updateBannerHeight - 0.5) + 1.0)
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let dividerColor = ComposerStatusBarSharedStyle.dividerColor(isDarkBackdrop: isDarkBackdrop)
         let fillColor = CompactGlassCardStyle.fillColor(intensity: intensity, isDarkBackdrop: isDarkBackdrop)
@@ -71,6 +78,19 @@ struct ComposerStatusBarDrawerView: View {
                 .contentShape(Rectangle())
                 // 抽屉内容区拦截点击防止穿透收起；仅底缘状态条与抽屉外部失焦触发收起
                 .onTapGesture {}
+
+            if let prompt = inlineUpdatePrompt {
+                drawerHorizontalDivider(color: dividerColor)
+                    .opacity(stageOpacities.footerOpacity)
+
+                ComposerStatusBarDrawerUpdateRow(
+                    prompt: prompt,
+                    isDarkBackdrop: isDarkBackdrop,
+                    onInstall: { onInstallInlineUpdate?() },
+                    onDismiss: { onDismissInlineUpdate?() }
+                )
+                .opacity(stageOpacities.footerOpacity)
+            }
 
             Rectangle()
                 .fill(dividerColor)
@@ -237,153 +257,5 @@ struct ComposerStatusBarDrawerView: View {
         .frame(height: 32)
         .clipShape(shape)
         .allowsHitTesting(false)
-    }
-}
-
-/// 驱动状态条底缘 ⇄ 一体式展开抽屉 120Hz 同步高度、圆角与屋顶桌宠抬升的舞台容器
-struct ComposerStatusBarSurfaceStageView<PetOverlay: View>: View, @MainActor Animatable {
-    var drawerRevealProgress: CGFloat
-    var drawerKineticProgress: CGFloat
-    let collapsedHeight: CGFloat
-    let expandedHeight: CGFloat
-    let reduceMotion: Bool
-    let renderDrawerShell: Bool
-    let drawerContentPresented: Bool
-    let drawerModel: ComposerStatusBarDrawerModel?
-    let displayModel: ComposerStatusBarDisplayModel
-    let activePlan: ComposerStatusBarSplitPlan?
-    let targetProgress: CGFloat
-    let resolvedWidth: CGFloat
-    let constrainedWidth: CGFloat?
-    let isDarkBackdrop: Bool
-    let intensity: LiquidGlassIntensity
-    let motionStyle: ComposerStatusBarMotionStyle
-    let petBeamSync: ComposerStatusBarPetBeamSync
-    let showsExternalShadow: Bool
-    let needsDrawerScrollFallback: Bool
-    let isHovered: Bool
-    let onHoverChange: (Bool) -> Void
-    let onToggle: () -> Void
-    @ViewBuilder let petOverlay: () -> PetOverlay
-
-    nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { MainActor.assumeIsolated { AnimatablePair(drawerRevealProgress, drawerKineticProgress) } }
-        set {
-            MainActor.assumeIsolated {
-                drawerRevealProgress = newValue.first
-                drawerKineticProgress = newValue.second
-            }
-        }
-    }
-
-    var body: some View {
-        let clampedProgress = min(1.0, max(0.0, drawerRevealProgress))
-        let clampedKinetic = min(1.0, max(0.0, drawerKineticProgress))
-        let currentHeight: CGFloat = reduceMotion
-            ? (drawerContentPresented ? expandedHeight : collapsedHeight)
-            : (collapsedHeight + (expandedHeight - collapsedHeight) * clampedProgress)
-        let currentRadius = displayModel.style.cornerRadius
-            + (ComposerStatusBarDrawerLayoutPlanner.expandedCornerRadius - displayModel.style.cornerRadius)
-            * clampedProgress
-        let activeRadius = reduceMotion
-            ? ComposerStatusBarDrawerLayoutPlanner.expandedCornerRadius
-            : currentRadius
-        let opacities = ComposerStatusBarDrawerMorphPlanner.stageOpacities(
-            globalProgress: clampedProgress,
-            isPresented: drawerContentPresented,
-            reduceMotion: reduceMotion,
-            renderDrawerShell: renderDrawerShell
-        )
-        let kineticMetrics = ComposerStatusBarDrawerKineticPlanner.resolve(
-            revealProgress: clampedProgress,
-            kineticProgress: clampedKinetic,
-            reduceMotion: reduceMotion
-        )
-        let summaryColumns = ComposerStatusBarDrawerLayoutPlanner.resolveSummaryColumns(
-            drawerWidth: resolvedWidth,
-            omits5hQuotaColumn: drawerModel?.omits5hQuotaColumn == true
-        )
-        let resolvableSlots = ComposerStatusBarDrawerMorphPlanner.resolvableMorphSlots(
-            displayModel: displayModel,
-            needsScrollFallback: needsDrawerScrollFallback,
-            shows5hInSummary: summaryColumns.shows5hColumn,
-            showsSessionInSummary: summaryColumns.showsSessionColumn,
-            showsTodayInSummary: summaryColumns.showsTodayColumn
-        )
-        let activeHiddenSlots: Set<DrawerMorphSlot> = opacities.isFlightActive ? resolvableSlots : []
-
-        ZStack(alignment: .bottom) {
-            if renderDrawerShell {
-                ComposerStatusBarMorphSourceProbeView(
-                    displayModel: displayModel,
-                    isDarkBackdrop: isDarkBackdrop,
-                    motionStyle: motionStyle
-                )
-            }
-
-            if !renderDrawerShell || opacities.collapsedBarOpacity > 0.01 {
-                LiquidBridgeAnimatedBarView(
-                    progress: targetProgress,
-                    displayModel: displayModel,
-                    splitPlan: activePlan,
-                    resolvedWidth: resolvedWidth,
-                    constrainedWidth: constrainedWidth,
-                    isDarkBackdrop: isDarkBackdrop,
-                    intensity: intensity,
-                    motionStyle: motionStyle,
-                    petBeamSync: petBeamSync,
-                    showsExternalShadow: showsExternalShadow,
-                    isHovered: isHovered,
-                    hiddenMorphSlots: activeHiddenSlots,
-                    onHoverChange: onHoverChange,
-                    onTogglePanel: onToggle
-                )
-                .frame(height: collapsedHeight)
-                .opacity(opacities.collapsedBarOpacity)
-                .allowsHitTesting(!renderDrawerShell)
-            }
-
-            if renderDrawerShell, let drawerModel {
-                ComposerStatusBarDrawerView(
-                    drawerModel: drawerModel,
-                    barDisplayModel: displayModel,
-                    isDarkBackdrop: isDarkBackdrop,
-                    intensity: intensity,
-                    motionStyle: motionStyle,
-                    showsExternalShadow: showsExternalShadow,
-                    drawerWidth: resolvedWidth,
-                    shellHeight: reduceMotion ? expandedHeight : max(collapsedHeight, currentHeight),
-                    contentHeight: expandedHeight,
-                    cornerRadius: activeRadius,
-                    needsScrollFallback: needsDrawerScrollFallback,
-                    isPresented: drawerContentPresented,
-                    stageOpacities: opacities,
-                    kineticMetrics: kineticMetrics,
-                    hiddenMorphSlots: activeHiddenSlots,
-                    onDismissByBarTap: onToggle
-                )
-                .opacity(opacities.drawerShellOpacity)
-            }
-        }
-        .overlayPreferenceValue(DrawerMorphAnchorKey.self) { anchors in
-            if opacities.isFlightActive, let drawerModel, !activeHiddenSlots.isEmpty {
-                ComposerStatusBarDrawerMorphOverlay(
-                    anchors: anchors,
-                    progress: clampedProgress,
-                    activeSlots: activeHiddenSlots,
-                    displayModel: displayModel,
-                    drawerModel: drawerModel,
-                    isDarkBackdrop: isDarkBackdrop
-                )
-                .clipShape(RoundedRectangle(cornerRadius: activeRadius, style: .continuous))
-                .allowsHitTesting(false)
-            }
-        }
-        .frame(width: constrainedWidth)
-        .frame(maxWidth: constrainedWidth ?? .infinity)
-        .frame(height: currentHeight, alignment: .bottom)
-        .overlay(alignment: .topLeading) {
-            petOverlay()
-        }
     }
 }

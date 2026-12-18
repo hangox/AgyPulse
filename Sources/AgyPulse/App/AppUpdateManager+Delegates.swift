@@ -61,6 +61,7 @@ extension AppUpdateManager: SPUUpdaterDelegate {
         _ = updater
         switch choice {
         case .skip:
+            storeImmediateInstallHandler(nil)
             setStatus(.idle)
         case .dismiss:
             let info = makeUpdateInfo(from: updateItem)
@@ -81,7 +82,8 @@ extension AppUpdateManager: SPUUpdaterDelegate {
         willInstallUpdateOnQuit item: SUAppcastItem,
         immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
     ) -> Bool {
-        _ = (updater, immediateInstallHandler)
+        _ = updater
+        storeImmediateInstallHandler(immediateInstallHandler)
         setStatus(.readyToInstall(makeUpdateInfo(from: item)))
         return false
     }

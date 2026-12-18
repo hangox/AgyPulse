@@ -194,7 +194,7 @@ private extension SettingsGeneralPaneView {
                 ? L10n.tr("重启更新…", en: "Restart to Update…")
                 : L10n.tr("更新至 \(pending.displayVersion)…", en: "Update to \(pending.displayVersion)…")
             Button(buttonTitle) {
-                updateManager.checkForUpdatesManually()
+                updateManager.installPendingOrCheckForUpdates()
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)

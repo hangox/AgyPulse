@@ -10,6 +10,8 @@ public enum SparkleUserDefaultsKeys {
     public static let allowsAutomaticUpdates = "SUAllowsAutomaticUpdates"
     /// 是否在每次应用冷启动（完成引导 20 秒后）附加触发一次后台静默检查
     public static let checkOnEveryLaunch = "com.hangox.AgyPulse.updateCheckOnEveryLaunch"
+    /// 用户点击「×」暂不提示的内嵌更新版本号键（格式 `<shortVersion>#<buildNumber>`）
+    public static let dismissedInlineUpdateVersion = "com.hangox.AgyPulse.dismissedInlineUpdateVersion"
 }
 
 /// 可选的软件自动检查更新频率档位
@@ -109,13 +111,16 @@ public enum AppUpdatePreferencesReader {
             key: SparkleUserDefaultsKeys.automaticallyDownloads,
             userDefaults: userDefaults,
             infoDictionary: infoDictionary
-        ) ?? false
+        ) ?? true
         let automaticallyDownloads = (automaticallyChecks && allowsAutoDownload) ? rawAutoDownload : false
 
         let intervalSeconds = intervalValue(userDefaults.object(forKey: SparkleUserDefaultsKeys.scheduledCheckInterval))
             ?? intervalValue(infoDictionary?[SparkleUserDefaultsKeys.scheduledCheckInterval])
             ?? AppUpdatePolicyEvaluator.defaultCheckIntervalSeconds
-        let checkOnEveryLaunch = boolValue(userDefaults.object(forKey: SparkleUserDefaultsKeys.checkOnEveryLaunch)) ?? false
+        let checkOnEveryLaunch = resolvedCheckOnEveryLaunch(
+            userDefaults: userDefaults,
+            infoDictionary: infoDictionary
+        )
         let checkFrequency = AppUpdateCheckFrequency.resolve(
             checkOnEveryLaunch: checkOnEveryLaunch,
             intervalSeconds: intervalSeconds
@@ -128,6 +133,24 @@ public enum AppUpdatePreferencesReader {
             checkFrequency: checkFrequency,
             lastCheckedAt: lastCheckedAt
         )
+    }
+
+    /// 判定当前是否启用「每次启动附加检查 + 每天兜底」（尊重已手动设置过频率或周期的用户）
+    public static func resolvedCheckOnEveryLaunch(
+        userDefaults: UserDefaults = .standard,
+        infoDictionary: [String: Any]? = nil
+    ) -> Bool {
+        if let explicit = boolValue(userDefaults.object(forKey: SparkleUserDefaultsKeys.checkOnEveryLaunch)) {
+            return explicit
+        }
+        if intervalValue(userDefaults.object(forKey: SparkleUserDefaultsKeys.scheduledCheckInterval)) != nil {
+            return false
+        }
+        if let infoInterval = intervalValue(infoDictionary?[SparkleUserDefaultsKeys.scheduledCheckInterval]),
+           abs(infoInterval - AppUpdatePolicyEvaluator.defaultCheckIntervalSeconds) > 0.5 {
+            return false
+        }
+        return true
     }
 
     private static func readBoolSetting(

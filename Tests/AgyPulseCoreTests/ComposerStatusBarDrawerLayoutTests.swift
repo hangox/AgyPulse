@@ -155,6 +155,22 @@ final class ComposerStatusBarDrawerLayoutTests: XCTestCase {
         )
         XCTAssertFalse(fullResolved.needsScrollFallback)
         XCTAssertEqual(fullResolved.totalHeight, 362, accuracy: 0.5)
+
+        let bannerHeight = ComposerStatusBarDrawerLayoutPlanner.updateBannerHeight
+        XCTAssertEqual(bannerHeight, 32, accuracy: 0.1)
+        let withBanner = ComposerStatusBarDrawerLayoutPlanner.resolveExpandedHeight(
+            hasDiagnostics: true, hasUpdateBanner: true, barFrameCocoa: standardBar, hostFrameCocoa: hostFrame,
+            visibleScreenFrame: hostFrame, uiScale: 1.0, petRoofHeight: 82
+        )
+        XCTAssertFalse(withBanner.needsScrollFallback)
+        XCTAssertEqual(withBanner.totalHeight, 362 + bannerHeight, accuracy: 0.5)
+
+        let reserve = ComposerStatusBarDrawerLayoutPlanner.stableDrawerTopReserve(
+            barMinY: standardBar.minY, barHeight: barHeight,
+            hostFrameCocoa: hostFrame, visibleScreenFrame: hostFrame,
+            uiScale: 1.0, petRoofHeight: 82
+        )
+        XCTAssertGreaterThanOrEqual(reserve, withBanner.totalHeight - barHeight - 0.5)
     }
 
     func testResolveSummaryColumnsPromotesSessionAndTodayWhen5hQuotaOmitted() {

@@ -40,6 +40,8 @@ public enum ComposerStatusBarDrawerLayoutPlanner {
     public static let expandedCornerRadius: CGFloat = 20
     /// 方案 1 展开态底缘收起微栏基础高度
     public static let expandedFooterBarHeight: CGFloat = 22
+    /// 抽屉底栏上方内嵌更新提醒行高度（含 0.5pt 分割线）
+    public static let updateBannerHeight: CGFloat = 32
     /// 抽屉无双栏诊断区时的基础理想总高度（含底缘状态条与周用量日降幅行）
     public static let compactIdealTotalHeight: CGFloat = 246
     /// 抽屉含双栏上下文诊断区时的完整理想总高度（含底缘状态条）
@@ -76,9 +78,10 @@ public enum ComposerStatusBarDrawerLayoutPlanner {
         return roundToHalfPoint(expandedFooterBarHeight * footerScale)
     }
 
-    /// 根据是否有诊断区与 UI 缩放计算理想抽屉总高度（抽屉正文采用固定字号不随 uiScale 缩小，仅底缘微栏随缩放变化）
+    /// 根据是否有诊断区、更新横幅与 UI 缩放计算理想抽屉总高度（抽屉正文采用固定字号不随 uiScale 缩小，仅底缘微栏随缩放变化）
     public static func idealTotalHeight(
         hasDiagnostics: Bool,
+        hasUpdateBanner: Bool = false,
         barHeight: CGFloat,
         uiScale: CGFloat
     ) -> CGFloat {
@@ -86,7 +89,8 @@ public enum ComposerStatusBarDrawerLayoutPlanner {
         let baseBodyHeight = hasDiagnostics
             ? (fullIdealTotalHeight - expandedFooterBarHeight)
             : (compactIdealTotalHeight - expandedFooterBarHeight)
-        return max(barHeight, roundToHalfPoint(baseBodyHeight + footerHeight))
+        let bannerExtra = hasUpdateBanner ? updateBannerHeight : 0
+        return max(barHeight, roundToHalfPoint(baseBodyHeight + bannerExtra + footerHeight))
     }
 
     /// 计算当前宿主窗口与屏幕可见区下，状态条上方安全允许的最大展开高度（含底缘状态条）
@@ -116,7 +120,12 @@ public enum ComposerStatusBarDrawerLayoutPlanner {
         petRoofHeight: CGFloat = 0
     ) -> CGFloat {
         let mockBarFrame = CGRect(x: hostFrameCocoa.minX, y: barMinY, width: 400, height: barHeight)
-        let maxIdeal = idealTotalHeight(hasDiagnostics: true, barHeight: barHeight, uiScale: uiScale)
+        let maxIdeal = idealTotalHeight(
+            hasDiagnostics: true,
+            hasUpdateBanner: true,
+            barHeight: barHeight,
+            uiScale: uiScale
+        )
         let safeCap = maxAllowedTotalHeight(
             barFrameCocoa: mockBarFrame,
             hostFrameCocoa: hostFrameCocoa,
@@ -130,6 +139,7 @@ public enum ComposerStatusBarDrawerLayoutPlanner {
     /// 解析当前抽屉展开后的实际渲染总高度与是否需要启用内部滚动回退
     public static func resolveExpandedHeight(
         hasDiagnostics: Bool,
+        hasUpdateBanner: Bool = false,
         barFrameCocoa: CGRect,
         hostFrameCocoa: CGRect,
         visibleScreenFrame: CGRect?,
@@ -138,6 +148,7 @@ public enum ComposerStatusBarDrawerLayoutPlanner {
     ) -> (totalHeight: CGFloat, needsScrollFallback: Bool) {
         let ideal = idealTotalHeight(
             hasDiagnostics: hasDiagnostics,
+            hasUpdateBanner: hasUpdateBanner,
             barHeight: barFrameCocoa.height,
             uiScale: uiScale
         )

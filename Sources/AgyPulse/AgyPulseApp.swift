@@ -62,9 +62,14 @@ final class AppCoordinator {
             self?.menuBarController.updateIcon(symbolName: symbolName)
         }
         viewModel.onAppLanguageChanged = { [weak self] in
-            self?.menuBarController.refreshLocalizedLabels()
-            self?.settingsWindowController.refreshLocalizedWindowTitle()
-            self?.onboardingWindowController.refreshLocalizedWindowTitle()
+            guard let self else { return }
+            self.menuBarController.updateBadgeState(
+                hasPendingUpdate: self.updateManager.showsMenuBarUpdateBadge,
+                toolTip: self.updateManager.menuBarBadgeToolTip
+            )
+            self.menuBarController.refreshLocalizedLabels()
+            self.settingsWindowController.refreshLocalizedWindowTitle()
+            self.onboardingWindowController.refreshLocalizedWindowTitle()
         }
         menuBarController.updateIcon(symbolName: viewModel.menuBarIconName)
 
@@ -153,7 +158,7 @@ final class AppCoordinator {
     }
 
     func checkForUpdates() {
-        updateManager.checkForUpdatesManually()
+        updateManager.installPendingOrCheckForUpdates()
     }
 
     private func startOverlayIfNeeded() {
@@ -193,9 +198,50 @@ final class AppCoordinator {
         )
         updateManager.markOnboardingCompletedAndScheduleStart()
         triggerLaunchDiskWritePreviewIfRequested()
+        triggerLaunchUpdatePreviewIfRequested()
     }
 
-    private func triggerLaunchDiskWritePreviewIfRequested() {
+    private func configureUpdateManagerHooks() {
+        updateManager.onWillPresentUpdateUI = {
+            if NSApp.activationPolicy() != .regular {
+                NSApp.setActivationPolicy(.regular)
+            }
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        updateManager.onDidFinishUpdateUI = { [weak self] in
+            self?.updateActivationPolicyIfNeeded()
+        }
+        updateManager.onBeforeRelaunch = { [weak self] in
+            self?.stop()
+        }
+        updateManager.onMenuBarBadgeStateChanged = { [weak self] in
+            guard let self else { return }
+            self.menuBarController.updateBadgeState(
+                hasPendingUpdate: self.updateManager.showsMenuBarUpdateBadge,
+                toolTip: self.updateManager.menuBarBadgeToolTip
+            )
+            self.viewModel.refreshStatusBarDrawerUpdateBannerLayout()
+            CodexCompanionCoordinator.shared.refreshDrawerUpdateBannerLayout()
+        }
+    }
+
+    private func updateActivationPolicyIfNeeded() {
+        guard !settingsWindowController.isWindowOpen,
+              !onboardingWindowController.isWindowOpen,
+              !updateManager.isPresentingUpdateUI else {
+            return
+        }
+        if NSApp.activationPolicy() != .accessory {
+            NSApp.setActivationPolicy(.accessory)
+        }
+        if hasStartedOverlay {
+            viewModel.windowTracker.refreshWindowStateFromActiveChannel()
+        }
+    }
+}
+
+private extension AppCoordinator {
+    func triggerLaunchDiskWritePreviewIfRequested() {
         let args = CommandLine.arguments
         let level: DiskWriteAlertLevel?
         if args.contains("--preview-disk-write-alert=critical") {
@@ -212,32 +258,32 @@ final class AppCoordinator {
         }
     }
 
-    private func configureUpdateManagerHooks() {
-        updateManager.onWillPresentUpdateUI = {
-            if NSApp.activationPolicy() != .regular {
-                NSApp.setActivationPolicy(.regular)
-            }
-            NSApp.activate(ignoringOtherApps: true)
+    func triggerLaunchUpdatePreviewIfRequested() {
+        let args = CommandLine.arguments
+        let readyPrefix = "--preview-update-ready"
+        let availPrefix = "--preview-update-available"
+        let previewArg: (readyToInstall: Bool, rawArg: String)?
+        if let arg = args.first(where: { $0 == readyPrefix || $0.hasPrefix("\(readyPrefix)=") }) {
+            previewArg = (true, arg)
+        } else if let arg = args.first(where: { $0 == availPrefix || $0.hasPrefix("\(availPrefix)=") }) {
+            previewArg = (false, arg)
+        } else {
+            previewArg = nil
         }
-        updateManager.onDidFinishUpdateUI = { [weak self] in
-            self?.updateActivationPolicyIfNeeded()
-        }
-        updateManager.onBeforeRelaunch = { [weak self] in
-            self?.stop()
-        }
-    }
-
-    private func updateActivationPolicyIfNeeded() {
-        guard !settingsWindowController.isWindowOpen,
-              !onboardingWindowController.isWindowOpen,
-              !updateManager.isPresentingUpdateUI else {
-            return
-        }
-        if NSApp.activationPolicy() != .accessory {
-            NSApp.setActivationPolicy(.accessory)
-        }
-        if hasStartedOverlay {
-            viewModel.windowTracker.refreshWindowStateFromActiveChannel()
+        guard let previewArg else { return }
+        let parsedVersion: String = {
+            guard let eqIdx = previewArg.rawArg.firstIndex(of: "=") else { return "1.2.2" }
+            let afterEq = previewArg.rawArg.index(after: eqIdx)
+            let suffix = String(previewArg.rawArg[afterEq...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            return suffix.isEmpty ? "1.2.2" : suffix
+        }()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            self?.updateManager.presentUpdatePreview(
+                shortVersion: parsedVersion,
+                buildNumber: "999",
+                readyToInstall: previewArg.readyToInstall
+            )
         }
     }
 }

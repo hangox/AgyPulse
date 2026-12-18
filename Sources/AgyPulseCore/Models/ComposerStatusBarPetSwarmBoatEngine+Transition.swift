@@ -25,9 +25,54 @@ extension ComposerStatusBarPetSwarmState {
         }
     }
 
+    /// 判定指定会话 ID 是否属于当前正在展示的龙舟队伍（含 Coordinator 或任一船员子会话）
+    public func belongsToActiveBoat(conversationId: String) -> Bool {
+        let trimmed = conversationId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if let boatCoord = activeBoatCoordinatorId, !boatCoord.isEmpty, trimmed == boatCoord {
+            return true
+        }
+        return boat.seats.contains { $0.conversationId == trimmed }
+    }
+
+    /// 主动请求当前龙舟播放收队退场动画（用于关闭开关或退出演示剧场）
+    public mutating func requestBoatExit(
+        reduceMotion: Bool,
+        barWidth: Double,
+        hostState: inout ComposerStatusBarPetState
+    ) {
+        guard boat.isVisible else {
+            resetBoatState()
+            return
+        }
+        if reduceMotion {
+            syncHostLandingBeforeReset(barWidth: barWidth, reduceMotion: true, hostState: &hostState)
+            resetBoatState()
+            return
+        }
+        boat.isForcedExit = true
+        if boat.transitionPhase != .exiting {
+            boat.transitionPhase = .exiting
+            boat.transitionElapsed = 0
+            boat.activeExitDuration = SwarmBoatState.effectiveExitDuration(crewCount: boat.seats.count)
+            boat.speed = 0
+            boat.pitch = 0
+            boat.isJumpingGap = false
+            boat.jumpY = 0
+            boat.jumpProgress = 0
+        }
+        projectiles.removeAll()
+        broadcastWaves.removeAll()
+        overflowCount = 0
+        for idx in guests.indices {
+            guests[idx].isExiting = true
+        }
+    }
+
     mutating func beginDragonBoatEntry(_ request: BoatEntryRequest) {
         let ps = max(0.75, min(2.0, request.input.petScale))
         boat.isVisible = true
+        boat.isForcedExit = false
         boat.activeEnterDuration = SwarmBoatState.effectiveEnterDuration(crewCount: boat.seats.count)
         boat.speed = 0
         boat.pitch = 0
@@ -103,13 +148,14 @@ extension ComposerStatusBarPetSwarmState {
     ) {
         guard boat.isVisible else { return }
         if reduceMotion {
-            syncHostLandingBeforeReset(barWidth: barWidth, hostState: &hostState)
+            syncHostLandingBeforeReset(barWidth: barWidth, reduceMotion: true, hostState: &hostState)
             resetBoatState()
             return
         }
         if boat.transitionPhase != .exiting {
             boat.transitionPhase = .exiting
             boat.transitionElapsed = 0
+            boat.activeExitDuration = SwarmBoatState.effectiveExitDuration(crewCount: boat.seats.count)
             boat.speed = 0
             boat.pitch = 0
             boat.isJumpingGap = false
@@ -118,15 +164,15 @@ extension ComposerStatusBarPetSwarmState {
         }
         boat.transitionElapsed += dt
         let progress = boat.transitionProgress
-        boat.visibility = progress <= 0.55
+        boat.visibility = progress <= 0.52
             ? 1.0
-            : max(0.0, 1.0 - easeInOutCubic((progress - 0.55) / 0.45))
+            : max(0.0, 1.0 - easeInOutCubic((progress - 0.52) / 0.48))
         stepDrumWaves(dt: dt, isDrumming: false, reduceMotion: false)
         consumeBoatSpotlightsAndSweeps(dt: dt, newInteractions: [], reduceMotion: false)
         updateSeatWorldCoordinates(petScale: petScale)
 
-        if boat.transitionElapsed >= SwarmBoatState.exitDuration {
-            syncHostLandingBeforeReset(barWidth: barWidth, hostState: &hostState)
+        if boat.transitionElapsed >= boat.activeExitDuration {
+            syncHostLandingBeforeReset(barWidth: barWidth, reduceMotion: false, hostState: &hostState)
             resetBoatState()
         }
     }
@@ -136,6 +182,8 @@ extension ComposerStatusBarPetSwarmState {
         boat.visibility = 0
         boat.transitionPhase = .hidden
         boat.transitionElapsed = 0
+        boat.activeExitDuration = SwarmBoatState.exitDuration
+        boat.isForcedExit = false
         boat.speed = 0
         boat.pitch = 0
         boat.seats.removeAll()
@@ -253,11 +301,24 @@ private extension ComposerStatusBarPetSwarmState {
         }
     }
 
-    mutating func syncHostLandingBeforeReset(barWidth: Double, hostState: inout ComposerStatusBarPetState) {
+    mutating func syncHostLandingBeforeReset(
+        barWidth: Double,
+        reduceMotion: Bool,
+        hostState: inout ComposerStatusBarPetState
+    ) {
         guard let leaderSeat = boat.seats.first else { return }
         hostState.x = min(max(24.0, leaderSeat.worldX), max(24.0, barWidth - 24.0))
         hostState.y = 0
         hostState.direction = boat.directionSign
+        hostState.speedCurrent = 0
+        hostState.isJumpingGap = false
+        hostState.pose = .sit
+        hostState.idleTimer = 0
+        if !reduceMotion {
+            hostState.squashX = 1.12
+            hostState.squashY = 0.88
+            hostState.spawnLandingDust(at: hostState.x)
+        }
     }
 
     func resolveReduceMotionCenter(barWidth: Double, input: ComposerStatusBarPetSwarmStepInput) -> Double {

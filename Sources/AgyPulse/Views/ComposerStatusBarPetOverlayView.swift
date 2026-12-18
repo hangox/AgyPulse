@@ -280,22 +280,20 @@ final class PetRoofCALayerView: NSView {
 
     private func syncSwarmStateForConfig(previous prev: PetOverlayConfig?, next: PetOverlayConfig) {
         if !next.swarmDemoDirectorEnabled && wasSwarmDemoEnabled {
-            clearAllSwarmLayers()
-        } else if !next.swarmPetsEnabled && !next.swarmDemoDirectorEnabled {
-            let needsReset = hasActiveSwarmRenderables
-                || prev?.swarmPetsEnabled == true
-                || swarmState.trackedCoordinatorConversationId != nil
-                || hoveredSwarmMemberName != nil
-            if needsReset {
-                clearAllSwarmLayers()
-                if prev?.swarmPetsEnabled == true && bounds.width > 40 {
-                    lastTickUptime = ProcessInfo.processInfo.systemUptime
-                    stepSimulation(dt: 0.016)
-                }
-            }
-        } else if next.swarmDemoDirectorEnabled && !wasSwarmDemoEnabled {
+            handleDemoDisabled(next: next)
+            return
+        }
+        if !next.swarmPetsEnabled && !next.swarmDemoDirectorEnabled {
+            handleSwarmPetsDisabled(previous: prev, next: next)
+            return
+        }
+        if next.swarmDemoDirectorEnabled && !wasSwarmDemoEnabled {
             stepSimulation(dt: 0.06)
-        } else if prev?.conversationId != next.conversationId && next.swarmSession == nil && hasActiveSwarmRenderables {
+        } else if prev?.conversationId != next.conversationId,
+                  next.swarmSession == nil,
+                  hasActiveSwarmRenderables,
+                  !swarmState.belongsToActiveBoat(conversationId: next.conversationId),
+                  !swarmState.boat.isForcedExit {
             clearAllSwarmLayers()
             swarmState.observeSoloSession(conversationId: next.conversationId, dt: 0)
         } else {
@@ -310,6 +308,43 @@ final class PetRoofCALayerView: NSView {
                 prevConvId: prev?.conversationId
             )
         }
+    }
+
+    private func handleDemoDisabled(next: PetOverlayConfig) {
+        wasSwarmDemoEnabled = false
+        hoveredSwarmMemberName = nil
+        let hasRealSwarm = next.swarmPetsEnabled && ComposerStatusBarPetSwarmState.shouldShowTeamVehicle(for: next.swarmSession)
+        if hasRealSwarm {
+            swarmDemoDirector.reset(initialHostX: petState.x)
+        } else if !next.reduceMotion && swarmState.boat.isVisible && bounds.width > 40 {
+            triggerImmediateBoatExit()
+        } else {
+            clearAllSwarmLayers()
+        }
+    }
+
+    private func handleSwarmPetsDisabled(previous prev: PetOverlayConfig?, next: PetOverlayConfig) {
+        if !next.reduceMotion && swarmState.boat.isVisible && prev?.swarmPetsEnabled == true && bounds.width > 40 {
+            triggerImmediateBoatExit()
+            return
+        }
+        let needsReset = hasActiveSwarmRenderables
+            || prev?.swarmPetsEnabled == true
+            || swarmState.trackedCoordinatorConversationId != nil
+            || hoveredSwarmMemberName != nil
+        if needsReset {
+            clearAllSwarmLayers()
+            if prev?.swarmPetsEnabled == true && bounds.width > 40 {
+                lastTickUptime = ProcessInfo.processInfo.systemUptime
+                stepSimulation(dt: 0.016)
+            }
+        }
+    }
+
+    private func triggerImmediateBoatExit() {
+        swarmState.requestBoatExit(reduceMotion: false, barWidth: Double(bounds.width), hostState: &petState)
+        lastTickUptime = ProcessInfo.processInfo.systemUptime
+        stepSimulation(dt: 0.016)
     }
 
     private func stepImmediateSwarmTransitionIfNeeded(

@@ -292,6 +292,12 @@ extension CodexCompanionCoordinator {
         }
     }
 
+    func refreshDrawerUpdateBannerLayout() {
+        for hostID in statusBarControllers.keys {
+            refreshDisplayModel(forHostWindowID: hostID)
+        }
+    }
+
     func refreshDisplayModel(forHostWindowID hostID: Int) {
         guard let viewModel else { return }
         let prefs = viewModel.resolvedDropletPreferencesForStatusBar(host: .codex)
@@ -381,6 +387,7 @@ extension CodexCompanionCoordinator {
             : 0
         statusBarControllers[hostID]?.updateDrawerLayoutParameters(
             hasDiagnostics: hasDiagnostics,
+            hasUpdateBanner: AppUpdateManager.shared.inlineUpdatePrompt != nil,
             uiScale: displayModel.style.uiScale,
             petRoofHeight: petRoofH
         )

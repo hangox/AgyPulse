@@ -2,7 +2,8 @@ import Foundation
 
 /// 纯内存 Swarm 屋顶编队演示编剧器（供设置页预览舞台与黑盒 QA 确定性循环回放完整剧情）
 public struct ComposerStatusBarPetSwarmDemoDirector: Equatable, Sendable {
-    public static let cycleDurationSec: Double = 16.0
+    public static let cycleDurationSec: Double = 18.0
+    public static let exitPhaseStartSec: Double = 14.8
 
     public var elapsedSec: Double = 0
     public var hostState: ComposerStatusBarPetState
@@ -14,6 +15,8 @@ public struct ComposerStatusBarPetSwarmDemoDirector: Equatable, Sendable {
     public init(initialHostX: Double = 120.0) {
         self.hostState = ComposerStatusBarPetState(initialX: initialHostX)
         self.swarmState = ComposerStatusBarPetSwarmState()
+        self.swarmState.observedSoloConversationId = "demo-swarm"
+        self.swarmState.observedSoloStableSec = 1.0
     }
 
     /// 重置演示剧场到 0 秒起跑状态
@@ -21,12 +24,14 @@ public struct ComposerStatusBarPetSwarmDemoDirector: Equatable, Sendable {
         elapsedSec = 0
         hostState = ComposerStatusBarPetState(initialX: initialHostX)
         swarmState = ComposerStatusBarPetSwarmState()
+        swarmState.observedSoloConversationId = "demo-swarm"
+        swarmState.observedSoloStableSec = 1.0
         emittedMilestones.removeAll()
         seqCounter = 100
         accumulatedInteractions.removeAll()
     }
 
-    /// 步进一帧确定性演示剧情：0s 摇人 → 跑跳 → 传球/纸飞机 → 惊醒 → 近距碰头 → @all → 交差彩带 → 循环
+    /// 步进一帧确定性演示剧情：0s 击鼓聚队 → 协同巡航 → 14.8s 退队收尾 → 单宠踱步 → 循环
     public mutating func step(
         dt: Double,
         barWidth: Double = 520.0,
@@ -37,36 +42,34 @@ public struct ComposerStatusBarPetSwarmDemoDirector: Equatable, Sendable {
         advanceCycleClock(dt: clampedDt)
 
         let cycleTime = elapsedSec
-        let hostActivity = Self.hostActivity(atCycleTime: cycleTime)
+        let isExitPhase = cycleTime >= Self.exitPhaseStartSec
+        let isBoatExiting = swarmState.boat.isVisible && swarmState.boat.transitionPhase == .exiting
+        if !isBoatExiting {
+            stepHostForDemo(
+                dt: clampedDt,
+                barWidth: barWidth,
+                activity: Self.hostActivity(atCycleTime: cycleTime),
+                companion: hostCompanion,
+                reduceMotion: reduceMotion
+            )
+        }
+
+        if isExitPhase {
+            let exitInput = ComposerStatusBarPetSwarmStepInput(
+                dt: clampedDt, barWidth: barWidth, splitGap: nil, reduceMotion: reduceMotion,
+                swarm: nil, petScale: 1.0, activeConversationId: "demo-swarm"
+            )
+            swarmState.step(exitInput, hostState: &hostState)
+            return
+        }
+
         let milestoneAction = triggerMilestoneIfNeeded(at: cycleTime)
-        let snapshot = Self.snapshot(
-            atCycleTime: cycleTime,
-            interactions: accumulatedInteractions,
-            latestSeq: seqCounter
-        )
-
-        stepHostForDemo(
-            dt: clampedDt,
-            barWidth: barWidth,
-            activity: hostActivity,
-            companion: hostCompanion,
-            reduceMotion: reduceMotion
-        )
-        primeSwarmCursorIfNeeded(
-            cycleTime: cycleTime,
-            members: snapshot.members,
-            barWidth: barWidth,
-            reduceMotion: reduceMotion
-        )
+        let snapshot = Self.snapshot(atCycleTime: cycleTime, interactions: accumulatedInteractions, latestSeq: seqCounter)
+        primeSwarmCursorIfNeeded(cycleTime: cycleTime, members: snapshot.members, barWidth: barWidth, reduceMotion: reduceMotion)
         applyDemoChoreographyHint(milestoneAction, barWidth: barWidth, reduceMotion: reduceMotion)
-
         let swarmInput = ComposerStatusBarPetSwarmStepInput(
-            dt: clampedDt,
-            barWidth: barWidth,
-            splitGap: nil,
-            reduceMotion: reduceMotion,
-            swarm: snapshot,
-            petScale: 1.0
+            dt: clampedDt, barWidth: barWidth, splitGap: nil, reduceMotion: reduceMotion,
+            swarm: snapshot, petScale: 1.0, activeConversationId: "demo-swarm"
         )
         swarmState.step(swarmInput, hostState: &hostState)
     }
@@ -241,7 +244,15 @@ private extension ComposerStatusBarPetSwarmDemoDirector {
             elapsedSec = elapsedSec.truncatingRemainder(dividingBy: Self.cycleDurationSec)
             emittedMilestones.removeAll()
             accumulatedInteractions.removeAll()
-            swarmState = ComposerStatusBarPetSwarmState()
+            swarmState.guests.removeAll()
+            swarmState.projectiles.removeAll()
+            swarmState.broadcastWaves.removeAll()
+            swarmState.overflowCount = 0
+            swarmState.focusedMemberName = nil
+            swarmState.lastConsumedSeq = nil
+            swarmState.trackedCoordinatorConversationId = nil
+            swarmState.observedSoloConversationId = "demo-swarm"
+            swarmState.observedSoloStableSec = max(swarmState.observedSoloStableSec, 1.0)
         } else if elapsedSec < prevTime {
             emittedMilestones.removeAll()
         }
@@ -279,7 +290,7 @@ private extension ComposerStatusBarPetSwarmDemoDirector {
         barWidth: Double,
         reduceMotion: Bool
     ) {
-        guard cycleTime >= 0.05 && swarmState.lastConsumedSeq == nil else { return }
+        guard cycleTime >= 0.05 && cycleTime < Self.exitPhaseStartSec && swarmState.lastConsumedSeq == nil else { return }
         let initSnapshot = SwarmSessionSnapshot(
             mode: .swarm,
             coordinatorConversationId: "demo-swarm",
@@ -292,7 +303,8 @@ private extension ComposerStatusBarPetSwarmDemoDirector {
             dt: 0.001,
             barWidth: barWidth,
             reduceMotion: reduceMotion,
-            swarm: initSnapshot
+            swarm: initSnapshot,
+            activeConversationId: "demo-swarm"
         )
         swarmState.step(primeInput, hostState: &hostState)
     }

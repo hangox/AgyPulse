@@ -38,17 +38,22 @@ extension SettingsGeneralPaneView {
                 en: "Package with bun scripts/build-app.ts and launch AgyPulse.app to enable auto-updates."
             )
         }
+        let autoInstallNote = updateManager.automaticallyDownloadsUpdates
+            ? L10n.tr(
+                "开启后台自动下载后，新版本会在后台静默下载并在下次退出应用时自动安装，也可随时点击重启立即生效。",
+                en: "With auto-download on, updates download silently and install on next quit, or click Restart anytime."
+            )
+            : L10n.tr(
+                "仅接收正式版（Stable）更新，下载包经 EdDSA 与 Apple 公证双重校验后安全替换。",
+                en: "Receives Stable releases only, verified via EdDSA and Apple notarization."
+            )
         if updateManager.automaticallyChecksForUpdates && updateManager.checkFrequency.checksOnEveryLaunch {
             return L10n.tr(
-                "每次启动后自动检查正式版更新（持续运行期间每天兜底检查一次），下载包经 EdDSA 与 Apple 公证双重校验后安全替换。",
-                en: "Checks stable updates on every launch (and daily while running), "
-                    + "verified via EdDSA and Apple notarization."
-            )
+                "每次启动后自动检查正式版更新（持续运行期间每天兜底检查一次）；",
+                en: "Checks stable updates on every launch (and daily while running). "
+            ) + autoInstallNote
         }
-        return L10n.tr(
-            "仅接收正式版（Stable）更新，下载包经 EdDSA 与 Apple 公证双重校验后安全替换。",
-            en: "Receives Stable releases only, verified via EdDSA and Apple notarization."
-        )
+        return autoInstallNote
     }
 
     var appLanguageBinding: Binding<AppLanguage> {

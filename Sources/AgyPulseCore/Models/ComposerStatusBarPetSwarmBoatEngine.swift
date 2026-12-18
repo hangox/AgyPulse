@@ -3,7 +3,7 @@ import Foundation
 /// Swarm「中国龙舟 + Leader 船头擂鼓 + 聚光灯点名」纯状态机步进扩展
 extension ComposerStatusBarPetSwarmState {
     /// 判定当前会话是否应展示组队共乘载具：原生 `/swarm` 永远展示（活跃/宽限期内），普通 `.subagents` 仅 ≥2 个并发子代理才展示
-    static func shouldShowTeamVehicle(for swarm: SwarmSessionSnapshot?) -> Bool {
+    public static func shouldShowTeamVehicle(for swarm: SwarmSessionSnapshot?) -> Bool {
         guard let swarm else { return false }
         if swarm.mode == .swarm {
             return true
@@ -43,10 +43,8 @@ extension ComposerStatusBarPetSwarmState {
             observeSoloSession(conversationId: activeConvId, dt: dt)
             return
         }
-        if !activeConvId.isEmpty, let boatCoord = activeBoatCoordinatorId, !boatCoord.isEmpty {
-            let stayedInSameSwarm = activeConvId == boatCoord
-                || boat.seats.contains { $0.conversationId == activeConvId }
-            if !stayedInSameSwarm {
+        if !boat.isForcedExit, !activeConvId.isEmpty, let boatCoord = activeBoatCoordinatorId, !boatCoord.isEmpty {
+            if !belongsToActiveBoat(conversationId: activeConvId) {
                 // 切到其他普通单人会话时直接静默收起龙舟，不误播同一会话解散退场动画
                 resetBoatState()
                 observeSoloSession(conversationId: activeConvId, dt: 0)

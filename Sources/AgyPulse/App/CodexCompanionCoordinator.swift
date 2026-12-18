@@ -162,6 +162,7 @@ public final class CodexCompanionCoordinator {
     func drawerMetrics(
         forHostWindowID hostWindowID: Int?,
         hasDiagnostics: Bool,
+        hasUpdateBanner: Bool = false,
         barHeight: CGFloat,
         uiScale: CGFloat
     ) -> ComposerStatusBarDrawerResolvedMetrics {
@@ -170,6 +171,7 @@ public final class CodexCompanionCoordinator {
         }
         let fallback = ComposerStatusBarDrawerLayoutPlanner.idealTotalHeight(
             hasDiagnostics: hasDiagnostics,
+            hasUpdateBanner: hasUpdateBanner,
             barHeight: barHeight,
             uiScale: uiScale
         )

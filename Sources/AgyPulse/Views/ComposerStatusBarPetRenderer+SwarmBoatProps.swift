@@ -125,7 +125,7 @@ extension ComposerStatusBarPetRenderer {
             let member = layout.parade.members[idx]
             guard member.visible, member.inSeat else { continue }
             let pivotX = CGFloat(seat.localOffsetX) * ps + 3.5 * ps
-            if seat.activity == .working {
+            if layout.boat.transitionPhase != .exiting && seat.activity == .working {
                 let oarInput = ActiveOarDrawInput(
                     oarImg: bundle.oarImage, oarSize: oarSize,
                     pivot: CGPoint(x: pivotX, y: pivotY), index: idx, alpha: member.alpha
@@ -203,7 +203,11 @@ extension ComposerStatusBarPetRenderer {
         let sz = attr.size()
         let bw = ceil(sz.width) + 12.0 * spec.ps
         let bh = 15.0 * spec.ps
-        let rect = CGRect(x: spec.x - bw * 0.5, y: max(2.0, spec.topY), width: bw, height: bh)
+        let rawX = spec.x - bw * 0.5
+        let clampedX = spec.containerWidth > bw + 8.0
+            ? min(max(4.0, rawX), spec.containerWidth - bw - 4.0)
+            : max(4.0, rawX)
+        let rect = CGRect(x: clampedX, y: max(2.0, spec.topY), width: bw, height: bh)
         let path = CGPath(roundedRect: rect, cornerWidth: bh * 0.5, cornerHeight: bh * 0.5, transform: nil)
         ctx.saveGState()
         ctx.setAlpha(CGFloat(spec.alpha))

@@ -19,6 +19,7 @@ final class AppUpdateManager: NSObject {
     private(set) var lastCheckedAt: Date?
     private(set) var isPresentingUpdateUI = false
     private(set) var unavailableReason: String?
+    private(set) var dismissedInlineUpdateVersionKey: String?
 
     /// 即将展示 Sparkle 交互弹窗时回调（用于临时切为 .regular 激活前台，避免被下层窗口遮挡）
     @ObservationIgnored var onWillPresentUpdateUI: (() -> Void)?
@@ -26,6 +27,8 @@ final class AppUpdateManager: NSObject {
     @ObservationIgnored var onDidFinishUpdateUI: (() -> Void)?
     /// Sparkle 即将重启替换应用包前回调（用于释放事件监听、SQLite 句柄与伴随浮窗）
     @ObservationIgnored var onBeforeRelaunch: (() -> Void)?
+    /// 菜单栏角标或主界面内嵌更新状态变化时回调（用于同步状态栏圆点、Tooltip 与抽屉预留高度）
+    @ObservationIgnored var onMenuBarBadgeStateChanged: (() -> Void)?
 
     @ObservationIgnored private let hostBundle: Bundle
     @ObservationIgnored private let userDefaults: UserDefaults
@@ -34,10 +37,15 @@ final class AppUpdateManager: NSObject {
     @ObservationIgnored private var delayedStartupTask: Task<Void, Never>?
     @ObservationIgnored private var hasStartedUpdater = false
     @ObservationIgnored private var isOnboardingCompleted = false
+    @ObservationIgnored private var pendingImmediateInstallHandler: (() -> Void)?
+    @ObservationIgnored private var isPreviewingUpdate = false
 
     init(hostBundle: Bundle = .main, userDefaults: UserDefaults = .standard) {
         self.hostBundle = hostBundle
         self.userDefaults = userDefaults
+        self.dismissedInlineUpdateVersionKey = userDefaults.string(
+            forKey: SparkleUserDefaultsKeys.dismissedInlineUpdateVersion
+        )
         super.init()
         evaluateInitialEnvironment()
     }
@@ -55,6 +63,62 @@ final class AppUpdateManager: NSObject {
             guard !Task.isCancelled else { return }
             self?.ensureUpdaterStarted(triggerLaunchCheckIfNeeded: true)
         }
+    }
+
+    var showsMenuBarUpdateBadge: Bool {
+        AppUpdateInlinePromptPolicy.shouldShowMenuBarBadge(
+            status: status,
+            automaticallyDownloadsUpdates: automaticallyDownloadsUpdates
+        )
+    }
+
+    var menuBarBadgeToolTip: String? {
+        AppUpdateInlinePromptPolicy.menuBarToolTip(
+            status: status,
+            automaticallyDownloadsUpdates: automaticallyDownloadsUpdates
+        )
+    }
+
+    var inlineUpdatePrompt: AppUpdateInlinePromptSnapshot? {
+        AppUpdateInlinePromptPolicy.resolveInlinePrompt(
+            status: status,
+            automaticallyDownloadsUpdates: automaticallyDownloadsUpdates,
+            dismissedVersionKey: dismissedInlineUpdateVersionKey
+        )
+    }
+
+    /// 优先直接触发已下载就绪更新的即时重启安装；否则回退标准检查更新交互流程
+    func installPendingOrCheckForUpdates() {
+        if case .readyToInstall = status, let handler = pendingImmediateInstallHandler {
+            pendingImmediateInstallHandler = nil
+            handler()
+            return
+        }
+        checkForUpdatesManually()
+    }
+
+    /// 用户点击「×」暂不显示当前版本的内嵌提示（菜单栏静默圆点与设置页入口仍保留）
+    func dismissInlineUpdatePrompt() {
+        guard let available = status.availableUpdate else {
+            return
+        }
+        let key = AppUpdateInlinePromptPolicy.versionKey(for: available)
+        dismissedInlineUpdateVersionKey = key
+        if !isPreviewingUpdate {
+            userDefaults.set(key, forKey: SparkleUserDefaultsKeys.dismissedInlineUpdateVersion)
+        }
+        onMenuBarBadgeStateChanged?()
+    }
+
+    /// 供 QA 零侵入预览更新提示全链路 UI（不写入 UserDefaults，退出即复原）
+    func presentUpdatePreview(shortVersion: String, buildNumber: String, readyToInstall: Bool) {
+        isPreviewingUpdate = true
+        let info = AvailableUpdateInfo(shortVersion: shortVersion, buildNumber: buildNumber)
+        let key = AppUpdateInlinePromptPolicy.versionKey(for: info)
+        if dismissedInlineUpdateVersionKey == key {
+            dismissedInlineUpdateVersionKey = nil
+        }
+        setStatus(readyToInstall ? .readyToInstall(info) : .updateAvailable(info))
     }
 
     /// 用户主动点击「检查更新…」或点击新版本提醒横幅：立即激活前景并展示 Sparkle 标准交互窗口
@@ -139,7 +203,16 @@ extension AppUpdateManager {
     }
 
     func setStatus(_ newStatus: AppUpdateStatus) {
+        if case .readyToInstall = newStatus {
+        } else {
+            pendingImmediateInstallHandler = nil
+        }
         status = newStatus
+        onMenuBarBadgeStateChanged?()
+    }
+
+    func storeImmediateInstallHandler(_ handler: (() -> Void)?) {
+        pendingImmediateInstallHandler = handler
     }
 
     func setLastCheckedAt(_ date: Date?) {
@@ -155,9 +228,13 @@ extension AppUpdateManager {
         canCheckForUpdates = updater.canCheckForUpdates
         lastCheckedAt = updater.lastUpdateCheckDate
         checkFrequency = AppUpdateCheckFrequency.resolve(
-            checkOnEveryLaunch: userDefaults.bool(forKey: SparkleUserDefaultsKeys.checkOnEveryLaunch),
+            checkOnEveryLaunch: AppUpdatePreferencesReader.resolvedCheckOnEveryLaunch(
+                userDefaults: userDefaults,
+                infoDictionary: hostBundle.infoDictionary
+            ),
             intervalSeconds: updater.updateCheckInterval
         )
+        onMenuBarBadgeStateChanged?()
     }
 
     func beginPresentingUpdateUI() {

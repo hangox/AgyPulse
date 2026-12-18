@@ -11,10 +11,12 @@ struct CodexComposerStatusBarView: View {
         let hostSnapshot = coordinator.snapshot(forHostWindowID: hostWindowID)
         let displayModel = coordinator.statusBarViewState(forHostWindowID: hostWindowID).displayModel
         let drawerModel = coordinator.drawerModel(forHostWindowID: hostWindowID)
+        let inlineUpdatePrompt = AppUpdateManager.shared.inlineUpdatePrompt
         let isDrawerExpanded = coordinator.isDrawerExpanded(forHostWindowID: hostWindowID)
         let drawerMetrics = coordinator.drawerMetrics(
             forHostWindowID: hostWindowID,
             hasDiagnostics: drawerModel.hasDiagnostics,
+            hasUpdateBanner: inlineUpdatePrompt != nil,
             barHeight: displayModel.computedBarHeight,
             uiScale: displayModel.style.uiScale
         )
@@ -45,6 +47,14 @@ struct CodexComposerStatusBarView: View {
             isDrawerExpanded: isDrawerExpanded,
             expandedDrawerHeight: drawerMetrics.expandedHeight,
             needsDrawerScrollFallback: drawerMetrics.needsScrollFallback,
+            inlineUpdatePrompt: inlineUpdatePrompt,
+            onInstallInlineUpdate: {
+                coordinator.dismissDrawer(forHostWindowID: hostWindowID)
+                AppCoordinator.shared.checkForUpdates()
+            },
+            onDismissInlineUpdate: {
+                AppUpdateManager.shared.dismissInlineUpdatePrompt()
+            },
             onToggleDrawer: {
                 coordinator.toggleDrawer(forHostWindowID: hostWindowID)
             },

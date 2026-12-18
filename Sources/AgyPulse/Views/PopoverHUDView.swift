@@ -62,6 +62,8 @@ private struct PopoverHUDScrollBodyView: View {
                 HUDHeroSliceContainer(viewModel: viewModel, isDark: isDark)
                     .padding(.bottom, 10)
 
+                HUDUpdatePromptSliceContainer(isDark: isDark)
+
                 if viewModel.effectiveDiskWriteSummary.level != .none {
                     HUDDiskWriteAlertSliceContainer(viewModel: viewModel, isDark: isDark)
                         .padding(.bottom, 10)
@@ -126,6 +128,22 @@ private struct HUDHeroSliceContainer: View {
             isDarkBackdrop: isDark
         )
         .equatable()
+    }
+}
+
+private struct HUDUpdatePromptSliceContainer: View {
+    let isDark: Bool
+
+    var body: some View {
+        if let prompt = AppUpdateManager.shared.inlineUpdatePrompt {
+            HUDUpdatePromptBannerView(
+                prompt: prompt,
+                isDarkBackdrop: isDark,
+                onInstall: { AppCoordinator.shared.checkForUpdates() },
+                onDismiss: { AppUpdateManager.shared.dismissInlineUpdatePrompt() }
+            )
+            .padding(.bottom, 10)
+        }
     }
 }
 

@@ -10,10 +10,12 @@ struct ComposerStatusBarView: View {
         let hostSnapshot = viewModel.snapshot(forHostWindowID: hostWindowID)
         let displayModel = viewModel.statusBarViewState(forHostWindowID: hostWindowID).displayModel
         let drawerModel = viewModel.statusBarDrawerModel(forHostWindowID: hostWindowID)
+        let inlineUpdatePrompt = AppUpdateManager.shared.inlineUpdatePrompt
         let isDrawerExpanded = viewModel.isStatusBarDrawerExpanded(forHostWindowID: hostWindowID)
         let drawerMetrics = viewModel.statusBarDrawerMetrics(
             forHostWindowID: hostWindowID,
             hasDiagnostics: drawerModel.hasDiagnostics,
+            hasUpdateBanner: inlineUpdatePrompt != nil,
             barHeight: displayModel.computedBarHeight,
             uiScale: displayModel.style.uiScale
         )
@@ -44,6 +46,14 @@ struct ComposerStatusBarView: View {
             isDrawerExpanded: isDrawerExpanded,
             expandedDrawerHeight: drawerMetrics.expandedHeight,
             needsDrawerScrollFallback: drawerMetrics.needsScrollFallback,
+            inlineUpdatePrompt: inlineUpdatePrompt,
+            onInstallInlineUpdate: {
+                viewModel.dismissStatusBarDrawer(forHostWindowID: hostWindowID ?? viewModel.trackedWindow.hostWindowID ?? -1)
+                AppCoordinator.shared.checkForUpdates()
+            },
+            onDismissInlineUpdate: {
+                AppUpdateManager.shared.dismissInlineUpdatePrompt()
+            },
             onToggleDrawer: {
                 viewModel.toggleStatusBarDrawer(forHostWindowID: hostWindowID)
             },
@@ -87,6 +97,9 @@ struct ComposerStatusBarContentView: View {
     var isDrawerExpanded: Bool = false
     var expandedDrawerHeight: CGFloat?
     var needsDrawerScrollFallback: Bool = false
+    var inlineUpdatePrompt: AppUpdateInlinePromptSnapshot?
+    var onInstallInlineUpdate: (() -> Void)?
+    var onDismissInlineUpdate: (() -> Void)?
     var onToggleDrawer: (() -> Void)?
     var onTogglePanel: (() -> Void)?
 
@@ -147,7 +160,7 @@ struct ComposerStatusBarContentView: View {
         }
         .animation(splitTransitionAnimation, value: targetProgress)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: showsExternalShadow)
-        .help(isDrawerExpanded ? "" : displayModel.tooltipText)
+        .help(isDrawerExpanded ? "" : resolvedTooltipText)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(L10n.tr("反反重力条输入框状态条", en: "AgyPulse Composer Status Bar"))
     }
@@ -187,16 +200,12 @@ struct ComposerStatusBarContentView: View {
             petBeamSync: petBeamSync,
             showsExternalShadow: showsExternalShadow,
             needsDrawerScrollFallback: needsDrawerScrollFallback,
+            inlineUpdatePrompt: inlineUpdatePrompt,
             isHovered: isHovered,
             onHoverChange: { hovering in withAnimation(.easeOut(duration: 0.14)) { isHovered = hovering } },
-            onToggle: {
-                if let onToggleDrawer {
-                    onToggleDrawer()
-                } else {
-                    if petCompanion.isEnabled || customPet != nil { petReactionToken &+= 1 }
-                    onTogglePanel?()
-                }
-            },
+            onInstallInlineUpdate: onInstallInlineUpdate,
+            onDismissInlineUpdate: onDismissInlineUpdate,
+            onToggle: handleBarToggle,
             petOverlay: {
                 drawerPetOverlay(
                     effectivePetScale: effectivePetScale,
@@ -207,6 +216,15 @@ struct ComposerStatusBarContentView: View {
                 )
             }
         )
+    }
+
+    private func handleBarToggle() {
+        if let onToggleDrawer {
+            onToggleDrawer()
+            return
+        }
+        if petCompanion.isEnabled || customPet != nil { petReactionToken &+= 1 }
+        onTogglePanel?()
     }
 
     private func handleSplitGapChanged(_ nextGap: ComposerStatusBarSplitGap?) {
@@ -248,6 +266,16 @@ struct ComposerStatusBarContentView: View {
         return min(displayModel.style.maxWidth, 780)
     }
 
+    private var resolvedTooltipText: String {
+        guard let prompt = inlineUpdatePrompt else {
+            return displayModel.tooltipText
+        }
+        if displayModel.tooltipText.isEmpty {
+            return prompt.tooltipText
+        }
+        return "\(displayModel.tooltipText)\n\(prompt.tooltipText)"
+    }
+
     private func updateMeasuredWidth(_ width: CGFloat) {
         guard width > 40, abs(measuredWidth - width) > 0.5 else { return }
         measuredWidth = width
@@ -268,6 +296,7 @@ struct LiquidBridgeAnimatedBarView: View, @MainActor Animatable {
     let showsExternalShadow: Bool
     let isHovered: Bool
     let hiddenMorphSlots: Set<DrawerMorphSlot>
+    var inlineUpdatePrompt: AppUpdateInlinePromptSnapshot?
     let onHoverChange: (Bool) -> Void
     let onTogglePanel: (() -> Void)?
 

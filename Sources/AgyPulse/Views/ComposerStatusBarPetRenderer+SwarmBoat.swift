@@ -28,7 +28,7 @@ extension ComposerStatusBarPetRenderer {
     /// 绘制龙舟水底柔和接触影、入场集结水波线或跃过裂口的水波光桥
     static func drawSwarmBoatBackShadow(in ctx: CGContext, context: SwarmWorldRenderContext) {
         let boat = context.swarmState.boat
-        guard boat.isVisible, boat.visibility > 0.02 else { return }
+        guard boat.isVisible, boat.visibility > 0.02 || boat.transitionPhase == .exiting else { return }
         let ps = max(0.5, context.petScale)
         let metrics = SwarmDragonBoatMetrics.compute(crewCount: boat.seats.count)
         let parade = resolveCrewParadeFrame(boat: boat, metrics: metrics, roofY: context.roofY, ps: ps)
@@ -61,10 +61,23 @@ extension ComposerStatusBarPetRenderer {
             drawMirroredBoatAssembly(in: ctx, layout: layout, context: context)
         }
         for (idx, seat) in boat.seats.enumerated() where idx < layout.parade.members.count {
+            let member = layout.parade.members[idx]
             let input = BoatExternalPetDrawInput(
-                seat: seat, memberState: layout.parade.members[idx], boat: boat, context: context
+                seat: seat, memberState: member, boat: boat, context: context
             )
             drawBoatExternalNativePet(in: ctx, input: input)
+            if member.visible, member.inSeat, let bubble = member.bubbleText, !bubble.isEmpty {
+                let seatFootY = resolveSeatFootY(
+                    seat: seat, metrics: layout.metrics, roofY: context.roofY, ps: layout.ps, isLeader: idx == 0
+                )
+                let wx = CGFloat(boat.worldX(forLocalOffsetX: seat.localOffsetX, petScale: Double(layout.ps)))
+                let spec = ParadeBubbleSpec(
+                    text: bubble, x: wx, topY: CGFloat(seatFootY) - 38.0 * layout.ps,
+                    alpha: member.alpha, ps: layout.ps, isDark: context.isDark,
+                    containerWidth: context.size.width
+                )
+                drawParadeBubble(in: ctx, spec: spec)
+            }
         }
         drawSleepZsInWorld(in: ctx, layout: layout, isDark: context.isDark)
 
@@ -108,7 +121,7 @@ private extension ComposerStatusBarPetRenderer {
             y0: baseY - boatH,
             rimOffset: CGFloat(metrics.frontRimOffset) * ps,
             totalW: CGFloat(metrics.totalWidth) * ps,
-            anyWorking: boat.seats.contains { $0.activity == .working },
+            anyWorking: boat.transitionPhase != .exiting && boat.seats.contains { $0.activity == .working },
             beatPhase: boat.clockSec * 4.8,
             lightsOn: context.isDark
         )

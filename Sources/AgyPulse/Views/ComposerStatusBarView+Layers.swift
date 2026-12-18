@@ -43,7 +43,7 @@ extension LiquidBridgeAnimatedBarView {
         let style = displayModel.style
         let dotLeadingBleed = style.singleContentLeadingClipBleed
         let outerLeadingPadding = max(0, style.horizontalPadding - dotLeadingBleed)
-        return VStack(alignment: .leading, spacing: style.rowSpacing) {
+        let rowsContent = VStack(alignment: .leading, spacing: style.rowSpacing) {
             ForEach(Array(displayModel.rows.enumerated()), id: \.element.id) { rowIndex, row in
                 bridgeRowView(
                     row,
@@ -57,6 +57,20 @@ extension LiquidBridgeAnimatedBarView {
         .padding(.leading, dotLeadingBleed)
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .clipped()
+
+        return Group {
+            if let prompt = inlineUpdatePrompt, resolvedWidth >= 320 {
+                HStack(alignment: .center, spacing: 6) {
+                    rowsContent
+                    ComposerStatusBarUpdateBadgeView(
+                        prompt: prompt,
+                        isDarkBackdrop: isDarkBackdrop
+                    )
+                }
+            } else {
+                rowsContent
+            }
+        }
         .padding(.leading, outerLeadingPadding)
         .padding(.trailing, style.horizontalPadding)
         .padding(.vertical, displayModel.rows.count > 1 ? style.verticalPadding : 0)

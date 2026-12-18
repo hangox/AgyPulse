@@ -37,7 +37,15 @@ private extension SettingsView {
     var sidebarContent: some View {
         List(SettingsNavigationSection.allCases, selection: $navigationController.selectedSection) { section in
             Label {
-                Text(section.displayTitle)
+                HStack(spacing: 6) {
+                    Text(section.displayTitle)
+                    if section == .general && updateManager.status.hasPendingUpdate {
+                        Spacer(minLength: 4)
+                        Circle()
+                            .fill(SemanticTokens.accent)
+                            .frame(width: 6, height: 6)
+                    }
+                }
             } icon: {
                 sidebarSquircleIcon(for: section)
             }

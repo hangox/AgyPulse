@@ -142,6 +142,110 @@ final class SwarmBoatSessionTransitionTests: XCTestCase {
         XCTAssertEqual(swarmState.activeBoatCoordinatorId, "conv-c")
     }
 
+    func testWorkerSubSessionReturningToDisbandedCoordinatorPlaysExitAndLandsHost() {
+        var host = ComposerStatusBarPetState(initialX: 260)
+        var swarmState = ComposerStatusBarPetSwarmState()
+        let snap = makeSwarm(coordId: "conv-b", workerNames: ["coder", "qa"])
+        swarmState.step(
+            ComposerStatusBarPetSwarmStepInput(dt: 0.02, barWidth: 720, swarm: snap, activeConversationId: "conv-b-w0"),
+            hostState: &host
+        )
+        XCTAssertTrue(swarmState.boat.isVisible)
+        XCTAssertTrue(swarmState.belongsToActiveBoat(conversationId: "conv-b"))
+        XCTAssertTrue(swarmState.belongsToActiveBoat(conversationId: "conv-b-w0"))
+        XCTAssertFalse(swarmState.belongsToActiveBoat(conversationId: "other-solo"))
+
+        // 从 worker 子会话切回 coordinator，且此时队伍已解散（swarm == nil）
+        swarmState.step(
+            ComposerStatusBarPetSwarmStepInput(dt: 0.02, barWidth: 720, swarm: nil, activeConversationId: "conv-b"),
+            hostState: &host
+        )
+        XCTAssertTrue(swarmState.boat.isVisible)
+        XCTAssertEqual(swarmState.boat.transitionPhase, .exiting)
+
+        for _ in 0 ..< 70 {
+            swarmState.step(
+                ComposerStatusBarPetSwarmStepInput(dt: 0.02, barWidth: 720, swarm: nil, activeConversationId: "conv-b"),
+                hostState: &host
+            )
+        }
+        XCTAssertFalse(swarmState.boat.isVisible)
+        XCTAssertEqual(swarmState.boat.transitionPhase, .hidden)
+        XCTAssertEqual(host.pose, .sit)
+        XCTAssertEqual(host.speedCurrent, 0)
+        XCTAssertFalse(host.landingDust.isEmpty)
+    }
+
+    func testForcedRequestBoatExitPlaysThroughEvenForDifferentSessionAndRespectsReduceMotion() {
+        var host = ComposerStatusBarPetState(initialX: 260)
+        var swarmState = ComposerStatusBarPetSwarmState()
+        let snap = makeSwarm(coordId: "conv-b", workerNames: ["coder", "qa"])
+        swarmState.step(
+            ComposerStatusBarPetSwarmStepInput(dt: 0.02, barWidth: 720, swarm: snap, activeConversationId: "conv-b"),
+            hostState: &host
+        )
+        XCTAssertEqual(swarmState.boat.transitionPhase, .cruising)
+
+        swarmState.requestBoatExit(reduceMotion: false, barWidth: 720, hostState: &host)
+        XCTAssertTrue(swarmState.boat.isVisible)
+        XCTAssertTrue(swarmState.boat.isForcedExit)
+        XCTAssertEqual(swarmState.boat.transitionPhase, .exiting)
+
+        // 强制退场期间即使 activeConversationId 处于空或跨会话，也应播完退场再归位
+        for _ in 0 ..< 70 {
+            swarmState.step(
+                ComposerStatusBarPetSwarmStepInput(dt: 0.02, barWidth: 720, swarm: nil, activeConversationId: "conv-other"),
+                hostState: &host
+            )
+        }
+        XCTAssertFalse(swarmState.boat.isVisible)
+        XCTAssertFalse(swarmState.boat.isForcedExit)
+        XCTAssertEqual(host.pose, .sit)
+
+        // reduceMotion == true 时立即同步落点并隐藏
+        swarmState.step(
+            ComposerStatusBarPetSwarmStepInput(dt: 0.02, barWidth: 720, swarm: snap, activeConversationId: "conv-b"),
+            hostState: &host
+        )
+        XCTAssertTrue(swarmState.boat.isVisible)
+        swarmState.requestBoatExit(reduceMotion: true, barWidth: 720, hostState: &host)
+        XCTAssertFalse(swarmState.boat.isVisible)
+        XCTAssertEqual(swarmState.boat.transitionPhase, .hidden)
+    }
+
+    func testSubagentsDroppingBelowTwoPlaysExitAnimation() {
+        let mainId = "sub-main"
+        let twoSubs = SwarmSessionSnapshot(
+            mode: .subagents, coordinatorConversationId: mainId,
+            members: [
+                SwarmMemberSnapshot(name: "coordinator", conversationId: mainId, role: "coordinator", activity: .working),
+                SwarmMemberSnapshot(name: "research", conversationId: "s1", role: "worker", activity: .working),
+                SwarmMemberSnapshot(name: "reviewer", conversationId: "s2", role: "worker", activity: .working)
+            ]
+        )
+        let oneSub = SwarmSessionSnapshot(
+            mode: .subagents, coordinatorConversationId: mainId, members: Array(twoSubs.members.prefix(2))
+        )
+        var host = ComposerStatusBarPetState(initialX: 240)
+        var swarmState = ComposerStatusBarPetSwarmState()
+        let twoInput = ComposerStatusBarPetSwarmStepInput(
+            dt: 0.02, barWidth: 720, swarm: twoSubs, activeConversationId: mainId
+        )
+        swarmState.step(twoInput, hostState: &host)
+        XCTAssertTrue(swarmState.boat.isVisible)
+
+        let oneInput = ComposerStatusBarPetSwarmStepInput(
+            dt: 0.02, barWidth: 720, swarm: oneSub, activeConversationId: mainId
+        )
+        swarmState.step(oneInput, hostState: &host)
+        XCTAssertEqual(swarmState.boat.transitionPhase, .exiting)
+        for _ in 0 ..< 70 {
+            swarmState.step(oneInput, hostState: &host)
+        }
+        XCTAssertFalse(swarmState.boat.isVisible)
+        XCTAssertEqual(swarmState.boat.transitionPhase, .hidden)
+    }
+
     private func makeSwarm(coordId: String, workerNames: [String]) -> SwarmSessionSnapshot {
         let coord = SwarmMemberSnapshot(
             name: "coordinator", conversationId: coordId, role: "coordinator",
@@ -156,5 +260,25 @@ final class SwarmBoatSessionTransitionTests: XCTestCase {
         return SwarmSessionSnapshot(
             mode: .swarm, coordinatorConversationId: coordId, members: [coord] + workers
         )
+    }
+}
+
+final class SwarmBoatDemoCycleTests: XCTestCase {
+    func testDemoDirectorCoversEnteringCruisingExitingHiddenAndReEnteringLoop() {
+        var director = ComposerStatusBarPetSwarmDemoDirector(initialHostX: 160)
+        var (sawEntering, sawCruising, sawExiting, sawHidden, sawReEntering) = (false, false, false, false, false)
+        let totalSteps = Int((ComposerStatusBarPetSwarmDemoDirector.cycleDurationSec + 1.0) / 0.02)
+        for stepIdx in 0 ..< totalSteps {
+            director.step(dt: 0.02, barWidth: 680, hostCompanion: .husky)
+            switch director.swarmState.boat.transitionPhase {
+            case .entering where !sawExiting: sawEntering = true
+            case .cruising where !sawExiting: sawCruising = true
+            case .exiting where !sawExiting: sawExiting = true
+            case .hidden where sawExiting: sawHidden = true
+            case .entering where sawHidden && stepIdx > 800: sawReEntering = true
+            default: break
+            }
+        }
+        XCTAssertTrue(sawEntering && sawCruising && sawExiting && sawHidden && sawReEntering)
     }
 }

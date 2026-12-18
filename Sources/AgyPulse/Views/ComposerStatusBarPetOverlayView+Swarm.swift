@@ -37,28 +37,19 @@ extension PetRoofCALayerView {
     var resolvedSwarmCadence: ComposerStatusBarPetCadence {
         if swarmState.boat.isVisible {
             let boat = swarmState.boat
-            let needsHigh = boat.transitionPhase == .entering
-                || boat.transitionPhase == .exiting
-                || !boat.activeSweeps.isEmpty
-                || !boat.ripples.isEmpty
-                || !boat.drumWaves.isEmpty
-                || boat.isJumpingGap
-                || boat.shakeTimer > 0
+            let needsHigh = boat.transitionPhase == .entering || boat.transitionPhase == .exiting
+                || !boat.activeSweeps.isEmpty || !boat.ripples.isEmpty || !boat.drumWaves.isEmpty
+                || boat.isJumpingGap || boat.shakeTimer > 0
                 || boat.seats.contains { $0.activity == .working || $0.popBounce > 0.02 }
             return needsHigh ? .high : .standard
         }
         let hostCadence = petState.preferredCadence
-        if !swarmState.projectiles.isEmpty || !swarmState.broadcastWaves.isEmpty {
-            return .high
-        }
-        let guestNeedsHigh = swarmState.guests.contains {
+        if !swarmState.projectiles.isEmpty || !swarmState.broadcastWaves.isEmpty { return .high }
+        let guestHigh = swarmState.guests.contains {
             $0.isEmergingFromRoof || abs($0.spawnDropOffsetY) > 0.01 || $0.isExiting || $0.state.preferredCadence == .high
         }
-        if hostCadence == .high || guestNeedsHigh {
-            return .high
-        }
-        let guestNeedsStandard = swarmState.guests.contains { $0.state.preferredCadence == .standard }
-        if hostCadence == .standard || guestNeedsStandard {
+        if hostCadence == .high || guestHigh { return .high }
+        if hostCadence == .standard || swarmState.guests.contains(where: { $0.state.preferredCadence == .standard }) {
             return .standard
         }
         return .lowPower
@@ -70,7 +61,7 @@ extension PetRoofCALayerView {
             return
         }
         wasSwarmDemoEnabled = false
-        if !(swarmState.boat.isVisible && swarmState.boat.transitionPhase == .cruising) {
+        if !swarmState.boat.isVisible {
             let activeSwarm = config.swarmPetsEnabled ? config.swarmSession : nil
             let hostDriver = ComposerStatusBarPetSwarmState.resolveHostDriver(
                 swarm: activeSwarm,
@@ -82,15 +73,20 @@ extension PetRoofCALayerView {
             stepSinglePetSimulation(dt: dt, config: config, hostDriver: hostDriver)
         }
 
-        let shouldStepSwarm = config.swarmPetsEnabled && (config.swarmSession != nil || hasActiveSwarmRenderables)
+        let isFinishingBoatExit = swarmState.boat.isVisible && swarmState.boat.transitionPhase == .exiting
+        let shouldStepSwarm = (config.swarmPetsEnabled && (config.swarmSession != nil || hasActiveSwarmRenderables))
+            || isFinishingBoatExit
         if shouldStepSwarm {
             let swarmInput = ComposerStatusBarPetSwarmStepInput(
                 dt: dt, barWidth: Double(bounds.width), splitGap: config.splitGap, reduceMotion: config.reduceMotion,
-                swarm: config.swarmSession, petScale: Double(config.petScale),
+                swarm: config.swarmPetsEnabled ? config.swarmSession : nil, petScale: Double(config.petScale),
                 activeConversationId: config.conversationId,
                 activeConversationActivity: config.activityState, activeConversationStreamTps: config.streamTps
             )
             swarmState.step(swarmInput, hostState: &petState)
+            if !config.swarmPetsEnabled && !swarmState.boat.isVisible && hasActiveSwarmRenderables {
+                clearAllSwarmLayers()
+            }
         } else if hasActiveSwarmRenderables {
             clearAllSwarmLayers()
         } else if config.swarmPetsEnabled {

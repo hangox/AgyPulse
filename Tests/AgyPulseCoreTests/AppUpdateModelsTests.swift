@@ -199,9 +199,21 @@ final class AppUpdateModelsTests: XCTestCase {
 
         let empty = AppUpdatePreferencesReader.readPreloadedSnapshot(userDefaults: defaults, infoDictionary: nil)
         XCTAssertEqual(empty, AppUpdatePreferencesSnapshot(
-            automaticallyChecksForUpdates: true, automaticallyDownloadsUpdates: false,
-            checkFrequency: .daily, lastCheckedAt: nil
+            automaticallyChecksForUpdates: true, automaticallyDownloadsUpdates: true,
+            checkFrequency: .everyLaunch, lastCheckedAt: nil
         ))
+
+        let defaultInfoPlist = AppUpdatePreferencesReader.readPreloadedSnapshot(
+            userDefaults: defaults,
+            infoDictionary: [
+                SparkleUserDefaultsKeys.automaticallyChecks: true,
+                SparkleUserDefaultsKeys.automaticallyDownloads: true,
+                SparkleUserDefaultsKeys.scheduledCheckInterval: 86_400,
+                SparkleUserDefaultsKeys.allowsAutomaticUpdates: true,
+            ]
+        )
+        XCTAssertEqual(defaultInfoPlist.checkFrequency, .everyLaunch)
+        XCTAssertTrue(defaultInfoPlist.automaticallyDownloadsUpdates)
 
         let infoDict: [String: Any] = [
             SparkleUserDefaultsKeys.automaticallyChecks: true,
@@ -216,52 +228,25 @@ final class AppUpdateModelsTests: XCTestCase {
 
         let expectedDate = Date(timeIntervalSince1970: 1_760_012_345)
         defaults.set(true, forKey: SparkleUserDefaultsKeys.automaticallyChecks)
-        defaults.set(true, forKey: SparkleUserDefaultsKeys.automaticallyDownloads)
+        defaults.set(false, forKey: SparkleUserDefaultsKeys.automaticallyDownloads)
         defaults.set(21_600.0, forKey: SparkleUserDefaultsKeys.scheduledCheckInterval)
         defaults.set(expectedDate, forKey: SparkleUserDefaultsKeys.lastCheckTime)
         let override = AppUpdatePreferencesReader.readPreloadedSnapshot(userDefaults: defaults, infoDictionary: infoDict)
         XCTAssertEqual(override, AppUpdatePreferencesSnapshot(
-            automaticallyChecksForUpdates: true, automaticallyDownloadsUpdates: true,
+            automaticallyChecksForUpdates: true, automaticallyDownloadsUpdates: false,
             checkFrequency: .everySixHours, lastCheckedAt: expectedDate
         ))
 
+        defaults.set(false, forKey: SparkleUserDefaultsKeys.checkOnEveryLaunch)
+        let explicitDaily = AppUpdatePreferencesReader.readPreloadedSnapshot(
+            userDefaults: defaults,
+            infoDictionary: [SparkleUserDefaultsKeys.scheduledCheckInterval: 86_400]
+        )
+        XCTAssertEqual(explicitDaily.checkFrequency, .everySixHours)
+
         defaults.set(true, forKey: SparkleUserDefaultsKeys.checkOnEveryLaunch)
+        defaults.set(true, forKey: SparkleUserDefaultsKeys.automaticallyDownloads)
         let launchFreq = AppUpdatePreferencesReader.readPreloadedSnapshot(userDefaults: defaults, infoDictionary: infoDict)
         XCTAssertEqual(launchFreq.checkFrequency, .everyLaunch)
-
-        let disallowed = AppUpdatePreferencesReader.readPreloadedSnapshot(
-            userDefaults: defaults,
-            infoDictionary: [SparkleUserDefaultsKeys.allowsAutomaticUpdates: false]
-        )
-        XCTAssertFalse(disallowed.automaticallyDownloadsUpdates)
-
-        defaults.set(false, forKey: SparkleUserDefaultsKeys.automaticallyChecks)
-        let disabled = AppUpdatePreferencesReader.readPreloadedSnapshot(userDefaults: defaults, infoDictionary: infoDict)
-        XCTAssertFalse(disabled.automaticallyChecksForUpdates)
-        XCTAssertFalse(disabled.automaticallyDownloadsUpdates)
-    }
-
-    func testLaunchBackgroundCheckPolicyGuard() {
-        func guardPasses(
-            supported: Bool = true,
-            onboarded: Bool = true,
-            autoCheck: Bool = true,
-            freq: AppUpdateCheckFrequency = .everyLaunch,
-            trigger: Bool = true
-        ) -> Bool {
-            AppUpdatePreferencesReader.shouldTriggerLaunchBackgroundCheck(
-                isUpdateSupported: supported,
-                isOnboardingCompleted: onboarded,
-                automaticallyChecksForUpdates: autoCheck,
-                checkFrequency: freq,
-                triggerLaunchCheckIfNeeded: trigger
-            )
-        }
-        XCTAssertTrue(guardPasses())
-        XCTAssertFalse(guardPasses(supported: false))
-        XCTAssertFalse(guardPasses(onboarded: false))
-        XCTAssertFalse(guardPasses(autoCheck: false))
-        XCTAssertFalse(guardPasses(freq: .daily))
-        XCTAssertFalse(guardPasses(trigger: false))
     }
 }

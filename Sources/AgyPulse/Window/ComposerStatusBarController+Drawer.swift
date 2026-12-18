@@ -6,6 +6,7 @@ import Foundation
 struct ComposerStatusBarControllerDrawerState {
     var isExpanded = false
     var hasDiagnostics = false
+    var hasUpdateBanner = false
     var uiScale: CGFloat = 1.0
     var petRoofHeight: CGFloat = 0
     var resolvedExpandedHeight: CGFloat = ComposerStatusBarLayoutCalculator.barHeight
@@ -21,15 +22,17 @@ struct ComposerStatusBarControllerDrawerState {
 extension ComposerStatusBarController {
     static let drawerEscapeKeyCode: UInt16 = 53
 
-    /// 更新抽屉展开高度求解所需的遥测/缩放/宠物屋顶参数（若导致安全高度变化则刷新约束）
+    /// 更新抽屉展开高度求解所需的遥测/更新横幅/缩放/宠物屋顶参数（若导致安全高度变化则刷新约束）
     public func updateDrawerLayoutParameters(
         hasDiagnostics: Bool,
+        hasUpdateBanner: Bool = false,
         uiScale: CGFloat,
         petRoofHeight: CGFloat
     ) {
         let clampedScale = ComposerStatusBarStyleSpec.clampUIScale(uiScale)
         let safePetHeight = max(0, petRoofHeight)
         let changed = drawerState.hasDiagnostics != hasDiagnostics
+            || drawerState.hasUpdateBanner != hasUpdateBanner
             || abs(drawerState.uiScale - clampedScale) > 0.001
             || abs(drawerState.petRoofHeight - safePetHeight) > 0.5
         guard changed else { return }
@@ -37,6 +40,7 @@ extension ComposerStatusBarController {
         let reserveChanged = abs(drawerState.uiScale - clampedScale) > 0.001
             || abs(drawerState.petRoofHeight - safePetHeight) > 0.5
         drawerState.hasDiagnostics = hasDiagnostics
+        drawerState.hasUpdateBanner = hasUpdateBanner
         drawerState.uiScale = clampedScale
         drawerState.petRoofHeight = safePetHeight
 
@@ -78,6 +82,7 @@ extension ComposerStatusBarController {
         let visibleScreen = screenContaining(hostFrame: hostFrame)?.visibleFrame
         let resolved = ComposerStatusBarDrawerLayoutPlanner.resolveExpandedHeight(
             hasDiagnostics: drawerState.hasDiagnostics,
+            hasUpdateBanner: drawerState.hasUpdateBanner,
             barFrameCocoa: layout.barFrameCocoa,
             hostFrameCocoa: hostFrame,
             visibleScreenFrame: visibleScreen,

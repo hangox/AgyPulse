@@ -69,6 +69,7 @@ extension ComposerStatusBarPetRenderer {
         let alpha: Double
         let ps: CGFloat
         let isDark: Bool
+        var containerWidth: CGFloat = 0
     }
 
     /// 在 Y 轴向下的 flipped CGContext 中正向绘制 CGImage（防止上下倒立）
@@ -83,14 +84,10 @@ extension ComposerStatusBarPetRenderer {
 
     /// 解析「Leader 先擂鼓·队友接力登舟」单人 ⇄ 龙舟转场与常规巡航帧状态
     static func resolveCrewParadeFrame(
-        boat: SwarmBoatState,
-        metrics: SwarmDragonBoatMetrics,
-        roofY: CGFloat,
-        ps: CGFloat
+        boat: SwarmBoatState, metrics: SwarmDragonBoatMetrics, roofY: CGFloat, ps: CGFloat
     ) -> BoatCrewParadeFrame {
-        let count = boat.seats.count
-        var members = Array(repeating: BoatCrewParadeMemberState(), count: count)
-        guard count > 0 else {
+        var members = Array(repeating: BoatCrewParadeMemberState(), count: boat.seats.count)
+        guard !members.isEmpty else {
             return BoatCrewParadeFrame(
                 boatAlpha: boat.visibility, waterTrackAlpha: 0, oarAlpha: 1,
                 lightAlpha: 1, calloutAlpha: 1, bounceDipY: 0, members: []
@@ -103,14 +100,19 @@ extension ComposerStatusBarPetRenderer {
                 lightAlpha: 1, calloutAlpha: 1, bounceDipY: 0, members: members
             )
         case .entering:
-            return resolveEnteringParadeFrame(
-                boat: boat, metrics: metrics, roofY: roofY, ps: ps, members: &members
-            )
+            return resolveEnteringParadeFrame(boat: boat, metrics: metrics, roofY: roofY, ps: ps, members: &members)
         case .exiting:
-            return resolveExitingParadeFrame(
-                boat: boat, metrics: metrics, roofY: roofY, ps: ps, members: &members
-            )
+            return resolveExitingParadeFrame(boat: boat, metrics: metrics, roofY: roofY, ps: ps, members: &members)
         }
+    }
+
+    static func resolveSeatFootY(
+        seat: SwarmBoatSeat, metrics: SwarmDragonBoatMetrics, roofY: CGFloat, ps: CGFloat, isLeader: Bool
+    ) -> Double {
+        let tweak = seatTweak(for: seat.companion, isWideSleigh: seat.companion.isSleigh && !seat.isCustomHostPet)
+        let boatH = CGFloat(SwarmDragonBoatMetrics.boatHeight) * ps
+        let baseRimY = roofY - boatH + CGFloat(metrics.frontRimOffset) * ps
+        return Double(baseRimY + boatH * tweak.dropOffset + (isLeader ? tweak.leaderLift * ps : 0))
     }
 
     /// 绘制坐入龙舟舱位内的原生小人（已 1:1 预缩预镜像并裁去透明空白，整数对齐直拷）
@@ -152,16 +154,11 @@ extension ComposerStatusBarPetRenderer {
     }
 
     static func seatTweak(for companion: ComposerStatusBarPetCompanion, isWideSleigh: Bool) -> BoatSeatTweak {
-        if isWideSleigh {
-            return BoatSeatTweak(scale: 0.54, dropOffset: 0.05, leaderLift: -1.5)
-        }
+        if isWideSleigh { return BoatSeatTweak(scale: 0.54, dropOffset: 0.05, leaderLift: -1.5) }
         switch companion {
-        case .basketballChick:
-            return BoatSeatTweak(scale: 0.94, dropOffset: 0.06, leaderLift: -2.0)
-        case .chineseZombie, .westernZombie:
-            return BoatSeatTweak(scale: 0.94, dropOffset: 0.07, leaderLift: -2.0)
-        default:
-            return BoatSeatTweak(scale: 0.98, dropOffset: 0.02, leaderLift: -1.5)
+        case .basketballChick: return BoatSeatTweak(scale: 0.94, dropOffset: 0.06, leaderLift: -2.0)
+        case .chineseZombie, .westernZombie: return BoatSeatTweak(scale: 0.94, dropOffset: 0.07, leaderLift: -2.0)
+        default: return BoatSeatTweak(scale: 0.98, dropOffset: 0.02, leaderLift: -1.5)
         }
     }
 
@@ -171,36 +168,31 @@ extension ComposerStatusBarPetRenderer {
         guard memberState.visible, !memberState.inSeat else { return }
         let context = input.context
         let ps = max(0.5, context.petScale)
-        let walkFrame = Int(floor(input.boat.clockSec * 12.0)) & 3
-        let poseKind: SwarmBoatPetPoseKind = memberState.walkingRunner ? .walk(frame: walkFrame) : .active
+        let poseKind: SwarmBoatPetPoseKind = memberState.walkingRunner
+            ? .walk(frame: Int(floor(input.boat.clockSec * 12.0)) & 3)
+            : .active
         guard let sprite = SwarmDragonBoatPetSpriteCache.shared.sprite(
             seat: input.seat, poseKind: poseKind, context: context
         ) else { return }
-
         let wx = CGFloat(memberState.worldX)
         let wy = CGFloat(memberState.worldY)
         drawExternalShadow(in: ctx, wx: wx, wy: wy, memberState: memberState, context: context)
-
         let scaleFactor: CGFloat = sprite.canvas.isWideSleigh ? 0.56 : 0.95
         let sw = sprite.canvas.size.width * ps * scaleFactor
         let sh = sprite.canvas.size.height * ps * scaleFactor
         let anchorX = sw * (sprite.canvas.footOrigin.x / sprite.canvas.size.width)
         let anchorY = sh * (sprite.canvas.footOrigin.y / sprite.canvas.size.height)
-        let dirSign = CGFloat(input.boat.directionSign)
-
         ctx.saveGState()
         ctx.setAlpha(CGFloat(memberState.alpha))
         ctx.translateBy(x: wx, y: wy)
-        ctx.scaleBy(x: dirSign * CGFloat(memberState.scaleX), y: CGFloat(memberState.scaleY))
+        ctx.scaleBy(x: CGFloat(input.boat.directionSign * memberState.scaleX), y: CGFloat(memberState.scaleY))
         drawFlippedCGImage(in: ctx, image: sprite.image, rect: CGRect(x: -anchorX, y: -anchorY, width: sw, height: sh))
         ctx.restoreGState()
-
         if let bubble = memberState.bubbleText, !bubble.isEmpty {
-            let spec = ParadeBubbleSpec(
+            drawParadeBubble(in: ctx, spec: ParadeBubbleSpec(
                 text: bubble, x: wx, topY: wy - anchorY * 0.78 - 19.0 * ps,
-                alpha: memberState.alpha, ps: ps, isDark: context.isDark
-            )
-            drawParadeBubble(in: ctx, spec: spec)
+                alpha: memberState.alpha, ps: ps, isDark: context.isDark, containerWidth: context.size.width
+            ))
         }
     }
 }
@@ -216,25 +208,20 @@ private extension ComposerStatusBarPetRenderer {
         return 0
     }
 
-    static func drawExternalShadow(
+    private static func drawExternalShadow(
         in ctx: CGContext, wx: CGFloat, wy: CGFloat, memberState: BoatCrewParadeMemberState, context: SwarmWorldRenderContext
     ) {
         let ps = max(0.5, context.petScale)
         let airFactor = max(0.35, 1.0 - max(0.0, (context.roofY - wy) / (30.0 * ps)))
-        let fillColor = context.isDark
-            ? CGColor(red: 0, green: 0, blue: 0, alpha: 0.42)
-            : PetEmoji3DPalette.cgColor(0x0F172A, alpha: 0.14)
+        let fillColor = context.isDark ? CGColor(red: 0, green: 0, blue: 0, alpha: 0.42) : PetEmoji3DPalette.cgColor(0x0F172A, alpha: 0.14)
         ctx.saveGState()
         ctx.setAlpha(CGFloat(memberState.alpha) * 0.72)
         ctx.setFillColor(fillColor)
-        ctx.fillEllipse(
-            in: CGRect(
-                x: wx - 10.0 * ps * airFactor,
-                y: context.roofY - 1.2 * ps * airFactor,
-                width: 20.0 * ps * airFactor,
-                height: 3.6 * ps * airFactor
-            )
+        let rect = CGRect(
+            x: wx - 10.0 * ps * airFactor, y: context.roofY - 1.2 * ps * airFactor,
+            width: 20.0 * ps * airFactor, height: 3.6 * ps * airFactor
         )
+        ctx.fillEllipse(in: rect)
         ctx.restoreGState()
     }
 
@@ -271,7 +258,6 @@ private extension ComposerStatusBarPetRenderer {
             members[idx] = result.member
             bounceDip = max(bounceDip, result.impactDip)
         }
-
         return BoatCrewParadeFrame(
             boatAlpha: easeOutCubic(clamp01(p / 0.26)),
             waterTrackAlpha: sin(clamp01(p / 0.40) * .pi),
@@ -283,9 +269,7 @@ private extension ComposerStatusBarPetRenderer {
         )
     }
 
-    private static func stepEnteringGuest(
-        index: Int, ctx: ParadeGuestContext
-    ) -> (member: BoatCrewParadeMemberState, impactDip: Double) {
+    private static func stepEnteringGuest(index: Int, ctx: ParadeGuestContext) -> (member: BoatCrewParadeMemberState, impactDip: Double) {
         let sT = 0.24 + Double(index - 1) * ctx.stagger
         let dT = 0.30
         let tp = clamp01((ctx.progress - sT) / dT)
@@ -330,54 +314,76 @@ private extension ComposerStatusBarPetRenderer {
         members: inout [BoatCrewParadeMemberState]
     ) -> BoatCrewParadeFrame {
         let p = boat.transitionProgress
-        let dirSign = boat.directionSign
         let count = members.count
-        let stagger = count <= 2 ? 0.0 : min(0.11, 0.36 / Double(count - 2))
-
+        let stagger = count <= 2 ? 0.0 : min(0.09, 0.26 / Double(count - 2))
+        let exitCtx = ParadeGuestContext(
+            boat: boat, metrics: metrics, roofY: Double(roofY), ps: Double(ps), progress: p, stagger: stagger
+        )
+        var bounceDip = 0.0
         for idx in 1 ..< count {
-            let jp = clamp01((p - Double(idx - 1) * stagger) / 0.38)
-            guard jp > 0 else { continue }
-            let seat = boat.seats[idx]
-            let seatFootY = resolveSeatFootY(seat: seat, metrics: metrics, roofY: roofY, ps: ps, isLeader: false)
-            let wx = boat.worldX(forLocalOffsetX: seat.localOffsetX, petScale: Double(ps))
-            members[idx].inSeat = false
-            members[idx].worldX = wx - dirSign * jp * 32.0 * Double(ps)
-            members[idx].worldY = seatFootY + (Double(roofY) - seatFootY) * jp - sin(jp * .pi) * 16.0 * Double(ps)
-            members[idx].alpha = 1.0 - easeOutCubic(clamp01((jp - 0.45) / 0.55))
-            members[idx].visible = members[idx].alpha > 0.02
+            let reverseOrder = (count - 1) - idx
+            let result = stepExitingGuest(index: idx, order: reverseOrder, ctx: exitCtx)
+            members[idx] = result.member
+            bounceDip = max(bounceDip, result.impactDip)
         }
 
-        if p >= 0.45 {
-            let hostP = clamp01((p - 0.45) / 0.40)
-            let leaderSeat = boat.seats[0]
-            let leaderFootY = resolveSeatFootY(seat: leaderSeat, metrics: metrics, roofY: roofY, ps: ps, isLeader: true)
-            let leaderWX = boat.worldX(forLocalOffsetX: leaderSeat.localOffsetX, petScale: Double(ps))
+        let leaderSeat = boat.seats[0]
+        let leaderFootY = resolveSeatFootY(seat: leaderSeat, metrics: metrics, roofY: roofY, ps: ps, isLeader: true)
+        let leaderWX = boat.worldX(forLocalOffsetX: leaderSeat.localOffsetX, petScale: Double(ps))
+        if p >= 0.04 && p < 0.62 {
+            members[0].bubbleText = L10n.tr("👋 任务收队！", en: "👋 Crew dismissed!")
+        }
+        if p >= 0.50 {
+            let hostP = clamp01((p - 0.50) / 0.46)
             members[0].inSeat = false
             members[0].worldX = leaderWX
             members[0].worldY = leaderFootY + (Double(roofY) - leaderFootY) * easeOutCubic(hostP)
-                - sin(hostP * .pi) * 12.0 * Double(ps)
+                - sin(hostP * .pi) * 13.0 * Double(ps)
         }
 
         return BoatCrewParadeFrame(
-            boatAlpha: 1.0 - easeInOutCubic(clamp01((p - 0.55) / 0.45)),
-            waterTrackAlpha: 0,
-            oarAlpha: 1.0 - easeOutCubic(clamp01(p / 0.25)),
-            lightAlpha: 1.0 - easeOutCubic(clamp01(p / 0.35)),
-            calloutAlpha: 1.0 - easeOutCubic(clamp01(p / 0.22)),
-            bounceDipY: 0,
+            boatAlpha: 1.0 - easeInOutCubic(clamp01((p - 0.52) / 0.48)),
+            waterTrackAlpha: sin(clamp01((p - 0.48) / 0.50) * .pi) * 0.85,
+            oarAlpha: 1.0 - easeOutCubic(clamp01(p / 0.22)),
+            lightAlpha: 1.0 - easeOutCubic(clamp01(p / 0.30)),
+            calloutAlpha: 1.0 - easeOutCubic(clamp01(p / 0.20)),
+            bounceDipY: bounceDip,
             members: members
         )
     }
 
-    static func resolveSeatFootY(
-        seat: SwarmBoatSeat, metrics: SwarmDragonBoatMetrics, roofY: CGFloat, ps: CGFloat, isLeader: Bool
-    ) -> Double {
-        let isSleigh = seat.companion.isSleigh && !seat.isCustomHostPet
-        let tweak = seatTweak(for: seat.companion, isWideSleigh: isSleigh)
-        let boatH = CGFloat(SwarmDragonBoatMetrics.boatHeight) * ps
-        let rimBaseY = roofY - boatH + CGFloat(metrics.frontRimOffset) * ps
-        let leaderLift = isLeader ? tweak.leaderLift * ps : 0
-        return Double(rimBaseY + boatH * tweak.dropOffset + leaderLift)
+    private static func stepExitingGuest(
+        index: Int, order: Int, ctx: ParadeGuestContext
+    ) -> (member: BoatCrewParadeMemberState, impactDip: Double) {
+        let tp = clamp01((ctx.progress - (0.04 + Double(order) * ctx.stagger)) / 0.46)
+        var member = BoatCrewParadeMemberState()
+        guard tp > 0 else { return (member, 0.0) }
+        guard tp < 1.0 else {
+            member.visible = false
+            return (member, 0.0)
+        }
+        let seat = ctx.boat.seats[index]
+        let dirSign = ctx.boat.directionSign
+        let wx = ctx.boat.worldX(forLocalOffsetX: seat.localOffsetX, petScale: ctx.ps)
+        let hopLandX = wx - dirSign * 22.0 * ctx.ps
+        member.inSeat = false
+        member.scaleX = -1.0
+        if tp < 0.48 {
+            let jp = tp / 0.48
+            let seatFootY = resolveSeatFootY(
+                seat: seat, metrics: ctx.metrics, roofY: CGFloat(ctx.roofY), ps: CGFloat(ctx.ps), isLeader: false
+            )
+            member.worldX = wx + (hopLandX - wx) * jp
+            member.worldY = seatFootY + (ctx.roofY - seatFootY) * jp - sin(jp * .pi) * 16.0 * ctx.ps
+            return (member, tp < 0.14 ? sin((tp / 0.14) * .pi) * 0.9 : 0.0)
+        }
+        let runP = (tp - 0.48) / 0.52
+        member.walkingRunner = true
+        member.worldX = hopLandX - dirSign * 34.0 * ctx.ps * easeOutCubic(runP)
+        member.worldY = ctx.roofY
+        member.alpha = 1.0 - easeInOutCubic(clamp01((runP - 0.25) / 0.75))
+        member.visible = member.alpha > 0.02
+        return (member, 0.0)
     }
 
     static func clamp01(_ v: Double) -> Double { min(1.0, max(0.0, v)) }

@@ -218,7 +218,7 @@ public struct SwarmSpotlightRipple: Equatable, Sendable, Identifiable {
 /// Swarm「中国龙舟 + Leader 船头擂鼓 + 聚光灯点名」整体物理与舞台状态
 public struct SwarmBoatState: Equatable, Sendable {
     public static let enterDuration: Double = 1.50
-    public static let exitDuration: Double = 1.20
+    public static let exitDuration: Double = 1.32
     public static let maxActiveSweeps: Int = 2
     public static let maxDrumWaves: Int = 4
 
@@ -227,6 +227,8 @@ public struct SwarmBoatState: Equatable, Sendable {
     public var transitionPhase: SwarmBoatTransitionPhase = .hidden
     public var transitionElapsed: Double = 0
     public var activeEnterDuration: Double = SwarmBoatState.enterDuration
+    public var activeExitDuration: Double = SwarmBoatState.exitDuration
+    public var isForcedExit: Bool = false
     public var centerX: Double = 160
     public var direction: Double = 1
     public var speed: Double = 0
@@ -256,6 +258,13 @@ public struct SwarmBoatState: Equatable, Sendable {
         return enterDuration
     }
 
+    /// 按队伍人数自适应「全员收队·依次离舟」退场时长（上限严格 < 1.40s 以保证及时收尾）
+    public static func effectiveExitDuration(crewCount: Int) -> Double {
+        if crewCount <= 2 { return 1.12 }
+        if crewCount == 3 { return 1.22 }
+        return exitDuration
+    }
+
     /// 当前入场或退场转场的归一化进度 [0, 1]
     public var transitionProgress: Double {
         switch transitionPhase {
@@ -266,7 +275,7 @@ public struct SwarmBoatState: Equatable, Sendable {
         case .cruising:
             return 1.0
         case .exiting:
-            return min(1.0, max(0.0, transitionElapsed / Self.exitDuration))
+            return min(1.0, max(0.0, transitionElapsed / max(0.01, activeExitDuration)))
         }
     }
 

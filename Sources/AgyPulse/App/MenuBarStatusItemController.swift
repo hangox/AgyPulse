@@ -10,7 +10,10 @@ final class MenuBarStatusItemController: NSObject, NSPopoverDelegate {
 
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
+    private var badgeDotView: MenuBarUpdateBadgeDotView?
     private var lastSymbolName: String?
+    private var lastHasUpdateBadge = false
+    private var lastCustomToolTip: String?
     private var globalMouseDownMonitor: Any?
     private var localKeyDownMonitor: Any?
 
@@ -29,9 +32,24 @@ final class MenuBarStatusItemController: NSObject, NSPopoverDelegate {
             button.action = #selector(togglePopover(_:))
             button.toolTip = AgyPulseCoreInfo.localizedDisplayName
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            let dot = MenuBarUpdateBadgeDotView()
+            dot.translatesAutoresizingMaskIntoConstraints = false
+            dot.isHidden = !lastHasUpdateBadge
+            button.addSubview(dot)
+            NSLayoutConstraint.activate([
+                dot.widthAnchor.constraint(equalToConstant: MenuBarUpdateBadgeDotView.diameter),
+                dot.heightAnchor.constraint(equalToConstant: MenuBarUpdateBadgeDotView.diameter),
+                dot.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -2.5),
+                dot.topAnchor.constraint(equalTo: button.topAnchor, constant: 2.5),
+            ])
+            badgeDotView = dot
         }
         statusItem = item
         updateIcon(symbolName: viewModel.menuBarIconName)
+        updateBadgeState(
+            hasPendingUpdate: updateManager.showsMenuBarUpdateBadge,
+            toolTip: updateManager.menuBarBadgeToolTip
+        )
     }
 
     /// 仅在 SF Symbol 名称实际变更时更新图标，避免触发无意义的 NSStatusItem 重绘与长度重算
@@ -47,10 +65,21 @@ final class MenuBarStatusItemController: NSObject, NSPopoverDelegate {
         button.image = image
     }
 
+    /// 仅在更新角标或提示文本真正变化时更新状态栏圆点与 Tooltip，防止无意义重绘
+    func updateBadgeState(hasPendingUpdate: Bool, toolTip: String?) {
+        guard hasPendingUpdate != lastHasUpdateBadge || toolTip != lastCustomToolTip else {
+            return
+        }
+        lastHasUpdateBadge = hasPendingUpdate
+        lastCustomToolTip = toolTip
+        badgeDotView?.isHidden = !hasPendingUpdate
+        statusItem?.button?.toolTip = toolTip ?? AgyPulseCoreInfo.localizedDisplayName
+    }
+
     /// 应用显示语言切换后立即刷新状态栏按钮悬停提示与无障碍名称
     func refreshLocalizedLabels() {
         let displayName = AgyPulseCoreInfo.localizedDisplayName
-        statusItem?.button?.toolTip = displayName
+        statusItem?.button?.toolTip = lastCustomToolTip ?? displayName
         statusItem?.button?.image?.accessibilityDescription = displayName
     }
 
@@ -59,11 +88,15 @@ final class MenuBarStatusItemController: NSObject, NSPopoverDelegate {
         closePopover()
         removeDismissMonitors()
         popover = nil
+        badgeDotView?.removeFromSuperview()
+        badgeDotView = nil
         if let item = statusItem {
             NSStatusBar.system.removeStatusItem(item)
             statusItem = nil
         }
         lastSymbolName = nil
+        lastHasUpdateBadge = false
+        lastCustomToolTip = nil
     }
 
     @objc private func togglePopover(_ sender: AnyObject?) {
@@ -163,5 +196,38 @@ private extension MenuBarStatusItemController {
             return
         }
         closePopover()
+    }
+}
+
+/// 菜单栏图标右上角静默更新提示圆点（全点击穿透，自适应系统深浅色与强调色）
+private final class MenuBarUpdateBadgeDotView: NSView {
+    static let diameter: CGFloat = 5.5
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        applyAppearanceColors()
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        _ = point
+        return nil
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyAppearanceColors()
+    }
+
+    private func applyAppearanceColors() {
+        guard let layer else { return }
+        layer.cornerRadius = Self.diameter * 0.5
+        layer.backgroundColor = NSColor.controlAccentColor.cgColor
+        layer.borderWidth = 0.6
+        layer.borderColor = NSColor.windowBackgroundColor.withAlphaComponent(0.75).cgColor
     }
 }
