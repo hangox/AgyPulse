@@ -17,6 +17,7 @@ struct CodexLineHeadSummary: Equatable, Sendable {
     let payloadType: String?
     let payloadRole: String?
     let payloadName: String?
+    let payloadArguments: String?
 }
 
 extension CodexJSONLLineScanner {
@@ -37,7 +38,8 @@ extension CodexJSONLLineScanner {
             type: mapLineType(acc.topTypeRaw),
             payloadType: acc.payloadType,
             payloadRole: acc.payloadRole,
-            payloadName: acc.payloadName
+            payloadName: acc.payloadName,
+            payloadArguments: acc.payloadArguments
         )
     }
 
@@ -77,6 +79,7 @@ private extension CodexJSONLLineScanner {
         var payloadType: String?
         var payloadRole: String?
         var payloadName: String?
+        var payloadArguments: String?
         var depth = 0
         var insidePayload = false
         var payloadDepth = 0
@@ -104,6 +107,15 @@ private extension CodexJSONLLineScanner {
                 }
                 cursor = afterVal
             } else if insidePayload && depth == payloadDepth {
+                if (key == "input" || key == "arguments") && payloadArguments == nil,
+                   cursor < count, bytes[cursor] == 0x22,
+                   let (val, afterVal) = readJSONStringPrefix(
+                       bytes: bytes, count: count, openingQuoteIndex: cursor, maxRawBytes: 1_024
+                   ) {
+                    payloadArguments = val
+                    cursor = afterVal
+                    return
+                }
                 guard cursor < count, bytes[cursor] == 0x22,
                       let (val, afterVal) = readJSONString(bytes: bytes, count: count, openingQuoteIndex: cursor) else {
                     return
@@ -206,6 +218,87 @@ private extension CodexJSONLLineScanner {
             cursor += 1
         }
         return nil
+    }
+
+    /// 提取 JSON 字符串前缀，遇到行首预览截断或超过上限时安全裁切末尾转义与半截 UTF-8，并跳过余下字符串到闭合引号
+    static func readJSONStringPrefix(
+        bytes: UnsafePointer<UInt8>,
+        count: Int,
+        openingQuoteIndex: Int,
+        maxRawBytes: Int
+    ) -> (value: String, nextIndex: Int)? {
+        guard openingQuoteIndex < count, bytes[openingQuoteIndex] == 0x22 else { return nil }
+        let start = openingQuoteIndex + 1
+        var cursor = start
+        var hasEscape = false
+        var captureEnd = start
+        var reachedLimit = false
+
+        while cursor < count {
+            let byte = bytes[cursor]
+            if byte == 0x5C {
+                guard cursor + 1 < count else {
+                    captureEnd = cursor
+                    break
+                }
+                hasEscape = true
+                cursor += 2
+            } else if byte == 0x22 {
+                captureEnd = cursor
+                let rawLen = max(0, captureEnd - start)
+                let decoded = decodeStringSlice(bytes.advanced(by: start), count: rawLen, hasEscape: hasEscape)
+                return (decoded, cursor + 1)
+            } else {
+                cursor += 1
+            }
+
+            captureEnd = cursor
+            if cursor - start >= maxRawBytes {
+                reachedLimit = true
+                break
+            }
+        }
+
+        // 若因达到 maxRawBytes 提前截断，继续推进到闭合引号以便上层浅层扫描保持深度准确
+        var nextIndex = cursor
+        if reachedLimit {
+            while nextIndex < count {
+                if bytes[nextIndex] == 0x5C {
+                    nextIndex += 2
+                    continue
+                }
+                if bytes[nextIndex] == 0x22 {
+                    nextIndex += 1
+                    break
+                }
+                nextIndex += 1
+            }
+        }
+
+        let safeLen = trimIncompleteTrailingUTF8(bytes.advanced(by: start), count: max(0, captureEnd - start))
+        let decoded = decodeStringSlice(bytes.advanced(by: start), count: safeLen, hasEscape: hasEscape)
+        return (decoded, min(count, nextIndex))
+    }
+
+    static func decodeStringSlice(_ slicePtr: UnsafePointer<UInt8>, count: Int, hasEscape: Bool) -> String {
+        guard count > 0 else { return "" }
+        if !hasEscape {
+            return String(bytes: UnsafeBufferPointer(start: slicePtr, count: count), encoding: .utf8) ?? ""
+        }
+        return decodeSimpleEscapes(Data(bytes: slicePtr, count: count))
+    }
+
+    static func trimIncompleteTrailingUTF8(_ ptr: UnsafePointer<UInt8>, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        var len = count
+        // 最多回退 3 字节以避开被 2KB 预览边界劈开的多字节 UTF-8 字符
+        for _ in 0..<min(3, count) {
+            if String(bytes: UnsafeBufferPointer(start: ptr, count: len), encoding: .utf8) != nil {
+                return len
+            }
+            len -= 1
+        }
+        return max(0, len)
     }
 
     static func decodeSimpleEscapes(_ data: Data) -> String {

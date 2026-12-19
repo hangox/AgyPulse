@@ -12,7 +12,7 @@ extension CodexRolloutParser {
         let activity = resolveLiveActivity(from: acc, liveHints: liveHints, nowSec: nowSec)
         let trendSteps = Array(acc.recentSteps.suffix(Self.maxTrendSteps))
         let lastStepIdx = acc.recentSteps.last?.idx ?? -1
-        let fp = "\(acc.threadId):\(acc.stepCount):\(lastStepIdx):\(acc.latestContextTokens):\(acc.compactCount)"
+        let fp = "\(acc.threadId):\(acc.stepCount):\(lastStepIdx):\(acc.latestContextTokens):\(acc.compactCount):\(acc.actionRevision)"
 
         let stats = ConversationStatsSnapshot(
             conversationId: acc.threadId,
@@ -184,25 +184,6 @@ extension CodexRolloutParser {
     }
 
     static func classifyCodexTool(name: String) -> (kind: ToolActionKind, badge: String) {
-        let lower = name.lowercased()
-        if lower.contains("exec") || lower.contains("shell") || lower.contains("bash") || lower.contains("terminal") {
-            return (.cmd, L10n.tr("终端", en: "Shell"))
-        }
-        if lower.contains("patch") || lower.contains("edit") || lower.contains("write") {
-            return (.edit, L10n.tr("编辑", en: "Edit"))
-        }
-        if lower.contains("read") || lower.contains("view") || lower.contains("find") || lower.contains("grep") {
-            return (.read, L10n.tr("读取", en: "Read"))
-        }
-        if lower.contains("web") || lower.contains("search") || lower.contains("browser") {
-            return (.web, L10n.tr("检索", en: "Web"))
-        }
-        if lower.contains("mcp") {
-            return (.mcp, "MCP")
-        }
-        if lower.contains("agent") || lower.contains("spawn") {
-            return (.agent, L10n.tr("子代理", en: "Agent"))
-        }
-        return (.tool, L10n.tr("工具", en: "Tool"))
+        CodexToolActionFormatter.classifyTool(name: name)
     }
 }

@@ -87,6 +87,10 @@ public final class CodexRolloutParser: @unchecked Sendable {
         var currentToolTarget: String?
         var currentActionKind: ToolActionKind?
         var pendingActionsForNextStep: [ToolAction] = []
+        var pendingActionsHadExecWrapper: Bool = false
+        var lastStepCanEnrichFromCompletedItem: Bool = false
+        var lastStepAlreadyEnrichedFromCompletedItem: Bool = false
+        var actionRevision: Int = 0
         var lastEventTimestampSec: Double = 0
 
         // 配额桶

@@ -327,11 +327,14 @@ private extension ComposerStatusBarDrawerEvaluator {
             let primaryAction = entry.step.actions.first
             let badge = primaryAction?.badge.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let text = primaryAction?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let detail = primaryAction?.detail.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let resolvedText = text.isEmpty ? entry.step.modelLabel : text
             return ComposerStatusBarDrawerStepDelta(
                 stepIdx: entry.step.idx,
                 actionKind: primaryAction?.kind ?? .tool,
                 actionBadge: badge.isEmpty ? L10n.tr("推理", en: "Step") : badge,
-                actionText: text.isEmpty ? entry.step.modelLabel : text,
+                actionText: resolvedText,
+                actionDetail: detail.isEmpty ? resolvedText : detail,
                 deltaTokens: entry.delta,
                 ratioToMaxDelta: min(1.0, max(0.08, Double(entry.delta) / Double(maxDelta))),
                 formattedDelta: "+\(TelemetryCopyFormatter.formatCompactTokens(entry.delta))"

@@ -326,6 +326,7 @@ private extension ComposerStatusBarDrawerDiagnosticsRow {
         let rowReveal = kineticMetrics.topDeltaRowReveal(index: rowIndex)
         let barFill = kineticMetrics.topDeltaBarFill(index: rowIndex)
 
+        let helpDetail = item.actionDetail.isEmpty ? item.actionText : item.actionDetail
         return HStack(spacing: 5) {
             Text("#\(item.stepIdx)")
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
@@ -367,5 +368,6 @@ private extension ComposerStatusBarDrawerDiagnosticsRow {
         }
         .opacity(Double(rowReveal))
         .offset(y: (1 - rowReveal) * 4)
+        .help("#\(item.stepIdx) \(item.actionBadge) · \(helpDetail) (\(item.formattedDelta))")
     }
 }

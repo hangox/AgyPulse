@@ -48,6 +48,7 @@ extension CodexRolloutParser {
                 subType: subType,
                 role: head.payloadRole,
                 name: head.payloadName,
+                rawArguments: head.payloadArguments,
                 ts: ts,
                 into: &acc
             )
@@ -115,6 +116,8 @@ private extension CodexRolloutParser {
             acc.currentPhase = .thinking
             acc.currentToolName = nil
             acc.currentToolTarget = nil
+            acc.lastStepCanEnrichFromCompletedItem = false
+            acc.lastStepAlreadyEnrichedFromCompletedItem = false
             if let win = (payload["model_context_window"] as? NSNumber)?.intValue, win > 0 {
                 acc.modelContextWindow = win
             }
@@ -125,6 +128,8 @@ private extension CodexRolloutParser {
             acc.currentPhase = .idle
             acc.currentToolName = nil
             acc.currentToolTarget = nil
+            acc.lastStepCanEnrichFromCompletedItem = false
+            acc.lastStepAlreadyEnrichedFromCompletedItem = false
             if let ttftMs = (payload["time_to_first_token_ms"] as? NSNumber)?.doubleValue, ttftMs > 0 {
                 acc.latestTtftSec = ProtobufWireDecoder.roundTo2(ttftMs / 1000.0)
             }
@@ -133,6 +138,8 @@ private extension CodexRolloutParser {
             acc.currentPhase = .idle
             acc.currentToolName = nil
             acc.currentToolTarget = nil
+            acc.lastStepCanEnrichFromCompletedItem = false
+            acc.lastStepAlreadyEnrichedFromCompletedItem = false
         case "context_compacted":
             acc.compactCount += 1
         case "token_count":
@@ -140,45 +147,6 @@ private extension CodexRolloutParser {
         default:
             break
         }
-    }
-
-    func handleItemCompleted(_ payload: [String: Any], ts: Double, into acc: inout ParsedSessionAccumulator) {
-        guard let item = payload["item"] as? [String: Any],
-              let itemType = item["type"] as? String else {
-            return
-        }
-        if itemType == "CommandExecution" {
-            let completedSec = readTimestampSeconds(from: payload, msKey: "completed_at_ms") ?? ts
-            if completedSec > 0 {
-                acc.currentInferStartSec = completedSec
-            }
-            acc.currentFirstStreamSec = nil
-            acc.currentStepTtftSec = nil
-            return
-        }
-        guard itemType == "Reasoning" || itemType == "AgentMessage",
-              let startedSec = readTimestampSeconds(from: payload, msKey: "started_at_ms"),
-              startedSec > 0 else {
-            return
-        }
-        if let existing = acc.currentFirstStreamSec {
-            if startedSec < existing {
-                acc.currentFirstStreamSec = startedSec
-            }
-        } else {
-            acc.currentFirstStreamSec = startedSec
-        }
-        if let inferStart = acc.currentInferStartSec, inferStart > 0, startedSec >= inferStart {
-            let delta = startedSec - inferStart
-            if delta >= 0.05 && delta <= 120.0 {
-                acc.currentStepTtftSec = ProtobufWireDecoder.roundTo2(delta)
-            }
-        }
-    }
-
-    func readTimestampSeconds(from dict: [String: Any], msKey: String) -> Double? {
-        guard let ms = (dict[msKey] as? NSNumber)?.doubleValue, ms > 0 else { return nil }
-        return ms / 1000.0
     }
 
     func handleTokenCountEvent(_ payload: [String: Any], ts: Double, into acc: inout ParsedSessionAccumulator) {
@@ -208,19 +176,23 @@ private extension CodexRolloutParser {
 
     func handleResponseItem(_ payload: [String: Any]?, ts: Double, into acc: inout ParsedSessionAccumulator) {
         guard let payload, let subType = payload["type"] as? String else { return }
+        let rawArguments = (payload["input"] as? String) ?? (payload["arguments"] as? String)
         handleResponseItemHeader(
             subType: subType,
             role: payload["role"] as? String,
             name: payload["name"] as? String,
+            rawArguments: rawArguments,
             ts: ts,
             into: &acc
         )
     }
 
+    // swiftlint:disable:next function_parameter_count
     func handleResponseItemHeader(
         subType: String,
         role: String?,
         name: String?,
+        rawArguments: String?,
         ts: Double,
         into acc: inout ParsedSessionAccumulator
     ) {
@@ -230,7 +202,7 @@ private extension CodexRolloutParser {
         case "message":
             handleMessageItem(role: role?.lowercased() ?? "", ts: ts, into: &acc)
         case "custom_tool_call", "function_call":
-            handleToolCallItem(name: name ?? "tool", into: &acc)
+            handleToolCallItem(name: name ?? "tool", rawArguments: rawArguments, into: &acc)
         case "custom_tool_call_output", "function_call_output":
             resetInferenceAfterToolOutput(ts: ts, into: &acc)
         default:
@@ -247,20 +219,23 @@ private extension CodexRolloutParser {
         if role == "user" {
             acc.currentInferStartSec = ts
             acc.currentFirstStreamSec = nil
+            acc.lastStepCanEnrichFromCompletedItem = false
+            acc.lastStepAlreadyEnrichedFromCompletedItem = false
         } else if role == "assistant" {
             markStreamStartAndPhase(.streaming, ts: ts, into: &acc)
         }
     }
 
-    func handleToolCallItem(name: String, into acc: inout ParsedSessionAccumulator) {
-        let classified = Self.classifyCodexTool(name: name)
+    func handleToolCallItem(name: String, rawArguments: String?, into acc: inout ParsedSessionAccumulator) {
+        let action = CodexToolActionFormatter.formatToolCall(name: name, rawArguments: rawArguments)
         acc.currentPhase = .tool
-        acc.currentToolName = classified.badge
-        acc.currentActionKind = classified.kind
-        acc.currentToolTarget = name
-        acc.pendingActionsForNextStep.append(
-            ToolAction(kind: classified.kind, badge: classified.badge, text: name, detail: name)
-        )
+        acc.currentToolName = action.badge
+        acc.currentActionKind = action.kind
+        acc.currentToolTarget = action.text
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "exec" {
+            acc.pendingActionsHadExecWrapper = true
+        }
+        acc.pendingActionsForNextStep.append(action)
         if acc.pendingActionsForNextStep.count > 6 {
             acc.pendingActionsForNextStep.removeFirst()
         }
@@ -331,6 +306,9 @@ private extension CodexRolloutParser {
             ? [ToolAction(kind: .reply, badge: L10n.tr("回复", en: "Reply"), text: acc.activeModelLabel, detail: "")]
             : acc.pendingActionsForNextStep
         acc.pendingActionsForNextStep.removeAll(keepingCapacity: true)
+        acc.lastStepCanEnrichFromCompletedItem = acc.pendingActionsHadExecWrapper
+        acc.pendingActionsHadExecWrapper = false
+        acc.lastStepAlreadyEnrichedFromCompletedItem = false
 
         let step = StepMetrics(
             idx: acc.stepCount, modelId: acc.activeModelSlugId, modelLabel: acc.activeModelLabel,

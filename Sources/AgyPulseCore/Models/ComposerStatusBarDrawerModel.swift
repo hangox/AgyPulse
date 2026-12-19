@@ -208,6 +208,7 @@ public struct ComposerStatusBarDrawerStepDelta: Equatable, Sendable, Identifiabl
     public let actionKind: ToolActionKind
     public let actionBadge: String
     public let actionText: String
+    public let actionDetail: String
     public let deltaTokens: Int
     public let ratioToMaxDelta: Double
     public let formattedDelta: String
@@ -217,6 +218,7 @@ public struct ComposerStatusBarDrawerStepDelta: Equatable, Sendable, Identifiabl
         actionKind: ToolActionKind,
         actionBadge: String,
         actionText: String,
+        actionDetail: String = "",
         deltaTokens: Int,
         ratioToMaxDelta: Double,
         formattedDelta: String
@@ -225,6 +227,7 @@ public struct ComposerStatusBarDrawerStepDelta: Equatable, Sendable, Identifiabl
         self.actionKind = actionKind
         self.actionBadge = actionBadge
         self.actionText = actionText
+        self.actionDetail = actionDetail
         self.deltaTokens = deltaTokens
         self.ratioToMaxDelta = ratioToMaxDelta
         self.formattedDelta = formattedDelta

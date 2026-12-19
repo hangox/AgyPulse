@@ -369,7 +369,9 @@ private extension ToolActionFormatter {
         }
         return nonEmpty(question)
     }
+}
 
+extension ToolActionFormatter {
     static func nonEmpty(_ str: String?) -> String? {
         guard let str, !str.isEmpty else { return nil }
         return str
