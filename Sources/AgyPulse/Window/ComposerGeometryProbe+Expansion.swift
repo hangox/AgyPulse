@@ -104,27 +104,30 @@ extension ComposerGeometryProbe {
         guard let parent = WindowGeometryProbe.readAXElementAttribute(wrapper, attribute: kAXParentAttribute) else {
             return initialEffective
         }
-        var candidates: [CGRect] = []
+        var candidates: [(rect: CGRect, classes: [String])] = []
         for sibling in WindowGeometryProbe.readAXChildrenAttribute(parent) {
             if CFEqual(sibling, wrapper) { continue }
             if let composer = cachedComposerElement, CFEqual(sibling, composer) { continue }
             let role = WindowGeometryProbe.readAXStringAttribute(sibling, attribute: kAXRoleAttribute) ?? ""
-            if hasExplicitPopupSemantics(sibling, role: role) { continue }
+            let classes = WindowGeometryProbe.readAXStringArrayAttribute(sibling, attribute: "AXDOMClassList")
+            if hasExplicitPopupSemantics(sibling, role: role, classes: classes) { continue }
             if let rect = WindowGeometryProbe.readAXFrameQuartz(sibling) {
-                candidates.append(rect)
+                candidates.append((rect, classes))
             }
         }
-        candidates.sort { $0.maxY > $1.maxY }
+        candidates.sort { $0.rect.maxY > $1.rect.maxY }
 
         var effective = initialEffective
         var mergedCount = 0
-        for rect in candidates {
+        for (rect, classes) in candidates {
             guard mergedCount < 3 else { break }
             if ComposerPopupOverlapGeometry.isStackedComposerAccessoryRect(
                 rect,
                 above: effective,
                 composerQuartz: composerRect,
-                hostQuartz: hostFrameQuartz
+                hostQuartz: hostFrameQuartz,
+                hostProfile: hostProvider.core.descriptor.id,
+                classes: classes
             ) {
                 effective = effective.union(rect)
                 mergedCount += 1

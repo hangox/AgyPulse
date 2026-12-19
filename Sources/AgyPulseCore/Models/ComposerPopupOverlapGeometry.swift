@@ -99,7 +99,9 @@ public enum ComposerPopupOverlapGeometry: Sendable {
         _ candidate: CGRect,
         above currentEffectiveQuartz: CGRect,
         composerQuartz: CGRect,
-        hostQuartz: CGRect
+        hostQuartz: CGRect,
+        hostProfile: ComposerHostProfile = .antigravity,
+        classes: [String] = []
     ) -> Bool {
         guard candidate.width >= 120,
               candidate.width <= composerQuartz.width + 24,
@@ -108,7 +110,19 @@ public enum ComposerPopupOverlapGeometry: Sendable {
             return false
         }
         let verticalGap = currentEffectiveQuartz.minY - candidate.maxY
-        guard verticalGap >= -4, verticalGap <= 24 else {
+        // Codex 的项目栏下缘藏在输入框背后。只在紧贴输入框的第一层允许这种重叠。
+        if verticalGap < -4 {
+            return hostProfile == .codex
+                && classes.contains { $0.hasPrefix("rail-") }
+                && classes.contains { $0.hasPrefix("attached-") }
+                && currentEffectiveQuartz.minY == composerQuartz.minY
+                && candidate.minX >= composerQuartz.minX && candidate.maxX <= composerQuartz.maxX
+                && abs(candidate.midX - composerQuartz.midX) <= 12
+                && candidate.width >= composerQuartz.width * 0.8
+                && composerQuartz.minY - candidate.minY >= 20
+                && candidate.maxY <= composerQuartz.midY
+        }
+        guard verticalGap <= 24 else {
             return false
         }
         let maxMidXDrift = max(36.0, composerQuartz.width * 0.15)
