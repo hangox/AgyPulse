@@ -115,31 +115,6 @@ final class ComposerStatusBarPreviewAndPopupTests: XCTestCase {
         }
     }
 
-    func testCodexAttachedRailMovesBarToVisibleTopOnly() {
-        let host = CGRect(x: 0, y: 30, width: 2560, height: 1410)
-        let composer = CGRect(x: 1115, y: 1326, width: 736, height: 98)
-        let rail = CGRect(x: 1128, y: 1286, width: 710, height: 60)
-        let classes = ["relative", "rail-example", "attached-example"]
-        func accepts(_ rect: CGRect, _ profile: ComposerHostProfile, _ tokens: [String]) -> Bool {
-            ComposerPopupOverlapGeometry.isStackedComposerAccessoryRect(
-                rect, above: composer, composerQuartz: composer, hostQuartz: host,
-                hostProfile: profile, classes: tokens
-            )
-        }
-
-        XCTAssertTrue(accepts(rail, .codex, classes))
-        let effective = composer.union(rail)
-        XCTAssertEqual(effective, CGRect(x: 1115, y: 1286, width: 736, height: 138))
-        let zone = ComposerPopupOverlapGeometry.expectedBarZoneQuartz(composerQuartz: effective, barHeight: 26)
-        XCTAssertLessThan(zone.maxY, rail.minY)
-        XCTAssertFalse(accepts(rail, .antigravity, classes))
-        XCTAssertFalse(accepts(rail, .codex, []))
-        XCTAssertFalse(accepts(rail, .codex, ["rail-example"]))
-        XCTAssertFalse(accepts(rail.offsetBy(dx: 40, dy: 0), .codex, classes))
-        XCTAssertFalse(accepts(rail.offsetBy(dx: 0, dy: 35), .codex, classes))
-        XCTAssertTrue(accepts(rail.offsetBy(dx: 0, dy: -28), .codex, []))
-    }
-
     func testStackedComposerAccessoryRectMergesQueuedMessagesAndRejectsUnrelatedPanels() {
         let host = CGRect(x: 0, y: 30, width: 2560, height: 1363)
         let composer = CGRect(x: 415, y: 1287, width: 768, height: 82)
@@ -272,5 +247,71 @@ final class ComposerStatusBarPreviewAndPopupTests: XCTestCase {
                 stats: activeStats
             )
         )
+    }
+}
+
+final class CodexAttachedRailTests: XCTestCase {
+    func testCodexAttachedRailMovesBarToVisibleTopOnly() {
+        let host = CGRect(x: 0, y: 30, width: 2560, height: 1410)
+        let composer = CGRect(x: 1115, y: 1326, width: 736, height: 98)
+        let rail = CGRect(x: 1128, y: 1286, width: 710, height: 60)
+        let classes = ["relative", "rail-example", "attached-example"]
+        func accepts(_ rect: CGRect, _ profile: ComposerHostProfile, _ tokens: [String]) -> Bool {
+            ComposerPopupOverlapGeometry.isStackedComposerAccessoryRect(
+                rect, above: composer, composerQuartz: composer, hostQuartz: host,
+                hostProfile: profile, classes: tokens
+            )
+        }
+
+        XCTAssertTrue(accepts(rail, .codex, classes))
+        let effective = composer.union(rail)
+        XCTAssertEqual(effective, CGRect(x: 1115, y: 1286, width: 736, height: 138))
+        let zone = ComposerPopupOverlapGeometry.expectedBarZoneQuartz(composerQuartz: effective, barHeight: 26)
+        XCTAssertLessThan(zone.maxY, rail.minY)
+        XCTAssertFalse(accepts(rail, .antigravity, classes))
+        XCTAssertFalse(accepts(rail, .codex, []))
+        XCTAssertFalse(accepts(rail, .codex, ["rail-example"]))
+        XCTAssertFalse(accepts(rail.offsetBy(dx: 40, dy: 0), .codex, classes))
+        XCTAssertFalse(accepts(rail.offsetBy(dx: 0, dy: 35), .codex, classes))
+        XCTAssertTrue(accepts(rail.offsetBy(dx: 0, dy: -28), .codex, []))
+    }
+
+    func testCodexAttachedRailGuardAndSingleConditionBoundaries() {
+        let host = CGRect(x: 0, y: 30, width: 2560, height: 1410)
+        let composer = CGRect(x: 1115, y: 1326, width: 736, height: 98)
+        let rail = CGRect(x: 1128, y: 1286, width: 710, height: 60)
+        let classes = ["relative", "rail-example", "attached-example"]
+        func accepts(
+            _ rect: CGRect,
+            above: CGRect = composer,
+            classes tokens: [String] = classes,
+            hasMergedAccessory: Bool = false
+        ) -> Bool {
+            ComposerPopupOverlapGeometry.isStackedComposerAccessoryRect(
+                rect, above: above, composerQuartz: composer, hostQuartz: host,
+                hostProfile: .codex, classes: tokens, hasMergedAccessory: hasMergedAccessory
+            )
+        }
+
+        // Wrapper 顶边存在 1pt 偏差时仍应命中第一层，但已合并附件或顶边明显上移时拒绝。
+        XCTAssertTrue(accepts(rail, above: CGRect(x: 1115, y: 1325, width: 736, height: 99)))
+        XCTAssertFalse(accepts(rail, hasMergedAccessory: true))
+        XCTAssertFalse(accepts(rail, above: CGRect(x: 1115, y: 1310, width: 736, height: 114)))
+
+        // 多层连续合并：先合并附着式项目栏，再继续合并上方普通附件。
+        let effectiveAfterRail = composer.union(rail)
+        let upperAccessory = CGRect(x: 1123, y: 1236, width: 720, height: 42)
+        XCTAssertTrue(accepts(upperAccessory, above: effectiveAfterRail, classes: [], hasMergedAccessory: true))
+        XCTAssertEqual(effectiveAfterRail.union(upperAccessory), CGRect(x: 1115, y: 1236, width: 736, height: 188))
+
+        // 单条件边界：类名、verticalGap、宽度占比、中心偏差、顶部露出高度与下缘中线限制。
+        XCTAssertFalse(accepts(rail, classes: ["attached-example"]))
+        XCTAssertTrue(accepts(CGRect(x: 1128, y: 1270, width: 710, height: 60), classes: []))
+        XCTAssertFalse(accepts(CGRect(x: 1128, y: 1270.01, width: 710, height: 60), classes: []))
+        XCTAssertTrue(accepts(CGRect(x: 1128, y: 1270.01, width: 710, height: 60)))
+        XCTAssertFalse(accepts(CGRect(x: 1189, y: 1286, width: 588, height: 60)))
+        XCTAssertFalse(accepts(CGRect(x: 1115, y: 1286, width: 690, height: 60)))
+        XCTAssertFalse(accepts(CGRect(x: 1128, y: 1307, width: 710, height: 60)))
+        XCTAssertFalse(accepts(CGRect(x: 1128, y: 1286, width: 710, height: 90)))
     }
 }

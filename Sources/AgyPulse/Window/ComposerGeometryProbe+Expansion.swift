@@ -127,7 +127,8 @@ extension ComposerGeometryProbe {
                 composerQuartz: composerRect,
                 hostQuartz: hostFrameQuartz,
                 hostProfile: hostProvider.core.descriptor.id,
-                classes: classes
+                classes: classes,
+                hasMergedAccessory: mergedCount > 0
             ) {
                 effective = effective.union(rect)
                 mergedCount += 1
