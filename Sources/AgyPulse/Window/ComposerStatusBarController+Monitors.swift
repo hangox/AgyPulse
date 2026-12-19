@@ -69,6 +69,7 @@ extension ComposerStatusBarController {
     }
 
     func handleGlobalLeftMouseUp() {
+        endExternalDragTrackingIfNeeded()
         guard isEnabled, !isManuallyHidden, lastTrackedState.shouldShowOverlay else { return }
         pendingForcePopupCheck = true
         pendingForceFloatingControlCheck = true
@@ -151,48 +152,6 @@ extension ComposerStatusBarController {
         onSplitGapChanged?(gap)
     }
 
-    func reconcileFloatingControlFrame(_ detected: CGRect?) -> CGRect? {
-        if let detected {
-            floatingControlClearDebounceTask?.cancel()
-            floatingControlClearDebounceTask = nil
-            activeFloatingControlFrameCocoa = detected
-            return detected
-        }
-        guard let existing = activeFloatingControlFrameCocoa else {
-            return nil
-        }
-        if floatingControlClearDebounceTask == nil {
-            let delayNs = Self.floatingControlClearDebounceNs
-            floatingControlClearDebounceTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: delayNs)
-                guard !Task.isCancelled, let self else { return }
-                self.floatingControlClearDebounceTask = nil
-                self.activeFloatingControlFrameCocoa = nil
-                self.pendingForceFloatingControlCheck = true
-                if !self.isHostWindowTransitioning {
-                    self.refreshComposerPlacement(forceRebind: false)
-                }
-            }
-        }
-        return existing
-    }
-
-    func hasSignificantLayoutChange(for layout: ComposerStatusBarLayout) -> Bool {
-        let referenceFrame = (revealAnimator.isAnimating ? revealTargetFrame : nil) ?? panel.frame
-        return hasSignificantChange(referenceFrame, layout.panelEnvelopeFrame)
-    }
-
-    func hasSignificantChange(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
-        hypot(lhs.minX - rhs.minX, lhs.minY - rhs.minY) > 0.5
-            || abs(lhs.width - rhs.width) > 0.5
-            || abs(lhs.height - rhs.height) > 0.5
-    }
-
-    func screenContaining(hostFrame: CGRect) -> NSScreen? {
-        let center = CGPoint(x: hostFrame.midX, y: hostFrame.midY)
-        return NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main
-    }
-
     func syncPanelPresentationMode(
         hostWindowID: Int?,
         elevationMode nextMode: CompanionWindowElevationMode
@@ -228,7 +187,14 @@ extension ComposerStatusBarController {
             }
             return
         }
-        if petInteractionBridge.isDraggingPet {
+        // 外部文件拖拽期间状态条 492pt 主包络保持 100% 穿透，改由 1:1 预热护盾窗精准拦截
+        if pathDropState.isExternalDragActive {
+            if !panel.ignoresMouseEvents {
+                panel.ignoresMouseEvents = true
+            }
+            return
+        }
+        if petInteractionBridge.isDraggingPet || pathDropState.isTargetingBar {
             if panel.ignoresMouseEvents {
                 panel.ignoresMouseEvents = false
             }
@@ -311,16 +277,29 @@ extension ComposerStatusBarController {
             matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] event in
             MainActor.assumeIsolated {
+                if event.type == .leftMouseDown { self?.startDragWatchIfNeeded() }
                 self?.handleGlobalMouseDownForDrawer()
                 if event.type == .leftMouseDown { self?.handleGlobalLeftMouseDown() }
             }
         }
+        localMouseDownMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated { self?.startDragWatchIfNeeded() }
+            return event
+        }
         globalMouseDraggedMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.lastTrackedState.isAntigravityActive else { return }
+                guard let self else { return }
+                self.handlePathDropMouseDragged()
+                guard self.lastTrackedState.isAntigravityActive else { return }
                 self.boostHotTracking(duration: Self.composerChangeBoostSec)
                 if !self.isHostWindowTransitioning { self.scheduleCoalescedReprobe(forceRebind: false) }
             }
+        }
+        localMouseDraggedMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] event in
+            MainActor.assumeIsolated {
+                self?.handlePathDropMouseDragged()
+            }
+            return event
         }
         globalMouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
             MainActor.assumeIsolated { self?.handleGlobalLeftMouseUp() }
@@ -339,13 +318,14 @@ extension ComposerStatusBarController {
 
     func removeMonitors() {
         let activeMonitors: [Any?] = [
-            globalMouseMoveMonitor, localMouseMoveMonitor, globalMouseDownMonitor,
-            globalMouseDraggedMonitor, globalMouseUpMonitor, localMouseUpMonitor,
-            globalKeyMonitor, globalScrollWheelMonitor,
+            globalMouseMoveMonitor, localMouseMoveMonitor, globalMouseDownMonitor, localMouseDownMonitor,
+            globalMouseDraggedMonitor, localMouseDraggedMonitor, globalMouseUpMonitor,
+            localMouseUpMonitor, globalKeyMonitor, globalScrollWheelMonitor,
         ]
         activeMonitors.compactMap { $0 }.forEach { NSEvent.removeMonitor($0) }
         globalMouseMoveMonitor = nil; localMouseMoveMonitor = nil
-        globalMouseDownMonitor = nil; globalMouseDraggedMonitor = nil
+        globalMouseDownMonitor = nil; localMouseDownMonitor = nil
+        globalMouseDraggedMonitor = nil; localMouseDraggedMonitor = nil
         globalMouseUpMonitor = nil; localMouseUpMonitor = nil
         globalKeyMonitor = nil; globalScrollWheelMonitor = nil
         removeDrawerMonitors()
@@ -381,6 +361,9 @@ extension ComposerStatusBarController {
     }
 
     func handlePollTick() {
+        if !Self.isLeftMouseButtonCurrentlyPressed && pathDropState.isExternalDragActive {
+            endExternalDragTrackingIfNeeded()
+        }
         if isHostWindowTransitioning {
             if !Self.isLeftMouseButtonCurrentlyPressed { checkLiveHostFrameDuringTransition() }
             ensurePollTimerRunning()

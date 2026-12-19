@@ -10,6 +10,7 @@ public struct AntigravityPlatformDescriptor: HostPlatformDescriptor, Sendable {
     public let displayName = "Antigravity"
     public let supportsWindowURLRouteSignal = true
     public let supportsAntigravityPanelActions = true
+    public let supportsComposerPathDrop = true
 
     public var hideStatusBarMenuTitle: String {
         L10n.tr("隐藏反反重力条", en: "Hide Composer Status Bar")

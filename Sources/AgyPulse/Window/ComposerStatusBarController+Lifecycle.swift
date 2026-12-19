@@ -203,6 +203,9 @@ extension ComposerStatusBarController {
         isPointOccludedProvider = nil
         isRectOccludedBeforeHostProvider = nil
         onCodexLiveHintsChanged = nil
+        onDropHoverStateChanged = nil
+        isSwapComposerDropProvider = nil
+        onToggleSwapComposerDrop = nil
     }
 
     func tearDownActiveTrackingAndHide() {
@@ -228,11 +231,13 @@ extension ComposerStatusBarController {
         floatingControlClearDebounceTask?.cancel()
         floatingControlClearDebounceTask = nil
         cancelHoverAvoidanceRecheck()
+        stopDragWatchTimer()
         pollTimer?.invalidate()
         pollTimer = nil
     }
 
     func resetTrackingStateOnTearDown() {
+        resetPathDropState()
         resetHoverAvoidanceState()
         currentPollCadence = nil
         hotTrackingUntilUptime = 0

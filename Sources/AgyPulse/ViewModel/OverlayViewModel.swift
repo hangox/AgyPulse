@@ -70,6 +70,7 @@ public final class OverlayViewModel {
     public internal(set) var composerStatusBarStatesByHost: [Int: ComposerStatusBarViewState] = [:]
     public internal(set) var composerStatusBarAvailableWidthsByHost: [Int: CGFloat] = [:]
     public internal(set) var composerStatusBarSplitGapsByHost: [Int: ComposerStatusBarSplitGap] = [:]
+    public internal(set) var composerStatusBarDropHoverStatesByHost: [Int: ComposerDropHoverState] = [:]
     public internal(set) var composerStatusBarDrawerModelsByHost: [Int: ComposerStatusBarDrawerModel] = [:]
     public internal(set) var composerStatusBarDrawerMetricsByHost: [Int: ComposerStatusBarDrawerResolvedMetrics] = [:]
     /// 各宿主窗口实时聊天输入框在全局 Cocoa 坐标系下的矩形（供左下角大宠物避让判定）
@@ -379,6 +380,7 @@ public extension OverlayViewModel {
         composerStatusBarStatesByHost.removeAll()
         composerStatusBarAvailableWidthsByHost.removeAll()
         composerStatusBarSplitGapsByHost.removeAll()
+        composerStatusBarDropHoverStatesByHost.removeAll()
         composerStatusBarDrawerModelsByHost.removeAll()
         composerStatusBarDrawerMetricsByHost.removeAll()
         expandedDrawerHostWindowID = nil

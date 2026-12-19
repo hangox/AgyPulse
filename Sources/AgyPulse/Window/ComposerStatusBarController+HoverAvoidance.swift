@@ -18,6 +18,9 @@ extension ComposerStatusBarController {
     private static let leaveRecoveryRecheckDelayNs: UInt64 = 240_000_000
 
     func handleMouseMoved(at screenPoint: CGPoint) {
+        if !Self.isLeftMouseButtonCurrentlyPressed && pathDropState.isExternalDragActive {
+            endExternalDragTrackingIfNeeded()
+        }
         syncMousePassthrough(at: screenPoint)
         guard isEnabled,
               !isManuallyHidden,

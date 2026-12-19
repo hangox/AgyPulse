@@ -96,7 +96,7 @@ extension ComposerStatusBarController {
             lastReportedCodexLiveHints = codexHints
             onCodexLiveHintsChanged?(codexHints)
         }
-        if snapshot.isObscuredByPopup {
+        if snapshot.isObscuredByPopup && !pathDropState.isExternalDragActive {
             floatingControlClearDebounceTask?.cancel()
             floatingControlClearDebounceTask = nil
             activeFloatingControlFrameCocoa = nil
@@ -150,5 +150,47 @@ extension ComposerStatusBarController {
             stableHostFrameCocoa = liveHostFrame
             return liveHostFrame
         }
+    }
+
+    func hasSignificantLayoutChange(for layout: ComposerStatusBarLayout) -> Bool {
+        let referenceFrame = (revealAnimator.isAnimating ? revealTargetFrame : nil) ?? panel.frame
+        return hasSignificantChange(referenceFrame, layout.panelEnvelopeFrame)
+    }
+
+    func hasSignificantChange(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
+        hypot(lhs.minX - rhs.minX, lhs.minY - rhs.minY) > 0.5
+            || abs(lhs.width - rhs.width) > 0.5
+            || abs(lhs.height - rhs.height) > 0.5
+    }
+
+    func screenContaining(hostFrame: CGRect) -> NSScreen? {
+        let center = CGPoint(x: hostFrame.midX, y: hostFrame.midY)
+        return NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main
+    }
+
+    func reconcileFloatingControlFrame(_ detected: CGRect?) -> CGRect? {
+        if let detected {
+            floatingControlClearDebounceTask?.cancel()
+            floatingControlClearDebounceTask = nil
+            activeFloatingControlFrameCocoa = detected
+            return detected
+        }
+        guard let existing = activeFloatingControlFrameCocoa else {
+            return nil
+        }
+        if floatingControlClearDebounceTask == nil {
+            let delayNs = Self.floatingControlClearDebounceNs
+            floatingControlClearDebounceTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: delayNs)
+                guard !Task.isCancelled, let self else { return }
+                self.floatingControlClearDebounceTask = nil
+                self.activeFloatingControlFrameCocoa = nil
+                self.pendingForceFloatingControlCheck = true
+                if !self.isHostWindowTransitioning {
+                    self.refreshComposerPlacement(forceRebind: false)
+                }
+            }
+        }
+        return existing
     }
 }

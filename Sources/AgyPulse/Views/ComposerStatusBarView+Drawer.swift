@@ -138,6 +138,7 @@ struct ComposerStatusBarSurfaceStageView<PetOverlay: View>: View, @MainActor Ani
     let displayModel: ComposerStatusBarDisplayModel
     let activePlan: ComposerStatusBarSplitPlan?
     let targetProgress: CGFloat
+    var dropHoverState: ComposerDropHoverState = .inactive
     let resolvedWidth: CGFloat
     let constrainedWidth: CGFloat?
     let isDarkBackdrop: Bool
@@ -214,6 +215,7 @@ struct ComposerStatusBarSurfaceStageView<PetOverlay: View>: View, @MainActor Ani
                     progress: targetProgress,
                     displayModel: displayModel,
                     splitPlan: activePlan,
+                    dropHoverState: dropHoverState,
                     resolvedWidth: resolvedWidth,
                     constrainedWidth: constrainedWidth,
                     isDarkBackdrop: isDarkBackdrop,

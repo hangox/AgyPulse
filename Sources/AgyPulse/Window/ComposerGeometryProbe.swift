@@ -26,6 +26,7 @@ public final class ComposerGeometryProbe {
     public struct CandidateMatch {
         let webArea: AXUIElement
         let composerElement: AXUIElement
+        let textFieldElement: AXUIElement
         let stackWrapperElement: AXUIElement?
         let descriptor: ComposerCandidateDescriptor
     }
@@ -35,6 +36,7 @@ public final class ComposerGeometryProbe {
     var cachedHostWindowID: Int?
     var cachedWebArea: AXUIElement?
     var cachedComposerElement: AXUIElement?
+    var cachedTextFieldElement: AXUIElement?
     var cachedStackWrapperElement: AXUIElement?
     var cachedCandidateSignals = ComposerSemanticSignals()
     private var lastFailedColdProbeNs: UInt64 = 0
@@ -118,42 +120,12 @@ public final class ComposerGeometryProbe {
         lastFailedColdProbeNs = 0
         clearCachedNodes(clearGhostSignatures: true)
     }
-
-    func searchComposerTextFields(in webArea: AXUIElement) -> [AXUIElement] {
-        let predicate: [String: Any] = [
-            "AXDirection": "AXDirectionNext",
-            "AXImmediateDescendantsOnly": false,
-            "AXResultsLimit": 24,
-            "AXSearchKey": "AXTextFieldSearchKey",
-        ]
-        var resultRef: CFTypeRef?
-        let err = AXUIElementCopyParameterizedAttributeValue(
-            webArea,
-            "AXUIElementsForSearchPredicate" as CFString,
-            predicate as CFDictionary,
-            &resultRef
-        )
-        guard err == .success, let found = resultRef as? [AXUIElement] else {
-            return []
-        }
-        return found
-    }
-
-    func isValidComposerFrame(_ rect: CGRect, insideHostQuartz host: CGRect) -> Bool {
-        guard rect.width >= Self.minValidWidth,
-              rect.height >= Self.minValidHeight,
-              rect.width <= host.width + 8,
-              rect.height <= host.height + 8 else {
-            return false
-        }
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        return host.insetBy(dx: -8, dy: -8).contains(center)
-    }
 }
 
 private struct FallbackComposerNodes {
     let webArea: AXUIElement?
     let composer: AXUIElement
+    let textField: AXUIElement?
     let wrapper: AXUIElement?
 }
 
@@ -161,6 +133,7 @@ private extension ComposerGeometryProbe {
     func clearCachedNodes(clearGhostSignatures: Bool = false) {
         cachedWebArea = nil
         cachedComposerElement = nil
+        cachedTextFieldElement = nil
         cachedStackWrapperElement = nil
         cachedCandidateSignals = ComposerSemanticSignals()
         lastExposureProbeUptimeNs = 0
@@ -196,7 +169,12 @@ private extension ComposerGeometryProbe {
 
         let fallbackNodes: FallbackComposerNodes? = cachedComposerElement.flatMap { composer in
             guard options.forceRebind else { return nil }
-            return FallbackComposerNodes(webArea: cachedWebArea, composer: composer, wrapper: cachedStackWrapperElement)
+            return FallbackComposerNodes(
+                webArea: cachedWebArea,
+                composer: composer,
+                textField: cachedTextFieldElement,
+                wrapper: cachedStackWrapperElement
+            )
         }
 
         clearCachedNodes()
@@ -214,6 +192,7 @@ private extension ComposerGeometryProbe {
             cachedHostWindowID = hostWindowID
             cachedWebArea = fallbackNodes.webArea
             cachedComposerElement = fallbackNodes.composer
+            cachedTextFieldElement = fallbackNodes.textField
             cachedStackWrapperElement = fallbackNodes.wrapper
             if let fallbackSnapshot = resolveSnapshotFromCachedNodes(
                 pid: pid, hostWindowID: hostWindowID, hostFrameQuartz: hostFrameQuartz, options: options
@@ -322,7 +301,9 @@ private extension ComposerGeometryProbe {
         }
         return (composer, composerRect)
     }
+}
 
+extension ComposerGeometryProbe {
     func rebindComposerNodes(
         pid: pid_t,
         hostWindowID: Int,
@@ -367,34 +348,11 @@ private extension ComposerGeometryProbe {
         cachedHostWindowID = hostWindowID
         cachedWebArea = bestMatch.webArea
         cachedComposerElement = bestMatch.composerElement
+        cachedTextFieldElement = bestMatch.textFieldElement
         cachedStackWrapperElement = bestMatch.stackWrapperElement
         cachedCandidateSignals = bestMatch.descriptor.signals
         lastExposureProbeUptimeNs = DispatchTime.now().uptimeNanoseconds
         cachedComposerExposed = true
         return true
-    }
-
-    func findMatchingAXWindow(
-        from appElement: AXUIElement,
-        hostFrameQuartz: CGRect
-    ) -> AXUIElement? {
-        let windows = WindowGeometryProbe.copyOrderedHostAXWindows(
-            from: appElement,
-            descriptor: hostProvider.core.descriptor
-        )
-        var bestWin: AXUIElement?
-        var bestDist = CGFloat.greatestFiniteMagnitude
-        for win in windows {
-            guard let bounds = WindowGeometryProbe.readAXFrameQuartz(win) else { continue }
-            let dist = WindowGeometryProbe.geometryDistance(bounds, hostFrameQuartz)
-            if dist <= WindowGeometryProbe.maxAXGeometryMatchDistance && dist < bestDist {
-                bestDist = dist
-                bestWin = win
-            }
-        }
-        if let bestWin {
-            return bestWin
-        }
-        return windows.count == 1 ? windows.first : nil
     }
 }

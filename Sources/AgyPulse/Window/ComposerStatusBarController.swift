@@ -29,9 +29,14 @@ public final class ComposerStatusBarController {
     public let hostProfile: ComposerHostProfile
     /// 是否在右键菜单展示 Antigravity 专属的「详情大面板 / 水滴球」操作项
     public let showsAntigravityPanelActions: Bool
+    /// 是否启用状态条无限制路径拖拽接收与剪贴板路径填入（仅 Antigravity 宿主启用）
+    public let supportsComposerPathDrop: Bool
     /// 右键菜单「隐藏状态条」自定义标题（nil 时使用默认文案）
     public var hideStatusBarMenuTitle: String?
     public var onCodexLiveHintsChanged: ((CodexComposerLiveHints) -> Void)?
+    public var onDropHoverStateChanged: ((ComposerDropHoverState) -> Void)?
+    public var isSwapComposerDropProvider: (() -> Bool)?
+    public var onToggleSwapComposerDrop: ((Bool) -> Void)?
     public var onToggleDrawer: (() -> Void)?
     public var onDrawerDismissRequested: ((ComposerStatusBarDrawerDismissReason) -> Void)?
     public var onDrawerMetricsChanged: ((CGFloat, Bool) -> Void)?
@@ -77,12 +82,14 @@ public final class ComposerStatusBarController {
     let revealAnimator: PanelSpringFollowAnimator
     let petInteractionBridge: ComposerStatusBarPetInteractionBridge
     let scalePreviewController = ComposerStatusBarScalePreviewController()
+    let composerDropShieldController = ComposerDropShieldController()
 
-    /// 状态条主伴随窗与无痛拖拽预览微胶囊窗口号集合（供遮挡评估豁免自身）
+    /// 状态条主伴随窗、拖拽预览微胶囊与互换模式输入框护盾窗口号集合（供遮挡评估豁免自身）
     public var companionWindowNumbers: [Int] {
         var ids: [Int] = []
         if panel.windowNumber > 0 { ids.append(panel.windowNumber) }
         if let previewId = scalePreviewController.activeWindowNumber { ids.append(previewId) }
+        if let shieldId = composerDropShieldController.activeWindowNumber { ids.append(shieldId) }
         return ids
     }
 
@@ -136,13 +143,16 @@ public final class ComposerStatusBarController {
     var lastMousePassthroughPoint: CGPoint?
     var lastMousePassthroughUptime: TimeInterval = 0
     var hoverAvoidanceState = ComposerHoverAvoidanceState()
+    var pathDropState = ComposerExternalDragSessionState()
 
     var axObserver: AXObserver?
     var observedPID: pid_t = 0
     var globalMouseMoveMonitor: Any?
     var localMouseMoveMonitor: Any?
     var globalMouseDownMonitor: Any?
+    var localMouseDownMonitor: Any?
     var globalMouseDraggedMonitor: Any?
+    var localMouseDraggedMonitor: Any?
     var globalMouseUpMonitor: Any?
     var localMouseUpMonitor: Any?
     var globalKeyMonitor: Any?
@@ -160,6 +170,7 @@ public final class ComposerStatusBarController {
         self.targetBundleIdentifier = descriptor.bundleIdentifier
         self.hostProfile = descriptor.id
         self.showsAntigravityPanelActions = descriptor.supportsAntigravityPanelActions
+        self.supportsComposerPathDrop = descriptor.supportsComposerPathDrop
         self.hideStatusBarMenuTitle = descriptor.hideStatusBarMenuTitle
         self.geometryProbe = ComposerGeometryProbe(hostProvider: hostProvider)
         let initialSize = CGSize(
@@ -197,6 +208,7 @@ public final class ComposerStatusBarController {
             return true
         }
         bindRevealAnimator()
+        installPathDropHandlersIfSupported()
     }
 
     /// 同步外部背景明暗，使 .clear 液态玻璃与右键菜单跟随 Antigravity 宿主外观
@@ -247,6 +259,7 @@ public final class ComposerStatusBarController {
             revealAnimator.onFrameOrigin = nil
             revealAnimator.onSettled = nil
             scalePreviewController.tearDown()
+            composerDropShieldController.tearDown()
             clearExternalCallbacksOnTearDown()
             containerView.tearDown()
             panel.contentView = nil
@@ -279,6 +292,10 @@ extension ComposerStatusBarController {
     public func refreshSplitInteractiveRectsIfNeeded() {
         guard currentLayout?.splitGap != nil, !isHostWindowTransitioning else { return }
         scheduleCoalescedReprobe(forceRebind: false)
+    }
+
+    var isSwapComposerDropActive: Bool {
+        supportsComposerPathDrop && (isSwapComposerDropProvider?() ?? false)
     }
 
     var currentPetHitRectInPanel: CGRect? {

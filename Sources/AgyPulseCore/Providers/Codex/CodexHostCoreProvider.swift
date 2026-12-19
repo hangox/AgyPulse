@@ -10,6 +10,7 @@ public struct CodexPlatformDescriptor: HostPlatformDescriptor, Sendable {
     public let displayName = "ChatGPT"
     public let supportsWindowURLRouteSignal = false
     public let supportsAntigravityPanelActions = false
+    public let supportsComposerPathDrop = false
 
     public var hideStatusBarMenuTitle: String {
         L10n.tr("隐藏 ChatGPT 状态条", en: "Hide ChatGPT Status Bar")

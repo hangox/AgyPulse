@@ -11,6 +11,7 @@ extension ComposerStatusBarController {
         case petScaleSubmenu
         case petSubmenu
         case hostCustomOverrideToggle
+        case pathDropToggle
         case dropletToggle
     }
 
@@ -39,6 +40,7 @@ extension ComposerStatusBarController {
             .petSubmenu,
             .separator,
             .hostCustomOverrideToggle,
+            .pathDropToggle,
             .dropletToggle,
             .hideAction,
             .action(
@@ -57,10 +59,52 @@ extension ComposerStatusBarController {
 
     func buildContextMenu() -> NSMenu {
         let menu = NSMenu(title: L10n.tr("输入框状态条", en: "Composer Status Bar"))
+        appendClipboardPathMenuItemIfAvailable(to: menu)
         for entry in Self.contextMenuEntries {
             appendContextMenuEntry(entry, to: menu)
         }
         return menu
+    }
+
+    private func appendClipboardPathMenuItemIfAvailable(to menu: NSMenu) {
+        guard supportsComposerPathDrop,
+              ComposerPasteboardPathExtractor.hasPotentialDroppableTypes(
+                  in: .general,
+                  allowRemoteURLs: false
+              ) else {
+            return
+        }
+        let items = ComposerPasteboardPathExtractor.extractItems(
+            from: .general,
+            allowRemoteURLs: false
+        )
+        let defaultPlan = ComposerDropImageClassifier.buildRoutingPlan(
+            for: items,
+            forcePathOnly: false
+        )
+        guard !defaultPlan.isEmpty else { return }
+        menu.addItem(
+            makeMenuItem(
+                title: ComposerDropImageClassifier.makeClipboardMenuTitle(for: defaultPlan),
+                symbol: defaultPlan.isPureImagePreview ? "photo.on.rectangle.angled" : "doc.on.clipboard",
+                action: #selector(handleMenuPasteClipboardDefault)
+            )
+        )
+        if !defaultPlan.nativePreviewImagePaths.isEmpty {
+            let forcedPlan = ComposerDropImageClassifier.buildRoutingPlan(
+                for: items,
+                forcePathOnly: true
+            )
+            let altItem = makeMenuItem(
+                title: ComposerDropImageClassifier.makeClipboardMenuTitle(for: forcedPlan),
+                symbol: "doc.on.clipboard",
+                action: #selector(handleMenuPasteClipboardForcePaths)
+            )
+            altItem.isAlternate = true
+            altItem.keyEquivalentModifierMask = [.option]
+            menu.addItem(altItem)
+        }
+        menu.addItem(.separator())
     }
 
     private func appendContextMenuEntry(_ entry: ContextMenuEntry, to menu: NSMenu) {
@@ -81,6 +125,8 @@ extension ComposerStatusBarController {
             menu.addItem(buildPetSubmenuItem())
         case .hostCustomOverrideToggle:
             menu.addItem(buildHostCustomOverrideMenuItem())
+        case .pathDropToggle:
+            appendPathDropToggleIfSupported(to: menu)
         case .dropletToggle:
             appendDropletToggleIfSupported(to: menu)
         }
@@ -94,6 +140,18 @@ extension ComposerStatusBarController {
     private func appendDropletToggleIfSupported(to menu: NSMenu) {
         guard showsAntigravityPanelActions else { return }
         menu.addItem(buildDropletToggleMenuItem())
+    }
+
+    private func appendPathDropToggleIfSupported(to menu: NSMenu) {
+        guard supportsComposerPathDrop else { return }
+        let isOn = isSwapComposerDropProvider?() ?? false
+        let item = makeMenuItem(
+            title: L10n.tr("接管输入框拖放（与状态条互换）", en: "Swap Composer & Status Bar Drop"),
+            symbol: isOn ? "arrow.up.arrow.down.square.fill" : "arrow.up.arrow.down.square",
+            action: #selector(handleMenuTogglePathDrop)
+        )
+        item.state = isOn ? .on : .off
+        menu.addItem(item)
     }
 
     private func buildScaleSubmenuItem() -> NSMenuItem {
@@ -175,6 +233,26 @@ extension ComposerStatusBarController {
     }
 
     @objc func handleMenuToggleDetails() { onToggleDetailsPanel?() }
+    @objc func handleMenuPasteClipboardDefault() {
+        performClipboardPathPaste(forcePathOnly: false)
+    }
+
+    @objc func handleMenuPasteClipboardForcePaths() {
+        performClipboardPathPaste(forcePathOnly: true)
+    }
+
+    private func performClipboardPathPaste(forcePathOnly: Bool) {
+        guard supportsComposerPathDrop else { return }
+        let items = ComposerPasteboardPathExtractor.extractItems(
+            from: .general,
+            allowRemoteURLs: false
+        )
+        performComposerPathInjection(items: items, forcePathOnly: forcePathOnly)
+    }
+    @objc func handleMenuTogglePathDrop() {
+        let isOn = isSwapComposerDropProvider?() ?? false
+        onToggleSwapComposerDrop?(!isOn)
+    }
     @objc func handleMenuRefreshTelemetry() { onRefreshTelemetry?() }
     @objc func handleMenuOpenCustomConfig() { onOpenCustomConfig?() }
     @objc func handleMenuCopyAIPrompt() { onCopyAIPrompt?() }

@@ -55,6 +55,17 @@ extension SettingsStatusBarPaneView {
         )
     }
 
+    var shouldShowPathDropToggle: Bool {
+        selectedScope != .host(.codex)
+    }
+
+    var swapComposerAndStatusBarDropBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.resolvedStatusBarPreferences(for: selectedScope).swapComposerAndStatusBarDrop },
+            set: { viewModel.setSwapComposerAndStatusBarDrop($0, for: selectedScope) }
+        )
+    }
+
     var showQuotaDecimalsBinding: Binding<Bool> {
         Binding(
             get: { viewModel.resolvedStatusBarPreferences(for: selectedScope).showQuotaDecimals },

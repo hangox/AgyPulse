@@ -125,6 +125,7 @@ extension OverlayViewModel {
         }
         bindStatusBarActionCallbacks(to: controller, hostWindowID: hostWindowID)
         bindStatusBarGeometryCallbacks(to: controller, hostWindowID: hostWindowID)
+        bindStatusBarPathDropCallbacks(to: controller, hostWindowID: hostWindowID)
         controller.setBackdropAppearance(isDark: resolvedComposerStatusBarDarkBackdrop)
         return controller
     }

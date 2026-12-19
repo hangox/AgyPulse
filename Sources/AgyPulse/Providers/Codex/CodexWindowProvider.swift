@@ -123,6 +123,7 @@ private extension CodexWindowProvider {
         return ComposerGeometryProbe.CandidateMatch(
             webArea: webArea,
             composerElement: matched.element,
+            textFieldElement: textField,
             stackWrapperElement: matched.wrapper,
             descriptor: descriptor
         )

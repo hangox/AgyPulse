@@ -21,6 +21,7 @@ public protocol HostPlatformDescriptor: Sendable {
     var displayName: String { get }
     var supportsWindowURLRouteSignal: Bool { get }
     var supportsAntigravityPanelActions: Bool { get }
+    var supportsComposerPathDrop: Bool { get }
     var hideStatusBarMenuTitle: String { get }
     func isPrimaryHostWebAreaURL(_ rawURL: String) -> Bool
     func isEmbeddedPreviewWebAreaURL(_ rawURL: String) -> Bool

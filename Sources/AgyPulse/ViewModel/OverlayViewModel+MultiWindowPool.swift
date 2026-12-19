@@ -52,7 +52,7 @@ extension OverlayViewModel {
             statusBarPetBridgesByHost.removeValue(forKey: hostID)
             composerStatusBarStatesByHost.removeValue(forKey: hostID)
             composerStatusBarAvailableWidthsByHost.removeValue(forKey: hostID)
-            composerStatusBarSplitGapsByHost.removeValue(forKey: hostID)
+            composerStatusBarSplitGapsByHost.removeValue(forKey: hostID); removeStatusBarDropHoverState(forHostWindowID: hostID)
             composerStatusBarDrawerModelsByHost.removeValue(forKey: hostID)
             composerStatusBarDrawerMetricsByHost.removeValue(forKey: hostID)
             if expandedDrawerHostWindowID == hostID {

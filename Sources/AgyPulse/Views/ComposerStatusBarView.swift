@@ -40,6 +40,7 @@ struct ComposerStatusBarView: View {
             swarmPetsEnabled: barPrefs.statusBarPetSwarmEnabled,
             showsExternalShadow: viewModel.statusBarExternalShadow(forHostWindowID: hostWindowID),
             splitGap: viewModel.statusBarSplitGap(forHostWindowID: hostWindowID),
+            dropHoverState: viewModel.statusBarDropHoverState(forHostWindowID: hostWindowID),
             totalBarWidth: viewModel.statusBarAvailableWidth(forHostWindowID: hostWindowID),
             petInteractionBridge: viewModel.statusBarPetBridge(forHostWindowID: hostWindowID),
             drawerModel: drawerModel,
@@ -90,6 +91,7 @@ struct ComposerStatusBarContentView: View {
     var swarmDemoDirectorEnabled: Bool = false
     var showsExternalShadow: Bool = true
     var splitGap: ComposerStatusBarSplitGap?
+    var dropHoverState: ComposerDropHoverState = .inactive
     var totalBarWidth: CGFloat?
     var petInteractionBridge: ComposerStatusBarPetInteractionBridge?
     var onPetInteractionEvent: ((ComposerStatusBarPetInteractionEvent) -> Void)?
@@ -119,10 +121,10 @@ struct ComposerStatusBarContentView: View {
 
     var body: some View {
         let resolvedWidth = resolveTotalBarWidth()
-        let effectiveSplitGap = isDrawerExpanded ? nil : splitGap
+        let effectiveSplitGap = (isDrawerExpanded || dropHoverState.isActive) ? nil : splitGap
         let isSplitActive = effectiveSplitGap != nil
         let targetProgress: CGFloat = isSplitActive ? 1.0 : 0.0
-        let activeGap = effectiveSplitGap ?? (isDrawerExpanded ? nil : retainedSplitGap)
+        let activeGap = effectiveSplitGap ?? ((isDrawerExpanded || dropHoverState.isActive) ? nil : retainedSplitGap)
         let activePlan = activeGap.map {
             ComposerStatusBarSplitPlanner.planSplit(displayModel: displayModel, barWidth: resolvedWidth, gap: $0)
         }
@@ -192,6 +194,7 @@ struct ComposerStatusBarContentView: View {
             displayModel: displayModel,
             activePlan: activePlan,
             targetProgress: targetProgress,
+            dropHoverState: dropHoverState,
             resolvedWidth: resolvedWidth,
             constrainedWidth: resolvedExplicitBarWidth(),
             isDarkBackdrop: isDarkBackdrop,
@@ -287,6 +290,7 @@ struct LiquidBridgeAnimatedBarView: View, @MainActor Animatable {
     var progress: CGFloat
     let displayModel: ComposerStatusBarDisplayModel
     let splitPlan: ComposerStatusBarSplitPlan?
+    var dropHoverState: ComposerDropHoverState = .inactive
     let resolvedWidth: CGFloat
     let constrainedWidth: CGFloat?
     let isDarkBackdrop: Bool
@@ -322,6 +326,12 @@ struct LiquidBridgeAnimatedBarView: View, @MainActor Animatable {
             if let tintFill = resolvedTintOverlay(style: style) {
                 shape.fill(tintFill)
             }
+            if let dropTint = ComposerStatusBarDropVisualStyle.tintFillColor(
+                for: dropHoverState,
+                isDarkBackdrop: isDarkBackdrop
+            ) {
+                shape.fill(dropTint)
+            }
 
             ComposerStatusBarGlowOverlayView(
                 activityState: displayModel.activityState,
@@ -346,7 +356,7 @@ struct LiquidBridgeAnimatedBarView: View, @MainActor Animatable {
         .applyLiquidBridgeGlassEffect(shape: shape, useRegular: intensity == .regular)
         .overlay {
             shape
-                .stroke(resolvedBorderGradient(style: style), lineWidth: isHovered ? 0.75 : 0.5)
+                .stroke(resolvedBorderGradient(style: style), lineWidth: (isHovered || dropHoverState.isActive) ? 0.9 : 0.5)
                 .clipShape(shape)
         }
         .background {

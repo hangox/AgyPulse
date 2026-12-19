@@ -102,4 +102,83 @@ extension ComposerGeometryProbe {
         lastCodexHintsProbeUptimeNs = nowNs
         return parsed
     }
+
+    /// 解析目标宿主窗口及其活跃聊天输入框 AXTextArea 句柄（优先复用有效缓存，失效时即时重绑）
+    func resolveTargetTextField(
+        pid: pid_t,
+        hostWindowID: Int,
+        hostFrameQuartz: CGRect
+    ) -> (hostWindow: AXUIElement?, textField: AXUIElement)? {
+        guard pid > 0, hostWindowID > 0 else { return nil }
+        let appElement = AXUIElementCreateApplication(pid)
+        _ = hostProvider.activateAccessibility(appElement: appElement, pid: pid)
+        let hostWindow = findMatchingAXWindow(from: appElement, hostFrameQuartz: hostFrameQuartz)
+
+        if cachedPID == pid,
+           cachedHostWindowID == hostWindowID,
+           let cachedTF = cachedTextFieldElement,
+           WindowGeometryProbe.readAXFrameQuartz(cachedTF) != nil {
+            return (hostWindow, cachedTF)
+        }
+        guard rebindComposerNodes(pid: pid, hostWindowID: hostWindowID, hostFrameQuartz: hostFrameQuartz),
+              let reboundTF = cachedTextFieldElement else {
+            return nil
+        }
+        return (hostWindow, reboundTF)
+    }
+
+    func searchComposerTextFields(in webArea: AXUIElement) -> [AXUIElement] {
+        let predicate: [String: Any] = [
+            "AXDirection": "AXDirectionNext",
+            "AXImmediateDescendantsOnly": false,
+            "AXResultsLimit": 24,
+            "AXSearchKey": "AXTextFieldSearchKey",
+        ]
+        var resultRef: CFTypeRef?
+        let err = AXUIElementCopyParameterizedAttributeValue(
+            webArea,
+            "AXUIElementsForSearchPredicate" as CFString,
+            predicate as CFDictionary,
+            &resultRef
+        )
+        guard err == .success, let found = resultRef as? [AXUIElement] else {
+            return []
+        }
+        return found
+    }
+
+    func isValidComposerFrame(_ rect: CGRect, insideHostQuartz host: CGRect) -> Bool {
+        guard rect.width >= Self.minValidWidth,
+              rect.height >= Self.minValidHeight,
+              rect.width <= host.width + 8,
+              rect.height <= host.height + 8 else {
+            return false
+        }
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        return host.insetBy(dx: -8, dy: -8).contains(center)
+    }
+
+    func findMatchingAXWindow(
+        from appElement: AXUIElement,
+        hostFrameQuartz: CGRect
+    ) -> AXUIElement? {
+        let windows = WindowGeometryProbe.copyOrderedHostAXWindows(
+            from: appElement,
+            descriptor: hostProvider.core.descriptor
+        )
+        var bestWin: AXUIElement?
+        var bestDist = CGFloat.greatestFiniteMagnitude
+        for win in windows {
+            guard let bounds = WindowGeometryProbe.readAXFrameQuartz(win) else { continue }
+            let dist = WindowGeometryProbe.geometryDistance(bounds, hostFrameQuartz)
+            if dist <= WindowGeometryProbe.maxAXGeometryMatchDistance && dist < bestDist {
+                bestDist = dist
+                bestWin = win
+            }
+        }
+        if let bestWin {
+            return bestWin
+        }
+        return windows.count == 1 ? windows.first : nil
+    }
 }

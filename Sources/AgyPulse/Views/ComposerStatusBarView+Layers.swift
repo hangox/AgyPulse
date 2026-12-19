@@ -30,7 +30,14 @@ extension LiquidBridgeAnimatedBarView {
 
     @ViewBuilder
     func textOverlayLayer(effectiveProgress: CGFloat) -> some View {
-        if let plan = splitPlan {
+        if dropHoverState.isActive {
+            ComposerStatusBarDropOverlayView(
+                state: dropHoverState,
+                style: displayModel.style,
+                isDarkBackdrop: isDarkBackdrop
+            )
+            .allowsHitTesting(false)
+        } else if let plan = splitPlan {
             migratingContentView(plan: plan, effectiveProgress: effectiveProgress)
                 .allowsHitTesting(false)
         } else {
@@ -200,6 +207,12 @@ extension LiquidBridgeAnimatedBarView {
     }
 
     func resolvedBorderGradient(style: ComposerStatusBarStyleSpec) -> LinearGradient {
+        if let dropBorder = ComposerStatusBarDropVisualStyle.borderGradient(
+            for: dropHoverState,
+            isDarkBackdrop: isDarkBackdrop
+        ) {
+            return dropBorder
+        }
         if let tint = style.borderTintHex.flatMap({
             Color(agypulseHex: $0.resolvedHex(isDark: isDarkBackdrop))
         }) {

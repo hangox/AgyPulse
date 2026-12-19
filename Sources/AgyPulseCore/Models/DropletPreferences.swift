@@ -116,6 +116,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public var showComposerStatusBar: Bool
     /// 是否同时在 ChatGPT (Codex) 桌面版输入框正上方显示动态统计状态条
     public var enableCodexStatusBar: Bool
+    /// 是否互换 Antigravity 输入框与状态条的拖放职责（默认关闭：状态条走无限制智能拖放，输入框保持原生）
+    public var swapComposerAndStatusBarDrop: Bool
     /// 是否将配额剩余百分比精确显示到 1 位小数（关闭后显示整数）
     public var showQuotaDecimals: Bool
     /// 应用界面语言（默认跟随系统，支持简体中文与英文即时切换）
@@ -176,6 +178,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         showDroplet: true,
         showComposerStatusBar: true,
         enableCodexStatusBar: true,
+        swapComposerAndStatusBarDrop: false,
         showQuotaDecimals: true,
         appLanguage: .system,
         statusBarMotionStyle: .defaultStyle,
@@ -213,6 +216,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         showDroplet: Bool = true,
         showComposerStatusBar: Bool = true,
         enableCodexStatusBar: Bool = true,
+        swapComposerAndStatusBarDrop: Bool = false,
         showQuotaDecimals: Bool = true,
         appLanguage: AppLanguage = .system,
         statusBarMotionStyle: ComposerStatusBarMotionStyle = .defaultStyle,
@@ -248,6 +252,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.showDroplet = showDroplet
         self.showComposerStatusBar = showComposerStatusBar
         self.enableCodexStatusBar = enableCodexStatusBar
+        self.swapComposerAndStatusBarDrop = swapComposerAndStatusBarDrop
         self.showQuotaDecimals = showQuotaDecimals
         self.appLanguage = appLanguage
         self.statusBarMotionStyle = statusBarMotionStyle
@@ -298,6 +303,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
             showDroplet: try c.val(.showDroplet, true),
             showComposerStatusBar: try c.val(.showComposerStatusBar, true),
             enableCodexStatusBar: try c.val(.enableCodexStatusBar, true),
+            swapComposerAndStatusBarDrop: try c.val(.swapComposerAndStatusBarDrop, false),
             showQuotaDecimals: try c.val(.showQuotaDecimals, true),
             appLanguage: try c.val(.appLanguage, .system),
             statusBarMotionStyle: try c.val(.statusBarMotionStyle, .defaultStyle),
@@ -326,8 +332,10 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
             statusBarOverridesByHost: try c.val(.statusBarOverridesByHost, [:])
         )
     }
+}
 
-    private static func resolveLastEnabledMotion(
+private extension DropletDisplayPreferences {
+    static func resolveLastEnabledMotion(
         candidate: ComposerStatusBarMotionStyle?,
         current: ComposerStatusBarMotionStyle
     ) -> ComposerStatusBarMotionStyle {
@@ -335,7 +343,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         return current.isEnabled ? current : .defaultStyle
     }
 
-    private static func resolveLastEnabledPet(
+    static func resolveLastEnabledPet(
         candidate: ComposerStatusBarPetCompanion?,
         current: ComposerStatusBarPetCompanion
     ) -> ComposerStatusBarPetCompanion {

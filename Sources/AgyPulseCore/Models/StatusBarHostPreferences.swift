@@ -3,6 +3,7 @@ import Foundation
 /// 可按宿主独立覆写的状态条与屋顶萌宠配置子集
 public struct StatusBarHostPreferences: Codable, Equatable, Sendable {
     public var showComposerStatusBar: Bool
+    public var swapComposerAndStatusBarDrop: Bool
     public var showQuotaDecimals: Bool
     public var statusBarScale: Double
     public var statusBarMotionStyle: ComposerStatusBarMotionStyle
@@ -21,6 +22,7 @@ public struct StatusBarHostPreferences: Codable, Equatable, Sendable {
 
     public init(fromGlobal global: DropletDisplayPreferences) {
         self.showComposerStatusBar = global.showComposerStatusBar
+        self.swapComposerAndStatusBarDrop = global.swapComposerAndStatusBarDrop
         self.showQuotaDecimals = global.showQuotaDecimals
         self.statusBarScale = DropletDisplayPreferences.clampStatusBarScale(global.statusBarScale)
         self.statusBarMotionStyle = global.statusBarMotionStyle
@@ -60,6 +62,7 @@ public struct StatusBarHostPreferences: Codable, Equatable, Sendable {
         let validLastSel = rawLastSel.flatMap { ComposerStatusBarPetPaths.isValidPetId($0) ? $0 : nil } ?? validSel
 
         self.showComposerStatusBar = try c.decodeIfPresent(Bool.self, forKey: .showComposerStatusBar) ?? true
+        self.swapComposerAndStatusBarDrop = try c.decodeIfPresent(Bool.self, forKey: .swapComposerAndStatusBarDrop) ?? false
         self.showQuotaDecimals = try c.decodeIfPresent(Bool.self, forKey: .showQuotaDecimals) ?? true
         self.statusBarScale = DropletDisplayPreferences.clampStatusBarScale(
             try c.decodeIfPresent(Double.self, forKey: .statusBarScale) ?? DropletDisplayPreferences.defaultStatusBarScale
@@ -106,6 +109,7 @@ public struct StatusBarHostPreferences: Codable, Equatable, Sendable {
     /// 将当前子集字段写回全局 `DropletDisplayPreferences`
     public func writeFields(into target: inout DropletDisplayPreferences) {
         target.showComposerStatusBar = showComposerStatusBar
+        target.swapComposerAndStatusBarDrop = swapComposerAndStatusBarDrop
         target.showQuotaDecimals = showQuotaDecimals
         target.statusBarScale = DropletDisplayPreferences.clampStatusBarScale(statusBarScale)
         target.statusBarMotionStyle = statusBarMotionStyle
