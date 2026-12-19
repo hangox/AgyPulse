@@ -205,6 +205,11 @@ extension ComposerStatusBarController {
               lastTrackedState.isAntigravityActive else {
             return
         }
+        let isPlainSubmitKey = (event.keyCode == 36 || event.keyCode == 76)
+            && event.modifierFlags.isDisjoint(with: [.shift, .option, .control, .command])
+        if isPlainSubmitKey && lastTrackedState.hostRouteSignal == .blankNewConversation {
+            onHostInteractionDetected?()
+        }
         boostHotTracking(duration: Self.hotWindowDurationSec)
         let now = ProcessInfo.processInfo.systemUptime
         guard (now - lastKeyboardReprobeUptime) >= 0.18 else { return }

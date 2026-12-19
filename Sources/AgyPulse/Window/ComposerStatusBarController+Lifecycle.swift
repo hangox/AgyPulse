@@ -198,6 +198,7 @@ extension ComposerStatusBarController {
         onSplitGapChanged = nil
         splitWingWidthsProvider = nil
         onHostWindowRefreshRequested = nil
+        onHostInteractionDetected = nil
         onBarScreenFrameChanged = nil
         isPointOccludedProvider = nil
         isRectOccludedBeforeHostProvider = nil

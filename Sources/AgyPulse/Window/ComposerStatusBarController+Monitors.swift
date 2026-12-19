@@ -62,6 +62,7 @@ extension ComposerStatusBarController {
         }
         pendingForcePopupCheck = true
         pendingForceFloatingControlCheck = true
+        onHostInteractionDetected?()
         boostHotTracking(duration: Self.composerChangeBoostSec)
         scheduleCoalescedReprobe(forceRebind: false)
         schedulePopupRecheck()

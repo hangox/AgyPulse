@@ -46,6 +46,10 @@ extension OverlayViewModel {
         if stateMachine.isExpanded {
             collapsePanel()
         }
+        if trackedWindow.hostRouteSignal == .blankNewConversation
+            || snapshot(forHostWindowID: targetHostID).conversationId.isEmpty {
+            windowTracker.requestImmediateRouteRefreshIfNeeded(bypassCooldown: true)
+        }
         activeInteractiveHostWindowID = targetHostID
         refreshComposerStatusBarDisplayModel(forHostWindowID: targetHostID)
         expandedDrawerHostWindowID = targetHostID

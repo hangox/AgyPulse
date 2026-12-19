@@ -6,8 +6,14 @@ import Foundation
 extension AntigravityWindowTracker {
     /// 保底重扫 AXWebArea.AXURL 的最短周期（4.0s，防止后台轮询高频遍历 AX 树；点击/切窗仍保留 90ms 秒切）
     static let routeProbeThrottleNs: UInt64 = 4_000_000_000
+    /// 外部事件（FSEvents / 刷新 / 抽屉展开）主动强制重探路由的冷却窗口（250ms）
+    public static let forcedRouteRefreshCooldownNs: UInt64 = 250_000_000
+    /// 空白新会话页被动收到后台 DB/WAL 写入时的路由重探冷却窗口（1.5s，防止后台流式输出诱发 4Hz AX 扫描风暴）
+    public static let backgroundDBRouteRefreshCooldownNs: UInt64 = 1_500_000_000
+    /// 最近发生宿主点击/提交交互后的快速路由纠偏时间窗（2.0s）
+    public static let recentInteractionFastRouteWindowNs: UInt64 = 2_000_000_000
     /// 宿主窗口左键交互后的路由重检防抖延迟（90ms，覆盖 Electron SPA 切路由瞬间）
-    static let postInteractionRouteDelayNs: UInt64 = 90_000_000
+    public static let postInteractionRouteDelayNs: UInt64 = 90_000_000
     /// 遇瞬态空窗时调度重探 AXWebArea.AXURL 的延迟（140ms）
     static let transientNilRouteRecheckDelayNs: UInt64 = 140_000_000
     /// AXObserver 事件合并窗口（32ms，消除焦点/布局连发风暴造成的主线程同步重扫）
@@ -159,14 +165,46 @@ extension AntigravityWindowTracker {
         )
     }
 
+    /// 判断最近 `withinNs` 内是否发生过宿主点击或提交交互
+    public func hasRecentHostInteraction(withinNs: UInt64 = recentInteractionFastRouteWindowNs) -> Bool {
+        guard lastHostInteractionUptimeNs > 0 else { return false }
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+        guard nowNs >= lastHostInteractionUptimeNs else { return false }
+        return (nowNs - lastHostInteractionUptimeNs) <= withinNs
+    }
+
+    /// 外部信号（FSEvents 落盘、手动刷新或抽屉展开）触发路由立即纠偏（支持按信号类型传入冷却窗口）
+    public func requestImmediateRouteRefreshIfNeeded(
+        cooldownNs: UInt64 = forcedRouteRefreshCooldownNs,
+        bypassCooldown: Bool = false
+    ) {
+        guard isRunning,
+              permissionManager.isTrusted(),
+              state.isHostWindowOnScreen,
+              hostProvider.core.descriptor.supportsWindowURLRouteSignal else {
+            return
+        }
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+        if !bypassCooldown,
+           lastForcedRouteRefreshUptimeNs > 0,
+           nowNs >= lastForcedRouteRefreshUptimeNs,
+           (nowNs - lastForcedRouteRefreshUptimeNs) < cooldownNs {
+            return
+        }
+        lastForcedRouteRefreshUptimeNs = nowNs
+        forceNextRouteProbe = true
+        refreshWindowStateFromActiveChannel(bypassWindowListCache: false)
+    }
+
     /// 检测到用户点击或激活宿主后，防抖 90ms 强制重读 AXWebArea.AXURL 实现 0.1s 级会话秒切
-    public func scheduleRouteRefreshAfterInteraction() {
+    public func scheduleRouteRefreshAfterInteraction(delayNs: UInt64 = postInteractionRouteDelayNs) {
         guard permissionManager.isTrusted(), state.isHostWindowOnScreen else {
             return
         }
+        lastHostInteractionUptimeNs = DispatchTime.now().uptimeNanoseconds
         routeRecheckTask?.cancel()
         routeRecheckTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: Self.postInteractionRouteDelayNs)
+            try? await Task.sleep(nanoseconds: delayNs)
             guard !Task.isCancelled, let self, self.isRunning else {
                 return
             }

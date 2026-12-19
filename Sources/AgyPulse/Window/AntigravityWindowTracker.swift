@@ -78,6 +78,8 @@ public final class AntigravityWindowTracker: ObservableObject {
     var transientNilRecheckTask: Task<Void, Never>?
     var axCoalesceTask: Task<Void, Never>?
     var forceNextRouteProbe = false
+    var lastForcedRouteRefreshUptimeNs: UInt64 = 0
+    var lastHostInteractionUptimeNs: UInt64 = 0
     var pendingAXForceRouteProbe = false
     let internalModalProbe: HostInternalModalProbe
     var lastHoverPreElevationCheckPoint: CGPoint?
@@ -129,6 +131,8 @@ public final class AntigravityWindowTracker: ObservableObject {
         cachedHostApp = nil
         resetRouteStabilizerAndRecheck()
         lastRouteProbeUptimeNs = 0
+        lastForcedRouteRefreshUptimeNs = 0
+        lastHostInteractionUptimeNs = 0
         lastFullProbeCGWindowIDs.removeAll()
         overviewRecheckTask?.cancel()
         overviewRecheckTask = nil

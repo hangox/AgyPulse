@@ -66,6 +66,7 @@ public final class ComposerStatusBarController {
     public var onSplitGapChanged: ((ComposerStatusBarSplitGap?) -> Void)?
     public var splitWingWidthsProvider: ((CGFloat, ComposerStatusBarSplitGap) -> (left: CGFloat, right: CGFloat))?
     public var onHostWindowRefreshRequested: (() -> Void)?
+    public var onHostInteractionDetected: (() -> Void)?
     public var onBarScreenFrameChanged: (() -> Void)?
     public var isPointOccludedProvider: ((CGPoint) -> Bool)?
     public var isRectOccludedBeforeHostProvider: ((CGRect, Double, CGFloat) -> Bool)?

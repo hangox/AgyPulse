@@ -207,7 +207,11 @@ private extension AntigravityWindowTracker {
         forceNextRouteProbe = false
         guard shouldProbeRoute else { return routeStabilizer.lastValidSignal }
         lastRouteProbeUptimeNs = nowNs
-        let probed = WindowGeometryProbe.readAXWebAreaRouteSignal(from: axElement)
+        let probed = WindowGeometryProbe.readAXWebAreaRouteSignal(
+            from: axElement,
+            windowFrameQuartz: primary.frameQuartz,
+            windowTitle: primary.title
+        )
         return applyStabilizedRouteSignal(probed: probed, nowNs: nowNs)
     }
 

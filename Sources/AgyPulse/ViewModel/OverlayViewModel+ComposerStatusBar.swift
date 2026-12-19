@@ -179,6 +179,7 @@ extension OverlayViewModel {
         }
         controller.onRefreshTelemetry = { [weak self] in
             guard let self else { return }
+            self.windowTracker.requestImmediateRouteRefreshIfNeeded(bypassCooldown: true)
             Task { await self.refreshTelemetry(force: true, forceRefreshQuota: true) }
         }
         controller.currentStatusBarScaleProvider = { [weak self] in
@@ -282,6 +283,9 @@ extension OverlayViewModel {
         }
         controller.onHostWindowRefreshRequested = { [weak self] in
             self?.windowTracker.refreshWindowStateFromActiveChannel()
+        }
+        controller.onHostInteractionDetected = { [weak self] in
+            self?.windowTracker.scheduleRouteRefreshAfterInteraction()
         }
         controller.onBarScreenFrameChanged = { [weak self] in
             self?.scheduleBackdropLuminanceSample(force: true)

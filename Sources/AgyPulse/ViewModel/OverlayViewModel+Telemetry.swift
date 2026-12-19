@@ -91,10 +91,22 @@ extension OverlayViewModel {
     }
 
     func handleStateFilesChanged(_ kinds: AntigravityFileChangeKind) {
+        let isBlankSession = trackedWindow.hostRouteSignal == .blankNewConversation || snapshot.conversationId.isEmpty
         if kinds.contains(.summary) || kinds.contains(.annotation) || snapshot.conversationId.isEmpty {
             pendingForceRecentListRefresh = true
         }
         guard shouldRunTelemetry else { return }
+        if kinds.contains(.annotation) || ((kinds.contains(.conversationDB) || kinds.contains(.summary)) && isBlankSession) {
+            let prevRoute = trackedWindow.hostRouteSignal
+            let prevTitle = trackedWindow.windowTitle
+            let useFast = kinds.contains(.annotation) || windowTracker.hasRecentHostInteraction()
+            let cooldownNs = useFast
+                ? AntigravityWindowTracker.forcedRouteRefreshCooldownNs
+                : AntigravityWindowTracker.backgroundDBRouteRefreshCooldownNs
+            windowTracker.requestImmediateRouteRefreshIfNeeded(cooldownNs: cooldownNs)
+            // 同步触发路由/标题变更后已由 handleTrackedWindowUpdate 调度强制刷新，避免重复 SQLite 拉取
+            if trackedWindow.hostRouteSignal != prevRoute || trackedWindow.windowTitle != prevTitle { return }
+        }
         Task { await self.refreshTelemetry(force: true) }
     }
 
@@ -139,11 +151,8 @@ extension OverlayViewModel {
             guard let self else { return }
             while !Task.isCancelled && self.shouldRunTelemetry {
                 await self.refreshTelemetry(force: false)
-                let isWorking = self.snapshot.stats.liveActivity.state != .idle
-                    || self.taskHintFeed.hasPendingOrActiveFeed
-                let intervalNs = isWorking
-                    ? Self.activePollIntervalNs
-                    : Self.pollIntervalNs
+                let isWorking = self.snapshot.stats.liveActivity.state != .idle || self.taskHintFeed.hasPendingOrActiveFeed
+                let intervalNs = isWorking ? Self.activePollIntervalNs : Self.pollIntervalNs
                 try? await Task.sleep(nanoseconds: intervalNs)
             }
         }
@@ -310,24 +319,15 @@ public extension OverlayViewModel {
     func loadMoreStepsIfNeeded(userInitiated: Bool = false) {
         let nowUptime = ProcessInfo.processInfo.systemUptime
         guard TimelinePaginationPlanner.canTriggerLoadMore(
-            userInitiated: userInitiated,
-            nowUptimeSec: nowUptime,
-            lastFailureUptimeSec: lastLoadMoreFailureUptime
-        ) else {
-            return
-        }
+            userInitiated: userInitiated, nowUptimeSec: nowUptime, lastFailureUptimeSec: lastLoadMoreFailureUptime
+        ) else { return }
 
         let stats = snapshot.stats
         guard let nextLimit = TimelinePaginationPlanner.nextStepLimit(
-            currentLimit: stepLimit,
-            loadedCount: stats.steps.count,
-            hasMoreSteps: stats.hasMoreSteps,
-            isLoadingMore: isLoadingMoreSteps,
-            maxStepLimit: ConversationSQLiteReader.maxStepLimit,
+            currentLimit: stepLimit, loadedCount: stats.steps.count, hasMoreSteps: stats.hasMoreSteps,
+            isLoadingMore: isLoadingMoreSteps, maxStepLimit: ConversationSQLiteReader.maxStepLimit,
             pageIncrement: Self.pageStepIncrement
-        ) else {
-            return
-        }
+        ) else { return }
 
         isLoadingMoreSteps = true
         let prevLoadedCount = stats.steps.count

@@ -219,14 +219,19 @@ public enum WindowGeometryProbe {
                 rect: quartzRect,
                 primaryScreenHeight: primaryScreenHeight()
             )
+            let windowTitle = readAXWindowTitle(winElement)
             let routeSignal = (shouldProbeRoute && descriptor.supportsWindowURLRouteSignal)
-                ? readAXWebAreaRouteSignal(from: winElement)
+                ? readAXWebAreaRouteSignal(
+                    from: winElement,
+                    windowFrameQuartz: quartzRect,
+                    windowTitle: windowTitle
+                )
                 : cachedRouteSignal
             return WindowGeometrySnapshot(
                 windowID: resolvedWindowID,
                 frameCocoa: cocoaRect,
                 frameQuartz: quartzRect,
-                title: readAXWindowTitle(winElement),
+                title: windowTitle,
                 routeSignal: routeSignal
             )
         }
