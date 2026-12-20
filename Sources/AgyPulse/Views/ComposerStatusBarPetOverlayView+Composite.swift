@@ -8,6 +8,8 @@ extension PetRoofCALayerView {
         groundShadowLayer.bounds = CGRect(origin: .zero, size: ComposerStatusBarPetBodyCanvas.groundShadowSize)
         groundShadowLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         stageContainerLayer.anchorPoint = .zero
+        stageContainerLayer.position = .zero
+        swarmGuestClipLayer.position = CGPoint(x: -40.0, y: -120.0)
         stageContainerLayer.masksToBounds = false
         swarmGuestClipLayer.anchorPoint = .zero
         swarmGuestClipLayer.masksToBounds = true
@@ -35,6 +37,8 @@ extension PetRoofCALayerView {
             interactionBridge?.resetHitSurface()
             return
         }
+        guard !OverlayPerformance.shared.roofPaused else { return }
+        OverlayPerformance.shared.record(\.roof)
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
         let colorSpace = NativeBitmapContextFactory.resolveDisplayColorSpace(for: window)
         let request = makeRenderRequest(config: config, scale: scale, colorSpace: colorSpace)
@@ -43,17 +47,7 @@ extension PetRoofCALayerView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        stageContainerLayer.bounds = CGRect(origin: .zero, size: bounds.size)
-        stageContainerLayer.position = .zero
-        stageContainerLayer.transform = bounceLift > 0.001
-            ? CATransform3DMakeTranslation(0, -bounceLift, 0)
-            : CATransform3DIdentity
-        // 将客宠裁剪底边贴齐状态条屋顶地平线，钻出/钻回时严格从底下探出与隐入而不遮挡正文
-        swarmGuestClipLayer.position = CGPoint(x: -40.0, y: -120.0)
-        swarmGuestClipLayer.bounds = CGRect(
-            x: -40.0, y: -120.0,
-            width: bounds.width + 80.0, height: config.roofHeight + 121.0
-        )
+        syncStageGeometry(roofHeight: config.roofHeight, bounce: bounceLift)
         let boatActive = swarmState.boat.isVisible
         updateGroundShadowLayer(config: config, scale: scale, colorSpace: colorSpace, hiddenByBoat: boatActive)
         updateBodyLayer(request: request, scale: scale, colorSpace: colorSpace, hiddenByBoat: boatActive)
@@ -62,6 +56,17 @@ extension PetRoofCALayerView {
         updateSwarmOverflowBadgeLayer(config: config, scale: scale, colorSpace: colorSpace)
         CATransaction.commit()
         reportHitSurface()
+    }
+
+    func syncStageGeometry(roofHeight: CGFloat, bounce: CGFloat) {
+        let size = bounds.size
+        if stageContainerLayer.bounds.size != size { stageContainerLayer.bounds = CGRect(origin: .zero, size: size) }
+        let transform = bounce > 0.001 ? CATransform3DMakeTranslation(0, -bounce, 0) : CATransform3DIdentity
+        if !CATransform3DEqualToTransform(stageContainerLayer.transform, transform) {
+            stageContainerLayer.transform = transform
+        }
+        let clip = CGRect(x: -40, y: -120, width: size.width + 80, height: roofHeight + 121)
+        if swarmGuestClipLayer.bounds != clip { swarmGuestClipLayer.bounds = clip }
     }
 
     private func updateSwarmOverflowBadgeLayer(
@@ -88,7 +93,7 @@ extension PetRoofCALayerView {
         swarmOverflowBadgeLayer.contentsScale = scale
         swarmOverflowBadgeLayer.bounds = CGRect(origin: .zero, size: badge.size)
         swarmOverflowBadgeLayer.position = origin
-        swarmOverflowBadgeLayer.contents = badge.image
+        swarmOverflowBadgeLayer.applyImageIfChanged(badge.image)
     }
 
     private func renderWorldEffectsLayers(
@@ -190,15 +195,13 @@ extension PetRoofCALayerView {
         let ps = max(0.5, config.petScale)
         let airFactor = CGFloat(max(0.35, 1.0 - petState.totalElevationY / 26.0))
         groundShadowLayer.isHidden = false
-        groundShadowLayer.contentsScale = scale * ps
-        groundShadowLayer.contents = groundShadowCache.image(
-            isDark: config.isDarkBackdrop,
-            scale: scale * ps,
-            colorSpace: colorSpace,
-            isWideSleigh: canvas.isWideSleigh
+        groundShadowLayer.applyImageIfChanged(groundShadowCache.image(
+            isDark: config.isDarkBackdrop, scale: scale * ps, colorSpace: colorSpace, isWideSleigh: canvas.isWideSleigh
+        ))
+        groundShadowLayer.applyGeometry(
+            position: CGPoint(x: petState.x, y: config.roofHeight + 0.5),
+            transform: CATransform3DMakeScale(airFactor * ps, airFactor * ps, 1.0), scale: scale * ps
         )
-        groundShadowLayer.position = CGPoint(x: petState.x, y: config.roofHeight + 0.5)
-        groundShadowLayer.transform = CATransform3DMakeScale(airFactor * ps, airFactor * ps, 1.0)
     }
 
     private func updateBodyLayer(
@@ -221,10 +224,10 @@ extension PetRoofCALayerView {
         }
         let ps = max(0.5, request.petScale)
         bodyLayer.isHidden = false
-        bodyLayer.contentsScale = scale * ps
-        bodyLayer.position = CGPoint(x: petState.x, y: request.roofY - petState.y * Double(ps))
-        bodyLayer.transform = CATransform3DMakeAffineTransform(
-            ComposerStatusBarPetBodyTransform.affineTransform(for: petState, petScale: ps)
+        let transform = ComposerStatusBarPetBodyTransform.affineTransform(for: petState, petScale: ps)
+        bodyLayer.applyGeometry(
+            position: CGPoint(x: petState.x, y: request.roofY - petState.y * Double(ps)),
+            transform: CATransform3DMakeAffineTransform(transform), scale: scale * ps
         )
 
         let key = PetBodySpriteCacheKey(
@@ -306,8 +309,11 @@ extension PetRoofCALayerView {
 
     func installVisibilityObservers(for win: NSWindow) {
         let nc = NotificationCenter.default
-        let wakeAction: @Sendable (Notification) -> Void = { [weak self] _ in
+        let wakeAction: @Sendable (Notification) -> Void = { [weak self] notification in
+            let name = notification.name
             Task { @MainActor [weak self] in
+                if name == NSWorkspace.screensDidSleepNotification { self?.screenAsleep = true }
+                if name == NSWorkspace.screensDidWakeNotification { self?.screenAsleep = false }
                 self?.lastTickUptime = ProcessInfo.processInfo.systemUptime
                 self?.updateTimerAndRenderIfNeeded()
             }

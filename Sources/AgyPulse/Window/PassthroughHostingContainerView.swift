@@ -4,6 +4,14 @@ import SwiftUI
 
 /// 无焦点透明伴随 NSPanel：默认内核级穿透空白区域，并屏蔽 Magnet/系统边缘分屏等外部窗口管理器的误触拖拽改位与缩放
 public final class FloatingCompanionPanel: NSPanel {
+    var isPassiveComposer = false {
+        didSet {
+            guard oldValue != isPassiveComposer else { return }
+            for view in OverlayPerformance.shared.roofs.allObjects where view.window === self {
+                view.updateTimerAndRenderIfNeeded()
+            }
+        }
+    }
     /// 外部几何强拉纠偏前的前置守卫（返回 false 表示当前正处于系统调度/显示桌面接管态，禁止逆向拉扯）
     public var onBeforeExternalGeometryCorrection: (() -> Bool)?
 

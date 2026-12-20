@@ -38,10 +38,12 @@ final class PetBodySpriteCache {
         }
 
         if let cached = entries[key] {
+            OverlayPerformance.shared.record(\.hits)
             promoteToMostRecent(key)
             return cached
         }
 
+        OverlayPerformance.shared.record(\.misses)
         guard let rendered = render() else { return nil }
         insert(rendered, for: key)
         return rendered

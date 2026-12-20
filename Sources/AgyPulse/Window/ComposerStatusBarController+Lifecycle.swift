@@ -15,6 +15,7 @@ extension ComposerStatusBarController {
         let prevOccluded = lastTrackedState.isOccludedByFrontWindow
         let prevWindowID = lastTrackedState.hostWindowID
         lastTrackedState = tracked
+        panel.isPassiveComposer = !tracked.isAntigravityActive
         self.isEnabled = isEnabled
         self.isManuallyHidden = isManuallyHidden
 
@@ -33,6 +34,9 @@ extension ComposerStatusBarController {
         }
         trackedHostPID = hostPID
         if hostChanged {
+            pipeline.invalidate()
+            hostPressStarted = false
+            resetPathDropState()
             currentLayout = nil
             trackedHostWindowID = hostWindowID
             elevationMode = resolveTargetElevationMode(for: tracked, ignoreCachedLayout: true)
@@ -69,13 +73,10 @@ extension ComposerStatusBarController {
     /// 响应宿主窗口滚轮事件，使消息区向上滚动露出 ↓ 回底球时状态条能即时动态裂开
     func handleGlobalScrollWheel() {
         guard isEnabled, !isManuallyHidden, lastTrackedState.shouldShowOverlay, !isHostWindowTransitioning else { return }
-        let pointer = NSEvent.mouseLocation
-        let inHostFrame = lastTrackedState.hostFrameCocoa?.contains(pointer) == true
-        guard lastTrackedState.isAntigravityActive || inHostFrame else { return }
-
         let now = ProcessInfo.processInfo.systemUptime
         guard (now - lastScrollBoostUptime) >= 0.20 else { return }
         lastScrollBoostUptime = now
+        guard acceptsHostPointer(at: NSEvent.mouseLocation) else { return }
         pendingForceFloatingControlCheck = true
         boostHotTracking(duration: 0.7)
         scheduleCoalescedReprobe(forceRebind: false)
@@ -204,8 +205,6 @@ extension ComposerStatusBarController {
         isRectOccludedBeforeHostProvider = nil
         onCodexLiveHintsChanged = nil
         onDropHoverStateChanged = nil
-        isSwapComposerDropProvider = nil
-        onToggleSwapComposerDrop = nil
     }
 
     func tearDownActiveTrackingAndHide() {
@@ -216,7 +215,8 @@ extension ComposerStatusBarController {
         resetPresentationToAttachedNormal()
         detachAXObserver()
         removeMonitors()
-        geometryProbe.resetCache()
+        pipeline.invalidate()
+        hostPressStarted = false
         stopRevealAnimator()
         hidePanelKeepingState()
     }
@@ -231,13 +231,12 @@ extension ComposerStatusBarController {
         floatingControlClearDebounceTask?.cancel()
         floatingControlClearDebounceTask = nil
         cancelHoverAvoidanceRecheck()
-        stopDragWatchTimer()
         pollTimer?.invalidate()
         pollTimer = nil
     }
 
     func resetTrackingStateOnTearDown() {
-        resetPathDropState()
+        ownsLeftPress = false
         resetHoverAvoidanceState()
         currentPollCadence = nil
         hotTrackingUntilUptime = 0

@@ -1,88 +1,26 @@
 import AgyPulseCore
 import AppKit
-import Foundation
 
-/// 系统拖拽与剪贴板本地文件路径 / 网页 URL 零阻塞提取器（绝不读取文件字节内容）
 enum ComposerPasteboardPathExtractor {
-    private static let remoteClipboardType = NSPasteboard.PasteboardType("com.apple.is-remote-clipboard")
+    static let legacyFilenamesType = NSPasteboard.PasteboardType("NSFilenamesPboardType")
+    static let supportedDragTypes: [NSPasteboard.PasteboardType] = [.fileURL, .URL, legacyFilenamesType]
 
-    /// 快速判定剪贴板是否可能包含可投放的文件或网页链接（对 Universal Clipboard 远端剪贴板主动跳过防卡顿）
-    static func hasPotentialDroppableTypes(
-        in pasteboard: NSPasteboard,
-        allowRemoteURLs: Bool = true
-    ) -> Bool {
-        guard let types = pasteboard.types, !types.isEmpty else { return false }
-        if pasteboard == .general && types.contains(remoteClipboardType) {
-            return false
+    static func extractItems(from board: NSPasteboard) -> [ComposerDroppedItem] {
+        guard board.availableType(from: supportedDragTypes) != nil,
+              board.types?.contains(NSPasteboard.PasteboardType("com.apple.is-remote-clipboard")) != true else { return [] }
+        var urls = (board.pasteboardItems ?? []).compactMap { item in
+            [NSPasteboard.PasteboardType.fileURL, .URL].lazy.compactMap { type in
+                item.string(forType: type).flatMap { URL(string: $0) }
+            }.first(where: \.isFileURL)
         }
-        if types.contains(.fileURL) {
-            return true
+        if urls.isEmpty, let paths = board.propertyList(forType: legacyFilenamesType) as? [String] {
+            urls = paths.filter { $0.hasPrefix("/") }.map { URL(fileURLWithPath: $0) }
         }
-        return allowRemoteURLs && types.contains(.URL)
+        return resolve(urls)
     }
 
-    /// 从拖拽或通用剪贴板提取条目列表（按格式化结果保序去重，自动无 UI 解引用 Finder 替身）
-    static func extractItems(
-        from pasteboard: NSPasteboard,
-        allowRemoteURLs: Bool = true
-    ) -> [ComposerDroppedItem] {
-        guard hasPotentialDroppableTypes(in: pasteboard, allowRemoteURLs: allowRemoteURLs) else {
-            return []
-        }
-
-        var collected: [ComposerDroppedItem] = []
-        if let pasteboardItems = pasteboard.pasteboardItems {
-            for item in pasteboardItems {
-                if let resolved = extractItem(from: item, allowRemoteURLs: allowRemoteURLs) {
-                    collected.append(resolved)
-                }
-            }
-        }
-
-        let hasLocalFile = collected.contains {
-            if case .localPath = $0 { return true }
-            return false
-        }
-        if !hasLocalFile,
-           let urls = pasteboard.readObjects(
-               forClasses: [NSURL.self],
-               options: [.urlReadingFileURLsOnly: true]
-           ) as? [URL] {
-            for url in urls {
-                if let resolved = ComposerPathDropFormatter.resolveFileURL(url) {
-                    collected.append(resolved)
-                }
-            }
-        }
-        return deduplicate(collected)
-    }
-
-    private static func extractItem(
-        from item: NSPasteboardItem,
-        allowRemoteURLs: Bool
-    ) -> ComposerDroppedItem? {
-        if let fileURLString = item.string(forType: .fileURL),
-           let fileURL = URL(string: fileURLString),
-           let resolved = ComposerPathDropFormatter.resolveFileURL(fileURL) {
-            return resolved
-        }
-        guard allowRemoteURLs,
-              let urlString = item.string(forType: .URL),
-              let url = URL(string: urlString) else {
-            return nil
-        }
-        return ComposerPathDropFormatter.resolveRemoteURL(url)
-    }
-
-    private static func deduplicate(_ items: [ComposerDroppedItem]) -> [ComposerDroppedItem] {
+    static func resolve(_ urls: [URL]) -> [ComposerDroppedItem] {
         var seen = Set<String>()
-        var result: [ComposerDroppedItem] = []
-        result.reserveCapacity(items.count)
-        for item in items {
-            let key = ComposerPathDropFormatter.formatSingleItem(item)
-            guard !key.isEmpty, seen.insert(key).inserted else { continue }
-            result.append(item)
-        }
-        return result
+        return urls.compactMap(ComposerPathDropFormatter.resolveFileURL).filter { seen.insert($0.path).inserted }
     }
 }

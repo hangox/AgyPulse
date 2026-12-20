@@ -35,6 +35,8 @@ extension PetRoofCALayerView {
     }
 
     var resolvedSwarmCadence: ComposerStatusBarPetCadence {
+        if (window as? FloatingCompanionPanel)?.isPassiveComposer == true,
+           !isDraggingPet, !isPointerInsidePet, hoveredSwarmMemberName == nil { return .lowPower }
         if swarmState.boat.isVisible {
             let boat = swarmState.boat
             let needsHigh = boat.transitionPhase == .entering || boat.transitionPhase == .exiting
@@ -199,6 +201,7 @@ extension PetRoofCALayerView {
             }
             return
         }
+        if swarmState.guests.isEmpty && swarmGuestLayers.isEmpty { return }
         let activeNames = Set(swarmState.guests.map(\.memberName))
         let staleNames = swarmGuestLayers.keys.filter { !activeNames.contains($0) }
         for name in staleNames {
@@ -247,15 +250,13 @@ extension PetRoofCALayerView {
         let airFactor = CGFloat(max(0.35, 1.0 - max(0.0, guest.totalElevationY) / 26.0))
         shadowLayer.isHidden = false
         shadowLayer.opacity = Float(guest.alpha * emergeVisibility)
-        shadowLayer.contentsScale = scale * ps
-        shadowLayer.contents = groundShadowCache.image(
-            isDark: config.isDarkBackdrop,
-            scale: scale * ps,
-            colorSpace: colorSpace,
-            isWideSleigh: false
+        shadowLayer.applyImageIfChanged(groundShadowCache.image(
+            isDark: config.isDarkBackdrop, scale: scale * ps, colorSpace: colorSpace, isWideSleigh: false
+        ))
+        shadowLayer.applyGeometry(
+            position: CGPoint(x: guest.state.x, y: config.roofHeight + 0.5),
+            transform: CATransform3DMakeScale(airFactor * ps, airFactor * ps, 1.0), scale: scale * ps
         )
-        shadowLayer.position = CGPoint(x: guest.state.x, y: config.roofHeight + 0.5)
-        shadowLayer.transform = CATransform3DMakeScale(airFactor * ps, airFactor * ps, 1.0)
     }
 
     private func updateGuestBodyLayer(
@@ -277,10 +278,10 @@ extension PetRoofCALayerView {
         let elevation = guest.state.y + guest.spawnDropOffsetY
         pair.bodyLayer.isHidden = guest.alpha <= 0.01
         pair.bodyLayer.opacity = Float(guest.alpha)
-        pair.bodyLayer.contentsScale = scale * ps
-        pair.bodyLayer.position = CGPoint(x: guest.state.x, y: config.roofHeight - elevation * Double(ps))
-        pair.bodyLayer.transform = CATransform3DMakeAffineTransform(
-            ComposerStatusBarPetBodyTransform.affineTransform(for: guest.state, petScale: ps)
+        let transform = ComposerStatusBarPetBodyTransform.affineTransform(for: guest.state, petScale: ps)
+        pair.bodyLayer.applyGeometry(
+            position: CGPoint(x: guest.state.x, y: config.roofHeight - elevation * Double(ps)),
+            transform: CATransform3DMakeAffineTransform(transform), scale: scale * ps
         )
 
         let key = PetBodySpriteCacheKey(

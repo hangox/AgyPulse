@@ -2,6 +2,7 @@ import AgyPulseCore
 import AppKit
 import ApplicationServices
 import CoreGraphics
+import os
 
 /// 窗口几何快照（Cocoa 全局矩形、Quartz 原生矩形、精确 windowID、可选标题与实时路由信号）
 struct WindowGeometrySnapshot {
@@ -13,7 +14,6 @@ struct WindowGeometrySnapshot {
 }
 
 /// AXUIElement 与 CGWindowListCopyWindowInfo 底层窗口边界与 Z-Order 探针
-@MainActor
 public enum WindowGeometryProbe {
     static let minMainWindowWidth: CGFloat = 160
     static let minMainWindowHeight: CGFloat = 120
@@ -21,19 +21,22 @@ public enum WindowGeometryProbe {
     static let defaultWindowListCacheTtlNs: UInt64 = 180_000_000
     private static let overviewPIDsCacheTtlNs: UInt64 = 10_000_000_000
 
-    private static var cachedOnScreenWindows: [ScreenWindowEntry] = []
-    private static var lastOnScreenWindowsReadNs: UInt64 = 0
-    private static var cachedWindowManagerPIDs: Set<Int32> = []
-    private static var cachedDockPIDs: Set<Int32> = []
-    private static var lastOverviewPIDsRefreshNs: UInt64 = 0
-    private static var manualAXActivationGate = ManualAccessibilityActivationGate()
+    private struct WindowList: Sendable {
+        var entries: [ScreenWindowEntry] = []
+        var timestamp: UInt64 = 0
+    }
 
-    static func primaryScreenHeight() -> CGFloat {
+    private static let windowList = OSAllocatedUnfairLock(initialState: WindowList())
+    @MainActor private static var cachedWindowManagerPIDs: Set<Int32> = []
+    @MainActor private static var cachedDockPIDs: Set<Int32> = []
+    @MainActor private static var lastOverviewPIDsRefreshNs: UInt64 = 0
+
+    @MainActor static func primaryScreenHeight() -> CGFloat {
         NSScreen.screens.first?.frame.height ?? 1080
     }
 
     /// 判定当前屏幕可见窗口栈是否处于调度中心（Ctrl+↑）、App Exposé（Ctrl+↓）或显示桌面接管态
-    static func isSystemDesktopOverviewActive(in windows: [ScreenWindowEntry]) -> Bool {
+    @MainActor static func isSystemDesktopOverviewActive(in windows: [ScreenWindowEntry]) -> Bool {
         let nowNs = DispatchTime.now().uptimeNanoseconds
         if lastOverviewPIDsRefreshNs == 0
             || nowNs < lastOverviewPIDsRefreshNs
@@ -60,27 +63,24 @@ public enum WindowGeometryProbe {
         windowID: Int,
         maxAgeNs: UInt64 = defaultWindowListCacheTtlNs
     ) -> ScreenWindowEntry? {
-        guard windowID > 0, !cachedOnScreenWindows.isEmpty else { return nil }
-        let nowNs = DispatchTime.now().uptimeNanoseconds
-        guard nowNs >= lastOnScreenWindowsReadNs,
-              (nowNs - lastOnScreenWindowsReadNs) < maxAgeNs else {
-            return nil
-        }
-        return cachedOnScreenWindows.first { $0.windowID == windowID }
+        guard windowID > 0 else { return nil }
+        return recentWindows(maxAgeNs: maxAgeNs)?.first { $0.windowID == windowID }
     }
 
-    /// 一次性读取当前屏幕按 Z-Order 从前到后排列的可见窗口列表（默认共享 100ms 短 TTL 缓存，事件实时路径可传 0 绕过）
+    private static func recentWindows(maxAgeNs: UInt64) -> [ScreenWindowEntry]? {
+        let now = DispatchTime.now().uptimeNanoseconds
+        return windowList.withLock { cache in
+            guard !cache.entries.isEmpty, now >= cache.timestamp, now - cache.timestamp < maxAgeNs else { return nil }
+            return cache.entries
+        }
+    }
+
+    /// 跨队列共享短期只读快照，锁内不执行窗口服务调用。实时路径仍可传 0 绕过缓存。
     static func readOnScreenWindowsFrontToBack(
         maxAgeNs: UInt64 = defaultWindowListCacheTtlNs
     ) -> [ScreenWindowEntry] {
+        if let cached = recentWindows(maxAgeNs: maxAgeNs) { return cached }
         let nowNs = DispatchTime.now().uptimeNanoseconds
-        if maxAgeNs > 0,
-           !cachedOnScreenWindows.isEmpty,
-           nowNs >= lastOnScreenWindowsReadNs,
-           (nowNs - lastOnScreenWindowsReadNs) < maxAgeNs {
-            return cachedOnScreenWindows
-        }
-
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         guard let infoList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
             return []
@@ -109,8 +109,9 @@ public enum WindowGeometryProbe {
                 )
             )
         }
-        cachedOnScreenWindows = entries
-        lastOnScreenWindowsReadNs = nowNs
+        windowList.withLock { [entries] cache in
+            if nowNs >= cache.timestamp { cache = WindowList(entries: entries, timestamp: nowNs) }
+        }
         return entries
     }
 
@@ -140,58 +141,8 @@ public enum WindowGeometryProbe {
         return best.windowID
     }
 
-    /// 确保宿主已开启无障碍树：支持手动 AX 或直接启用 Chromium `AXEnhancedUserInterface`
-    @discardableResult
-    static func enableManualAccessibility(
-        appElement: AXUIElement,
-        pid: pid_t,
-        allowEnhancedUIFallback: Bool
-    ) -> Bool {
-        let pidValue = Int32(pid)
-        let nowNs = DispatchTime.now().uptimeNanoseconds
-        guard manualAXActivationGate.shouldAttemptActivation(for: pidValue, nowNs: nowNs) else {
-            return false
-        }
-        let err = AXUIElementSetAttributeValue(
-            appElement,
-            "AXManualAccessibility" as CFString,
-            kCFBooleanTrue
-        )
-        var succeeded = err == .success
-        if !succeeded && err == .attributeUnsupported && allowEnhancedUIFallback {
-            succeeded = applyEnhancedUserInterface(appElement: appElement)
-        }
-        manualAXActivationGate.recordAttemptResult(pid: pidValue, succeeded: succeeded, nowNs: nowNs)
-        return succeeded
-    }
-
-    @discardableResult
-    static func enableEnhancedUserInterface(appElement: AXUIElement, pid: pid_t) -> Bool {
-        let pidValue = Int32(pid)
-        let nowNs = DispatchTime.now().uptimeNanoseconds
-        guard manualAXActivationGate.shouldAttemptActivation(for: pidValue, nowNs: nowNs) else {
-            return false
-        }
-        let succeeded = applyEnhancedUserInterface(appElement: appElement)
-        manualAXActivationGate.recordAttemptResult(pid: pidValue, succeeded: succeeded, nowNs: nowNs)
-        return succeeded
-    }
-
-    private static func applyEnhancedUserInterface(appElement: AXUIElement) -> Bool {
-        if readAXBoolAttribute(appElement, attribute: "AXEnhancedUserInterface") == true {
-            return true
-        }
-        let err = AXUIElementSetAttributeValue(appElement, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
-        return err == .success || readAXBoolAttribute(appElement, attribute: "AXEnhancedUserInterface") == true
-    }
-
-    @discardableResult
-    static func enableManualAccessibilityIfNeeded(appElement: AXUIElement, pid: pid_t) -> Bool {
-        enableManualAccessibility(appElement: appElement, pid: pid, allowEnhancedUIFallback: true)
-    }
-
     /// 通道 A（已授权辅助功能）：遍历过滤模态框与原生文件面板后的主窗口列表，匹配 Z-Order 窗口 ID，并按需提取 AXWebArea.AXURL
-    static func readViaAccessibility(
+    @MainActor static func readViaAccessibility(
         pid: pid_t,
         windows: [ScreenWindowEntry],
         shouldProbeRoute: Bool = true,
@@ -239,7 +190,7 @@ public enum WindowGeometryProbe {
     }
 
     /// 通道 B（零权限降级）：从同进程当前屏幕可见窗口中按面积优先锁定主窗口（过滤文件选择框/弹窗）
-    static func readViaCGWindowList(
+    @MainActor static func readViaCGWindowList(
         pid: pid_t,
         windows: [ScreenWindowEntry]
     ) -> WindowGeometrySnapshot? {

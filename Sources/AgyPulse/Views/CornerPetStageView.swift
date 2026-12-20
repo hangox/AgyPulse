@@ -80,6 +80,7 @@ public final class CornerPetStageView: NSView {
     var displayLinkProxy: AnyObject?
     var lastFrameTimestamp: CFTimeInterval?
     var currentActiveFpsHint: Float = 60
+    var holdingSleepPose = false
 
     public init(frame frameRect: NSRect, visual: CornerPetLoadedVisual) {
         self.visual = visual
@@ -108,6 +109,7 @@ public final class CornerPetStageView: NSView {
 
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        OverlayPerformance.shared.corners.add(self)
         updateHoverTrackingArea()
         syncDisplayLinkState()
     }
@@ -150,6 +152,7 @@ public final class CornerPetStageView: NSView {
         guard isRenderingSuspended != suspended else { return }
         isRenderingSuspended = suspended
         if suspended {
+            holdingSleepPose = false
             layerRig.alphaVideoPlayer.update(clip: .none, token: lastSnapshot.videoPlaybackToken, suspended: true)
         }
         syncDisplayLinkState()
@@ -158,6 +161,8 @@ public final class CornerPetStageView: NSView {
     /// 手动刷新一次静态渲染快照（在暂停态切换皮肤/参数时同步单帧画面）
     public func applyRenderSnapshot(_ snapshot: CornerPetRenderSnapshot) {
         lastSnapshot = snapshot
+        guard !OverlayPerformance.shared.cornerPaused else { return }
+        OverlayPerformance.shared.record(\.corner)
         updateLayerRig(with: snapshot, spec: visual.spec)
         updatePreferredFrameRateIfNeeded(for: snapshot)
     }
@@ -177,6 +182,7 @@ public final class CornerPetStageView: NSView {
         edgeTransitionOpacity = clampedOpacity
         isEdgeTransitionActive = isActive
         if changed {
+            if isActive { wakeFromSleepHold() }
             applyRenderSnapshot(lastSnapshot)
         }
     }

@@ -31,7 +31,7 @@ extension ComposerGeometryProbe {
 
         var queue: [(element: AXUIElement, depth: Int)] = roots.map { ($0, 0) }
         var cursor = 0
-        while cursor < queue.count && cursor < maxNodes {
+        while !Task.isCancelled && cursor < queue.count && cursor < maxNodes {
             let current = queue[cursor]
             cursor += 1
             if current.depth > 0, evaluateInlinePopupNode(current.element, query: query) {
@@ -50,15 +50,12 @@ extension ComposerGeometryProbe {
 
     /// 通道 6：在状态条预期区域做轻量定点 AX 命中兜底，识别直接覆盖状态条区域的浮层列表与悬停气泡
     func detectPointHitInlinePopup(pid: pid_t, query: OverlapQuery) -> Bool {
-        guard pid > 0 else { return false }
-        let appElement = AXUIElementCreateApplication(pid)
+        guard let target = ComposerHostHitTarget(pid: pid) else { return false }
         let sampleXs = buildPointHitSampleXs(for: query.expectedZone)
         let sampleY = Float(max(query.hostQuartz.minY + 12, query.expectedZone.midY))
 
         for sampleX in sampleXs {
-            var hitElement: AXUIElement?
-            let err = AXUIElementCopyElementAtPosition(appElement, sampleX, sampleY, &hitElement)
-            guard err == .success, let hitElement else { continue }
+            guard let hitElement = target.element(x: sampleX, y: sampleY) else { continue }
             if hasInlinePopupAncestor(startingAt: hitElement, query: query) {
                 return true
             }

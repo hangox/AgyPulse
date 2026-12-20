@@ -169,10 +169,18 @@ extension ComposerStatusBarController {
         }
     }
 
-    /// 处理进程内鼠标按下：若点到本应用其他窗口（非本状态条面板）则收起抽屉，绝不拦截
+    /// 仅记录左键按下的归属，外部按下期间保持主窗穿透。
+    func recordLeftPress(inside: Bool) {
+        guard supportsComposerPathDrop else { return }
+        ownsLeftPress = inside
+        if !inside && !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
+    }
+
     func handleLocalMouseDownForDrawer(_ event: NSEvent) {
+        let inside = event.window === panel || (event.window != nil && event.window === dropReceiver?.panel)
+        if event.type == .leftMouseDown { recordLeftPress(inside: inside) }
         guard drawerState.isExpanded, !drawerState.isContextMenuTracking else { return }
-        if event.window !== panel {
+        if !inside {
             dismissDrawerIfExpanded(reason: .outsideMouseDown)
         }
     }

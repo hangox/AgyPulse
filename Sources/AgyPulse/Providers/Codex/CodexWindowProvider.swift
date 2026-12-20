@@ -3,7 +3,6 @@ import ApplicationServices
 import CoreGraphics
 
 /// ChatGPT (Codex) 桌面客户端 AppKit 层无障碍激活、输入框探测与实时控制栏信号采集实现
-@MainActor
 final class CodexWindowProvider: HostWindowProvider {
     static let shared = CodexWindowProvider()
     static let composerClassPrefix = "ComposerLayoutBody"

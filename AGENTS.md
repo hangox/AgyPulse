@@ -69,3 +69,4 @@ bun scripts/build-app.ts --sign "<Signing Identity>"
    - Electron 应用正常启动（不带 `--force-renderer-accessibility`）时默认懒加载渲染层无障碍树；在未安装其他常驻辅助功能工具提前点亮 AX 树的干净 macOS 环境中，`AXWebArea` 不会自动暴露。
    - 所有扫描宿主 `AXWebArea` / `AXURL` / 输入框 / 内部弹窗的探针入口（`WindowGeometryProbe`、`ComposerGeometryProbe`、`HostInternalModalProbe` 等），**必须在遍历 `AXWebArea` 之前**主动调用 `WindowGeometryProbe.enableManualAccessibilityIfNeeded(appElement:pid:)` 写入 `AXManualAccessibility = true`，严禁等到发现空 `AXWebArea` 后才触发激活。
    - 激活状态须统一经 `ManualAccessibilityActivationGate`（有界 16 PID FIFO）门控：仅在 `AXUIElementSetAttributeValue` 返回 `.success` 时锁定该 PID，失败则按 1s 冷却允许重试，防止宿主冷启动未就绪或后补辅助功能权限时被永久跳过。
+10. **桌面端主线程预算**：新增或修改功能时，能安全离开主线程的工作默认移到后台。文件与数据库读写、解析、同步跨进程查询及可独立完成的图像计算使用有界并发或独立串行队列。主线程保留必须由 AppKit 执行的操作、输入响应与界面状态提交。跨线程传递不可变快照，合并重复请求，窗口切换或销毁时取消任务并拒收过期结果。勿用继承主线程隔离的 `Task` 包装同步重活。涉及高频路径时，改动前后在相同场景采样并核对交互行为。

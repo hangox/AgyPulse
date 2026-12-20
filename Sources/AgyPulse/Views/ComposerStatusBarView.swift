@@ -121,10 +121,10 @@ struct ComposerStatusBarContentView: View {
 
     var body: some View {
         let resolvedWidth = resolveTotalBarWidth()
-        let effectiveSplitGap = (isDrawerExpanded || dropHoverState.isActive) ? nil : splitGap
+        let effectiveSplitGap = isDrawerExpanded ? nil : splitGap
         let isSplitActive = effectiveSplitGap != nil
         let targetProgress: CGFloat = isSplitActive ? 1.0 : 0.0
-        let activeGap = effectiveSplitGap ?? ((isDrawerExpanded || dropHoverState.isActive) ? nil : retainedSplitGap)
+        let activeGap = effectiveSplitGap ?? (isDrawerExpanded ? nil : retainedSplitGap)
         let activePlan = activeGap.map {
             ComposerStatusBarSplitPlanner.planSplit(displayModel: displayModel, barWidth: resolvedWidth, gap: $0)
         }

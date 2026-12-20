@@ -36,6 +36,8 @@ extension LiquidBridgeAnimatedBarView {
                 style: displayModel.style,
                 isDarkBackdrop: isDarkBackdrop
             )
+            .frame(maxWidth: splitPlan?.gap.gapMinXInBar)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .allowsHitTesting(false)
         } else if let plan = splitPlan {
             migratingContentView(plan: plan, effectiveProgress: effectiveProgress)

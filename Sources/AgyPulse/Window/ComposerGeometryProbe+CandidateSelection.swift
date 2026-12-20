@@ -41,7 +41,7 @@ extension ComposerGeometryProbe {
 
         var queue: [(element: AXUIElement, depth: Int)] = [(composerElement, 0)]
         var cursor = 0
-        while cursor < queue.count && cursor < Self.semanticScanMaxNodes {
+        while !Task.isCancelled && cursor < queue.count && cursor < Self.semanticScanMaxNodes {
             let current = queue[cursor]
             cursor += 1
             nodeSignalAccumulator(current.element, &signals)
@@ -70,7 +70,7 @@ extension ComposerGeometryProbe {
         }
         var queue: [(element: AXUIElement, depth: Int)] = [(directParent, 0)]
         var cursor = 0
-        while cursor < queue.count && cursor < Self.localTextScanMaxNodes {
+        while !Task.isCancelled && cursor < queue.count && cursor < Self.localTextScanMaxNodes {
             let current = queue[cursor]
             cursor += 1
             nodeSignalAccumulator(current.element, &signals)
@@ -101,30 +101,6 @@ extension ComposerGeometryProbe {
         cachedCodexLiveHints = parsed
         lastCodexHintsProbeUptimeNs = nowNs
         return parsed
-    }
-
-    /// 解析目标宿主窗口及其活跃聊天输入框 AXTextArea 句柄（优先复用有效缓存，失效时即时重绑）
-    func resolveTargetTextField(
-        pid: pid_t,
-        hostWindowID: Int,
-        hostFrameQuartz: CGRect
-    ) -> (hostWindow: AXUIElement?, textField: AXUIElement)? {
-        guard pid > 0, hostWindowID > 0 else { return nil }
-        let appElement = AXUIElementCreateApplication(pid)
-        _ = hostProvider.activateAccessibility(appElement: appElement, pid: pid)
-        let hostWindow = findMatchingAXWindow(from: appElement, hostFrameQuartz: hostFrameQuartz)
-
-        if cachedPID == pid,
-           cachedHostWindowID == hostWindowID,
-           let cachedTF = cachedTextFieldElement,
-           WindowGeometryProbe.readAXFrameQuartz(cachedTF) != nil {
-            return (hostWindow, cachedTF)
-        }
-        guard rebindComposerNodes(pid: pid, hostWindowID: hostWindowID, hostFrameQuartz: hostFrameQuartz),
-              let reboundTF = cachedTextFieldElement else {
-            return nil
-        }
-        return (hostWindow, reboundTF)
     }
 
     func searchComposerTextFields(in webArea: AXUIElement) -> [AXUIElement] {

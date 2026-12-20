@@ -4,7 +4,6 @@ import CoreGraphics
 import Foundation
 
 /// 宿主聊天输入框 AX 节点缓存、参数化高速重绑与 @ / 弹窗避让探针（支持 Antigravity 与 ChatGPT/Codex）
-@MainActor
 public final class ComposerGeometryProbe {
     static let composerDOMIdentifier = "antigravity.agentSidePanelInputBox"
     static let composerCSSClassHint = "surface-composer"
@@ -32,6 +31,9 @@ public final class ComposerGeometryProbe {
     }
 
     let hostProvider: any HostWindowProvider
+    var screenHeight: CGFloat = 0
+    var cachedScrollButton: AXUIElement?
+    var cachedScrollButtonSince: TimeInterval?
     var cachedPID: pid_t = 0
     var cachedHostWindowID: Int?
     var cachedWebArea: AXUIElement?
@@ -108,6 +110,7 @@ public final class ComposerGeometryProbe {
             return fastSnapshot
         }
 
+        guard !Task.isCancelled else { return nil }
         return rebindWithFallbackIfNeeded(
             pid: pid, hostWindowID: hostWindowID, hostFrameQuartz: hostFrameQuartz, options: options
         )
@@ -142,6 +145,7 @@ private extension ComposerGeometryProbe {
         cachedPopupObscured = false
         lastFloatingControlProbeUptimeNs = 0
         cachedFloatingControlQuartz = nil
+        cachedScrollButton = nil
         lastComposerRectQuartz = nil
         lastWrapperRectQuartz = nil
         lastExpandedEffectiveQuartz = nil
@@ -218,6 +222,7 @@ private extension ComposerGeometryProbe {
             return nil
         }
 
+        guard !Task.isCancelled else { return nil }
         let effectiveQuartz = resolveEffectiveComposerRect(
             composer: valid.composer,
             composerRect: valid.rect,
@@ -229,7 +234,8 @@ private extension ComposerGeometryProbe {
             pid: pid, hostWindowID: hostWindowID, hostFrameQuartz: hostFrameQuartz,
             effectiveQuartz: effectiveQuartz, options: options
         )
-        let primaryScreenHeight = WindowGeometryProbe.primaryScreenHeight()
+        guard !Task.isCancelled else { return nil }
+        let primaryScreenHeight = screenHeight
         let floatingControlCocoa = obscured ? nil : resolveFloatingControlWithThrottle(
             pid: pid,
             hostFrameQuartz: hostFrameQuartz,
@@ -325,6 +331,7 @@ extension ComposerGeometryProbe {
 
         var allMatches: [CandidateMatch] = []
         for webArea in webAreas {
+            guard !Task.isCancelled else { return false }
             if WindowGeometryProbe.readAXChildrenAttribute(webArea).isEmpty {
                 _ = hostProvider.activateAccessibility(appElement: appElement, pid: pid)
                 continue

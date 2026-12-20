@@ -25,7 +25,7 @@ struct ResolvedHostAXWindow {
 
 extension WindowGeometryProbe {
     /// 通道 A（已授权辅助功能）：枚举当前屏幕上全部可见且合法的宿主常规主窗口（含焦点标记与 AX 引用）
-    static func enumerateAccessibilityHostWindows(
+    @MainActor static func enumerateAccessibilityHostWindows(
         pid: pid_t,
         windows: [ScreenWindowEntry],
         hostProvider: any HostWindowProvider = AntigravityWindowProvider.shared
@@ -71,7 +71,7 @@ extension WindowGeometryProbe {
     }
 
     /// 通道 B（零权限降级）：从同进程当前屏幕可见窗口栈中按 Z-Order 枚举常规主窗口列表（排除外站弹窗标题）
-    static func enumerateCGWindowListHostWindows(
+    @MainActor static func enumerateCGWindowListHostWindows(
         pid: pid_t,
         windows: [ScreenWindowEntry]
     ) -> [HostWindowCandidateSnapshot] {

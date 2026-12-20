@@ -1,34 +1,24 @@
 import Foundation
 
 /// 输入框状态条接收到的单个拖拽或剪贴板条目（仅持有路径与轻量元信息，绝不读取文件字节）
-public enum ComposerDroppedItem: Equatable, Sendable {
-    case localPath(path: String, isDirectory: Bool, isPackage: Bool, fileSizeBytes: Int64?)
-    case remoteURL(String)
+public struct ComposerDroppedItem: Equatable, Sendable {
+    public let path: String
+    public let isDirectory: Bool
+    public let isPackage: Bool
+    public let fileSizeBytes: Int64?
 
-    /// 供预览卡片与确认提示展示的短名称
-    public var displayName: String {
-        switch self {
-        case let .localPath(path, isDirectory, isPackage, _):
-            let trimmed = ComposerPathDropFormatter.trimmingTrailingSlashes(from: path)
-            guard trimmed != "/" else { return "/" }
-            let last = (trimmed as NSString).lastPathComponent
-            let baseName = last.isEmpty ? trimmed : last
-            return (isDirectory && !isPackage) ? "\(baseName)/" : baseName
-        case let .remoteURL(raw):
-            guard let url = URL(string: raw), let host = url.host, !host.isEmpty else {
-                return raw
-            }
-            return host
-        }
+    public init(path: String, isDirectory: Bool, isPackage: Bool, fileSizeBytes: Int64?) {
+        self.path = path
+        self.isDirectory = isDirectory
+        self.isPackage = isPackage
+        self.fileSizeBytes = fileSizeBytes
     }
 
-    /// 本地普通文件字节数（目录与远端链接返回 nil）
-    public var fileSizeBytes: Int64? {
-        guard case let .localPath(_, isDirectory, isPackage, bytes) = self,
-              !isDirectory || isPackage else {
-            return nil
-        }
-        return bytes
+    public var displayName: String {
+        let trimmed = ComposerPathDropFormatter.trimmingTrailingSlashes(from: path)
+        guard trimmed != "/" else { return "/" }
+        let name = (trimmed as NSString).lastPathComponent
+        return isDirectory && !isPackage ? name + "/" : name
     }
 }
 
@@ -37,18 +27,15 @@ public struct ComposerDropPreviewSummary: Equatable, Sendable {
     public let primaryLabel: String
     public let detailLabel: String?
     public let itemCount: Int
-    public let isImagePreview: Bool
 
     public init(
         primaryLabel: String,
         detailLabel: String?,
-        itemCount: Int,
-        isImagePreview: Bool = false
+        itemCount: Int
     ) {
         self.primaryLabel = primaryLabel
         self.detailLabel = detailLabel
         self.itemCount = itemCount
-        self.isImagePreview = isImagePreview
     }
 }
 
@@ -56,8 +43,8 @@ public struct ComposerDropPreviewSummary: Equatable, Sendable {
 public enum ComposerDropHoverState: Equatable, Sendable {
     case inactive
     case hovering(ComposerDropPreviewSummary)
-    case nativePassthroughHint(String)
     case confirmed(String)
+    case notice(String)
 
     public var isActive: Bool {
         if case .inactive = self { return false }
@@ -69,7 +56,9 @@ public enum ComposerDropHoverState: Equatable, Sendable {
 public enum ComposerPathDropFormatter {
     /// 安全解析本地 file:// URL（自动无 UI 解引用 Finder 替身，仅读轻量 stat 元信息）
     public static func resolveFileURL(_ url: URL) -> ComposerDroppedItem? {
-        guard url.isFileURL else { return nil }
+        let host = url.host()?.lowercased() ?? ""
+        guard url.isFileURL, host.isEmpty || host == "localhost",
+              url.path.hasPrefix("/"), !url.path.contains("\0") else { return nil }
         let resolvedURL = (try? URL(
             resolvingAliasFileAt: url,
             options: [.withoutUI, .withoutMounting]
@@ -90,7 +79,7 @@ public enum ComposerPathDropFormatter {
             isPackage: isPackage
         )
         guard !normalizedPath.isEmpty else { return nil }
-        return .localPath(
+        return ComposerDroppedItem(
             path: normalizedPath,
             isDirectory: isDirectory,
             isPackage: isPackage,
@@ -98,30 +87,14 @@ public enum ComposerPathDropFormatter {
         )
     }
 
-    /// 解析浏览器拖入的 http/https 链接（忽略非网页协议与空链接）
-    public static func resolveRemoteURL(_ url: URL) -> ComposerDroppedItem? {
-        guard let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https" else {
-            return nil
-        }
-        let raw = url.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty else { return nil }
-        return .remoteURL(raw)
-    }
-
     /// 格式化单个路径条目（绝不添加 @ 前缀或反引号包裹，防止触发宿主 @ 弹窗或 inline-code 光标锁死）
     public static func formatSingleItem(_ item: ComposerDroppedItem) -> String {
-        switch item {
-        case let .localPath(rawPath, isDirectory, isPackage, _):
-            let path = normalizeLocalPath(rawPath, isDirectory: isDirectory, isPackage: isPackage)
-            guard needsDoubleQuotes(path) else { return path }
-            let escaped = path
-                .replacingOccurrences(of: "\\", with: "\\\\")
-                .replacingOccurrences(of: "\"", with: "\\\"")
-            return "\"\(escaped)\""
-        case let .remoteURL(raw):
-            return raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+        let path = normalizeLocalPath(item.path, isDirectory: item.isDirectory, isPackage: item.isPackage)
+        guard needsDoubleQuotes(path) else { return path }
+        let escaped = path
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return "\"\(escaped)\""
     }
 
     /// 生成光标处无损插入文本：保序去重；单项目同行空格衔接，多项目逐行换行排列
@@ -171,28 +144,6 @@ public enum ComposerPathDropFormatter {
             primaryLabel: L10n.tr("松手填入 \(count) 个路径", en: "Drop to Insert \(count) Paths"),
             detailLabel: "\(first.displayName) …",
             itemCount: count
-        )
-    }
-
-    /// 生成成功写入后的短确认提示文案
-    public static func makeConfirmedText(for items: [ComposerDroppedItem]) -> String {
-        guard let first = items.first else {
-            return L10n.tr("已填入路径", en: "Path Inserted")
-        }
-        if items.count == 1 {
-            return L10n.tr("已填入路径 · \(first.displayName)", en: "Inserted · \(first.displayName)")
-        }
-        return L10n.tr("已填入 \(items.count) 个路径", en: "Inserted \(items.count) Paths")
-    }
-
-    /// 生成状态条右键菜单「粘贴剪贴板路径」动态标题
-    public static func makeClipboardMenuTitle(for items: [ComposerDroppedItem]) -> String {
-        if items.count <= 1 {
-            return L10n.tr("粘贴剪贴板文件路径", en: "Paste File Path from Clipboard")
-        }
-        return L10n.tr(
-            "粘贴剪贴板文件路径（\(items.count) 个项目）",
-            en: "Paste File Paths from Clipboard (\(items.count) items)"
         )
     }
 
@@ -273,5 +224,18 @@ public enum ComposerPathDropFormatter {
     private static func needsSingleTrailingSpace(after textAfterCursor: String) -> Bool {
         guard let first = textAfterCursor.first else { return true }
         return !first.isWhitespace
+    }
+}
+
+extension ComposerPathDropFormatter {
+    /// 验证选区两侧原文和完整路径，容许编辑器吞掉排版用的末尾换行。
+    public static func confirmsInsertion(before: String, after: String?, payload: String, prefix: String, suffix: String) -> Bool {
+        guard let after, after != before, !payload.isEmpty else { return false }
+        let paths = payload.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !paths.isEmpty, after.components(separatedBy: paths).count > before.components(separatedBy: paths).count else {
+            return false
+        }
+        if after == prefix + payload + suffix { return true }
+        return payload.hasSuffix("\n") && after == prefix + payload.dropLast() + suffix
     }
 }

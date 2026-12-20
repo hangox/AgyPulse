@@ -11,13 +11,29 @@ extension CornerPetPanelController {
         return ids
     }
 
+    /// 控制中心、设置、鼠标和庆祝通知共用相同的停表唤醒逻辑。
+    func patHead() {
+        stageView.wakeFromSleepHold()
+        engine.triggerPetting()
+    }
+
+    func triggerCompletedPatrol() {
+        stageView.wakeFromSleepHold()
+        engine.triggerCompletedPatrol()
+    }
+
+    func toggleSleep() {
+        stageView.wakeFromSleepHold()
+        engine.toggleSleep()
+    }
+
     func bindStageCallbacks() {
         stageView.onStepFrame = { [weak self] dt in
             guard let self else { return .initial }
             return self.stepRigEngine(dt: dt)
         }
         stageView.onPetClicked = { [weak self] _ in
-            self?.engine.triggerPetting()
+            self?.patHead()
         }
         stageView.onPetDragChanged = { [weak self] screenPoint, deltaY, isFinished in
             self?.handlePetDrag(screenPointCocoa: screenPoint, deltaScreenY: deltaY, isFinished: isFinished)
@@ -35,7 +51,6 @@ extension CornerPetPanelController {
 
     func removeInteractionMonitors() {
         let monitors: [Any?] = [
-            globalMouseMoveMonitor,
             localMouseMoveMonitor,
             globalMouseUpMonitor,
             localMouseUpMonitor,
@@ -45,6 +60,7 @@ extension CornerPetPanelController {
             localKeyDownMonitor,
         ]
         monitors.compactMap { $0 }.forEach { NSEvent.removeMonitor($0) }
+        OverlayPointerMonitor.shared.remove(globalMouseMoveMonitor)
         globalMouseMoveMonitor = nil
         localMouseMoveMonitor = nil
         globalMouseUpMonitor = nil
@@ -72,6 +88,7 @@ extension CornerPetPanelController {
             stageView.syncHoverCursor(isHoveringBody: false)
             return
         }
+        if panel.ignoresMouseEvents && !panel.frame.contains(screenPointCocoa) { return }
         let localInStage = stagePoint(fromScreenPoint: screenPointCocoa)
         let hitsAlphaBody = stageView.isHitAtLocalPoint(localInStage)
         let isNearHotzone = preferences.avoidWindowCornerControls
@@ -79,6 +96,7 @@ extension CornerPetPanelController {
             && (currentLayout?.cornerControlsHotzoneCocoa.contains(screenPointCocoa) ?? false)
         let occluded = hitsAlphaBody && (isPointOccludedProvider?(screenPointCocoa) ?? false)
         let shouldCapture = hitsAlphaBody && !isNearHotzone && !occluded
+        if shouldCapture { stageView.wakeFromSleepHold() }
 
         if panel.ignoresMouseEvents != !shouldCapture {
             panel.ignoresMouseEvents = !shouldCapture
@@ -128,8 +146,8 @@ extension CornerPetPanelController {
 
     private func installMouseMonitors() {
         let moveMask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
-        globalMouseMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: moveMask) { [weak self] _ in
-            MainActor.assumeIsolated { self?.syncMousePassthrough(at: NSEvent.mouseLocation) }
+        globalMouseMoveMonitor = OverlayPointerMonitor.shared.observe(includingDrags: true) { [weak self] point in
+            self?.syncMousePassthrough(at: point)
         }
         localMouseMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: moveMask) { [weak self] event in
             MainActor.assumeIsolated { self?.syncMousePassthrough(at: NSEvent.mouseLocation) }
@@ -188,6 +206,7 @@ extension CornerPetPanelController {
     private func handleUserKeyboardInterrupt(isReturnKey: Bool) {
         scheduleFallbackBottomLeftRecheckIfNeeded()
         guard isTypingInteractive else { return }
+        stageView.wakeFromSleepHold()
         engine.recordTypingKeystroke(isReturnKey: isReturnKey)
         if engine.isCompletedPatrolActive {
             engine.interruptCompletedPatrol()
@@ -195,6 +214,8 @@ extension CornerPetPanelController {
     }
 
     private func handlePotentialPatrolInterruptClick(at screenPointCocoa: CGPoint) {
+        guard latestHostFrame?.contains(screenPointCocoa) == true || panel.frame.contains(screenPointCocoa) else { return }
+        stageView.wakeFromSleepHold()
         let localInStage = stagePoint(fromScreenPoint: screenPointCocoa)
         let hitsPet = stageView.isHitAtLocalPoint(localInStage)
         if !hitsPet {
@@ -234,8 +255,9 @@ extension CornerPetPanelController {
             usesDedicatedSidePeek: stageView.isUsingDedicatedSidePeek
         )
         let staticPtrNormalized = resolveStaticAvoidancePointer(at: screenPoint)
-        let insideAlphaBody = stageView.isHitAtLocalPoint(stagePoint(fromScreenPoint: screenPoint))
-        let allowEyeTracking = isFocusedHost && preferences.eyeTrackingEnabled
+        let tracking = !OverlayPerformance.shared.hoverPaused
+        let insideAlphaBody = tracking && stageView.isHitAtLocalPoint(stagePoint(fromScreenPoint: screenPoint))
+        let allowEyeTracking = tracking && isFocusedHost && preferences.eyeTrackingEnabled
         let nearCornerControls = isFocusedHost
             && allowShyAvoidanceOnCurrentEdge
             && stageView.resolvedDockEdge == .topRight
@@ -245,7 +267,7 @@ extension CornerPetPanelController {
             dt: dt,
             spec: stageView.visual.spec,
             pointerNormalizedInStage: (allowEyeTracking || insideAlphaBody) ? ptrNormalized : nil,
-            staticPointerNormalizedInStage: staticPtrNormalized,
+            staticPointerNormalizedInStage: tracking ? staticPtrNormalized : nil,
             isPointerInsideAlphaBody: insideAlphaBody,
             isPointerNearWindowCornerControls: nearCornerControls,
             eyeTrackingEnabled: allowEyeTracking,
@@ -255,7 +277,7 @@ extension CornerPetPanelController {
             isSideEdgeDock: stageView.isUsingDedicatedSidePeek,
             canPatrolHorizontally: stageView.resolvedDockEdge == .topRight,
             isPointerNearPetAvoidanceZone: false,
-            isPointerRecentlyMoved: isPointerRecentlyMoved
+            isPointerRecentlyMoved: tracking && isPointerRecentlyMoved
         )
         let wasPeeking = stageView.lastSnapshot.behaviorState == .peeking
         let snapshot = engine.step(input: input)

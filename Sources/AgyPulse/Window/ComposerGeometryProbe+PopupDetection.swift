@@ -171,7 +171,7 @@ private extension ComposerGeometryProbe {
         var queue: [(element: AXUIElement, depth: Int)] = [(root, 0)]
         var cursor = 0
         let maxVisited = 40
-        while cursor < queue.count && cursor < maxVisited {
+        while !Task.isCancelled && cursor < queue.count && cursor < maxVisited {
             let current = queue[cursor]
             cursor += 1
             let role = WindowGeometryProbe.readAXStringAttribute(current.element, attribute: kAXRoleAttribute) ?? ""
@@ -213,7 +213,7 @@ private extension ComposerGeometryProbe {
         var cursor = 0
         let maxVisited = 64
 
-        while cursor < frontier.count && cursor < maxVisited {
+        while !Task.isCancelled && cursor < frontier.count && cursor < maxVisited {
             let current = frontier[cursor]
             cursor += 1
             switch evaluatePortalNode(current.element, allowUnmarkedOverlay: skippedAppRoot, query: query) {
@@ -332,7 +332,7 @@ extension ComposerGeometryProbe {
         var queue: [(element: AXUIElement, depth: Int)] = [(root, 0)]
         var cursor = 0
         let maxVisited = 48
-        while cursor < queue.count && cursor < maxVisited {
+        while !Task.isCancelled && cursor < queue.count && cursor < maxVisited {
             let current = queue[cursor]
             cursor += 1
             if current.depth > 0 {

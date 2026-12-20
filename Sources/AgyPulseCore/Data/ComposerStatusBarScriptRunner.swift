@@ -235,6 +235,8 @@ private extension ComposerStatusBarScriptRunner {
         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
         timer.schedule(deadline: .now() + .milliseconds(timeoutMs))
         timer.setEventHandler {
+            // 先确定超时结果，防止终止回调抢先把超时报告为信号退出。
+            execState.completeFailureIfNeeded(.timedOut(timeoutMs))
             if process.isRunning {
                 let pid = process.processIdentifier
                 process.terminate()
@@ -244,7 +246,6 @@ private extension ComposerStatusBarScriptRunner {
                     }
                 }
             }
-            execState.completeFailureIfNeeded(.timedOut(timeoutMs))
         }
         return timer
     }

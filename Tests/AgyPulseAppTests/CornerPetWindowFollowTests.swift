@@ -295,3 +295,27 @@ final class CornerPetWindowFollowTests: XCTestCase {
         )
     }
 }
+
+extension CornerPetWindowFollowTests {
+    func testPauseRetainsPanelAndRestoresPassiveRateAndPassthrough() async throws {
+        let controller = makeTestController()
+        let state = OverlayPerformance.shared
+        defer {
+            state.setPaused(roof: false, corner: false)
+            controller.tearDown()
+        }
+        controller.applyTrackedWindowState(makeTrackedState(hostID: 46108, frame: CGRect(x: 0, y: 89, width: 660, height: 860)))
+        let view = controller.stageView
+        view.setPowerSavingPassiveMode(true)
+        state.setPaused(roof: true, corner: false)
+        XCTAssertNotNil(view.displayLink)
+        state.setPaused(roof: false, corner: true)
+        XCTAssertNil(view.displayLink)
+        XCTAssertTrue(controller.panel.isVisible)
+        controller.panel.ignoresMouseEvents = false
+        controller.syncMousePassthrough(at: CGPoint(x: -999, y: -999))
+        XCTAssertTrue(controller.panel.ignoresMouseEvents)
+        state.setPaused(roof: false, corner: false)
+        XCTAssertEqual(view.displayLink?.preferredFrameRateRange.preferred, 8)
+    }
+}

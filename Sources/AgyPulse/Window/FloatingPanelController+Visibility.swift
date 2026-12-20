@@ -185,7 +185,6 @@ extension FloatingPanelController {
 
     func removeAllEventMonitors() {
         let monitors: [Any?] = [
-            globalMouseMoveMonitor,
             localMouseMoveMonitor,
             globalMouseMonitor,
             localMouseMonitor,
@@ -195,6 +194,7 @@ extension FloatingPanelController {
             localKeyMonitor,
         ]
         monitors.compactMap { $0 }.forEach { NSEvent.removeMonitor($0) }
+        OverlayPointerMonitor.shared.remove(globalMouseMoveMonitor)
         globalMouseMoveMonitor = nil
         localMouseMoveMonitor = nil
         globalMouseMonitor = nil

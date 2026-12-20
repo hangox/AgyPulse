@@ -28,6 +28,7 @@ extension ComposerStatusBarController {
             if let layout = self.currentLayout, self.panel.frame != layout.panelEnvelopeFrame {
                 self.panel.applyManagedFrame(layout.panelEnvelopeFrame, display: true)
             }
+            self.syncDropReceiver()
             self.syncMousePassthrough(at: NSEvent.mouseLocation)
         }
     }
@@ -65,6 +66,7 @@ extension ComposerStatusBarController {
     }
 
     func hidePanelKeepingState() {
+        resetPathDropState()
         stopRevealAnimator()
         cancelRelocationTransition()
         fadeTransitionGeneration &+= 1
@@ -147,6 +149,7 @@ extension ComposerStatusBarController {
     }
 
     func beginHostWindowTransition(isMousePressed: Bool) {
+        pipeline.invalidate()
         dismissDrawerIfExpanded(reason: .hostMovedOrResized)
         cancelRelocationTransition()
         isHostWindowTransitioning = true
@@ -170,6 +173,7 @@ extension ComposerStatusBarController {
     }
 
     func fadeOutPanel(reason: ComposerStatusBarDismissReason) {
+        resetPathDropState()
         if !panel.ignoresMouseEvents {
             panel.ignoresMouseEvents = true
         }
@@ -300,6 +304,7 @@ extension ComposerStatusBarController {
             applySteadyOrReducedMotionPlacement(to: layout, wasVisible: wasVisible)
         }
 
+        syncDropReceiver()
         syncMousePassthrough(at: NSEvent.mouseLocation)
         notifyBarScreenFrameChangedIfNeeded(wasVisible: wasVisible)
     }
@@ -335,6 +340,7 @@ extension ComposerStatusBarController {
             Task { @MainActor [weak self] in
                 guard let self, self.fadeTransitionGeneration == generation else { return }
                 self.isAnimatingRevealFadeIn = false
+                self.syncDropReceiver()
                 self.syncMousePassthrough(at: NSEvent.mouseLocation)
             }
         }
@@ -377,20 +383,5 @@ extension ComposerStatusBarController {
             isFadingOutForTransition = false
             panel.alphaValue = 1.0
         }
-    }
-
-    func notifyBarScreenFrameChangedIfNeeded(wasVisible: Bool) {
-        guard let barFrame = currentBarScreenFrameCocoa else { return }
-        let movedSignificantly: Bool = if let previous = lastSampledBarScreenFrame {
-            abs(previous.minX - barFrame.minX) > 24.0
-                || abs(previous.minY - barFrame.minY) > 24.0
-                || abs(previous.width - barFrame.width) > 24.0
-                || abs(previous.height - barFrame.height) > 24.0
-        } else {
-            true
-        }
-        guard !wasVisible || movedSignificantly else { return }
-        lastSampledBarScreenFrame = barFrame
-        onBarScreenFrameChanged?()
     }
 }

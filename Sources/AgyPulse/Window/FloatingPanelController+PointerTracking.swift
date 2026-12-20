@@ -165,15 +165,12 @@ extension FloatingPanelController {
 
     func installEventMonitors() {
         let moveMask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
-        globalMouseMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: moveMask) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let point = NSEvent.mouseLocation
-                self.syncMousePassthrough(at: point)
-                if self.lastTrackedState.isPointerHoveringExposedHost
-                    || self.latestHostFrame?.insetBy(dx: -8, dy: -8).contains(point) == true {
-                    self.onPointerHoverElevationCheck?(point, NSEvent.pressedMouseButtons, false)
-                }
+        globalMouseMoveMonitor = OverlayPointerMonitor.shared.observe(includingDrags: true) { [weak self] point in
+            guard let self else { return }
+            self.syncMousePassthrough(at: point)
+            if self.lastTrackedState.isPointerHoveringExposedHost
+                || self.latestHostFrame?.insetBy(dx: -8, dy: -8).contains(point) == true {
+                self.onPointerHoverElevationCheck?(point, NSEvent.pressedMouseButtons, false)
             }
         }
         localMouseMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: moveMask) { [weak self] event in

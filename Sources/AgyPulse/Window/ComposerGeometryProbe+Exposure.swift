@@ -8,10 +8,7 @@ extension ComposerGeometryProbe {
     private static let exposureAncestorMaxDepth = 12
 
     struct ExposureHitContext {
-        let appElement: AXUIElement
-        let systemWide: AXUIElement
-        let ownPID: pid_t
-        let hostPID: pid_t
+        let target: ComposerHostHitTarget
         let composer: AXUIElement
         let stackWrapper: AXUIElement?
     }
@@ -64,17 +61,16 @@ extension ComposerGeometryProbe {
         )
         guard !samplePoints.isEmpty else { return true }
 
+        guard let target = ComposerHostHitTarget(pid: pid) else { return false }
         let hitCtx = ExposureHitContext(
-            appElement: AXUIElementCreateApplication(pid),
-            systemWide: AXUIElementCreateSystemWide(),
-            ownPID: ProcessInfo.processInfo.processIdentifier,
-            hostPID: pid,
+            target: target,
             composer: composer,
             stackWrapper: stackWrapper
         )
         var outcomes: [ComposerPointHitOutcome] = []
         outcomes.reserveCapacity(samplePoints.count)
         for point in samplePoints {
+            if Task.isCancelled { return false }
             let outcome = evaluateExposureSamplePoint(point, context: hitCtx)
             outcomes.append(outcome)
             if outcome == .exposedOrSelfCompanion {
@@ -126,24 +122,7 @@ extension ComposerGeometryProbe {
 
 private extension ComposerGeometryProbe {
     func evaluateExposureSamplePoint(_ point: CGPoint, context: ExposureHitContext) -> ComposerPointHitOutcome {
-        let x = Float(point.x)
-        let y = Float(point.y)
-        var sysHit: AXUIElement?
-        if AXUIElementCopyElementAtPosition(context.systemWide, x, y, &sysHit) == .success, let sysElement = sysHit {
-            var hitPid: pid_t = 0
-            if AXUIElementGetPid(sysElement, &hitPid) == .success {
-                if hitPid == context.ownPID {
-                    return .exposedOrSelfCompanion
-                }
-                if hitPid == context.hostPID {
-                    return classifyHostHitElement(sysElement, composer: context.composer, stackWrapper: context.stackWrapper)
-                }
-            }
-        }
-
-        var appHit: AXUIElement?
-        let err = AXUIElementCopyElementAtPosition(context.appElement, x, y, &appHit)
-        guard err == .success, let hitElement = appHit else {
+        guard let hitElement = context.target.element(x: Float(point.x), y: Float(point.y)) else {
             return .inconclusive
         }
         return classifyHostHitElement(hitElement, composer: context.composer, stackWrapper: context.stackWrapper)
@@ -195,5 +174,26 @@ private extension ComposerGeometryProbe {
             domId: domId,
             classList: classes
         )
+    }
+}
+
+/// 后台定点查询只能发送给外部宿主。全局 AX 命中自己的浮窗会在调用线程同步进入 AppKit。
+struct ComposerHostHitTarget {
+    private let application: AXUIElement
+    private let pid: pid_t
+
+    init?(pid: pid_t) {
+        guard pid > 0, pid != ProcessInfo.processInfo.processIdentifier else { return nil }
+        self.pid = pid
+        application = AXUIElementCreateApplication(pid)
+    }
+
+    func element(x: Float, y: Float) -> AXUIElement? {
+        guard !Task.isCancelled else { return nil }
+        var hit: AXUIElement?
+        var owner: pid_t = 0
+        guard AXUIElementCopyElementAtPosition(application, x, y, &hit) == .success,
+              let hit, AXUIElementGetPid(hit, &owner) == .success, owner == pid else { return nil }
+        return hit
     }
 }

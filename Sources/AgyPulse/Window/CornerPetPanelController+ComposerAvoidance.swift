@@ -5,9 +5,10 @@ import AppKit
 extension CornerPetPanelController {
     /// 在宿主切走或状态清除时重置全部兜底避让探测缓存
     func resetFallbackComposerProbeState() {
+        lastFallbackComposerProbeUptime = 0
         fallbackComposerRecheckTask?.cancel()
         fallbackComposerRecheckTask = nil
-        fallbackComposerProbe?.resetCache()
+        fallbackComposerProbe?.invalidate()
         fallbackComposerProbe = nil
         fallbackComposerFrameCocoa = nil
     }
@@ -46,9 +47,7 @@ extension CornerPetPanelController {
             return false
         }
         if let externalFrame = composerFrameProvider?() {
-            fallbackComposerProbe?.resetCache()
-            fallbackComposerProbe = nil
-            fallbackComposerFrameCocoa = nil
+            resetFallbackComposerProbeState()
             return CornerPetGeometryPlanner.isBottomLeftObstructedByComposer(
                 layout: layout,
                 composerFrameCocoa: externalFrame,
@@ -57,27 +56,27 @@ extension CornerPetPanelController {
         }
         let hostPID = hostPIDProvider?() ?? 0
         guard tracked.isAccessibilityTrusted, hostPID > 0, let hostWindowID = tracked.hostWindowID else {
-            fallbackComposerFrameCocoa = nil
+            resetFallbackComposerProbeState()
             return false
         }
         let now = ProcessInfo.processInfo.systemUptime
         if forceFallbackProbe || now - lastFallbackComposerProbeUptime >= 0.45 {
             lastFallbackComposerProbeUptime = now
-            let probe = fallbackComposerProbe ?? ComposerGeometryProbe(hostProvider: hostProvider)
+            let probe = fallbackComposerProbe ?? ComposerProbePipeline(hostProvider)
             fallbackComposerProbe = probe
-            let hostQuartz = ScreenCoordinateConverter.cocoaToQuartz(
-                rect: hostFrame,
-                primaryScreenHeight: WindowGeometryProbe.primaryScreenHeight()
+            let request = ComposerProbeRequest(
+                pid: hostPID, windowID: hostWindowID, frame: hostFrame, active: tracked.isAntigravityActive
             )
-            let snapshot = probe.probe(
-                pid: hostPID,
-                hostWindowID: hostWindowID,
-                hostFrameQuartz: hostQuartz,
-                forcePopupCheck: false,
-                forceFloatingControlCheck: false,
-                isHostActive: tracked.isAntigravityActive
-            )
-            fallbackComposerFrameCocoa = snapshot?.composerFrameCocoa
+            probe.enqueue(request) { [weak self] input, snapshot in
+                guard let self, self.shouldShowPetPanel, self.lastTrackedState.isAccessibilityTrusted,
+                      self.lastTrackedState.hostWindowID == input.windowID,
+                      self.hostPIDProvider?() == input.pid, self.lastTrackedState.hostFrameCocoa == input.frame,
+                      self.composerFrameProvider?() == nil else { return }
+                let next = snapshot?.composerFrameCocoa
+                guard self.fallbackComposerFrameCocoa != next else { return }
+                self.fallbackComposerFrameCocoa = next
+                self.applyTrackedWindowState(self.lastTrackedState)
+            }
         }
         return CornerPetGeometryPlanner.isBottomLeftObstructedByComposer(
             layout: layout,

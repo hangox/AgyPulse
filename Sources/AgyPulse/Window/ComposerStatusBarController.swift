@@ -35,8 +35,6 @@ public final class ComposerStatusBarController {
     public var hideStatusBarMenuTitle: String?
     public var onCodexLiveHintsChanged: ((CodexComposerLiveHints) -> Void)?
     public var onDropHoverStateChanged: ((ComposerDropHoverState) -> Void)?
-    public var isSwapComposerDropProvider: (() -> Bool)?
-    public var onToggleSwapComposerDrop: ((Bool) -> Void)?
     public var onToggleDrawer: (() -> Void)?
     public var onDrawerDismissRequested: ((ComposerStatusBarDrawerDismissReason) -> Void)?
     public var onDrawerMetricsChanged: ((CGFloat, Bool) -> Void)?
@@ -78,18 +76,19 @@ public final class ComposerStatusBarController {
 
     let containerView: PassthroughHostingContainerView
     let hostProvider: any HostWindowProvider
-    let geometryProbe: ComposerGeometryProbe
+    let pipeline: ComposerProbePipeline
+    var hostPressStarted = false
     let revealAnimator: PanelSpringFollowAnimator
     let petInteractionBridge: ComposerStatusBarPetInteractionBridge
     let scalePreviewController = ComposerStatusBarScalePreviewController()
-    let composerDropShieldController = ComposerDropShieldController()
+    var dropReceiver: ComposerStatusBarDropReceiverController?
 
-    /// 状态条主伴随窗、拖拽预览微胶囊与互换模式输入框护盾窗口号集合（供遮挡评估豁免自身）
+    /// 状态条主伴随窗、拖拽预览微胶囊与路径接收窗口号集合（供遮挡评估豁免自身）
     public var companionWindowNumbers: [Int] {
         var ids: [Int] = []
         if panel.windowNumber > 0 { ids.append(panel.windowNumber) }
         if let previewId = scalePreviewController.activeWindowNumber { ids.append(previewId) }
-        if let shieldId = composerDropShieldController.activeWindowNumber { ids.append(shieldId) }
+        if let number = dropReceiver?.panel.windowNumber, number > 0 { ids.append(number) }
         return ids
     }
 
@@ -143,16 +142,15 @@ public final class ComposerStatusBarController {
     var lastMousePassthroughPoint: CGPoint?
     var lastMousePassthroughUptime: TimeInterval = 0
     var hoverAvoidanceState = ComposerHoverAvoidanceState()
-    var pathDropState = ComposerExternalDragSessionState()
+    var dropFeedbackTask: Task<Void, Never>?
 
     var axObserver: AXObserver?
     var observedPID: pid_t = 0
     var globalMouseMoveMonitor: Any?
     var localMouseMoveMonitor: Any?
+    var ownsLeftPress = false
     var globalMouseDownMonitor: Any?
-    var localMouseDownMonitor: Any?
     var globalMouseDraggedMonitor: Any?
-    var localMouseDraggedMonitor: Any?
     var globalMouseUpMonitor: Any?
     var localMouseUpMonitor: Any?
     var globalKeyMonitor: Any?
@@ -172,7 +170,7 @@ public final class ComposerStatusBarController {
         self.showsAntigravityPanelActions = descriptor.supportsAntigravityPanelActions
         self.supportsComposerPathDrop = descriptor.supportsComposerPathDrop
         self.hideStatusBarMenuTitle = descriptor.hideStatusBarMenuTitle
-        self.geometryProbe = ComposerGeometryProbe(hostProvider: hostProvider)
+        self.pipeline = ComposerProbePipeline(hostProvider)
         let initialSize = CGSize(
             width: 700 + ComposerStatusBarLayoutCalculator.panelShadowBleed * 2,
             height: ComposerStatusBarLayoutCalculator.barHeight + ComposerStatusBarLayoutCalculator.panelShadowBleed * 2
@@ -227,6 +225,7 @@ public final class ComposerStatusBarController {
             return
         }
         panel.order(.above, relativeTo: windowID)
+        syncDropReceiver(reorder: true)
     }
 
     /// 同步最新期望高度（单行/多行）、最大宽度上限与屋顶宠物额外顶部出血并在显著变更时立即重算落位
@@ -259,7 +258,8 @@ public final class ComposerStatusBarController {
             revealAnimator.onFrameOrigin = nil
             revealAnimator.onSettled = nil
             scalePreviewController.tearDown()
-            composerDropShieldController.tearDown()
+            dropReceiver?.panel.close()
+            dropReceiver = nil
             clearExternalCallbacksOnTearDown()
             containerView.tearDown()
             panel.contentView = nil
@@ -281,7 +281,8 @@ extension ComposerStatusBarController {
     /// 判断给定全局屏幕点是否命中状态条可交互本体区域（供主浮窗过滤同应用外部点击收起冲突）
     public func containsInteractiveScreenPoint(_ screenPoint: CGPoint) -> Bool {
         guard panel.isVisible, !isHostWindowTransitioning, !isHiddenByPopup,
-              !isRelocatingForComposerJump, let layout = currentLayout else {
+              !isRelocatingForComposerJump,
+              panel.frame.contains(screenPoint), let layout = currentLayout else {
             return false
         }
         let pointInPanel = CGPoint(x: screenPoint.x - panel.frame.minX, y: screenPoint.y - panel.frame.minY)
@@ -292,10 +293,6 @@ extension ComposerStatusBarController {
     public func refreshSplitInteractiveRectsIfNeeded() {
         guard currentLayout?.splitGap != nil, !isHostWindowTransitioning else { return }
         scheduleCoalescedReprobe(forceRebind: false)
-    }
-
-    var isSwapComposerDropActive: Bool {
-        supportsComposerPathDrop && (isSwapComposerDropProvider?() ?? false)
     }
 
     var currentPetHitRectInPanel: CGRect? {
@@ -372,10 +369,7 @@ extension ComposerStatusBarController {
             hostFrameOverride: hostFrameOverride, forceFadeReveal: forceFadeReveal
         ) else { return }
 
-        applyResolvedComposerLayout(
-            resolveComposerLayout(hostWindowID: hostWindowID, liveHostFrame: liveHostFrame, forceRebind: forceRebind),
-            hostWindowID: hostWindowID,
-            forceFadeReveal: forceFadeReveal
-        )
+        requestComposerLayout(hostWindowID: hostWindowID, liveHostFrame: liveHostFrame,
+                              forceRebind: forceRebind, reveal: forceFadeReveal)
     }
 }

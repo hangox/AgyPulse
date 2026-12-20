@@ -13,18 +13,13 @@ struct ComposerStatusBarDropOverlayView: View {
             EmptyView()
         case let .hovering(summary):
             contentRow(
-                iconName: summary.isImagePreview ? "photo.badge.plus" : "arrow.down.doc.fill",
+                iconName: "arrow.down.doc.fill",
                 primary: summary.primaryLabel,
                 detail: summary.detailLabel,
                 accent: accentColor(isConfirmed: false)
             )
-        case let .nativePassthroughHint(text):
-            contentRow(
-                iconName: "arrow.up.forward.app",
-                primary: text,
-                detail: nil,
-                accent: isDarkBackdrop ? Color.white.opacity(0.84) : Color.black.opacity(0.68)
-            )
+        case let .notice(text):
+            contentRow(iconName: "info.circle.fill", primary: text, detail: nil, accent: SemanticTokens.accent)
         case let .confirmed(text):
             contentRow(
                 iconName: "checkmark.circle.fill",
@@ -58,6 +53,7 @@ struct ComposerStatusBarDropOverlayView: View {
                 .font(.system(size: fontSize, weight: .semibold))
                 .foregroundStyle(primaryColor)
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
 
             if let detail, !detail.isEmpty {
                 Text("·")
@@ -97,12 +93,8 @@ enum ComposerStatusBarDropVisualStyle {
         switch state {
         case .inactive:
             return nil
-        case .hovering:
+        case .hovering, .notice:
             return SemanticTokens.accent.opacity(isDarkBackdrop ? 0.20 : 0.13)
-        case .nativePassthroughHint:
-            return isDarkBackdrop
-                ? Color.white.opacity(0.08)
-                : Color.black.opacity(0.05)
         case .confirmed:
             let base = isDarkBackdrop
                 ? Color(red: 0.28, green: 0.82, blue: 0.52)
@@ -119,12 +111,8 @@ enum ComposerStatusBarDropVisualStyle {
         switch state {
         case .inactive:
             return nil
-        case .hovering:
+        case .hovering, .notice:
             color = SemanticTokens.accent.opacity(isDarkBackdrop ? 0.78 : 0.62)
-        case .nativePassthroughHint:
-            color = isDarkBackdrop
-                ? Color.white.opacity(0.32)
-                : Color.black.opacity(0.20)
         case .confirmed:
             let base = isDarkBackdrop
                 ? Color(red: 0.34, green: 0.88, blue: 0.56)

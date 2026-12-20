@@ -50,24 +50,6 @@ extension SettingsStatusBarPaneView {
                 }
             }
 
-            if shouldShowPathDropToggle {
-                Toggle(isOn: swapComposerAndStatusBarDropBinding) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.tr("接管输入框拖放（与状态条互换）", en: "Swap Composer & Status Bar Drop"))
-                        Text(
-                            L10n.tr(
-                                "默认：拖到状态条走智能分流（小图缩略图、大文件/目录换行路径），输入框保持原生；"
-                                    + "开启后互换：拖到输入框走智能分流，拖到状态条走原生；拖入时按住 ⌥ 强制填路径",
-                                en: "Default: drop on status bar for smart routing (thumbnails for small images, paths otherwise), "
-                                    + "composer stays native. When on: swapped. Hold ⌥ while dropping to force paths"
-                            )
-                        )
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-
             statusBarScaleRow(for: barPrefs)
 
             if selectedScope != .globalDefault {

@@ -3,7 +3,6 @@ import ApplicationServices
 import CoreGraphics
 
 /// Antigravity 桌面客户端 AppKit 层无障碍激活与输入框探测实现
-@MainActor
 public final class AntigravityWindowProvider: HostWindowProvider {
     public static let shared = AntigravityWindowProvider()
 

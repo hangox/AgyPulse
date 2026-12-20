@@ -110,21 +110,21 @@ extension CornerPetCoordinator {
     /// 在指定作用域对应宿主（或当前主宿主）触发摸头反应
     public func patHead(for scope: HostPreferenceScope = .globalDefault) {
         let controller = targetController(for: scope)
-        controller?.engine.triggerPetting()
+        controller?.patHead()
         isSleeping = controller?.engine.isSleeping ?? false
     }
 
     /// 在指定作用域对应宿主（或当前主宿主）试看完成庆祝
     public func triggerCompletedPatrol(for scope: HostPreferenceScope = .globalDefault) {
         let controller = targetController(for: scope)
-        controller?.engine.triggerCompletedPatrol()
+        controller?.triggerCompletedPatrol()
         isSleeping = controller?.engine.isSleeping ?? false
     }
 
     /// 在指定作用域对应宿主（或当前主宿主）切换哄睡/唤醒状态
     public func toggleSleep(for scope: HostPreferenceScope = .globalDefault) {
         let controller = targetController(for: scope)
-        controller?.engine.toggleSleep()
+        controller?.toggleSleep()
         isSleeping = controller?.engine.isSleeping ?? false
     }
 

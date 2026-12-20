@@ -5,6 +5,7 @@ import SwiftUI
 struct ComposerStatusBarDrawerView: View {
     let drawerModel: ComposerStatusBarDrawerModel
     let barDisplayModel: ComposerStatusBarDisplayModel
+    var dropHoverState: ComposerDropHoverState = .inactive
     let isDarkBackdrop: Bool
     let intensity: LiquidGlassIntensity
     let motionStyle: ComposerStatusBarMotionStyle
@@ -114,6 +115,12 @@ struct ComposerStatusBarDrawerView: View {
                 handleScale: kineticMetrics.footerHandleScale,
                 onTap: onDismissByBarTap
             )
+            .opacity(dropHoverState.isActive ? 0 : 1)
+            .overlay {
+                if dropHoverState.isActive {
+                    ComposerStatusBarDropOverlayView(state: dropHoverState, style: barDisplayModel.style, isDarkBackdrop: isDarkBackdrop)
+                }
+            }
             .opacity(stageOpacities.footerOpacity)
         }
         .frame(height: contentHeight, alignment: .bottom)

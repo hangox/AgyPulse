@@ -222,15 +222,15 @@ extension CornerPetPanelController {
     }
 
     @objc func onMenuPatHead() {
-        engine.triggerPetting()
+        patHead()
     }
 
     @objc func onMenuPreviewCompletedPatrol() {
-        engine.triggerCompletedPatrol()
+        triggerCompletedPatrol()
     }
 
     @objc func onMenuToggleSleep() {
-        engine.toggleSleep()
+        toggleSleep()
     }
 
     @objc func onMenuToggleAvoidance() {

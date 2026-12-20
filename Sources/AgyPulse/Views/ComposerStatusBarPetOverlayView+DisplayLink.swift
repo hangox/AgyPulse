@@ -24,7 +24,8 @@ private final class PetRoofDisplayLinkProxy: NSObject {
 /// 屋顶萌宠与龙舟 CADisplayLink 锁 VSync 调度及动态帧率控制扩展
 extension PetRoofCALayerView {
     func updateTimerAndRenderIfNeeded() {
-        guard let config, config.isPetEnabled, isEffectivelyVisible else {
+        leaveIdleHold()
+        guard let config, config.isPetEnabled, isEffectivelyVisible, !OverlayPerformance.shared.roofPaused else {
             stopTimer()
             return
         }
@@ -44,6 +45,7 @@ extension PetRoofCALayerView {
     }
 
     func stopTimer() {
+        leaveIdleHold()
         displayLink?.invalidate()
         displayLink = nil
         displayLinkProxy = nil
@@ -51,7 +53,7 @@ extension PetRoofCALayerView {
     }
 
     func handleDisplayLinkTick(_ link: CADisplayLink) {
-        guard let config, config.isPetEnabled, isEffectivelyVisible else {
+        guard let config, config.isPetEnabled, isEffectivelyVisible, !OverlayPerformance.shared.roofPaused else {
             stopTimer()
             return
         }
@@ -64,6 +66,7 @@ extension PetRoofCALayerView {
         stepSimulation(dt: dt)
         renderCurrentFrame()
 
+        if parkIdlePoseIfNeeded(config) { return }
         let desired = resolvedSwarmCadence
         if desired != currentCadence {
             applyFrameRateRange(for: desired, to: displayLink)

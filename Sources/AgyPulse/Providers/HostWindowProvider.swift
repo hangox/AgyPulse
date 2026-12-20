@@ -3,8 +3,7 @@ import ApplicationServices
 import CoreGraphics
 
 /// AppKit 层宿主窗口无障碍与输入框适配 Provider 协议
-@MainActor
-public protocol HostWindowProvider: AnyObject {
+public protocol HostWindowProvider: AnyObject, Sendable {
     var core: any HostCoreProvider { get }
     func activateAccessibility(appElement: AXUIElement, pid: pid_t) -> Bool
     func selectCandidateWebAreas(

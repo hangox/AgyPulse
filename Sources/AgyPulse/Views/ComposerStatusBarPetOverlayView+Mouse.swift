@@ -36,6 +36,7 @@ extension PetRoofCALayerView {
     }
 
     override func mouseMoved(with event: NSEvent) {
+        guard !OverlayPerformance.shared.hoverPaused, !OverlayPerformance.shared.roofPaused else { return }
         guard let config, config.isPetEnabled else { return }
         let local = convert(event.locationInWindow, from: nil)
         let hitRect = activeRoofHitRect(config: config)

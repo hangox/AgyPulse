@@ -129,6 +129,7 @@ extension ComposerStatusBarController {
                 self.isAnimatingRevealFadeIn = false
                 if !self.revealAnimator.isAnimating {
                     self.revealTargetFrame = nil
+                    self.syncDropReceiver()
                     self.syncMousePassthrough(at: NSEvent.mouseLocation)
                 }
             }

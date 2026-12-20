@@ -140,6 +140,9 @@ final class PetRoofCALayerView: NSView {
     var petState = ComposerStatusBarPetState(initialX: 120)
     private var lastReactionToken = 0
     private var lastDrawerExpanded: Bool?
+    var idleWake: Task<Void, Never>?
+    var parkedSince: TimeInterval?
+    var screenAsleep = false
     var displayLink: CADisplayLink?
     var displayLinkProxy: AnyObject?
     var currentCadence: ComposerStatusBarPetCadence?
@@ -169,7 +172,7 @@ final class PetRoofCALayerView: NSView {
 
     var isEffectivelyVisible: Bool {
         guard let win = window else { return false }
-        return win.isVisible && win.occlusionState.contains(.visible)
+        return !screenAsleep && win.isVisible && win.occlusionState.contains(.visible)
     }
 
     override init(frame frameRect: NSRect) {
@@ -186,6 +189,7 @@ final class PetRoofCALayerView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        OverlayPerformance.shared.roofs.add(self)
         removeVisibilityObservers()
         if let win = window {
             installVisibilityObservers(for: win)
@@ -235,6 +239,7 @@ final class PetRoofCALayerView: NSView {
 
     func applyConfig(_ next: PetOverlayConfig) {
         if config == next { return }
+        leaveIdleHold()
         let prev = config
         let wasEnabled = prev?.isPetEnabled ?? false
         config = next

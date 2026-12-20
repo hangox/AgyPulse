@@ -17,6 +17,8 @@ extension FloatingPanelController {
                 keyEquivalent: "q"
             )
         )
+        menu.addItem(.separator())
+        menu.addItem(OverlayPerformance.shared.makeItem())
         return menu
     }
 }

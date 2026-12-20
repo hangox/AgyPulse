@@ -28,11 +28,18 @@ extension CornerPetStageView {
     public func setPowerSavingPassiveMode(_ passive: Bool) {
         guard isPowerSavingPassiveMode != passive else { return }
         isPowerSavingPassiveMode = passive
+        if !passive { wakeFromSleepHold() }
         updatePreferredFrameRateIfNeeded(for: lastSnapshot)
     }
 
     /// 根据窗口可见性、遮挡态与息屏状态启停渲染定时器
     public func syncDisplayLinkState() {
+        if holdingSleepPose { return }
+        if OverlayPerformance.shared.cornerPaused {
+            stopDisplayLink()
+            layerRig.alphaVideoPlayer.update(clip: .none, token: lastSnapshot.videoPlaybackToken, suspended: true)
+            return
+        }
         let shouldRun = !isRenderingSuspended && window != nil && (window?.isVisible ?? false)
         if shouldRun {
             startDisplayLinkIfNeeded()
@@ -52,8 +59,27 @@ extension CornerPetStageView {
         lastFrameTimestamp = now
 
         if let nextSnapshot = onStepFrame?(dt) {
-            applyRenderSnapshot(nextSnapshot)
+            if nextSnapshot != lastSnapshot || nextSnapshot.activeVideoClip != .none {
+                applyRenderSnapshot(nextSnapshot)
+            }
+            if canHoldSleepPose(nextSnapshot) {
+                holdingSleepPose = true
+                stopDisplayLink()
+            }
         }
+    }
+
+    /// 仅在非焦点窗口闭眼安睡后停表，保留当前图层。转场、巡游和视频仍由显示时钟推进。
+    func canHoldSleepPose(_ snapshot: CornerPetRenderSnapshot) -> Bool {
+        isPowerSavingPassiveMode && snapshot.behaviorState == .sleeping && snapshot.eyelidClosure >= 0.98
+            && snapshot.mouthYawnOpacity < 0.01 && snapshot.activeVideoClip == .none && snapshot.patrolPhase == .none
+            && !isEdgeTransitionActive && !isSideDragging
+    }
+
+    func wakeFromSleepHold() {
+        guard holdingSleepPose else { return }
+        holdingSleepPose = false
+        syncDisplayLinkState()
     }
 
     private func startDisplayLinkIfNeeded() {
@@ -68,6 +94,8 @@ extension CornerPetStageView {
         link.add(to: .main, forMode: .common)
         displayLinkProxy = proxy
         displayLink = link
+        currentActiveFpsHint = 60
+        updatePreferredFrameRateIfNeeded(for: lastSnapshot)
     }
 
     func stopDisplayLink() {

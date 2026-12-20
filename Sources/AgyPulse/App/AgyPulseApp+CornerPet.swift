@@ -141,7 +141,7 @@ public final class CornerPetCoordinator {
         let targetHost = target.trackedHostWindowID.flatMap { sourceIdByHostWindowID[$0] }
             ?? target.hostProvider.core.descriptor.id
         guard resolvedPreferences(for: targetHost).isEnabled else { return }
-        target.engine.triggerCelebration()
+        target.triggerCompletedPatrol()
         isSleeping = target.engine.isSleeping
     }
 

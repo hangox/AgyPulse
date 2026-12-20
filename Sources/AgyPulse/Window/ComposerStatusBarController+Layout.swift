@@ -73,30 +73,37 @@ extension ComposerStatusBarController {
         applyImmediatePlacement(to: layout, isPopupRestore: isPopupRestore)
     }
 
-    func resolveComposerLayout(
-        hostWindowID: Int, liveHostFrame: CGRect, forceRebind: Bool
-    ) -> ResolvedComposerOutcome {
-        let hostFrameQuartz = ScreenCoordinateConverter.cocoaToQuartz(
-            rect: liveHostFrame, primaryScreenHeight: WindowGeometryProbe.primaryScreenHeight()
+    func requestComposerLayout(hostWindowID: Int, liveHostFrame: CGRect, forceRebind: Bool, reveal: Bool) {
+        let pointer = currentPointerProbeContext()
+        let request = ComposerProbeRequest(
+            pid: trackedHostPID, windowID: hostWindowID, frame: liveHostFrame,
+            active: lastTrackedState.isAntigravityActive, rebind: forceRebind || pendingForceRebind,
+            popup: pendingForcePopupCheck, floating: pendingForceFloatingControlCheck, reveal: reveal,
+            barHeight: preferredBarHeight, pointer: pointer.pointerQuartz, onBar: pointer.isPointerOnStatusBar
         )
-        let forceProbe = forceRebind || pendingForceRebind
         pendingForceRebind = false
-        let forcePopup = pendingForcePopupCheck
         pendingForcePopupCheck = false
-        let forceFloating = pendingForceFloatingControlCheck
         pendingForceFloatingControlCheck = false
-        let pointerContext = currentPointerProbeContext()
-        guard let snapshot = geometryProbe.probe(
-            pid: trackedHostPID, hostWindowID: hostWindowID, hostFrameQuartz: hostFrameQuartz,
-            forceRebind: forceProbe, forcePopupCheck: forcePopup, forceFloatingControlCheck: forceFloating,
-            isHostActive: lastTrackedState.isAntigravityActive, expectedBarHeight: preferredBarHeight,
-            pointerQuartz: pointerContext.pointerQuartz, isPointerOnStatusBar: pointerContext.isPointerOnStatusBar
-        ) else { return .unavailable }
+        pipeline.enqueue(request) { [weak self] input, snapshot in
+            guard let self, self.isEnabled, !self.isManuallyHidden, !self.isHostWindowTransitioning,
+                  self.lastTrackedState.shouldShowOverlay, self.lastTrackedState.isAccessibilityTrusted,
+                  self.trackedHostPID == input.pid, self.lastTrackedState.hostWindowID == input.windowID,
+                  self.lastTrackedState.isAntigravityActive == input.active,
+                  self.stableHostFrameCocoa == input.frame else { return }
+            OverlayPerformance.shared.record(\.layouts)
+            let outcome = self.resolveComposerLayout(snapshot: snapshot, liveHostFrame: input.frame)
+            self.applyResolvedComposerLayout(outcome, hostWindowID: input.windowID, forceFadeReveal: input.reveal)
+            self.ensurePollTimerRunning()
+        }
+    }
+
+    private func resolveComposerLayout(snapshot: ComposerAnchorSnapshot?, liveHostFrame: CGRect) -> ResolvedComposerOutcome {
+        guard let snapshot else { return .unavailable }
         if let codexHints = snapshot.codexLiveHints, codexHints != lastReportedCodexLiveHints {
             lastReportedCodexLiveHints = codexHints
             onCodexLiveHintsChanged?(codexHints)
         }
-        if snapshot.isObscuredByPopup && !pathDropState.isExternalDragActive {
+        if snapshot.isObscuredByPopup {
             floatingControlClearDebounceTask?.cancel()
             floatingControlClearDebounceTask = nil
             activeFloatingControlFrameCocoa = nil
@@ -152,22 +159,6 @@ extension ComposerStatusBarController {
         }
     }
 
-    func hasSignificantLayoutChange(for layout: ComposerStatusBarLayout) -> Bool {
-        let referenceFrame = (revealAnimator.isAnimating ? revealTargetFrame : nil) ?? panel.frame
-        return hasSignificantChange(referenceFrame, layout.panelEnvelopeFrame)
-    }
-
-    func hasSignificantChange(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
-        hypot(lhs.minX - rhs.minX, lhs.minY - rhs.minY) > 0.5
-            || abs(lhs.width - rhs.width) > 0.5
-            || abs(lhs.height - rhs.height) > 0.5
-    }
-
-    func screenContaining(hostFrame: CGRect) -> NSScreen? {
-        let center = CGPoint(x: hostFrame.midX, y: hostFrame.midY)
-        return NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main
-    }
-
     func reconcileFloatingControlFrame(_ detected: CGRect?) -> CGRect? {
         if let detected {
             floatingControlClearDebounceTask?.cancel()
@@ -192,5 +183,36 @@ extension ComposerStatusBarController {
             }
         }
         return existing
+    }
+
+    func hasSignificantLayoutChange(for layout: ComposerStatusBarLayout) -> Bool {
+        let referenceFrame = (revealAnimator.isAnimating ? revealTargetFrame : nil) ?? panel.frame
+        return hasSignificantChange(referenceFrame, layout.panelEnvelopeFrame)
+    }
+
+    func hasSignificantChange(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
+        hypot(lhs.minX - rhs.minX, lhs.minY - rhs.minY) > 0.5
+            || abs(lhs.width - rhs.width) > 0.5
+            || abs(lhs.height - rhs.height) > 0.5
+    }
+
+    func screenContaining(hostFrame: CGRect) -> NSScreen? {
+        let center = CGPoint(x: hostFrame.midX, y: hostFrame.midY)
+        return NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main
+    }
+
+    func notifyBarScreenFrameChangedIfNeeded(wasVisible: Bool) {
+        guard let barFrame = currentBarScreenFrameCocoa else { return }
+        let movedSignificantly: Bool = if let previous = lastSampledBarScreenFrame {
+            abs(previous.minX - barFrame.minX) > 24.0
+                || abs(previous.minY - barFrame.minY) > 24.0
+                || abs(previous.width - barFrame.width) > 24.0
+                || abs(previous.height - barFrame.height) > 24.0
+        } else {
+            true
+        }
+        guard !wasVisible || movedSignificantly else { return }
+        lastSampledBarScreenFrame = barFrame
+        onBarScreenFrameChanged?()
     }
 }

@@ -238,6 +238,7 @@ struct ComposerStatusBarSurfaceStageView<PetOverlay: View>: View, @MainActor Ani
                 ComposerStatusBarDrawerView(
                     drawerModel: drawerModel,
                     barDisplayModel: displayModel,
+                    dropHoverState: dropHoverState,
                     isDarkBackdrop: isDarkBackdrop,
                     intensity: intensity,
                     motionStyle: motionStyle,

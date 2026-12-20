@@ -41,8 +41,7 @@ extension CornerPetPanelController {
         debouncedTransitionHostFrame = nil
         mouseUpRecheckTask?.cancel()
         mouseUpRecheckTask = nil
-        fallbackComposerRecheckTask?.cancel()
-        fallbackComposerRecheckTask = nil
+        resetFallbackComposerProbeState()
         isBottomLeftObstructedByComposer = false
         clearDragSnapshot()
         cancelEdgeTransitionAndResetVisual()

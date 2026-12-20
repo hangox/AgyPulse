@@ -50,7 +50,7 @@ public final class CornerPetPanelController {
     var isCompletelyOccluded = false
     var isFullyOccluded = false
     var isBottomLeftObstructedByComposer = false
-    var fallbackComposerProbe: ComposerGeometryProbe?
+    var fallbackComposerProbe: ComposerProbePipeline?
     var fallbackComposerFrameCocoa: CGRect?
     var fallbackComposerRecheckTask: Task<Void, Never>?
     var lastFallbackComposerProbeUptime: TimeInterval = 0
@@ -190,6 +190,7 @@ public final class CornerPetPanelController {
 
     /// 更新 AI 实时状态（完成庆祝 / 警觉 / 运行中 / 待机）
     public func updateAIState(_ nextAIState: CornerPetAIState) {
+        if aiState != nextAIState { stageView.wakeFromSleepHold() }
         aiState = nextAIState
     }
 
@@ -220,6 +221,7 @@ public final class CornerPetPanelController {
         isTypingInteractive: Bool,
         isPowerSavingPassive: Bool
     ) {
+        if isFocused && !isFocusedHost { stageView.wakeFromSleepHold() }
         self.isFocusedHost = isFocused
         self.isTypingInteractive = isTypingInteractive
         self.isPowerSavingPassive = isPowerSavingPassive
