@@ -126,9 +126,7 @@ enum AgyPulsePreviewFixtures {
         )
     }
 
-    static func makeSampleStats(
-        liveActivity: LiveActivity = .idleWaiting
-    ) -> ConversationStatsSnapshot {
+    static func makeSampleStats(liveActivity: LiveActivity = .idleWaiting) -> ConversationStatsSnapshot {
         let steps = makeSampleSteps()
         var stats = ConversationStatsSnapshot.empty(conversationId: "preview-conv")
         stats.exists = true
@@ -142,24 +140,29 @@ enum AgyPulsePreviewFixtures {
         stats.stepsFingerprint = "preview-conv:314"
         stats.summary = makeSampleSummary()
         stats.orchestrator = OrchestratorSessionInfo(
-            phase: .executing,
-            primaryModelLabel: "Gemini 2.5 Pro (High)",
+            phase: .executing, primaryModelLabel: "Gemini 2.5 Pro (High)",
             currentStepModelLabel: "Gemini 2.5 Flash (Med)"
         )
         stats.userInputs = [
             UserInputEntry(
-                idx: 1078,
-                timestampSec: 1_795_278_420,
+                idx: 1078, timestampSec: 1_795_278_420,
                 previewText: "把水滴头顶卡片改成双行摘要并对齐时间轴格式",
-                fullText: "把水滴头顶卡片改成双行摘要并对齐时间轴格式",
-                attachmentCount: 1
+                fullText: "把水滴头顶卡片改成双行摘要并对齐时间轴格式", attachmentCount: 1
             ),
             UserInputEntry(
-                idx: 1082,
-                timestampSec: 1_795_278_540,
-                previewText: "/compact 保留当前设计约束",
-                fullText: "/compact 保留当前设计约束",
-                isManualCompact: true
+                idx: 1082, timestampSec: 1_795_278_540,
+                previewText: "/compact 保留当前设计约束", fullText: "/compact 保留当前设计约束", isManualCompact: true
+            ),
+        ]
+        stats.compactSteps = [
+            CompactStepEntry(
+                idx: 1083, modelId: 1532, modelLabel: "Gemini 2.5 Pro (High)", isManual: true,
+                durationSec: 42.6, startedAtSec: 1_795_278_542, inputTokens: 486_200, cachedTokens: 0,
+                outputTokens: 6_420, thinkingTokens: 1_120, candidateTokens: 5_300, compactSequence: 1,
+                summaryCharCount: 8_420, summaryPreview: "## 1. Task Overview\n保留设计约束，压缩历史工具输出。",
+                summaryCopyText: "## 1. Task Overview\n保留设计约束，压缩历史工具输出。",
+                retainedUserMessageCount: 16, retainedArtifactCount: 8, retainedSubagentCount: 4,
+                beforeContextTokens: 486_200, afterContextTokens: 46_800
             ),
         ]
         return stats

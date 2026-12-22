@@ -52,6 +52,7 @@ extension ConversationStatsSnapshot: Codable {
         case summary
         case orchestrator
         case userInputs
+        case compactSteps
         case contextComposition
         case contextWindowTokens
     }
@@ -75,6 +76,7 @@ extension ConversationStatsSnapshot: Codable {
             summary: try container.decode(ConversationSummaryMetrics.self, forKey: .summary),
             orchestrator: try container.decodeIfPresent(OrchestratorSessionInfo.self, forKey: .orchestrator),
             userInputs: try container.decodeIfPresent([UserInputEntry].self, forKey: .userInputs) ?? [],
+            compactSteps: try container.decodeIfPresent([CompactStepEntry].self, forKey: .compactSteps) ?? [],
             contextComposition: try container.decodeIfPresent(ContextCompositionSnapshot.self, forKey: .contextComposition),
             contextWindowTokens: try container.decodeIfPresent(Int.self, forKey: .contextWindowTokens)
         )
@@ -98,6 +100,7 @@ extension ConversationStatsSnapshot: Codable {
         try container.encode(summary, forKey: .summary)
         try container.encodeIfPresent(orchestrator, forKey: .orchestrator)
         try container.encode(userInputs, forKey: .userInputs)
+        try container.encode(compactSteps, forKey: .compactSteps)
         try container.encodeIfPresent(contextComposition, forKey: .contextComposition)
         try container.encodeIfPresent(contextWindowTokens, forKey: .contextWindowTokens)
     }

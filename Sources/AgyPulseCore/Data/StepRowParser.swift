@@ -108,6 +108,7 @@ enum StepRowParser {
         conversationId: String,
         allSteps: [StepMetrics],
         allUserInputs: [UserInputEntry] = [],
+        allCompactSteps: [CompactStepEntry] = [],
         liveActivity: LiveActivity,
         options: SnapshotSliceOptions,
         orchestrator: OrchestratorSessionInfo? = nil,
@@ -127,37 +128,32 @@ enum StepRowParser {
             && slicedSteps.count >= options.maxStepLimit
         let hasMoreSteps = allSteps.count > slicedSteps.count
             && slicedSteps.count < options.maxStepLimit
-        let slicedUserInputs = sliceUserInputsForWindow(
+        let windowContext = AuxiliaryWindowContext(
             allSteps: allSteps,
             slicedSteps: slicedSteps,
-            allUserInputs: allUserInputs,
             clampedLimit: options.clampedLimit,
             isFullyLoaded: !hasMoreSteps && !cappedByMaxLimit
         )
+        let slicedUserInputs = sliceAuxiliaryEntriesForWindow(allUserInputs, idxOf: \.idx, context: windowContext)
+        let enrichedCompacts = enrichCompactSteps(allCompactSteps, allSteps: allSteps, allUserInputs: allUserInputs)
+        let slicedCompactSteps = sliceAuxiliaryEntriesForWindow(enrichedCompacts, idxOf: \.idx, context: windowContext)
         let orchPhase = orchestrator?.phase.rawValue ?? "none"
         let orchPrimary = orchestrator?.primaryModelLabel ?? ""
-        let baseFingerprint = "\(conversationId):\(allSteps.count):\(latest?.idx ?? -1):\(latest?.outputTokens ?? 0):\(slicedSteps.count)"
+        let lastIdx = latest?.idx ?? -1
+        let baseFp = "\(conversationId):\(allSteps.count):\(lastIdx):\(latest?.outputTokens ?? 0):\(slicedSteps.count)"
         let userInputFp = "\(slicedUserInputs.count):\(slicedUserInputs.last?.idx ?? -1)"
-        let compIdx = contextComposition?.genMetadataIdx ?? -1
-        let fingerprint = "\(baseFingerprint):\(orchPhase):\(orchPrimary):\(userInputFp):cc\(compIdx)"
+        let lastCompactAfter = slicedCompactSteps.last?.afterContextTokens ?? -1
+        let compactFp = "cp\(slicedCompactSteps.count):\(slicedCompactSteps.last?.idx ?? -1):\(lastCompactAfter)"
+        let fingerprint = "\(baseFp):\(orchPhase):\(orchPrimary):\(userInputFp):\(compactFp):cc\(contextComposition?.genMetadataIdx ?? -1)"
 
         return ConversationStatsSnapshot(
-            conversationId: conversationId,
-            exists: true,
-            activeModel: latest?.modelLabel ?? "Unknown",
-            modelsUsed: modelsOrdered,
-            liveActivity: liveActivity,
-            steps: slicedSteps,
-            trendSteps: trendSteps,
-            totalSteps: allSteps.count,
-            hasMoreSteps: hasMoreSteps,
-            cappedByMaxLimit: cappedByMaxLimit,
-            appliedLimit: options.clampedLimit,
-            maxStepLimit: options.maxStepLimit,
-            stepsFingerprint: fingerprint,
-            summary: summary,
-            orchestrator: orchestrator,
-            userInputs: slicedUserInputs,
+            conversationId: conversationId, exists: true,
+            activeModel: latest?.modelLabel ?? "Unknown", modelsUsed: modelsOrdered,
+            liveActivity: liveActivity, steps: slicedSteps, trendSteps: trendSteps,
+            totalSteps: allSteps.count, hasMoreSteps: hasMoreSteps, cappedByMaxLimit: cappedByMaxLimit,
+            appliedLimit: options.clampedLimit, maxStepLimit: options.maxStepLimit,
+            stepsFingerprint: fingerprint, summary: summary, orchestrator: orchestrator,
+            userInputs: slicedUserInputs, compactSteps: slicedCompactSteps,
             contextComposition: contextComposition
         )
     }
@@ -166,26 +162,31 @@ enum StepRowParser {
 // MARK: - 汇总与实时活动内部推导扩展
 
 private extension StepRowParser {
-    static func sliceUserInputsForWindow(
-        allSteps: [StepMetrics],
-        slicedSteps: [StepMetrics],
-        allUserInputs: [UserInputEntry],
-        clampedLimit: Int,
-        isFullyLoaded: Bool
-    ) -> [UserInputEntry] {
-        guard !allUserInputs.isEmpty else { return [] }
-        if slicedSteps.isEmpty {
-            return Array(allUserInputs.suffix(clampedLimit))
+    struct AuxiliaryWindowContext {
+        let allSteps: [StepMetrics]
+        let slicedSteps: [StepMetrics]
+        let clampedLimit: Int
+        let isFullyLoaded: Bool
+    }
+
+    static func sliceAuxiliaryEntriesForWindow<T>(
+        _ entries: [T],
+        idxOf: KeyPath<T, Int>,
+        context: AuxiliaryWindowContext
+    ) -> [T] {
+        guard !entries.isEmpty else { return [] }
+        if context.slicedSteps.isEmpty {
+            return Array(entries.suffix(context.clampedLimit))
         }
-        if isFullyLoaded {
-            return allUserInputs
+        if context.isFullyLoaded {
+            return entries
         }
-        let firstExcludedIndex = allSteps.count - slicedSteps.count - 1
-        guard firstExcludedIndex >= 0, firstExcludedIndex < allSteps.count else {
-            return allUserInputs
+        let firstExcludedIndex = context.allSteps.count - context.slicedSteps.count - 1
+        guard firstExcludedIndex >= 0, firstExcludedIndex < context.allSteps.count else {
+            return entries
         }
-        let boundaryIdx = allSteps[firstExcludedIndex].idx
-        return allUserInputs.filter { $0.idx > boundaryIdx }
+        let boundaryIdx = context.allSteps[firstExcludedIndex].idx
+        return entries.filter { $0[keyPath: idxOf] > boundaryIdx }
     }
 
     struct StepAccumulation {

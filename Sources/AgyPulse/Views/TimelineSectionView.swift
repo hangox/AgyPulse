@@ -131,7 +131,8 @@ struct TimelineWellRowSlice: View, Equatable {
 
     var body: some View {
         VStack(spacing: 2) {
-            if item.kind == .userInput {
+            switch item.kind {
+            case .userInput:
                 TimelineUserInputRowView(
                     item: item,
                     isDarkBackdrop: isDarkBackdrop,
@@ -140,7 +141,16 @@ struct TimelineWellRowSlice: View, Equatable {
                 )
                 .equatable()
                 .padding(.vertical, 2)
-            } else {
+            case .compactStep:
+                TimelineCompactRowView(
+                    item: item,
+                    isDarkBackdrop: isDarkBackdrop,
+                    scrollHoverCoordinator: scrollHoverCoordinator,
+                    onCopyPayload: onCopyPayload
+                )
+                .equatable()
+                .padding(.vertical, 2)
+            case .modelStep:
                 TimelineRowView(
                     item: item,
                     showModelTag: showModelTag,

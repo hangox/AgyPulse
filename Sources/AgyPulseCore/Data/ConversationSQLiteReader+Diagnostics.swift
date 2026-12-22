@@ -51,6 +51,7 @@ extension ConversationSQLiteReader {
                 conversationId: request.conversationId,
                 allSteps: initialEntry.lastAllSteps,
                 allUserInputs: initialEntry.lastAllUserInputs,
+                allCompactSteps: initialEntry.lastAllCompactSteps,
                 liveActivity: initialEntry.lastLiveActivity,
                 options: request.sliceOptions,
                 orchestrator: initialEntry.lastOrchestrator,

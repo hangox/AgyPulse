@@ -296,6 +296,7 @@ public struct ConversationStatsSnapshot: Equatable, Sendable {
     public var summary: ConversationSummaryMetrics
     public var orchestrator: OrchestratorSessionInfo?
     public var userInputs: [UserInputEntry]
+    public var compactSteps: [CompactStepEntry]
     public var contextComposition: ContextCompositionSnapshot?
     /// 宿主真实上报的模型上下文窗口上限（非 nil 时优先于静态估算上限，供 Codex 等多宿主精准对齐）
     public var contextWindowTokens: Int?
@@ -317,6 +318,7 @@ public struct ConversationStatsSnapshot: Equatable, Sendable {
         summary: ConversationSummaryMetrics,
         orchestrator: OrchestratorSessionInfo? = nil,
         userInputs: [UserInputEntry] = [],
+        compactSteps: [CompactStepEntry] = [],
         contextComposition: ContextCompositionSnapshot? = nil,
         contextWindowTokens: Int? = nil
     ) {
@@ -336,6 +338,7 @@ public struct ConversationStatsSnapshot: Equatable, Sendable {
         self.summary = summary
         self.orchestrator = orchestrator
         self.userInputs = userInputs
+        self.compactSteps = compactSteps
         self.contextComposition = contextComposition
         self.contextWindowTokens = contextWindowTokens
     }
@@ -362,7 +365,8 @@ public struct ConversationStatsSnapshot: Equatable, Sendable {
             stepsFingerprint: "\(fpPrefix):0:-1:0:0",
             summary: .empty,
             orchestrator: nil,
-            userInputs: []
+            userInputs: [],
+            compactSteps: []
         )
     }
 }

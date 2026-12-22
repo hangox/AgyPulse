@@ -15,6 +15,8 @@ struct CachedConversationEntry {
     var doneSteps: [Int: StepMetrics] = [:]
     var maxDoneIdx: Int = -1
     var doneUserInputs: [Int: UserInputEntry] = [:]
+    var doneCompactSteps: [Int: CompactStepEntry] = [:]
+    var maxCompactIdx: Int = -1
     var orchestratorEvents: [OrchestratorPhaseEvent] = []
     var maxOrchestratorIdx: Int = -1
     var doneTimingAnchors: [Int: SessionStepTimingAnchor] = [:]
@@ -22,6 +24,7 @@ struct CachedConversationEntry {
     var maxTimingAnchorIdx: Int = -1
     var lastAllSteps: [StepMetrics] = []
     var lastAllUserInputs: [UserInputEntry] = []
+    var lastAllCompactSteps: [CompactStepEntry] = []
     var lastLiveActivity: LiveActivity = .waitingForData
     var lastOrchestrator: OrchestratorSessionInfo?
     var lastCompactCount: Int = 0
@@ -187,6 +190,7 @@ extension ConversationSQLiteReader {
             conversationId: conversationId,
             allSteps: entry.lastAllSteps,
             allUserInputs: entry.lastAllUserInputs,
+            allCompactSteps: entry.lastAllCompactSteps,
             liveActivity: liveActivity,
             options: sliceOptions,
             orchestrator: entry.lastOrchestrator,
@@ -219,6 +223,7 @@ extension ConversationSQLiteReader {
         let transientSteps: [StepMetrics]
         let allOrchestratorEvents: [OrchestratorPhaseEvent]
         let allUserInputs: [UserInputEntry]
+        let allCompactSteps: [CompactStepEntry]
         let transientTimingAnchors: [SessionStepTimingAnchor]
         let recentRows: [RawRecentStatusRow]
         let compactStats: SQLiteDatabaseHelper.CompletedCompactStats
@@ -260,6 +265,7 @@ extension ConversationSQLiteReader {
         working.transientTimingAnchors = batch.transientTimingAnchors
         working.lastAllSteps = allSteps
         working.lastAllUserInputs = batch.allUserInputs
+        working.lastAllCompactSteps = batch.allCompactSteps
         working.lastLiveActivity = liveActivity
         working.lastOrchestrator = orchestrator
         working.lastCompactCount = batch.compactStats.count
@@ -275,6 +281,7 @@ extension ConversationSQLiteReader {
             conversationId: request.conversationId,
             allSteps: allSteps,
             allUserInputs: batch.allUserInputs,
+            allCompactSteps: batch.allCompactSteps,
             liveActivity: liveActivity,
             options: request.sliceOptions,
             orchestrator: orchestrator,
@@ -313,31 +320,43 @@ extension ConversationSQLiteReader {
                 into: &working
             )
         }
+        try queryAndMergeCompactSteps(db: dbHandle, working: &working)
         enrichUnknownModelLabels(db: dbHandle, working: &working, transientSteps: &transientSteps)
+        let allCompactSteps = working.doneCompactSteps.values.sorted { $0.idx < $1.idx }
 
-        let eventBatch = try SQLiteDatabaseHelper.queryOrchestratorEvents(
-            db: dbHandle,
-            afterIdx: working.maxOrchestratorIdx
-        )
+        let eventBatch = try SQLiteDatabaseHelper.queryOrchestratorEvents(db: dbHandle, afterIdx: working.maxOrchestratorIdx)
         working.orchestratorEvents.append(contentsOf: eventBatch.terminalEvents)
         working.maxOrchestratorIdx = eventBatch.maxTerminalIdx
         let allUserInputs = mergeUserInputs(into: &working, eventBatch: eventBatch)
+        let compactStats = SQLiteDatabaseHelper.CompletedCompactStats(
+            count: allCompactSteps.count, lastDurationSec: allCompactSteps.last?.durationSec
+        )
         let transientAnchors = try queryAndMergeTimingAnchors(
-            db: dbHandle,
-            working: &working,
-            shouldReset: shouldReset,
-            latestAnyIdx: latestAnyIdx
+            db: dbHandle, working: &working, shouldReset: shouldReset, latestAnyIdx: latestAnyIdx
         )
         let gen = SQLiteDatabaseHelper.resolveLatestContextComposition(
             db: dbHandle, cachedIdx: &working.lastGenMetadataIdx, cachedSnapshot: &working.lastContextComposition
         )
         return DatabaseIncrementalBatch(
             transientSteps: transientSteps, allOrchestratorEvents: working.orchestratorEvents + eventBatch.transientEvents,
-            allUserInputs: allUserInputs, transientTimingAnchors: transientAnchors,
+            allUserInputs: allUserInputs, allCompactSteps: allCompactSteps, transientTimingAnchors: transientAnchors,
             recentRows: try SQLiteDatabaseHelper.queryRecentStatusRows(db: dbHandle),
-            compactStats: SQLiteDatabaseHelper.queryCompletedCompactStats(db: dbHandle),
+            compactStats: compactStats,
             streamedRowCount: streamedRowCount, contextComposition: gen.snapshot, parsedLargeGenBlob: gen.parsedLargeBlob
         )
+    }
+
+    private func queryAndMergeCompactSteps(
+        db: OpaquePointer,
+        working: inout CachedConversationEntry
+    ) throws {
+        let compactBatch = try SQLiteDatabaseHelper.queryCompactSteps(
+            db: db, afterIdx: working.maxCompactIdx, modelCatalog: modelCatalog
+        )
+        for compact in compactBatch.terminalCompacts {
+            working.doneCompactSteps[compact.idx] = compact
+        }
+        working.maxCompactIdx = compactBatch.maxTerminalIdx
     }
 
     func saveCachedEntry(_ entry: CachedConversationEntry, for conversationId: String) {

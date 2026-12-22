@@ -30,6 +30,8 @@ extension ConversationSQLiteReader {
             $0.modelId > 0 && !modelCatalog.hasKnownLabel(for: $0.modelId)
         } || transientSteps.contains {
             $0.modelId > 0 && !modelCatalog.hasKnownLabel(for: $0.modelId)
+        } || working.doneCompactSteps.values.contains {
+            $0.modelId > 0 && !modelCatalog.hasKnownLabel(for: $0.modelId)
         }
         guard hasUnknown else { return }
 
@@ -43,6 +45,13 @@ extension ConversationSQLiteReader {
                 var updated = step
                 updated.modelLabel = modelCatalog.label(for: step.modelId)
                 working.doneSteps[key] = updated
+            }
+        }
+        for key in working.doneCompactSteps.keys {
+            if let compact = working.doneCompactSteps[key], learned[compact.modelId] != nil {
+                var updated = compact
+                updated.modelLabel = modelCatalog.label(for: compact.modelId)
+                working.doneCompactSteps[key] = updated
             }
         }
         for idx in transientSteps.indices where learned[transientSteps[idx].modelId] != nil {

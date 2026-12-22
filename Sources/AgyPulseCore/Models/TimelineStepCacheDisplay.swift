@@ -25,12 +25,17 @@ public struct TimelineStepCacheDisplay: Equatable, Sendable {
 
     /// 按单步统计快照构建紧凑缓存列；当上下文为 0 时返回 nil
     public static func build(from step: StepMetrics) -> TimelineStepCacheDisplay? {
-        guard step.contextTokens > 0 else { return nil }
+        build(inputTokens: step.inputTokens, cachedTokens: step.cachedTokens)
+    }
 
-        let cached = max(0, step.cachedTokens)
-        let input = max(0, step.inputTokens)
-        let total = step.contextTokens
-        let rawRate = (Double(cached) / Double(total)) * 100.0
+    /// 按输入与缓存 Token 数构建紧凑缓存列；当总上下文为 0 时返回 nil
+    public static func build(inputTokens: Int, cachedTokens: Int) -> TimelineStepCacheDisplay? {
+        let safeCached = max(0, cachedTokens)
+        let safeInput = max(0, inputTokens)
+        let total = safeInput + safeCached
+        guard total > 0 else { return nil }
+
+        let rawRate = (Double(safeCached) / Double(total)) * 100.0
         let hitRate = ProtobufWireDecoder.roundTo1(min(max(rawRate, 0.0), 100.0))
 
         let tone: CacheHitTone
@@ -42,14 +47,14 @@ public struct TimelineStepCacheDisplay: Equatable, Sendable {
             tone = .critical
         }
 
-        let label = cached == 0
+        let label = safeCached == 0
             ? L10n.tr("缓 0%", en: "C 0%")
             : L10n.tr(
                 String(format: "缓 %.1f%%", hitRate),
                 en: String(format: "C %.1f%%", hitRate)
             )
-        let cachedText = TelemetryCopyFormatter.formatCompactTokens(cached)
-        let inputText = TelemetryCopyFormatter.formatCompactTokens(input)
+        let cachedText = TelemetryCopyFormatter.formatCompactTokens(safeCached)
+        let inputText = TelemetryCopyFormatter.formatCompactTokens(safeInput)
         let totalText = TelemetryCopyFormatter.formatCompactTokens(total)
         let tooltip = L10n.tr(
             String(format: "本步缓存 %.1f%%（复用 %@ / 新增 %@ / 总 %@）", hitRate, cachedText, inputText, totalText),

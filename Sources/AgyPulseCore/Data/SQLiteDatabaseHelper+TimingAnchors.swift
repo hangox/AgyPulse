@@ -152,6 +152,10 @@ extension ConversationSQLiteReader {
             working.doneUserInputs.removeAll()
             working.maxOrchestratorIdx = -1
         }
+        if shouldReset || latestAnyIdx < working.maxCompactIdx {
+            working.doneCompactSteps.removeAll()
+            working.maxCompactIdx = -1
+        }
     }
 
     func queryAndMergeTimingAnchors(

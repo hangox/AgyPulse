@@ -1,8 +1,9 @@
 import Foundation
 
-/// 时间轴渲染条目类型（模型响应步骤或用户输入轮次锚点）
+/// 时间轴渲染条目类型（模型响应步骤、上下文压缩步骤或用户输入轮次锚点）
 public enum TimelineItemKind: Equatable, Sendable {
     case modelStep
+    case compactStep
     case userInput
 }
 
@@ -35,6 +36,7 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
     public let modelTooltip: String
     public let transitionAfter: TimelineTransitionDisplay?
     public let isPrefetchTrigger: Bool
+    public let compactDisplay: TimelineCompactDisplay?
 
     public init(
         stepIdx: Int,
@@ -61,7 +63,8 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
         modelBadgeText: String?,
         modelTooltip: String,
         transitionAfter: TimelineTransitionDisplay?,
-        isPrefetchTrigger: Bool
+        isPrefetchTrigger: Bool,
+        compactDisplay: TimelineCompactDisplay? = nil
     ) {
         self.stepIdx = stepIdx
         self.kind = kind
@@ -88,6 +91,7 @@ public struct TimelineRenderItem: Equatable, Sendable, Identifiable {
         self.modelTooltip = modelTooltip
         self.transitionAfter = transitionAfter
         self.isPrefetchTrigger = isPrefetchTrigger
+        self.compactDisplay = compactDisplay
     }
 
     /// 根据原始步骤快照构建单条模型步骤渲染条目
@@ -250,10 +254,14 @@ public struct TimelineRenderState: Equatable, Sendable {
             )
         }
 
+        let compactItems = stats.compactSteps
+            .sorted { $0.idx > $1.idx }
+            .map { TimelineRenderItem.build(compactStep: $0, allModelsUsed: stats.modelsUsed) }
         let userItems = stats.userInputs
             .sorted { $0.idx > $1.idx }
             .map { TimelineRenderItem.build(userInput: $0) }
-        let items = mergeDescendingItems(modelItems: modelItems, userItems: userItems)
+        let modelAndCompactItems = mergeDescendingItems(modelItems: modelItems, userItems: compactItems)
+        let items = mergeDescendingItems(modelItems: modelAndCompactItems, userItems: userItems)
 
         let pagination = TimelinePaginationState(
             loadedCount: stats.steps.count,

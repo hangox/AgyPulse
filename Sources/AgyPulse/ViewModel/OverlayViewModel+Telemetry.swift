@@ -356,6 +356,7 @@ public extension OverlayViewModel {
         let needsTimelineRebuild = forceTimelineRebuild || (lastTimelineSyncStats.map { prev in
             prev.steps != stats.steps
                 || prev.userInputs != stats.userInputs
+                || prev.compactSteps != stats.compactSteps
                 || prev.modelsUsed != stats.modelsUsed
                 || prev.orchestrator != stats.orchestrator
                 || prev.hasMoreSteps != stats.hasMoreSteps
