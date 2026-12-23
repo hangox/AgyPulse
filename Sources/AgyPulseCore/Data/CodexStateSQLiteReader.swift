@@ -57,16 +57,31 @@ public struct CodexThreadRecord: Equatable, Sendable {
     }
 }
 
+/// 非本地 Codex 会话来源类型（`codex.db` 存在但不会写入本地 `state_5.sqlite` / rollout）
+public enum CodexNonLocalConversationKind: String, Equatable, Sendable {
+    /// ChatGPT 云端 / TPP 会话（支持本地执行器或内置浏览器）
+    case cloudChatGPT
+    /// 远程 SSH 或 remote-control 主机会话
+    case remoteHost
+}
+
 /// 窗口到 Codex 线程的匹配结果
 public struct CodexThreadResolution: Equatable, Sendable {
     public let thread: CodexThreadRecord?
     public let matchedByWindowTitle: Bool
     public let isBlankNewConversation: Bool
+    public let nonLocalKind: CodexNonLocalConversationKind?
 
-    public init(thread: CodexThreadRecord?, matchedByWindowTitle: Bool, isBlankNewConversation: Bool) {
+    public init(
+        thread: CodexThreadRecord?,
+        matchedByWindowTitle: Bool,
+        isBlankNewConversation: Bool,
+        nonLocalKind: CodexNonLocalConversationKind? = nil
+    ) {
         self.thread = thread
         self.matchedByWindowTitle = matchedByWindowTitle
         self.isBlankNewConversation = isBlankNewConversation
+        self.nonLocalKind = nonLocalKind
     }
 }
 
@@ -82,6 +97,8 @@ public final class CodexStateSQLiteReader: @unchecked Sendable {
         var threads: [CodexThreadRecord] = []
         var titleFallbackStamp: DBStamp?
         var titleFallbackResults: [String: CodexThreadRecord?] = [:]
+        var catalogFallbackStamp: DBStamp?
+        var catalogFallbackResults: [String: CodexNonLocalConversationKind?] = [:]
         var themeStamp: DBStamp?
         var themeSnapshot: AntigravityThemeSnapshot = .unavailable
     }
@@ -92,6 +109,7 @@ public final class CodexStateSQLiteReader: @unchecked Sendable {
 
     public let codexDir: URL
     public let stateDBURL: URL
+    public let catalogDBURL: URL
     public let globalStateDBURL: URL
     let lock = OSAllocatedUnfairLock(initialState: CacheState())
 
@@ -100,6 +118,7 @@ public final class CodexStateSQLiteReader: @unchecked Sendable {
     ) {
         self.codexDir = codexDir
         self.stateDBURL = codexDir.appendingPathComponent("state_5.sqlite")
+        self.catalogDBURL = codexDir.appendingPathComponent("sqlite/codex.db")
         self.globalStateDBURL = codexDir.appendingPathComponent(".codex-global-state.sqlite")
     }
 

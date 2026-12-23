@@ -149,9 +149,11 @@ extension CodexRolloutParser {
     }
 
     static func makeQuotaBucket(from raw: [String: Any], idPrefix: String, group: String) -> QuotaBucket? {
-        guard let usedPct = (raw["used_percent"] as? NSNumber)?.doubleValue else { return nil }
+        let usedNumber = (raw["used_percent"] as? NSNumber) ?? (raw["usedPercent"] as? NSNumber)
+        guard let usedPct = usedNumber?.doubleValue else { return nil }
         let remaining = ProtobufWireDecoder.roundTo2(max(0.0, min(100.0, 100.0 - usedPct)))
-        let windowMinutes = (raw["window_minutes"] as? NSNumber)?.intValue ?? 0
+        let windowNumber = (raw["window_minutes"] as? NSNumber) ?? (raw["windowDurationMins"] as? NSNumber)
+        let windowMinutes = windowNumber?.intValue ?? 0
         let window: String
         if windowMinutes > 0 && windowMinutes <= 360 {
             window = "5h"
@@ -162,7 +164,8 @@ extension CodexRolloutParser {
         } else {
             window = "weekly"
         }
-        let resetTimeISO: String? = (raw["resets_at"] as? NSNumber).map { num in
+        let resetsNumber = (raw["resets_at"] as? NSNumber) ?? (raw["resetsAt"] as? NSNumber)
+        let resetTimeISO: String? = resetsNumber.map { num in
             let date = Date(timeIntervalSince1970: num.doubleValue)
             return formatISO8601UTC(date)
         }

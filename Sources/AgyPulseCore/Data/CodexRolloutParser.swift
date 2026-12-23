@@ -142,12 +142,13 @@ public final class CodexRolloutParser: @unchecked Sendable {
         return buildSnapshot(from: acc, liveHints: liveHints, nowSec: nowSec)
     }
 
-    /// 快速从 rollout 文件尾部只读提取最新配额（用于全局最近更新线程同步账号级配额，最多读尾 512KB）
+    /// 快速从 rollout 文件尾部只读提取最新配额（跳过 `.zst` 压缩归档；先读尾 512KB，未命中自动扩窗至 2MB）
     public static func readLatestRateLimitsFromTail(
         rolloutPath: String,
         maxTailBytes: Int = 524_288
     ) -> (quotas: [QuotaBucket], timestampSec: Double)? {
         guard !rolloutPath.isEmpty,
+              !rolloutPath.lowercased().hasSuffix(".zst"),
               let handle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: rolloutPath)) else {
             return nil
         }
@@ -159,7 +160,23 @@ public final class CodexRolloutParser: @unchecked Sendable {
         } catch {
             return nil
         }
-        let startOffset = endOffset > UInt64(maxTailBytes) ? (endOffset - UInt64(maxTailBytes)) : 0
+        let initialBytes = max(1_024, maxTailBytes)
+        if let firstHit = scanRateLimitsFromTail(handle: handle, endOffset: endOffset, tailBytes: initialBytes) {
+            return firstHit
+        }
+        let expandedTailBytes = 2_097_152
+        if endOffset > UInt64(initialBytes), initialBytes < expandedTailBytes {
+            return scanRateLimitsFromTail(handle: handle, endOffset: endOffset, tailBytes: expandedTailBytes)
+        }
+        return nil
+    }
+
+    private static func scanRateLimitsFromTail(
+        handle: FileHandle,
+        endOffset: UInt64,
+        tailBytes: Int
+    ) -> (quotas: [QuotaBucket], timestampSec: Double)? {
+        let startOffset = endOffset > UInt64(tailBytes) ? (endOffset - UInt64(tailBytes)) : 0
         do {
             try handle.seek(toOffset: startOffset)
         } catch {

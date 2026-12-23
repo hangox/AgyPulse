@@ -253,38 +253,6 @@ extension CodexCompanionCoordinator {
         }
     }
 
-    func installBackgroundDailyUsageHandler() {
-        telemetryService.setBackgroundDailyUsageRefreshedHandler { [weak self] dailyUsage, cacheTTLProfile in
-            Task { @MainActor [weak self] in
-                self?.applyBackgroundDailyUsageRefresh(
-                    dailyUsage: dailyUsage,
-                    cacheTTLProfile: cacheTTLProfile
-                )
-            }
-        }
-    }
-
-    func applyBackgroundDailyUsageRefresh(
-        dailyUsage: DailyUsageSnapshot,
-        cacheTTLProfile: CacheTTLProfileSnapshot
-    ) {
-        var anyUpdated = false
-        for hostID in snapshotsByHost.keys {
-            guard var current = snapshotsByHost[hostID] else { continue }
-            guard current.dailyUsage != dailyUsage || current.cacheTTLProfile != cacheTTLProfile else {
-                continue
-            }
-            current.dailyUsage = dailyUsage
-            current.cacheTTLProfile = cacheTTLProfile
-            snapshotsByHost[hostID] = current
-            anyUpdated = true
-        }
-        if anyUpdated {
-            lastDisplayRefreshUptime = ProcessInfo.processInfo.systemUptime
-            refreshAllDisplayModels()
-        }
-    }
-
     func refreshAllDisplayModels() {
         let targetIDs = statusBarControllers.keys.sorted()
         for hostID in targetIDs {

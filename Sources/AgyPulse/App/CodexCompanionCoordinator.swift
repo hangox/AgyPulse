@@ -70,6 +70,7 @@ public final class CodexCompanionCoordinator {
         }
         isStarted = true
         installBackgroundDailyUsageHandler()
+        installBackgroundQuotaHandler()
         installThemeObserver()
         configureWindowTrackerCallbacks()
         startObservingViewModelIfNeeded()

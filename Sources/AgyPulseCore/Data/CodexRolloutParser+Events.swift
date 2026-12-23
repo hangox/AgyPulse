@@ -57,10 +57,11 @@ extension CodexRolloutParser {
         }
     }
 
-    /// 将 Codex `rate_limits` 字典映射为 AgyPulse 通用 `[QuotaBucket]`
+    /// 将 Codex `rate_limits` 字典映射为 AgyPulse 通用 `[QuotaBucket]`（同时兼容 rollout snake_case 与 app-server camelCase）
     public static func parseRateLimitBuckets(from dict: [String: Any]) -> [QuotaBucket] {
         var buckets: [QuotaBucket] = []
-        let limitName = (dict["limit_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawLimitName = (dict["limit_name"] as? String) ?? (dict["limitName"] as? String)
+        let limitName = rawLimitName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let groupLabel = (limitName?.isEmpty == false) ? "ChatGPT (\(limitName!))" : "ChatGPT"
 
         if let primary = dict["primary"] as? [String: Any],
