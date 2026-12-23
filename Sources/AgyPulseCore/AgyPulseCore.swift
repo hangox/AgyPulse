@@ -3,9 +3,9 @@ import Foundation
 /// AgyPulseCore 模块元信息与全局命名空间入口
 public enum AgyPulseCoreInfo {
     /// 脱离 .app 运行（如单元测试）时的回退语义化版本号
-    public static let fallbackVersion = "1.3.2"
+    public static let fallbackVersion = "1.3.3"
     /// 脱离 .app 运行（如单元测试）时的回退单调构建号
-    public static let fallbackBuildNumber = "31"
+    public static let fallbackBuildNumber = "32"
     /// 应用显示名称
     public static let appName = "AgyPulse"
     /// 面向界面展示的本地化应用名称（简体中文为「反反重力条」，英文保持「AgyPulse」）
