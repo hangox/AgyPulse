@@ -70,3 +70,16 @@ bun scripts/build-app.ts --sign "<Signing Identity>"
    - 所有扫描宿主 `AXWebArea` / `AXURL` / 输入框 / 内部弹窗的探针入口（`WindowGeometryProbe`、`ComposerGeometryProbe`、`HostInternalModalProbe` 等），**必须在遍历 `AXWebArea` 之前**主动调用 `WindowGeometryProbe.enableManualAccessibilityIfNeeded(appElement:pid:)` 写入 `AXManualAccessibility = true`，严禁等到发现空 `AXWebArea` 后才触发激活。
    - 激活状态须统一经 `ManualAccessibilityActivationGate`（有界 16 PID FIFO）门控：仅在 `AXUIElementSetAttributeValue` 返回 `.success` 时锁定该 PID，失败则按 1s 冷却允许重试，防止宿主冷启动未就绪或后补辅助功能权限时被永久跳过。
 10. **桌面端主线程预算**：新增或修改功能时，能安全离开主线程的工作默认移到后台。文件与数据库读写、解析、同步跨进程查询及可独立完成的图像计算使用有界并发或独立串行队列。主线程保留必须由 AppKit 执行的操作、输入响应与界面状态提交。跨线程传递不可变快照，合并重复请求，窗口切换或销毁时取消任务并拒收过期结果。勿用继承主线程隔离的 `Task` 包装同步重活。涉及高频路径时，改动前后在相同场景采样并核对交互行为。
+
+## 性能 Review 红线与必检清单
+
+每次代码修改都要自查，每次 Review 都要给出性能结论。涉及 `Sources/` 必须逐项检查。非运行时改动须说明不适用的理由。
+
+1. 禁止在主线程新增同步 AX 遍历、全量 SQLite 或磁盘扫描、重图像光栅化。继承 MainActor 的 Task 不能包装同步重活。后台任务须有界、合并重复请求、支持取消并拒收过期结果。
+2. 禁止无界高频 Timer、常驻 30 Hz 热追踪和逐属性 AX 往返。优先使用 AXNodeSnapshot 批读，同类事件合并。核对空闲退避、交互唤醒、失焦、遮挡与多宿主隔离。
+3. 隐藏、空态或折叠后无内容的浮窗和接收窗须 orderOut。仍有水滴或状态条的固定包络保留穿透。禁止无条件高频 order(.above, ...)、同尺寸重复定位或透明区无效重绘。检查 Dock 叠层。
+4. 常驻栏与高频遥测区禁止逐位动画、无条件 60fps TimelineView 或 DisplayLink。@Published 和 Observable 按值去重、隔离依赖。宠物与特效应复用有界纹理，按状态降帧，静止停表。验证唤醒、转场、拖动与 120Hz 松手弹簧。
+5. 保持只读 SQLite 与有界缓存，复核 WAL、截断、文件替换、跨日和重置。禁止无界扫描历史文件、逐库重复 stat、反复解码已完结步骤。非首屏扫描错峰。
+6. 高频路径改动必须附同机、同显示配置、同宿主窗口与任务状态的前后实测。分别记录启动和稳态，提供样本时长、CPU%、Mach 发送消息/秒的均值和 P95、在屏窗口与至少 3 秒 sample 热点及主线程复核。可用系统 top 采集 CPU 与 MSGSENT 累计差值，按实际秒数换算，首帧不计。静置 CPU 争取低于 1%，上限 2%，发送低于 200 次/秒。普通伴随争取低于 3%～4%，上限 5%，发送低于 500 次/秒。多屏和 Dock 变更补做对应实测。无帧数据不得声称流畅度达标。
+
+缺少性能 Review、命中红线、高频改动缺失同场景数据、超标或出现性能回归均阻塞放行。PR 只提交脱敏结果，不提交原始采样、用户内容和机器信息。

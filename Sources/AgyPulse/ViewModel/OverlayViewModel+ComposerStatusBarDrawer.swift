@@ -283,6 +283,7 @@ extension OverlayViewModel {
             uiScale: nextState.displayModel.style.uiScale,
             petRoofHeight: petRoofHeight
         )
+        composerStatusBarControllers[hostID]?.updateContentVisibility(rows: nextState.displayModel.rows, hasPet: petRoofHeight > 0)
         composerStatusBarControllers[hostID]?.updatePreferredMetrics(
             barHeight: nextState.displayModel.computedBarHeight,
             maxBarWidth: nextState.displayModel.style.maxWidth,

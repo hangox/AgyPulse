@@ -72,8 +72,8 @@ extension ComposerStatusBarController {
         fadeTransitionGeneration &+= 1
         isFadingOutForTransition = false
         lastSampledBarScreenFrame = nil
-        panel.alphaValue = 1.0
         if panel.isVisible { panel.orderOut(nil) }
+        if panel.alphaValue != 1 { panel.alphaValue = 1 }
         if !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
         containerView.interactiveRects = []
         containerView.anchorHitRect = .zero
@@ -217,6 +217,9 @@ extension ComposerStatusBarController {
                     self.stopRevealAnimator()
                     self.isFadingOutForTransition = false
                     self.completeRelocationAndReveal()
+                } else {
+                    // 宿主已结束移动但新布局尚未返回，不能遗留全透明窗口。
+                    self.hidePanelKeepingState()
                 }
             }
         }
@@ -288,6 +291,11 @@ extension ComposerStatusBarController {
     ) {
         let wasVisible = panel.isVisible
         let isRecoveringOpacity = isFadingOutForTransition || (!isAnimatingRevealFadeIn && panel.alphaValue < 0.99)
+        if wasVisible, !isRecoveringOpacity, !isPopupRestore, !isAnimatingRevealFadeIn, !revealAnimator.isAnimating,
+           currentLayout == layout, panel.frame == layout.panelEnvelopeFrame, !containerView.anchorHitRect.isEmpty {
+            syncDropReceiver()
+            return
+        }
         syncLayoutHitSurface(layout)
 
         let plan = ComposerStatusBarRevealPlanner.planReveal(

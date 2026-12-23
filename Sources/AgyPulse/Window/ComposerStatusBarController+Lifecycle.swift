@@ -4,6 +4,14 @@ import Foundation
 
 /// ComposerStatusBarController 生命周期清理、状态同步、AX 位移直检与快捷键过滤扩展（控制单文件行数在 400 行内）
 extension ComposerStatusBarController {
+    /// 空配置且没有小宠时，主窗和路径接收窗一起退场。恢复内容后重绑最近的宿主。
+    func updateContentVisibility(rows: [ComposerStatusBarRow], hasPet: Bool) {
+        let visible = hasPet || rows.contains { !$0.leading.isEmpty || !$0.trailing.isEmpty }
+        guard hasDisplayContent != visible else { return }
+        hasDisplayContent = visible
+        applyTrackedWindowState(lastTrackedState, hostPID: requestedHostPID, isEnabled: isEnabled, isManuallyHidden: isManuallyHidden)
+    }
+
     /// 接收窗口追踪器状态并协调状态条显隐、层级、AXObserver、事件监听与运动策略
     public func applyTrackedWindowState(
         _ tracked: TrackedWindowState,
@@ -16,10 +24,11 @@ extension ComposerStatusBarController {
         let prevWindowID = lastTrackedState.hostWindowID
         lastTrackedState = tracked
         panel.isPassiveComposer = !tracked.isAntigravityActive
+        requestedHostPID = hostPID
         self.isEnabled = isEnabled
         self.isManuallyHidden = isManuallyHidden
 
-        guard isEnabled, !isManuallyHidden, tracked.shouldShowOverlay, tracked.isAccessibilityTrusted,
+        guard hasDisplayContent, isEnabled, !isManuallyHidden, tracked.shouldShowOverlay, tracked.isAccessibilityTrusted,
               hostPID > 0, let hostFrameCocoa = tracked.hostFrameCocoa,
               let hostWindowID = tracked.hostWindowID else {
             tearDownActiveTrackingAndHide()
@@ -85,7 +94,7 @@ extension ComposerStatusBarController {
     /// 收到宿主 AX 位移或缩放通知时绕过 180ms 缓存直检几何变化，变化则立即触发沉降过渡防闪烁
     func handleHostMoveOrResizeAXNotification() {
         guard let hostWindowID = lastTrackedState.hostWindowID,
-              let liveHostFrame = readLiveHostFrameCocoa(windowID: hostWindowID, bypassCache: true) else {
+              let liveHostFrame = WindowGeometryProbe.liveFrame(windowID: hostWindowID, coalescing: true) else {
             return
         }
         if let stable = stableHostFrameCocoa, hasSignificantChange(stable, liveHostFrame) {
@@ -94,8 +103,8 @@ extension ComposerStatusBarController {
             requestHostTrackerSyncAsync()
             return
         }
-        boostHotTracking(duration: Self.hotWindowDurationSec)
-        scheduleCoalescedReprobe(forceRebind: false)
+        // 应用级通知也包括子元素变化，外框未动时按布局事件合并，避免持续重臂快速轮询。
+        if handleLayoutChangedAXNotification() { scheduleCoalescedReprobe(forceRebind: false) }
     }
 
     func applyHostMotionDecision(hostFrameCocoa: CGRect, hostFrameChanged: Bool) {
@@ -236,6 +245,8 @@ extension ComposerStatusBarController {
     }
 
     func resetTrackingStateOnTearDown() {
+        occludedLayout = nil
+        lastLayoutRequestUptime = 0
         ownsLeftPress = false
         resetHoverAvoidanceState()
         currentPollCadence = nil
@@ -310,7 +321,9 @@ extension ComposerStatusBarController {
     /// 响应 AXLayoutChanged 节流重探，并在无可用布局等待恢复期按冷却窗重臂短窗恢复轮询
     func handleLayoutChangedAXNotification() -> Bool {
         let now = ProcessInfo.processInfo.systemUptime
-        guard (now - lastLayoutEventReprobeUptime) >= 0.12 else { return false }
+        let interval = now < hotTrackingUntilUptime || currentLayout == nil || isHiddenByPopup
+            ? 0.12 : (OverlayRestPolicy.isQuiet ? 1.2 : 0.4)
+        guard (now - lastLayoutEventReprobeUptime) >= interval else { return false }
         lastLayoutEventReprobeUptime = now
         if now < hotTrackingUntilUptime || hoverAvoidanceState.isPointerInHotZone || isHiddenByPopup || currentLayout == nil {
             pendingForcePopupCheck = true

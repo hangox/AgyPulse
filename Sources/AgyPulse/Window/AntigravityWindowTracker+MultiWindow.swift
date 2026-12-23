@@ -131,7 +131,8 @@ extension AntigravityWindowTracker {
                 hostCompanionIDs.append(petID)
             }
             let needsReorder = hostCompanionIDs.contains { companionID in
-                guard companionID > 0 else { return false }
+                // 只纠偏在屏实例。隐藏的接收窗、关闭的水滴由各自的显隐控制器负责恢复。
+                guard companionID > 0, windows.contains(where: { $0.windowID == companionID }) else { return false }
                 let context = WindowOcclusionContext(
                     hostWindowID: host.windowID,
                     hostPID: Int32(hostPID),
@@ -151,24 +152,28 @@ extension AntigravityWindowTracker {
     }
 }
 
-private extension AntigravityWindowTracker {
-    var canEvaluateSteadyHostBatch: Bool {
+extension AntigravityWindowTracker {
+    private var routeProbeIntervalNs: UInt64 {
+        OverlayRestPolicy.isQuiet ? 12_000_000_000 : Self.routeProbeThrottleNs
+    }
+
+    private var canEvaluateSteadyHostBatch: Bool {
         guard permissionManager.isTrusted(),
               state.hostWindowID != nil,
-              !state.visibleHostWindows.isEmpty,
-              !forceNextRouteProbe else {
+              !state.visibleHostWindows.isEmpty else {
             return false
         }
         guard hostProvider.core.descriptor.supportsWindowURLRouteSignal else {
             return true
         }
+        guard !forceNextRouteProbe else { return false }
         let nowNs = DispatchTime.now().uptimeNanoseconds
         return lastRouteProbeUptimeNs > 0
             && nowNs >= lastRouteProbeUptimeNs
-            && (nowNs - lastRouteProbeUptimeNs) < Self.routeProbeThrottleNs
+            && (nowNs - lastRouteProbeUptimeNs) < routeProbeIntervalNs
     }
 
-    func enumerateHostCandidates(
+    private func enumerateHostCandidates(
         pid: pid_t,
         onScreenWindows: [ScreenWindowEntry],
         trusted: Bool
@@ -195,7 +200,11 @@ private extension AntigravityWindowTracker {
     }
 
     func resolveRouteSignal(for primary: HostWindowCandidateSnapshot, trusted: Bool) -> HostRouteSignal? {
-        guard trusted, hostProvider.core.descriptor.supportsWindowURLRouteSignal else { return nil }
+        guard hostProvider.core.descriptor.supportsWindowURLRouteSignal else {
+            forceNextRouteProbe = false
+            return nil
+        }
+        guard trusted else { return nil }
         let nowNs = DispatchTime.now().uptimeNanoseconds
         guard let axElement = primary.axElement else {
             return applyStabilizedRouteSignal(probed: nil, nowNs: nowNs)
@@ -203,7 +212,7 @@ private extension AntigravityWindowTracker {
         let shouldProbeRoute = forceNextRouteProbe
             || lastRouteProbeUptimeNs == 0
             || nowNs < lastRouteProbeUptimeNs
-            || (nowNs - lastRouteProbeUptimeNs) >= Self.routeProbeThrottleNs
+            || (nowNs - lastRouteProbeUptimeNs) >= routeProbeIntervalNs
         forceNextRouteProbe = false
         guard shouldProbeRoute else { return routeStabilizer.lastValidSignal }
         lastRouteProbeUptimeNs = nowNs
@@ -215,7 +224,7 @@ private extension AntigravityWindowTracker {
         return applyStabilizedRouteSignal(probed: probed, nowNs: nowNs)
     }
 
-    func filterLiveCGMainHostEntries(
+    private func filterLiveCGMainHostEntries(
         pid: pid_t,
         in onScreenWindows: [ScreenWindowEntry]
     ) -> [(zIdx: Int, entry: ScreenWindowEntry)] {
@@ -231,7 +240,7 @@ private extension AntigravityWindowTracker {
         }
     }
 
-    func buildSteadyHostCandidates(
+    private func buildSteadyHostCandidates(
         liveEntries: [(zIdx: Int, entry: ScreenWindowEntry)],
         isFrontAntigravity: Bool,
         knownHostID: Int?

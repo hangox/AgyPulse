@@ -9,7 +9,7 @@ import SwiftUI
 public final class CodexCompanionCoordinator {
     public static let shared = CodexCompanionCoordinator()
 
-    public static let idlePollIntervalNs: UInt64 = 1_800_000_000
+    public static let idlePollIntervalNs: UInt64 = 3_000_000_000
     public static let activePollIntervalNs: UInt64 = 750_000_000
 
     public internal(set) var trackedWindow: TrackedWindowState = .initial
@@ -34,6 +34,8 @@ public final class CodexCompanionCoordinator {
     @ObservationIgnored var lastHostFramesByHost: [Int: CGRect] = [:]
     @ObservationIgnored var lastObservedSessionKeyByHost: [Int: String] = [:]
     @ObservationIgnored var fileWatcher: CodexStateFileWatcher?
+    @ObservationIgnored let backgroundReadyAt = ContinuousClock.now + .seconds(2)
+    @ObservationIgnored var lastFetchUptime: TimeInterval = 0
     @ObservationIgnored var pollingTask: Task<Void, Never>?
     @ObservationIgnored var activeRefreshTask: Task<Void, Never>?
     @ObservationIgnored var pendingForceRefresh = false

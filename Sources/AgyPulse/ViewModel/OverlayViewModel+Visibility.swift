@@ -61,6 +61,30 @@ public extension OverlayViewModel {
 }
 
 extension OverlayViewModel {
+    func stopStateFileWatcher() {
+        cancelFileRefresh()
+        stateFileWatcher?.stop()
+        stateFileWatcher = nil
+    }
+
+    func cancelFileRefresh() {
+        fileRefreshTask?.cancel()
+        fileRefreshTask = nil
+    }
+
+    /// 连续 WAL 写入合并到固定的尾次刷新。切会话、用户操作和模型变更不等待。
+    func scheduleFileRefresh(immediate: Bool) {
+        if immediate { cancelFileRefresh() }
+        guard fileRefreshTask == nil else { return }
+        let delay = immediate ? 0 : max(0, lastFetchStart + 0.5 - ProcessInfo.processInfo.systemUptime)
+        fileRefreshTask = Task { @MainActor [weak self] in
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard !Task.isCancelled, let self, self.shouldRunTelemetry else { return }
+            self.fileRefreshTask = nil
+            await self.refreshTelemetry(force: true)
+        }
+    }
+
     /// 按需统一启停文件监听与轮询循环，避免各开关处重复实现
     func syncTelemetryRunningState(forceRefreshIfStarted: Bool = false) {
         if shouldRunTelemetry {

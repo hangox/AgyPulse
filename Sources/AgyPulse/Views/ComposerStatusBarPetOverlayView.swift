@@ -141,8 +141,10 @@ final class PetRoofCALayerView: NSView {
     private var lastReactionToken = 0
     private var lastDrawerExpanded: Bool?
     var idleWake: Task<Void, Never>?
+    var quietHold = false
     var parkedSince: TimeInterval?
     var screenAsleep = false
+    var ambientTimer: Timer?
     var displayLink: CADisplayLink?
     var displayLinkProxy: AnyObject?
     var currentCadence: ComposerStatusBarPetCadence?

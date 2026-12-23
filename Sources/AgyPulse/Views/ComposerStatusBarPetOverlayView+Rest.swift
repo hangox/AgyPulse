@@ -2,9 +2,28 @@ import AgyPulseCore
 import AppKit
 
 extension PetRoofCALayerView {
-    /// 后台单宠坐定后只唤醒下一次眨眼或伸懒腰。群体、投篮、睡眠飘字等仍需连续更新。
+    /// 仅冻结稳定的循环动作。投篮、出入场、互动、群体切换仍完整推进。
+    func holdQuietLoopIfNeeded(_ config: PetOverlayConfig) -> Bool {
+        guard window is FloatingCompanionPanel, OverlayRestPolicy.isQuiet, !config.swarmDemoDirectorEnabled,
+              !isDraggingPet, !isPointerInsidePet, mouseDownLocalPoint == nil, hoveredSwarmMemberName == nil,
+              petState.activeShot == nil, !petState.isJumpingGap, petState.celebrationTimer <= 0, petState.happyTimer <= 0,
+              swarmState.projectiles.isEmpty, swarmState.broadcastWaves.isEmpty else { return false }
+        if swarmState.boat.isVisible {
+            guard swarmState.boat.transitionPhase == .cruising, !swarmState.boat.isJumpingGap else { return false }
+        } else {
+            guard petState.canHoldQuietLoop, swarmState.guests.allSatisfy({
+                !$0.isEmergingFromRoof && !$0.isExiting && $0.state.canHoldQuietLoop
+            }) else { return false }
+        }
+        stopTimer()
+        quietHold = true
+        OverlayRestPolicy.watchForInput()
+        return true
+    }
+
+    /// 单宠坐定后只唤醒下一次眨眼或伸懒腰。群体、投篮、睡眠飘字等仍需连续更新。
     func parkIdlePoseIfNeeded(_ config: PetOverlayConfig) -> Bool {
-        guard (window as? FloatingCompanionPanel)?.isPassiveComposer == true,
+        guard window is FloatingCompanionPanel, !config.swarmDemoDirectorEnabled,
               config.activityState == .idle, !config.isSwarmActive, !hasActiveSwarmRenderables,
               !isDraggingPet, !isPointerInsidePet, mouseDownLocalPoint == nil,
               let delay = petState.staticHoldDuration(sleepDelay: config.customPet?.behavior.sleepDelaySec) else {
@@ -21,6 +40,7 @@ extension PetRoofCALayerView {
     }
 
     func leaveIdleHold() {
+        quietHold = false
         guard let parkedSince else { return }
         idleWake?.cancel()
         idleWake = nil
@@ -34,6 +54,11 @@ extension PetRoofCALayerView {
 }
 
 extension ComposerStatusBarPetState {
+    var canHoldQuietLoop: Bool {
+        (pose == .sleep || pose == .run || pose == .walk || pose == .compact)
+            && !isJumpingGap && activeShot == nil && !isBlinking && turnTimer <= 0 && happyTimer <= 0
+    }
+
     func staticHoldDuration(sleepDelay: Double?) -> TimeInterval? {
         guard pose == .sit, prefersLowPowerCadence, !isBlinking, abs(speedCurrent) < 0.01,
               abs(squashX - 1) < 0.001, abs(squashY - 1) < 0.001, turnTimer <= 0,

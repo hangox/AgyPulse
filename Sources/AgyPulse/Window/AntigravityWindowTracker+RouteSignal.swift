@@ -2,6 +2,15 @@ import AgyPulseCore
 import AppKit
 import Foundation
 
+/// 双宿主串行读取窗口栈，复用同一份短期缓存。跨队列只传递不可变窗口条目。
+private actor WindowStackReader {
+    static let shared = WindowStackReader()
+
+    func read() -> [ScreenWindowEntry] {
+        Task.isCancelled ? [] : WindowGeometryProbe.readOnScreenWindowsFrontToBack()
+    }
+}
+
 /// AntigravityWindowTracker 的 AXWebArea.AXURL 路由信号节流采样、450ms 空窗稳态保护与点击交互 90ms 秒切扩展
 extension AntigravityWindowTracker {
     /// 保底重扫 AXWebArea.AXURL 的最短周期（4.0s，防止后台轮询高频遍历 AX 树；点击/切窗仍保留 90ms 秒切）
@@ -26,6 +35,10 @@ extension AntigravityWindowTracker {
         if notifName == (kAXMovedNotification as String)
             || notifName == (kAXResizedNotification as String),
            let hostID = state.hostWindowID {
+            // Electron 也会报告子元素位移。单窗外框未变时无需再枚举 AX 窗口和整个屏幕栈。
+            if state.visibleHostWindows.count == 1, !state.isSpaceTransitionActive,
+               let frame = WindowGeometryProbe.liveFrame(windowID: hostID, coalescing: true),
+               frame == state.hostFrameCocoa { return }
             onHostGeometryChangeDetected?(hostID)
         }
         let isTitleChanged = notifName == (kAXTitleChangedNotification as String)
@@ -58,6 +71,25 @@ extension AntigravityWindowTracker {
 
     /// 500ms 轻量遮挡轮询入口：所有可见宿主窗口位置尺寸稳态期间跳过跨进程 AX 枚举，仅在集合变化或失配时回退全量刷新
     func refreshLightweightOcclusionTick() {
+        guard occlusionRead == nil, isRunning else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if OverlayRestPolicy.isQuiet, !state.isSpaceTransitionActive, now - lastOcclusionUptime < 1.4 { return }
+        lastOcclusionUptime = now
+        occlusionRead = Task { [weak self, trackedHostPID] in
+            let windows = await WindowStackReader.shared.read()
+            guard !Task.isCancelled, let self else { return }
+            self.occlusionRead = nil
+            guard self.isRunning, self.trackedHostPID == trackedHostPID, !windows.isEmpty else { return }
+            self.applyOcclusionTick(windows)
+        }
+    }
+
+    func cancelOcclusionRead() {
+        occlusionRead?.cancel()
+        occlusionRead = nil
+    }
+
+    private func applyOcclusionTick(_ onScreenWindows: [ScreenWindowEntry]) {
         let trusted = permissionManager.isTrusted()
         let frontApp = NSWorkspace.shared.frontmostApplication
         let isFrontAntigravity = frontApp?.bundleIdentifier == targetBundleIdentifier
@@ -71,7 +103,6 @@ extension AntigravityWindowTracker {
 
         let pid = app.processIdentifier
         trackedHostPID = pid
-        let onScreenWindows = WindowGeometryProbe.readOnScreenWindowsFrontToBack()
         if handleSystemOverviewGuardIfNeeded(
             onScreenWindows: onScreenWindows,
             isAntigravityActive: isFrontAntigravity,
@@ -155,7 +186,7 @@ extension AntigravityWindowTracker {
                 visibleHostWindows: visibleHostWindows
             )
         )
-        reorderCompanionIfNeeded(snapshot: batch.primarySnapshot, hostPID: pid, windows: onScreenWindows)
+        reorderCompanionIfNeeded(hostWindowID: batch.primarySnapshot?.windowID, hostPID: pid, windows: onScreenWindows)
         reorderMultiWindowCompanionsIfNeeded(
             visibleHostWindows: visibleHostWindows,
             isAntigravityActive: isFrontAntigravity,

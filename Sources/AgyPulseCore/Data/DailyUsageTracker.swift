@@ -143,7 +143,6 @@ public final class DailyUsageTracker: Sendable {
         let dbPath = antigravityDir
             .appendingPathComponent("conversations/\(conversationId).db", isDirectory: false)
             .path
-        guard FileManager.default.fileExists(atPath: dbPath) else { return nil }
 
         let nowSec = now.timeIntervalSince1970
         let existing = stateLock.withLock { $0.fileRecords[conversationId] }
@@ -203,6 +202,12 @@ public final class DailyUsageTracker: Sendable {
             if state.dateKey != todayKey {
                 state = state.rolledOverForNewDay(todayKey)
             }
+            guard state.sampledQuotas != quotas || nowSec >= state.quotaRecheckSec else { return nil }
+            state.sampledQuotas = quotas
+            state.quotaRecheckSec = quotas.compactMap { bucket in
+                bucket.resetTime.flatMap { TelemetryCopyFormatter.parseISO8601Date($0) }
+                    .map { $0.timeIntervalSince1970 + 60 }
+            }.filter { $0 > nowSec }.min() ?? .infinity
             let changed = applyQuotaSamples(quotas, state: &state, nowSec: nowSec)
             guard changed else { return nil }
             state.snapshot = buildSnapshot(from: state, dateKey: todayKey, updatedAtSec: nowSec)

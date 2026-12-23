@@ -22,6 +22,7 @@ final class OverlayPointerMonitor {
     }
 
     func dispatch(_ point: CGPoint, dragging: Bool) {
+        OverlayRestPolicy.resume()
         for listener in listeners.values { listener(point, dragging) }
     }
 

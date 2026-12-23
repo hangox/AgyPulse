@@ -9,6 +9,7 @@ public final class ComposerGeometryProbe {
     static let composerCSSClassHint = "surface-composer"
     static let codexLiveHintsThrottleNs: UInt64 = 600_000_000
     static let coldProbeRetryCooldownNs: UInt64 = 320_000_000
+    private var failedAttempts = 0
     static let minForcedPopupIntervalNs: UInt64 = 220_000_000
     static let minForcedFloatingIntervalNs: UInt64 = 240_000_000
     static let minForcedExposureIntervalNs: UInt64 = 160_000_000
@@ -21,6 +22,10 @@ public final class ComposerGeometryProbe {
     static let floatingControlActiveThrottleNs: UInt64 = 220_000_000
     static let expansionRecheckThrottleNs: UInt64 = 3_000_000_000
     static let exposureProbeThrottleNs: UInt64 = 240_000_000
+
+    static func retryDelay(failures: Int) -> UInt64 {
+        coldProbeRetryCooldownNs << min(3, max(0, failures - 2))
+    }
 
     public struct CandidateMatch {
         let webArea: AXUIElement
@@ -89,7 +94,10 @@ public final class ComposerGeometryProbe {
         }
 
         if cachedPID != pid || cachedHostWindowID != hostWindowID {
+            cachedPID = pid
+            cachedHostWindowID = hostWindowID
             lastFailedColdProbeNs = 0
+            failedAttempts = 0
             clearCachedNodes(clearGhostSignatures: true)
         }
 
@@ -121,6 +129,7 @@ public final class ComposerGeometryProbe {
         cachedPID = 0
         cachedHostWindowID = nil
         lastFailedColdProbeNs = 0
+        failedAttempts = 0
         clearCachedNodes(clearGhostSignatures: true)
     }
 }
@@ -167,7 +176,7 @@ private extension ComposerGeometryProbe {
         if !options.forceRebind,
            lastFailedColdProbeNs > 0,
            nowNs >= lastFailedColdProbeNs,
-           (nowNs - lastFailedColdProbeNs) < Self.coldProbeRetryCooldownNs {
+           (nowNs - lastFailedColdProbeNs) < Self.retryDelay(failures: failedAttempts) {
             return nil
         }
 
@@ -187,6 +196,7 @@ private extension ComposerGeometryProbe {
                pid: pid, hostWindowID: hostWindowID, hostFrameQuartz: hostFrameQuartz, options: options
            ) {
             lastFailedColdProbeNs = 0
+            failedAttempts = 0
             return reboundSnapshot
         }
 
@@ -202,11 +212,13 @@ private extension ComposerGeometryProbe {
                 pid: pid, hostWindowID: hostWindowID, hostFrameQuartz: hostFrameQuartz, options: options
             ) {
                 lastFailedColdProbeNs = 0
+                failedAttempts = 0
                 return fallbackSnapshot
             }
             clearCachedNodes()
         }
-        lastFailedColdProbeNs = nowNs
+        failedAttempts = min(5, failedAttempts + 1)
+        lastFailedColdProbeNs = DispatchTime.now().uptimeNanoseconds
         return nil
     }
 

@@ -138,7 +138,9 @@ public final class FloatingPanelController: ObservableObject {
     /// 统一修改 4 态交互状态机并同步刷新面板坐标、穿透状态与监听者
     public func mutateState(_ body: (inout OverlayStateMachine) -> Void) {
         let prevPhase = stateMachine.phase
-        body(&stateMachine)
+        var next = stateMachine
+        body(&next)
+        if next != stateMachine { stateMachine = next }
         if stateMachine.phase != prevPhase {
             customInteractiveRects = nil
             pointerOcclusionCache.reset()

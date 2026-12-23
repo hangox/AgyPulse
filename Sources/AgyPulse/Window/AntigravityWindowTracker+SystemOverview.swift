@@ -11,8 +11,7 @@ extension AntigravityWindowTracker {
         axCoalesceTask?.cancel()
         axCoalesceTask = nil
         pendingAXForceRouteProbe = false
-        lastHoverPreElevationCheckPoint = nil
-        lastHoverPreElevationCheckUptimeNs = 0
+        cancelHoverRecheck()
         routeRecheckTask?.cancel()
         routeRecheckTask = nil
         resetRouteStabilizerAndRecheck()
@@ -37,7 +36,7 @@ extension AntigravityWindowTracker {
         )
     }
 
-    /// 激活快路径优先基于可见窗口栈做零 AX 前置提层；同层态依据 Z-Order 纠偏贴顶
+    /// 激活快路径优先基于可见窗口栈做零 AX 前置提层。同层纠偏统一在状态发布后执行。
     func performPreemptiveZOrderOrElevationIfNeeded(
         isFrontAntigravity: Bool,
         hostPID: pid_t,
@@ -58,10 +57,6 @@ extension AntigravityWindowTracker {
             if !occluded {
                 onPreemptiveElevationRequested?(knownHostID, .elevatedAboveActiveHost)
             }
-            return
-        }
-        if state.companionElevationMode == .attachedNormal {
-            reorderCompanionIfNeeded(hostWindowID: knownHostID, hostPID: hostPID, windows: windows)
         }
     }
 
@@ -152,7 +147,7 @@ extension AntigravityWindowTracker {
         if !isMouseDownEvent,
            let hostFrame = state.hostFrameCocoa,
            !hostFrame.insetBy(dx: -8, dy: -8).contains(screenPointCocoa) {
-            lastHoverPreElevationCheckPoint = nil
+            cancelHoverRecheck()
             if state.isPointerHoveringExposedHost {
                 var cleared = state
                 cleared.isPointerHoveringExposedHost = false
@@ -162,16 +157,30 @@ extension AntigravityWindowTracker {
         }
 
         let nowNs = DispatchTime.now().uptimeNanoseconds
-        if !isMouseDownEvent,
-           let lastPoint = lastHoverPreElevationCheckPoint,
-           nowNs >= lastHoverPreElevationCheckUptimeNs,
-           (nowNs - lastHoverPreElevationCheckUptimeNs) < 40_000_000,
-           abs(lastPoint.x - screenPointCocoa.x) + abs(lastPoint.y - screenPointCocoa.y) < 4.0 {
+        // 快速移动也必须合并。尾部重读实际位置以免漏掉最后一次进出，按下即时命中。
+        let deadline = lastHoverPreElevationCheckUptimeNs + 40_000_000
+        if !isMouseDownEvent, nowNs < deadline {
+            if hoverRecheck == nil {
+                hoverRecheck = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: deadline - nowNs)
+                    guard !Task.isCancelled, let self else { return }
+                    self.hoverRecheck = nil
+                    self.updatePointerHoverPreElevation(
+                        at: NSEvent.mouseLocation, pressedMouseButtons: NSEvent.pressedMouseButtons, isMouseDownEvent: false
+                    )
+                }
+            }
             return true
         }
-        lastHoverPreElevationCheckPoint = screenPointCocoa
+        cancelHoverRecheck()
         lastHoverPreElevationCheckUptimeNs = nowNs
         return false
+    }
+
+    func cancelHoverRecheck() {
+        hoverRecheck?.cancel()
+        hoverRecheck = nil
+        lastHoverPreElevationCheckUptimeNs = 0
     }
 
     func evaluateHostInternalModal(
@@ -185,14 +194,17 @@ extension AntigravityWindowTracker {
             internalModalProbe.reset()
             return false
         }
-        return internalModalProbe.detectInternalModal(
-            pid: hostPID,
-            hostWindowID: hostWindowID,
-            hostFrameQuartz: snapshot.frameQuartz,
-            onScreenWindows: onScreenWindows,
-            force: false,
-            isHostActive: isHostActive
+        let context = HostModalProbeContext(
+            pid: hostPID, hostWindowID: hostWindowID, hostFrameQuartz: snapshot.frameQuartz, onScreenWindows: onScreenWindows
         )
+        return internalModalProbe.detectInternalModal(context: context, isHostActive: isHostActive) { [weak self] detected in
+            guard let self, self.isRunning, self.currentHostPID == hostPID, self.state.hostWindowID == hostWindowID,
+                  self.state.hostFrameCocoa == snapshot.frameCocoa, self.state.isAccessibilityTrusted,
+                  !self.state.isSpaceTransitionActive, !self.state.isSystemDesktopOverviewActive else { return }
+            var next = self.state
+            next.isHostInternalModalActive = detected
+            self.publishIfChanged(next)
+        }
     }
 
     func handleSystemOverviewGuardIfNeeded(
@@ -302,23 +314,17 @@ extension AntigravityWindowTracker {
     }
 
     func reorderCompanionIfNeeded(
-        snapshot: WindowGeometrySnapshot?,
-        hostPID: pid_t,
-        windows: [ScreenWindowEntry]
-    ) {
-        reorderCompanionIfNeeded(hostWindowID: snapshot?.windowID, hostPID: hostPID, windows: windows)
-    }
-
-    func reorderCompanionIfNeeded(
         hostWindowID: Int?,
         hostPID: pid_t,
         windows: [ScreenWindowEntry]
     ) {
-        guard state.companionElevationMode == .attachedNormal,
+        guard companionWindowIDsForHostProvider == nil, companionWindowIDForHostProvider == nil,
+              state.companionElevationMode == .attachedNormal,
               let hostID = hostWindowID else {
             return
         }
         let context = makeOcclusionContext(hostWindowID: hostID, hostPID: hostPID)
+        guard let number = context.selfCompanionWindowID, windows.contains(where: { $0.windowID == number }) else { return }
         if WindowOcclusionEvaluator.shouldReorderCompanionAboveHost(
             context: context,
             windowsFrontToBack: windows

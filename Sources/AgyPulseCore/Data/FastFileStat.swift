@@ -27,6 +27,13 @@ public enum FastFileStat {
         return FastFileMetadata(mtimeSec: mtime, fileSize: size, inode: UInt64(st.st_ino))
     }
 
+    /// 扫描目录时仅对确实列出的 WAL 取时间戳。实际打开数据库仍独立复核 WAL 安全条件。
+    static func latestDatabaseModification(path: String, fileName: String, walFiles: Set<String>) -> Double {
+        let dbTime = modificationSec(path: path)
+        guard walFiles.contains(fileName + "-wal") else { return dbTime }
+        return max(dbTime, modificationSec(path: path + "-wal"))
+    }
+
     public static func modificationSec(path: String) -> Double {
         read(path: path)?.mtimeSec ?? 0
     }

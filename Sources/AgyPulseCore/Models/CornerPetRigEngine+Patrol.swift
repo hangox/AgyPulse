@@ -3,6 +3,22 @@ import Foundation
 
 /// CornerPetRigEngine 的多动作状态映射、完成态巡游剧本扩展
 extension CornerPetRigEngine {
+    /// 低频伴随时只采一次鼠标，分步积分以保持眨眼、动作和休眠计时的速度。
+    public mutating func stepFrame(input: CornerPetTickInput) -> CornerPetRenderSnapshot {
+        let count = max(1, Int(ceil(min(0.15, max(0, input.dt)) / 0.05)))
+        var stepInput = input
+        stepInput.dt /= Double(count)
+        for _ in 1..<count { _ = step(input: stepInput) }
+        return step(input: stepInput)
+    }
+
+    /// 仅补记静置时间，避免把停表期间的大步长传给弹簧和视频。
+    public mutating func advanceQuietTime(_ elapsed: TimeInterval) {
+        guard !isSleeping, !isAutoSleeping, activePatrolElapsedSec == nil,
+              activeInterruptElapsedSec == nil, pettedRemainingSec <= 0 else { return }
+        idleInactiveDurationSec += max(0, elapsed)
+    }
+
     struct PatrolFrameResult {
         var phase: CornerPetPatrolPhase = .none
         var spriteKey: CornerPetSpriteKey?

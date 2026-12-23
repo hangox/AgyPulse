@@ -1,0 +1,25 @@
+name: 性能 Review
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+jobs:
+  performance-review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检查性能自查勾选与结论
+        # 只把事件文件当作数据读取，不检出或执行 PR 的代码。
+        run: |
+          node <<'JS'
+          const body = require(process.env.GITHUB_EVENT_PATH).pull_request.body ?? ""
+          const section = body.split(/^## 性能 Review.*$/m)[1]?.split(/^## /m)[0] ?? ""
+          const checks = [/^- \[x\] 已完成性能 Review/im, /^- \[x\] 高频改动已附/im]
+          const result = section.split(/^- 性能结论.*$/m)[1]?.trim()
+          if (!checks.every(pattern => pattern.test(section)) || !result) {
+            console.error("请按 PR 模板完成两项性能自查，另起一行填写脱敏数据或非高频理由。")
+            process.exitCode = 1
+          }
+          JS

@@ -29,9 +29,9 @@ extension ComposerStatusBarController {
             handleHostMoveOrResizeAXNotification()
             return
         }
-        let needRebind = notifName == (kAXFocusedUIElementChangedNotification as String)
+        let focusChanged = notifName == (kAXFocusedUIElementChangedNotification as String)
         if isHostWindowTransitioning {
-            if needRebind {
+            if focusChanged {
                 pendingForceRebind = true
                 pendingForcePopupCheck = true
             }
@@ -40,19 +40,19 @@ extension ComposerStatusBarController {
             }
             return
         }
-        if needRebind {
-            pendingForceRebind = true
+        if focusChanged {
+            // 焦点在输入框子节点之间切换时优先校验现有节点，失效再扫描整棵树。
             pendingForcePopupCheck = true
-            boostHotTracking(duration: Self.hotWindowDurationSec)
-            boostUnavailableRecovery()
-        } else if notifName == "AXLayoutChanged" {
-            // 流式输出高频触发 AXLayoutChanged 时仅按 120ms 节流轻量重探，绝不盲目开启高频热轮询
+            pendingForceFloatingControlCheck = true
+            if currentLayout == nil { boostUnavailableRecovery() }
+        } else if notifName == "AXLayoutChanged" || notifName == (kAXUIElementDestroyedNotification as String) {
+            // 流式输出伴随布局变化和子节点销毁，合并轻量重探。
             guard handleLayoutChangedAXNotification() else { return }
         } else {
             boostHotTracking(duration: Self.hotWindowDurationSec)
             boostUnavailableRecovery()
         }
-        scheduleCoalescedReprobe(forceRebind: needRebind)
+        scheduleCoalescedReprobe(forceRebind: false)
     }
 
     /// 只对宿主裸露区域启动高频定位，退出热区与拖拽收尾不依赖此判断。
@@ -138,18 +138,7 @@ extension ComposerStatusBarController {
                 primaryScreenHeight: WindowGeometryProbe.primaryScreenHeight()
             )
         }
-        guard let list = CGWindowListCopyWindowInfo(
-                  [.optionIncludingWindow],
-                  CGWindowID(windowID)
-              ) as? [[String: Any]],
-              let boundsDict = list.first?[kCGWindowBounds as String] as? NSDictionary,
-              let quartzRect = CGRect(dictionaryRepresentation: boundsDict) else {
-            return nil
-        }
-        return ScreenCoordinateConverter.quartzToCocoa(
-            rect: quartzRect,
-            primaryScreenHeight: WindowGeometryProbe.primaryScreenHeight()
-        )
+        return WindowGeometryProbe.liveFrame(windowID: windowID)
     }
 
     func syncLayoutHitSurface(_ layout: ComposerStatusBarLayout) {
@@ -358,7 +347,8 @@ extension ComposerStatusBarController {
         if pollTimer != nil && currentPollCadence == targetCadence { return }
         pollTimer?.invalidate()
         currentPollCadence = targetCadence
-        let interval = ComposerStatusBarRecoveryPolicy.interval(for: targetCadence)
+        let interval = targetCadence == .fast && !isHostWindowTransitioning
+            ? 0.12 : ComposerStatusBarRecoveryPolicy.interval(for: targetCadence)
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.handlePollTick() }
         }
@@ -370,6 +360,12 @@ extension ComposerStatusBarController {
         if isHostWindowTransitioning {
             if !Self.isLeftMouseButtonCurrentlyPressed { checkLiveHostFrameDuringTransition() }
             ensurePollTimerRunning()
+            return
+        }
+        if currentPollCadence != .fast, currentPollCadence != .unavailableRecovery,
+           currentLayout != nil, !isHiddenByPopup, !pendingForceRebind,
+           !pendingForcePopupCheck, !pendingForceFloatingControlCheck,
+           ProcessInfo.processInfo.systemUptime - lastLayoutRequestUptime < (OverlayRestPolicy.isQuiet ? 8 : 2) {
             return
         }
         if currentPollCadence == .unavailableRecovery || currentLayout == nil {

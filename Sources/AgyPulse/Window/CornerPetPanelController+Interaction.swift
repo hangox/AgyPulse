@@ -28,6 +28,10 @@ extension CornerPetPanelController {
     }
 
     func bindStageCallbacks() {
+        stageView.onQuietElapsed = { [weak self] elapsed in
+            guard let self, self.aiState == .idle else { return }
+            self.engine.advanceQuietTime(elapsed)
+        }
         stageView.onStepFrame = { [weak self] dt in
             guard let self else { return .initial }
             return self.stepRigEngine(dt: dt)
@@ -280,7 +284,7 @@ extension CornerPetPanelController {
             isPointerRecentlyMoved: tracking && isPointerRecentlyMoved
         )
         let wasPeeking = stageView.lastSnapshot.behaviorState == .peeking
-        let snapshot = engine.step(input: input)
+        let snapshot = engine.stepFrame(input: input)
         if wasPeeking != (snapshot.behaviorState == .peeking) {
             DispatchQueue.main.async { [weak self] in
                 self?.syncMousePassthrough(at: NSEvent.mouseLocation)

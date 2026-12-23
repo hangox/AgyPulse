@@ -74,8 +74,18 @@ extension TelemetryService {
         summaryStatuses: [String: ConversationSummaryRunStatus],
         swarmSession: SwarmSessionSnapshot?
     ) {
+        let now = ProcessInfo.processInfo.systemUptime
         let canStart = syncStateLock.withLock { state -> Bool in
             guard !state.isSessionTreeScanRunning else { return false }
+            if let last = state.lastTreeScan, last.root == rootConversationId {
+                let elapsed = now - last.uptime
+                if elapsed < 3 { return false }
+                if elapsed < 12, let previous = sessionTreeUsageTracker.cachedTreeUsage(rootConversationId: rootConversationId),
+                   !previous.children.contains(where: { $0.isRunning }), swarmSession == nil,
+                   state.lastTreeStatuses == summaryStatuses { return false }
+            }
+            state.lastTreeStatuses = summaryStatuses
+            state.lastTreeScan = (rootConversationId, now)
             state.isSessionTreeScanRunning = true
             return true
         }

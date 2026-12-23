@@ -16,7 +16,7 @@ extension FloatingPanelController {
             guard let self else { return }
             if !self.hasDeferredHostFrame, let targetHost = self.latestHostFrame {
                 let (solved, _) = self.solveDockLayout(for: targetHost)
-                self.currentLayout = solved
+                if self.currentLayout != solved { self.currentLayout = solved }
                 if self.customInteractiveRects == nil {
                     self.containerView.anchorHitRect = solved.anchorFrameInPanel
                     self.containerView.interactiveRects = self.computeInteractiveHitRects(for: solved)
@@ -148,7 +148,7 @@ extension FloatingPanelController {
     }
 
     func applySolvedDockLayout(_ solved: SolvedDockLayout) {
-        currentLayout = solved
+        if currentLayout != solved { currentLayout = solved }
         if let customRects = customInteractiveRects {
             containerView.interactiveRects = customRects
         } else {

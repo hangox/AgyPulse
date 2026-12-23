@@ -14,6 +14,8 @@ public final class TelemetryService: Sendable {
         var lastDailyFingerprintByConv: [String: String] = [:]
         var onDailyUsageRefreshed: (@Sendable (DailyUsageSnapshot) -> Void)?
         var isSessionTreeScanRunning: Bool = false
+        var lastTreeStatuses: [String: ConversationSummaryRunStatus]?
+        var lastTreeScan: (root: String, uptime: TimeInterval)?
         var onSessionTreeUsageRefreshed: (@Sendable (String, SessionTreeUsageSnapshot) -> Void)?
     }
 
@@ -27,6 +29,7 @@ public final class TelemetryService: Sendable {
     private let swarmDetector = SwarmSessionDetector()
     let sessionTreeUsageTracker: SessionTreeUsageTracker
     private let nowProvider: @Sendable () -> Date
+    let startedAt = ContinuousClock.now
     let syncStateLock = OSAllocatedUnfairLock(initialState: BackgroundSyncState())
 
     public init(
@@ -163,13 +166,14 @@ private extension TelemetryService {
     func buildActiveSessionSnapshot(_ request: ActiveSessionSnapshotRequest) async -> TelemetrySnapshot {
         let preselectedModelId = request.resolvedSession?.preselectedModelId
             ?? sessionResolver.readPreselectedModelId()
+        let summaryStatuses = sqliteReader.resolveAllSummaryRunStatuses()
         let stats = loadStatsSnapshot(
+            summaryStatuses: summaryStatuses,
             targetId: request.target.id,
             resolvedSession: request.resolvedSession,
             limit: request.limit
         )
         let quotas = await resolveQuotas(waitForRemoteQuota: request.waitForRemoteQuota, forceRefreshQuota: request.forceRefreshQuota)
-        let summaryStatuses = sqliteReader.resolveAllSummaryRunStatuses()
         let swarmSession = swarmDetector.detectEnriched(
             antigravityDir: antigravityDir, targetId: request.target.id,
             liveActivity: stats.liveActivity, summaryStatuses: summaryStatuses, sqliteReader: sqliteReader
@@ -279,6 +283,7 @@ private extension TelemetryService {
     }
 
     func loadStatsSnapshot(
+        summaryStatuses: [String: ConversationSummaryRunStatus],
         targetId: String,
         resolvedSession: ResolvedActiveSession?,
         limit: Int
@@ -297,7 +302,7 @@ private extension TelemetryService {
         return sqliteReader.parseConversationStats(
             conversationId: targetId,
             stepLimit: limit,
-            annotationPlanExecute: annotationPlanExecute
+            annotationPlanExecute: annotationPlanExecute, summaryStatuses: summaryStatuses
         )
     }
 
@@ -349,7 +354,8 @@ private extension TelemetryService {
 
         let tracker = cacheTTLTracker
         let lock = syncStateLock
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .utility) { [startedAt] in
+            if needFullScan { try? await Task.sleep(until: startedAt + .seconds(3), clock: .continuous) }
             defer {
                 lock.withLock { $0.isCacheTTLScanRunning = false }
             }

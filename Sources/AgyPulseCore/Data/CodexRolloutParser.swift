@@ -182,15 +182,17 @@ public final class CodexRolloutParser: @unchecked Sendable {
         } catch {
             return nil
         }
-        guard let data = try? handle.readToEnd(), !data.isEmpty else { return nil }
-        var lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)
-        if startOffset > 0 && !lines.isEmpty {
-            lines.removeFirst()
-        }
-        for lineSlice in lines.reversed() {
-            guard lineSlice.count >= 40,
-                  lineSlice.range(of: rateLimitsMarker) != nil,
-                  let obj = try? JSONSerialization.jsonObject(with: Data(lineSlice)) as? [String: Any],
+        guard let data = try? handle.read(upToCount: Int(endOffset - startOffset)), !data.isEmpty else { return nil }
+        // 从尾部直接定位候选键，只解码命中行。截断或未写完的行继续向前回退。
+        let newline = Data([0x0A])
+        var end = data.endIndex
+        while let marker = data.range(of: rateLimitsMarker, options: .backwards, in: data.startIndex..<end) {
+            let previous = data.range(of: newline, options: .backwards, in: data.startIndex..<marker.lowerBound)
+            guard previous != nil || startOffset == 0 else { break }
+            let lower = previous?.upperBound ?? data.startIndex
+            let upper = data.range(of: newline, in: marker.upperBound..<end)?.lowerBound ?? end
+            end = previous?.lowerBound ?? data.startIndex
+            guard let obj = try? JSONSerialization.jsonObject(with: data[lower..<upper]) as? [String: Any],
                   let payload = obj["payload"] as? [String: Any],
                   let rateLimits = payload["rate_limits"] as? [String: Any] else {
                 continue

@@ -19,8 +19,8 @@ struct CachedConversationEntry {
     var maxCompactIdx: Int = -1
     var orchestratorEvents: [OrchestratorPhaseEvent] = []
     var maxOrchestratorIdx: Int = -1
-    var doneTimingAnchors: [Int: SessionStepTimingAnchor] = [:]
-    var transientTimingAnchors: [SessionStepTimingAnchor] = []
+    var sortedTimingAnchors: [SessionStepTimingAnchor] = []
+    var completedAfterGap: [Int: SessionStepTimingAnchor] = [:]
     var maxTimingAnchorIdx: Int = -1
     var lastAllSteps: [StepMetrics] = []
     var lastAllUserInputs: [UserInputEntry] = []
@@ -113,10 +113,11 @@ public final class ConversationSQLiteReader: Sendable {
     }
 
     /// 增量解析指定会话的速率统计与步骤时间轴；写锁冲突时安全回退上次有效快照
-    public func parseConversationStats(
+    func parseConversationStats(
         conversationId: String,
         stepLimit: Int? = nil,
-        annotationPlanExecute: Bool = false
+        annotationPlanExecute: Bool,
+        summaryStatuses: [String: ConversationSummaryRunStatus]?
     ) -> ConversationStatsSnapshot {
         let clampedLimit = Self.normalizeStepLimit(stepLimit)
         let emptyResult = ConversationStatsSnapshot.empty(
@@ -129,7 +130,7 @@ public final class ConversationSQLiteReader: Sendable {
         let dbURL = antigravityDir
             .appendingPathComponent("conversations")
             .appendingPathComponent("\(conversationId).db")
-        guard FileManager.default.fileExists(atPath: dbURL.path) else { return emptyResult }
+        guard let dbStamp = SQLiteDatabaseHelper.fileStamp(atPath: dbURL.path) else { return emptyResult }
 
         let sliceOptions = SnapshotSliceOptions(
             clampedLimit: clampedLimit,
@@ -139,24 +140,22 @@ public final class ConversationSQLiteReader: Sendable {
         let initialEntry = cacheLock.withLock { state in
             touchOrCreateCacheEntry(for: conversationId, in: &state)
         }
-        let dbStamp = SQLiteDatabaseHelper.fileStamp(atPath: dbURL.path)
         let walStamp = SQLiteDatabaseHelper.fileStamp(atPath: "\(dbURL.path)-wal")
         if initialEntry.hasCachedFileSnapshot,
-           let dbStamp,
            initialEntry.lastAnnotationPlanExecute == annotationPlanExecute,
            initialEntry.lastDbStamp == dbStamp,
            initialEntry.lastWalStamp == walStamp {
             return buildSnapshotFromCachedEntry(
                 conversationId: conversationId,
                 entry: initialEntry,
-                sliceOptions: sliceOptions
+                sliceOptions: sliceOptions, summaryStatuses: summaryStatuses
             )
         }
 
         let request = SnapshotStreamRequest(
             conversationId: conversationId, dbPath: dbURL.path,
             dbStamp: dbStamp, walStamp: walStamp,
-            sliceOptions: sliceOptions, annotationPlanExecute: annotationPlanExecute
+            sliceOptions: sliceOptions, annotationPlanExecute: annotationPlanExecute, summaryStatuses: summaryStatuses
         )
         return executeSnapshotStreamOrFallback(request: request, initialEntry: initialEntry, emptyResult: emptyResult)
     }
@@ -172,14 +171,15 @@ extension ConversationSQLiteReader {
         let walStamp: FileStamp?
         let sliceOptions: SnapshotSliceOptions
         let annotationPlanExecute: Bool
+        let summaryStatuses: [String: ConversationSummaryRunStatus]?
     }
 
     func buildSnapshotFromCachedEntry(
         conversationId: String,
         entry: CachedConversationEntry,
-        sliceOptions: SnapshotSliceOptions
+        sliceOptions: SnapshotSliceOptions, summaryStatuses: [String: ConversationSummaryRunStatus]?
     ) -> ConversationStatsSnapshot {
-        let summaryRunStatus = resolveSummaryRunStatus(for: conversationId)
+        let summaryRunStatus = (summaryStatuses ?? resolveAllSummaryRunStatuses())[conversationId]
         let liveActivity = StepRowParser.detectLiveActivity(
             recentRows: entry.lastRecentRows,
             nowSec: nowProvider().timeIntervalSince1970,
@@ -224,7 +224,6 @@ extension ConversationSQLiteReader {
         let allOrchestratorEvents: [OrchestratorPhaseEvent]
         let allUserInputs: [UserInputEntry]
         let allCompactSteps: [CompactStepEntry]
-        let transientTimingAnchors: [SessionStepTimingAnchor]
         let recentRows: [RawRecentStatusRow]
         let compactStats: SQLiteDatabaseHelper.CompletedCompactStats
         let streamedRowCount: Int
@@ -250,7 +249,7 @@ extension ConversationSQLiteReader {
         var allSteps = Array(working.doneSteps.values) + batch.transientSteps
         allSteps.sort { $0.idx < $1.idx }
 
-        let summaryRunStatus = resolveSummaryRunStatus(for: request.conversationId)
+        let summaryRunStatus = (request.summaryStatuses ?? resolveAllSummaryRunStatuses())[request.conversationId]
         let liveActivity = StepRowParser.detectLiveActivity(
             recentRows: batch.recentRows,
             nowSec: nowProvider().timeIntervalSince1970,
@@ -262,7 +261,6 @@ extension ConversationSQLiteReader {
             events: batch.allOrchestratorEvents,
             annotationPlanExecute: request.annotationPlanExecute
         )
-        working.transientTimingAnchors = batch.transientTimingAnchors
         working.lastAllSteps = allSteps
         working.lastAllUserInputs = batch.allUserInputs
         working.lastAllCompactSteps = batch.allCompactSteps
@@ -331,7 +329,7 @@ extension ConversationSQLiteReader {
         let compactStats = SQLiteDatabaseHelper.CompletedCompactStats(
             count: allCompactSteps.count, lastDurationSec: allCompactSteps.last?.durationSec
         )
-        let transientAnchors = try queryAndMergeTimingAnchors(
+        try queryAndMergeTimingAnchors(
             db: dbHandle, working: &working, shouldReset: shouldReset, latestAnyIdx: latestAnyIdx
         )
         let gen = SQLiteDatabaseHelper.resolveLatestContextComposition(
@@ -339,7 +337,7 @@ extension ConversationSQLiteReader {
         )
         return DatabaseIncrementalBatch(
             transientSteps: transientSteps, allOrchestratorEvents: working.orchestratorEvents + eventBatch.transientEvents,
-            allUserInputs: allUserInputs, allCompactSteps: allCompactSteps, transientTimingAnchors: transientAnchors,
+            allUserInputs: allUserInputs, allCompactSteps: allCompactSteps,
             recentRows: try SQLiteDatabaseHelper.queryRecentStatusRows(db: dbHandle),
             compactStats: compactStats,
             streamedRowCount: streamedRowCount, contextComposition: gen.snapshot, parsedLargeGenBlob: gen.parsedLargeBlob

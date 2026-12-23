@@ -84,26 +84,25 @@ struct ComposerStatusBarSegmentView: View {
                     .lineLimit(1)
             }
 
-            // 使用零内存泄漏的按位滚轮视图替代系统 .numericText()，规避 CGFontCache 无界增长
-            RollingDigitText(
-                text: segment.value,
-                font: .system(size: style.fontSize, weight: .semibold, design: .monospaced),
-                fontSize: style.fontSize,
-                color: valueColor
-            )
-            .drawerMorphSourceAnchor(morphSlot, enabled: emitMorphSourceAnchor)
-            .opacity(hideValueForMorph ? 0 : 1)
+            // 常驻栏频繁更新，按字段一次排版。抽屉形变仍使用原有锚点。
+            metricText(segment.value, size: style.fontSize, weight: .semibold, color: valueColor)
+                .drawerMorphSourceAnchor(morphSlot, enabled: emitMorphSourceAnchor)
+                .opacity(hideValueForMorph ? 0 : 1)
 
             if let detail = segment.detail, !detail.isEmpty {
-                RollingDigitText(
-                    text: detail,
-                    font: .system(size: style.detailFontSize, weight: .regular, design: .monospaced),
-                    fontSize: style.detailFontSize,
-                    color: detailColor
-                )
+                metricText(detail, size: style.detailFontSize, weight: .regular, color: detailColor)
             }
         }
         .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func metricText(_ text: String, size: CGFloat, weight: Font.Weight, color: Color) -> some View {
+        Text(verbatim: text)
+            .font(.system(size: size, weight: weight, design: .monospaced))
+            .monospacedDigit()
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .contentTransition(.identity)
     }
 }
 

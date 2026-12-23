@@ -18,40 +18,38 @@ extension CodexTelemetryService {
         let candidates = recentThreads
             .filter { !$0.rolloutPath.isEmpty && !$0.rolloutPath.lowercased().hasSuffix(".zst") }
             .prefix(8)
+        // 空配额也受扫描间隔约束，当前会话刚读到的额度仍立即生效。
+        let elapsed = nowSec - lastGlobalQuotaScanAtSec
+        guard !candidates.isEmpty, lastGlobalQuotaScanAtSec == 0 || elapsed < 0 || elapsed >= 5 else {
+            return cachedGlobalQuotas
+        }
         var currentStamps: [String: FileStamp] = [:]
         for candidate in candidates {
             if let stamp = SQLiteDatabaseHelper.fileStamp(atPath: candidate.rolloutPath) {
                 currentStamps[candidate.rolloutPath] = stamp
             }
         }
-        let stampChanged = currentStamps != cachedGlobalQuotaSourceStamps
-        let throttleDue = lastGlobalQuotaScanAtSec == 0 || (nowSec - lastGlobalQuotaScanAtSec) >= 5.0
-        if !candidates.isEmpty, cachedGlobalQuotas.isEmpty || (stampChanged && throttleDue) {
-            lastGlobalQuotaScanAtSec = nowSec
-            cachedGlobalQuotaSourceStamps = currentStamps
-            if let best = selectNewestRateLimits(from: candidates),
-               best.timestampSec >= cachedGlobalQuotaTimestampSec || cachedGlobalQuotas.isEmpty {
-                cachedGlobalQuotas = best.quotas
-                cachedGlobalQuotaTimestampSec = best.timestampSec
+        lastGlobalQuotaScanAtSec = nowSec
+        // 全局额度按时间单调合并。只读有变化的尾部，未命中或临时读失败最多复用半分钟。
+        let previous = cachedGlobalQuotaSourceStamps
+        cachedGlobalQuotaSourceStamps = currentStamps
+        quotaMissAtSec = quotaMissAtSec.filter { currentStamps[$0.key] != nil }
+        for (path, stamp) in currentStamps {
+            if previous[path] == stamp {
+                guard let miss = quotaMissAtSec[path], nowSec < miss || nowSec - miss >= 30 else { continue }
+            }
+            guard let hit = CodexRolloutParser.readLatestRateLimitsFromTail(rolloutPath: path),
+                  !hit.quotas.isEmpty else {
+                quotaMissAtSec[path] = nowSec
+                continue
+            }
+            quotaMissAtSec[path] = nil
+            if hit.timestampSec >= cachedGlobalQuotaTimestampSec || cachedGlobalQuotas.isEmpty {
+                cachedGlobalQuotas = hit.quotas
+                cachedGlobalQuotaTimestampSec = hit.timestampSec
             }
         }
         return cachedGlobalQuotas
-    }
-
-    private func selectNewestRateLimits(
-        from candidates: ArraySlice<CodexThreadRecord>
-    ) -> (quotas: [QuotaBucket], timestampSec: Double)? {
-        var bestCandidate: (quotas: [QuotaBucket], timestampSec: Double)?
-        for candidate in candidates {
-            guard let tailResult = CodexRolloutParser.readLatestRateLimitsFromTail(rolloutPath: candidate.rolloutPath),
-                  !tailResult.quotas.isEmpty else {
-                continue
-            }
-            if bestCandidate == nil || tailResult.timestampSec >= bestCandidate!.timestampSec {
-                bestCandidate = tailResult
-            }
-        }
-        return bestCandidate
     }
 
     func applyLiveQuotaResult(_ result: CodexLiveRateLimitsResult) {
@@ -129,7 +127,8 @@ extension CodexTelemetryService {
 
         let tracker = dailyUsageTracker
         let lock = dailySyncLock
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .utility) { [startedAt] in
+            if !force { try? await Task.sleep(until: startedAt + .seconds(5), clock: .continuous) }
             var currentNow = now
             while true {
                 let shouldForce = lock.withLock { state -> Bool in

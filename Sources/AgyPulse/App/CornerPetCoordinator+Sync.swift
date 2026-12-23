@@ -144,18 +144,8 @@ extension CornerPetCoordinator {
             source?.windowTracker.currentHostPID ?? 0
         }
         controller.liveHostFrameProvider = { hostID in
-            Self.readLiveHostFrameCocoa(hostID: hostID)
+            WindowGeometryProbe.liveFrame(windowID: hostID)
         }
-    }
-
-    private static func readLiveHostFrameCocoa(hostID: Int) -> CGRect? {
-        guard hostID > 0 else { return nil }
-        let windows = WindowGeometryProbe.readOnScreenWindowsFrontToBack(maxAgeNs: 0)
-        guard let entry = windows.first(where: { $0.windowID == hostID }) else { return nil }
-        return ScreenCoordinateConverter.quartzToCocoa(
-            rect: entry.boundsQuartz,
-            primaryScreenHeight: WindowGeometryProbe.primaryScreenHeight()
-        )
     }
 
     func installWindowTrackerHooks(on source: any CornerPetHostSource) {

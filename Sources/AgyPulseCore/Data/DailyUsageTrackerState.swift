@@ -220,10 +220,13 @@ struct DailyUsageDiskEnvelope: Codable {
 
 /// 内存状态容器
 struct DailyUsageMemoryState {
+    // 只在内存复用。用量、同步来源、跨日和配额周期变化均使上一次采样失效。
+    var sampledQuotas: [QuotaBucket] = []
+    var quotaRecheckSec = 0.0
     var dateKey: String = ""
     var lastFullScanAtSec: Double = 0
     var historyScannedDateKey: String = ""
-    var fileRecords: [String: DailyUsageTrackedFileRecord] = [:]
+    var fileRecords: [String: DailyUsageTrackedFileRecord] = [:] { didSet { sampledQuotas = [] } }
     var localPastDaysByDate: [String: DailyUsageDayBrief] = [:]
     var localPastEpochHours: [Int: DailyUsageHourTotals] = [:]
     var quotaDropByGroup: [String: DailyQuotaDropRecord] = [:]
@@ -236,8 +239,8 @@ struct DailyUsageMemoryState {
         isEnabled: false,
         deviceId: "mac-local",
         deviceDisplayName: "Mac"
-    )
-    var remoteShards: [DailyUsageDeviceShard] = []
+    ) { didSet { sampledQuotas = [] } }
+    var remoteShards: [DailyUsageDeviceShard] = [] { didSet { sampledQuotas = [] } }
     var allRemoteShards: [DailyUsageDeviceShard] = []
     var lastShardWriteAtSec: Double = 0
     var lastWrittenLocalTokens: Int = -1

@@ -175,6 +175,8 @@ extension CodexCompanionCoordinator {
                 guard let self, self.shouldRunTelemetry else { return }
                 if kinds.contains(.metadata) {
                     self.refreshHostThemeAsync()
+                } else if ProcessInfo.processInfo.systemUptime - self.lastFetchUptime < 0.7 {
+                    return
                 }
                 await self.refreshTelemetry(force: true)
             }
@@ -187,10 +189,14 @@ extension CodexCompanionCoordinator {
         guard pollingTask == nil else { return }
         pollingTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            if !self.trackedWindow.isAntigravityActive {
+                try? await Task.sleep(until: self.backgroundReadyAt, clock: .continuous)
+            }
             while !Task.isCancelled && self.shouldRunTelemetry {
                 await self.refreshTelemetry(force: false)
                 let anyWorking = self.snapshotsByHost.values.contains { $0.stats.liveActivity.state != .idle }
-                let intervalNs = anyWorking ? Self.activePollIntervalNs : Self.idlePollIntervalNs
+                let intervalNs = anyWorking && self.trackedWindow.isAntigravityActive && !OverlayRestPolicy.isQuiet
+                    ? Self.activePollIntervalNs : Self.idlePollIntervalNs
                 try? await Task.sleep(nanoseconds: intervalNs)
             }
         }
@@ -198,6 +204,8 @@ extension CodexCompanionCoordinator {
 
     func refreshTelemetry(force: Bool, forceDailyUsage: Bool = false) async {
         if !force && !shouldRunTelemetry { return }
+        if !forceDailyUsage, !trackedWindow.isAntigravityActive, ContinuousClock.now < backgroundReadyAt { return }
+        if !force, ProcessInfo.processInfo.systemUptime - lastFetchUptime < 0.6 { return }
         if force { pendingForceRefresh = true }
         if forceDailyUsage { pendingForceDailyRefresh = true }
         if let existing = activeRefreshTask {
@@ -223,6 +231,7 @@ extension CodexCompanionCoordinator {
         let visibleHosts = CompanionHostProjection.resolveEffectiveVisibleHosts(from: trackedWindow)
         guard !visibleHosts.isEmpty else { return }
 
+        lastFetchUptime = ProcessInfo.processInfo.systemUptime
         var anyChanged = false
         for (index, host) in visibleHosts.enumerated() {
             let hostID = host.windowID
@@ -233,7 +242,9 @@ extension CodexCompanionCoordinator {
                 forceRefreshDailyUsage: forceDailyUsage && index == 0,
                 waitForDailyUsage: false
             )
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled,
+                CompanionHostProjection.resolveEffectiveVisibleHosts(from: trackedWindow).contains(where: { $0.windowID == hostID })
+            else { return }
             let previous = snapshotsByHost[hostID]
             if previous?.hasSameDisplayContent(as: fetched) != true {
                 snapshotsByHost[hostID] = fetched
@@ -359,6 +370,7 @@ extension CodexCompanionCoordinator {
             uiScale: displayModel.style.uiScale,
             petRoofHeight: petRoofH
         )
+        statusBarControllers[hostID]?.updateContentVisibility(rows: displayModel.rows, hasPet: isPetEnabled)
         statusBarControllers[hostID]?.updatePreferredMetrics(
             barHeight: displayModel.computedBarHeight,
             maxBarWidth: displayModel.style.maxWidth,

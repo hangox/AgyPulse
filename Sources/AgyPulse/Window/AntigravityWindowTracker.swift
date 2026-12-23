@@ -60,6 +60,7 @@ public final class AntigravityWindowTracker: ObservableObject {
     private var workspaceObservers: [NSObjectProtocol] = []
     private var fallbackTimer: Timer?
     private var occlusionPollTimer: Timer?
+    var occlusionRead: Task<Void, Never>?
     private var axObserver: AXObserver?
     var observedPID: pid_t = 0
     var trackedHostPID: pid_t = 0
@@ -73,6 +74,7 @@ public final class AntigravityWindowTracker: ObservableObject {
     var spaceTransitionGuard = SpaceTransitionStabilityGuard()
     var spaceTransitionRecheckTask: Task<Void, Never>?
     var routeStabilizer = HostRouteSignalStabilizer()
+    var lastOcclusionUptime: TimeInterval = 0
     var lastRouteProbeUptimeNs: UInt64 = 0
     var routeRecheckTask: Task<Void, Never>?
     var transientNilRecheckTask: Task<Void, Never>?
@@ -82,7 +84,7 @@ public final class AntigravityWindowTracker: ObservableObject {
     var lastHostInteractionUptimeNs: UInt64 = 0
     var pendingAXForceRouteProbe = false
     let internalModalProbe: HostInternalModalProbe
-    var lastHoverPreElevationCheckPoint: CGPoint?
+    var hoverRecheck: Task<Void, Never>?
     var lastHoverPreElevationCheckUptimeNs: UInt64 = 0
     var lastFullProbeCGWindowIDs: Set<Int> = []
 
@@ -126,8 +128,7 @@ public final class AntigravityWindowTracker: ObservableObject {
         axCoalesceTask?.cancel()
         axCoalesceTask = nil
         pendingAXForceRouteProbe = false
-        lastHoverPreElevationCheckPoint = nil
-        lastHoverPreElevationCheckUptimeNs = 0
+        cancelHoverRecheck()
         cachedHostApp = nil
         resetRouteStabilizerAndRecheck()
         lastRouteProbeUptimeNs = 0
@@ -155,6 +156,7 @@ public final class AntigravityWindowTracker: ObservableObject {
 
     /// 立即使用当前可用通道刷新一次宿主窗口状态与前层遮挡状态（事件主动刷新默认绕过 WindowList 短缓存）
     public func refreshWindowStateFromActiveChannel(bypassWindowListCache: Bool = true) {
+        cancelOcclusionRead()
         let trusted = permissionManager.isTrusted()
         let frontApp = NSWorkspace.shared.frontmostApplication
         let isFrontAntigravity = frontApp?.bundleIdentifier == targetBundleIdentifier
@@ -215,12 +217,14 @@ public final class AntigravityWindowTracker: ObservableObject {
 extension AntigravityWindowTracker {
     func publishIfChanged(_ nextState: TrackedWindowState) {
         guard state != nextState else { return }
+        cancelOcclusionRead()
         AgyPulseLog.logTrackedStateChange(previous: state, next: nextState)
         state = nextState
         onStateChange?(nextState)
     }
 
     func stopOcclusionPollingTimer() {
+        cancelOcclusionRead()
         occlusionPollTimer?.invalidate()
         occlusionPollTimer = nil
     }

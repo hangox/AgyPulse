@@ -74,6 +74,11 @@ extension ComposerStatusBarController {
     }
 
     func requestComposerLayout(hostWindowID: Int, liveHostFrame: CGRect, forceRebind: Bool, reveal: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let occludedLayout, !lastTrackedState.isAntigravityActive,
+           !forceRebind, !pendingForceRebind, !reveal, !panel.isVisible,
+           now - lastLayoutRequestUptime < 5, isLayoutOccludedByExternalWindow(occludedLayout) { return }
+        lastLayoutRequestUptime = now
         let pointer = currentPointerProbeContext()
         let request = ComposerProbeRequest(
             pid: trackedHostPID, windowID: hostWindowID, frame: liveHostFrame,
@@ -123,8 +128,12 @@ extension ComposerStatusBarController {
             ),
             splitWingWidthsProvider: splitWingWidthsProvider
         ) else { return .unavailable }
-        return isLayoutOccludedByExternalWindow(layout) ? .occludedByExternalWindow
-            : .resolved(layout: layout, composerFrame: snapshot.composerFrameCocoa)
+        if isLayoutOccludedByExternalWindow(layout) {
+            occludedLayout = layout
+            return .occludedByExternalWindow
+        }
+        occludedLayout = nil
+        return .resolved(layout: layout, composerFrame: snapshot.composerFrameCocoa)
     }
 
     func evaluateMotionGate(

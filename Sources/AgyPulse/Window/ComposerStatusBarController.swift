@@ -96,6 +96,8 @@ public final class ComposerStatusBarController {
     var trackedHostPID: pid_t = 0
     var trackedHostWindowID: Int?
     var elevationMode: CompanionWindowElevationMode = .attachedNormal
+    var requestedHostPID: pid_t = 0
+    var hasDisplayContent = true
     var isEnabled = true
     var isManuallyHidden = false
 
@@ -136,6 +138,8 @@ public final class ComposerStatusBarController {
     var pendingForceRebind = false
     var pendingForcePopupCheck = false
     var pendingForceFloatingControlCheck = false
+    var occludedLayout: ComposerStatusBarLayout?
+    var lastLayoutRequestUptime: TimeInterval = 0
     var lastLayoutEventReprobeUptime: TimeInterval = 0
     var lastScrollBoostUptime: TimeInterval = 0
     var lastKeyboardReprobeUptime: TimeInterval = 0
@@ -323,10 +327,10 @@ extension ComposerStatusBarController {
     }
 
     func handlePetHitSurfaceChanged() {
-        if let layout = currentLayout {
-            containerView.interactiveRects = combinedInteractiveRects(for: layout)
-        }
-        syncMousePassthrough(at: NSEvent.mouseLocation)
+        guard panel.isVisible, !isFadingOutForTransition, !isHostWindowTransitioning, let layout = currentLayout else { return }
+        containerView.interactiveRects = combinedInteractiveRects(for: layout)
+        let point = NSEvent.mouseLocation
+        if !panel.ignoresMouseEvents || panel.frame.contains(point) { syncMousePassthrough(at: point) }
     }
 
     func boostHotTracking(duration: TimeInterval) {

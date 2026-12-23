@@ -7,6 +7,7 @@ extension AntigravityWindowTracker {
     /// 收到系统活跃 Space 切换通知时绕过缓存实测宿主状态，避免已停稳显示的浮窗被迟到落地通知打灭抖动
     func handleActiveSpaceDidChange() {
         guard isRunning else { return }
+        cancelOcclusionRead()
         let trusted = permissionManager.isTrusted()
         let frontApp = NSWorkspace.shared.frontmostApplication
         let isFrontAntigravity = frontApp?.bundleIdentifier == targetBundleIdentifier

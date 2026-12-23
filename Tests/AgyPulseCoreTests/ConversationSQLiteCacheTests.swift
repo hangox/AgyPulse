@@ -238,3 +238,55 @@ private extension ConversationSQLiteCacheTests {
         }
     }
 }
+
+extension ConversationSQLiteCacheTests {
+    func testRecentListResolvesOnlyTopTitlesAndIncludesWALActivity() throws {
+        let directory = tempRootURL.appendingPathComponent("conversations")
+        let annotations = tempRootURL.appendingPathComponent("annotations")
+        try FileManager.default.createDirectory(at: annotations, withIntermediateDirectories: true)
+        for index in 0..<40 {
+            let file = directory.appendingPathComponent("session-\(index).db")
+            try Data().write(to: file)
+            let timestamp = Date(timeIntervalSince1970: Double(1000 + index))
+            try FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: file.path)
+            let title = annotations.appendingPathComponent("session-\(index).pbtxt")
+            try Data("title: \"会话 \(index)\"".utf8).write(to: title)
+        }
+        try Data([1]).write(to: directory.appendingPathComponent("session-0.db-wal"))
+        let reader = ConversationSQLiteReader(antigravityDir: tempRootURL)
+        let recent = reader.getRecentConversations(limit: 25)
+        XCTAssertEqual(recent.count, 25)
+        XCTAssertEqual(recent.first?.title, "会话 0")
+        XCTAssertEqual(recent.last?.id, "session-16")
+        XCTAssertEqual(reader.cacheLock.withLock { Set($0.cachedAnnotationTitles.keys) }, Set(recent.map(\.id)))
+    }
+}
+
+extension ConversationSQLiteCacheTests {
+    func testTimingAnchorsCloseGapWithoutDuplicationOrStaleTail() throws {
+        let url = try createConversationDB(id: "gap")
+        for idx in 1...4 { try insertStep(dbURL: url, idx: idx, outputTokens: 100) }
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path, &handle), SQLITE_OK)
+        let db = try XCTUnwrap(handle)
+        defer { sqlite3_close(db) }
+        let reader = ConversationSQLiteReader(antigravityDir: tempRootURL)
+        var entry = CachedConversationEntry()
+        XCTAssertEqual(sqlite3_exec(db, "UPDATE steps SET status=1 WHERE idx=2", nil, nil, nil), SQLITE_OK)
+        try reader.queryAndMergeTimingAnchors(db: db, working: &entry, shouldReset: false, latestAnyIdx: 4)
+        XCTAssertEqual(entry.maxTimingAnchorIdx, 1)
+        XCTAssertEqual(entry.completedAfterGap.keys.sorted(), [3, 4])
+        XCTAssertEqual(sqlite3_exec(db, "DELETE FROM steps WHERE idx=4", nil, nil, nil), SQLITE_OK)
+        try reader.queryAndMergeTimingAnchors(db: db, working: &entry, shouldReset: false, latestAnyIdx: 3)
+        XCTAssertEqual(entry.sortedTimingAnchors.map(\.idx), [1, 2, 3])
+        XCTAssertEqual(entry.completedAfterGap.keys.sorted(), [3])
+        XCTAssertEqual(sqlite3_exec(db, "UPDATE steps SET status=3 WHERE idx=2", nil, nil, nil), SQLITE_OK)
+        try reader.queryAndMergeTimingAnchors(db: db, working: &entry, shouldReset: false, latestAnyIdx: 3)
+        XCTAssertEqual(entry.maxTimingAnchorIdx, 3)
+        XCTAssertTrue(entry.completedAfterGap.isEmpty)
+        XCTAssertEqual(entry.sortedTimingAnchors.map(\.idx), [1, 2, 3])
+        XCTAssertEqual(sqlite3_exec(db, "DELETE FROM steps WHERE idx>1", nil, nil, nil), SQLITE_OK)
+        try reader.queryAndMergeTimingAnchors(db: db, working: &entry, shouldReset: false, latestAnyIdx: 1)
+        XCTAssertEqual(entry.sortedTimingAnchors.map(\.idx), [1])
+    }
+}

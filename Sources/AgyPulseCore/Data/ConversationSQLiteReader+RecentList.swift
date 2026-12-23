@@ -2,6 +2,17 @@ import Foundation
 
 /// ConversationSQLiteReader 最近活跃会话目录扫描、摘要/标注按需指纹缓存扩展
 extension ConversationSQLiteReader {
+    public func parseConversationStats(
+        conversationId: String,
+        stepLimit: Int? = nil,
+        annotationPlanExecute: Bool = false
+    ) -> ConversationStatsSnapshot {
+        parseConversationStats(
+            conversationId: conversationId, stepLimit: stepLimit,
+            annotationPlanExecute: annotationPlanExecute, summaryStatuses: nil
+        )
+    }
+
     /// 扫描最近活跃会话列表（5s TTL + 目录/摘要指纹节流 + 按需单文件兜底标题，消除全量目录重扫）
     public func getRecentConversations(
         limit: Int = 15,
@@ -88,25 +99,30 @@ private extension ConversationSQLiteReader {
         }
 
         let summaryTitles = resolveSummaryTitlesWithCache(stamps: summaryStamps)
-        var items: [ConversationListItem] = []
+        let walFiles = Set(fileNames.filter { $0.hasSuffix(".db-wal") })
+        var items: [(id: String, mtimeMs: Double)] = []
         items.reserveCapacity(fileNames.count)
         let convDirPath = convDir.path
         for fileName in fileNames where fileName.hasSuffix(".db") {
             let convId = String(fileName.dropLast(3))
             guard Self.isValidConversationId(convId) else { continue }
-            let mtimeMs = max(
-                FastFileStat.modificationSec(path: "\(convDirPath)/\(fileName)"),
-                FastFileStat.modificationSec(path: "\(convDirPath)/\(fileName)-wal")
-            ) * 1000.0
-            let title = summaryTitles[convId]
-                ?? resolveAnnotationTitleWithCache(conversationId: convId)
-                ?? String(convId.prefix(8))
-            items.append(ConversationListItem(id: convId, title: title, mtimeMs: mtimeMs))
+            let modification = FastFileStat.latestDatabaseModification(
+                path: convDirPath + "/" + fileName, fileName: fileName, walFiles: walFiles
+            )
+            items.append((convId, modification * 1000))
         }
 
+        // 先排序再读取标注。较老会话不进入最近列表，无需为其查询文件或解码标题。
         items.sort { $0.mtimeMs > $1.mtimeMs }
-        let top25 = Array(items.prefix(25))
+        let top25 = items.prefix(25).map { item in
+            let title = summaryTitles[item.id]
+                ?? resolveAnnotationTitleWithCache(conversationId: item.id)
+                ?? String(item.id.prefix(8))
+            return ConversationListItem(id: item.id, title: title, mtimeMs: item.mtimeMs)
+        }
         cacheLock.withLock { state in
+            let retained = Set(top25.map(\.id))
+            state.cachedAnnotationTitles = state.cachedAnnotationTitles.filter { retained.contains($0.key) }
             state.cachedRecentList = top25
             state.lastRecentScanTime = nowTs
             state.cachedConvDirStamp = dirStamp
@@ -174,8 +190,8 @@ private extension ConversationSQLiteReader {
 
     func resolveAnnotationTitleWithCache(conversationId: String) -> String? {
         let annPath = antigravityDir
-            .appendingPathComponent("annotations")
-            .appendingPathComponent("\(conversationId).pbtxt")
+            .appendingPathComponent("annotations", isDirectory: true)
+            .appendingPathComponent("\(conversationId).pbtxt", isDirectory: false)
             .path
         guard let stamp = SQLiteDatabaseHelper.fileStamp(atPath: annPath) else {
             return nil

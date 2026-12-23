@@ -13,7 +13,7 @@ extension ComposerStatusBarController {
     }
 
     var dropFrame: CGRect? {
-        guard isEnabled, !isManuallyHidden, panel.isVisible, !isFadingOutForTransition,
+        guard isEnabled, !isManuallyHidden, panel.isVisible, panel.alphaValue > 0, !isFadingOutForTransition,
               !isHostWindowTransitioning, !isHiddenByPopup, !isRelocatingForComposerJump,
               !isAnimatingRevealFadeIn, !revealAnimator.isAnimating,
               let layout = currentLayout, layout.splitGap == nil, !layout.barFrameCocoa.isEmpty else { return nil }

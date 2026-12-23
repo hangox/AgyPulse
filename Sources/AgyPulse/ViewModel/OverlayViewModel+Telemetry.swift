@@ -85,11 +85,6 @@ extension OverlayViewModel {
         stateFileWatcher = watcher
     }
 
-    func stopStateFileWatcher() {
-        stateFileWatcher?.stop()
-        stateFileWatcher = nil
-    }
-
     func handleStateFilesChanged(_ kinds: AntigravityFileChangeKind) {
         let isBlankSession = trackedWindow.hostRouteSignal == .blankNewConversation || snapshot.conversationId.isEmpty
         if kinds.contains(.summary) || kinds.contains(.annotation) || snapshot.conversationId.isEmpty {
@@ -107,7 +102,7 @@ extension OverlayViewModel {
             // 同步触发路由/标题变更后已由 handleTrackedWindowUpdate 调度强制刷新，避免重复 SQLite 拉取
             if trackedWindow.hostRouteSignal != prevRoute || trackedWindow.windowTitle != prevTitle { return }
         }
-        Task { await self.refreshTelemetry(force: true) }
+        scheduleFileRefresh(immediate: kinds.contains(.annotation) || kinds.contains(.preselectedModel))
     }
 
     func handleTrackedWindowUpdate(_ nextTracked: TrackedWindowState) {
@@ -135,7 +130,7 @@ extension OverlayViewModel {
         if shouldRunTelemetry {
             let titleChanged = prevTitle != nextTracked.windowTitle
             let routeChanged = prevRoute != nextTracked.hostRouteSignal
-            if !wasRunningTelemetry || switchedToFront || titleChanged || routeChanged {
+            if !wasRunningTelemetry || switchedToFront || titleChanged || routeChanged || prevWindowID != nextTracked.hostWindowID {
                 let forceQuota = !wasRunningTelemetry || switchedToFront
                 Task { await self.refreshTelemetry(force: true, forceRefreshQuota: forceQuota) }
             }
@@ -164,7 +159,7 @@ extension OverlayViewModel {
     }
 
     func refreshTelemetry(force: Bool, forceRefreshQuota: Bool = false) async {
-        if !force && !shouldRunTelemetry { return }
+        if !force && (!shouldRunTelemetry || ProcessInfo.processInfo.systemUptime - lastFetchStart < 0.5) { return }
         if force {
             pendingForceRefresh = true
         }
@@ -191,9 +186,11 @@ extension OverlayViewModel {
     }
 
     func performSingleTelemetryFetch() async {
+        cancelFileRefresh()
+        lastFetchStart = ProcessInfo.processInfo.systemUptime
         let reqConv = selectedConversationId
         let reqLimit = stepLimit
-        let winTitle = trackedWindow.windowTitle
+        let host = trackedWindow
         let forceRecent = pendingForceRecentListRefresh
         let forceQuota = pendingForceQuotaRefresh
         pendingForceRecentListRefresh = false
@@ -203,12 +200,13 @@ extension OverlayViewModel {
             Task { [telemetryService] in await telemetryService.triggerBackgroundQuotaRefresh(force: true) }
         }
         var fetched = await telemetryService.fetchSnapshot(
-            conversationId: reqConv, windowTitle: winTitle, routeSignal: trackedWindow.hostRouteSignal,
+            conversationId: reqConv, windowTitle: host.windowTitle, routeSignal: host.hostRouteSignal,
             stepLimit: reqLimit, waitForRemoteQuota: false, forceRefreshRecentList: forceRecent, forceRefreshQuota: false
         )
         // 若请求期间用户切换了目标会话，丢弃过期的旧会话响应
-        guard reqConv == selectedConversationId else { return }
         let (latestQuotas, latestRev) = await telemetryService.quotaClient.cachedQuotaSnapshotWithRevision()
+        guard reqConv == selectedConversationId, host.hostWindowID == trackedWindow.hostWindowID,
+              host.hostRouteSignal == trackedWindow.hostRouteSignal, !Task.isCancelled else { return }
         if latestRev >= lastAppliedQuotaRevision, !latestQuotas.isEmpty {
             fetched.quotas = latestQuotas
             lastAppliedQuotaRevision = latestRev
@@ -371,6 +369,9 @@ public extension OverlayViewModel {
                 timelineRenderState = nextTimeline
             }
         }
+
+        let ring = MiniDotRingEvaluator.evaluate(stats: stats, preferences: dropletPreferences)
+        if ringDisplay != ring { ringDisplay = ring }
 
         let cap = MiniDotRingEvaluator.contextCapTokens(
             for: stats.activeModel,

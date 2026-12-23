@@ -105,21 +105,17 @@ private extension AntigravityWindowProvider {
 
     func scanParentHierarchy(from textField: AXUIElement) -> ComposerGeometryProbe.AncestorScanResult {
         var anyFocused = WindowGeometryProbe.readAXBoolAttribute(textField, attribute: kAXFocusedAttribute) == true
-        var current: AXUIElement? = textField
+        var current = WindowGeometryProbe.readAXElementAttribute(textField, attribute: kAXParentAttribute)
         var tier1: (AXUIElement, AXUIElement?)?
         var tier2: (AXUIElement, AXUIElement?)?
 
         for _ in 0 ..< ComposerGeometryProbe.parentAncestorSearchDepth {
-            guard let node = current,
-                  let parent = WindowGeometryProbe.readAXElementAttribute(node, attribute: kAXParentAttribute) else {
-                break
-            }
-            if WindowGeometryProbe.readAXBoolAttribute(parent, attribute: kAXFocusedAttribute) == true {
-                anyFocused = true
-            }
-            let domId = WindowGeometryProbe.readAXStringAttribute(parent, attribute: "AXDOMIdentifier") ?? ""
-            let classList = WindowGeometryProbe.readAXStringArrayAttribute(parent, attribute: "AXDOMClassList")
-            let grandParent = WindowGeometryProbe.readAXElementAttribute(parent, attribute: kAXParentAttribute)
+            guard let parent = current else { break }
+            let info = AXNodeSnapshot(parent)
+            anyFocused = anyFocused || info.isFocused
+            let domId = info.domId
+            let classList = info.classes
+            let grandParent = info.parent
 
             if domId == ComposerGeometryProbe.composerDOMIdentifier {
                 tier1 = (parent, grandParent)
@@ -128,7 +124,7 @@ private extension AntigravityWindowProvider {
             if tier2 == nil && classList.contains(where: { $0.contains(ComposerGeometryProbe.composerCSSClassHint) }) {
                 tier2 = (parent, grandParent)
             }
-            current = parent
+            current = grandParent
         }
         return ComposerGeometryProbe.AncestorScanResult(
             tier1Match: tier1,

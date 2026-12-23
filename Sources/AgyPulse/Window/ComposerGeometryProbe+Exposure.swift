@@ -133,47 +133,35 @@ private extension ComposerGeometryProbe {
         composer: AXUIElement,
         stackWrapper: AXUIElement?
     ) -> ComposerPointHitOutcome {
-        let startRole = WindowGeometryProbe.readAXStringAttribute(hitElement, attribute: kAXRoleAttribute) ?? ""
+        let start = AXNodeSnapshot(hitElement)
+        let startRole = start.role
         if startRole == "AXWindow" || startRole == "AXApplication" {
             return .inconclusive
         }
         if startRole == "AXTextArea" || startRole == "AXTextField" {
             return .exposedOrSelfCompanion
         }
-        if isNonModalPassthroughHitElement(hitElement, startRole: startRole) {
+        if hostProvider.core.modalPolicy.shouldTreatHitElementAsPassthrough(role: startRole, domId: start.domId, classList: start.classes) {
             return .inconclusive
         }
 
-        let modalPolicy = hostProvider.core.modalPolicy
         var cursor: AXUIElement? = hitElement
-        for _ in 0 ..< Self.exposureAncestorMaxDepth {
+        for depth in 0 ..< Self.exposureAncestorMaxDepth {
             guard let node = cursor else { break }
             if CFEqual(node, composer) || (stackWrapper != nil && CFEqual(node, stackWrapper!)) {
                 return .exposedOrSelfCompanion
             }
-            let domId = WindowGeometryProbe.readAXStringAttribute(node, attribute: "AXDOMIdentifier") ?? ""
-            let classList = WindowGeometryProbe.readAXStringArrayAttribute(node, attribute: "AXDOMClassList")
-            if hostProvider.isComposerExposureElement(node, domId: domId, classList: classList) {
+            let info = depth == 0 ? start : AXNodeSnapshot(node)
+            if hostProvider.isComposerExposureElement(node, domId: info.domId, classList: info.classes) {
                 return .exposedOrSelfCompanion
             }
-            let role = WindowGeometryProbe.readAXStringAttribute(node, attribute: kAXRoleAttribute) ?? ""
+            let role = info.role
             if role == "AXWebArea" || role == "AXWindow" || role == "AXApplication" {
                 break
             }
-            cursor = WindowGeometryProbe.readAXElementAttribute(node, attribute: kAXParentAttribute)
+            cursor = info.parent
         }
-        _ = modalPolicy
         return .coveredBySameAppOverlay
-    }
-
-    func isNonModalPassthroughHitElement(_ element: AXUIElement, startRole: String) -> Bool {
-        let classes = WindowGeometryProbe.readAXStringArrayAttribute(element, attribute: "AXDOMClassList")
-        let domId = WindowGeometryProbe.readAXStringAttribute(element, attribute: "AXDOMIdentifier") ?? ""
-        return hostProvider.core.modalPolicy.shouldTreatHitElementAsPassthrough(
-            role: startRole,
-            domId: domId,
-            classList: classes
-        )
     }
 }
 

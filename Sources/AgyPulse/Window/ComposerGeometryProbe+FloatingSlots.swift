@@ -28,10 +28,9 @@ extension ComposerGeometryProbe {
         while !Task.isCancelled && cursor < queue.count && cursor < Self.floatingScanMaxNodes {
             let current = queue[cursor]
             cursor += 1
-            let role = WindowGeometryProbe.readAXStringAttribute(current.element, attribute: kAXRoleAttribute) ?? ""
+            let info = AXNodeSnapshot(current.element)
             if let hit = evaluateFloatingBallCandidate(
-                current.element,
-                role: role,
+                info,
                 expectedZone: expectedZone,
                 effectiveQuartz: effectiveQuartz
             ) {
@@ -39,30 +38,26 @@ extension ComposerGeometryProbe {
                 return hit
             }
             guard current.depth < Self.floatingScanMaxDepth,
-                  shouldDescendFloatingNode(current.element, role: role) else {
+                  shouldDescendFloatingNode(info) else {
                 continue
             }
-            enqueueTrailingChildren(current.element, nextDepth: current.depth + 1, into: &queue)
+            enqueueTrailingChildren(info, nextDepth: current.depth + 1, into: &queue)
         }
         return nil
     }
 
-    func shouldDescendFloatingNode(_ element: AXUIElement, role: String) -> Bool {
-        guard role != "AXButton",
-              WindowGeometryProbe.readAXBoolAttribute(element, attribute: "AXHidden") != true else {
-            return false
-        }
-        let classList = WindowGeometryProbe.readAXStringArrayAttribute(element, attribute: "AXDOMClassList")
-        return !ComposerPopupOverlapGeometry.isHiddenByCSSClassList(classList, allowPointerEventsNone: true)
+    func shouldDescendFloatingNode(_ info: AXNodeSnapshot) -> Bool {
+        info.role != "AXButton" && !info.isHidden
+            && !ComposerPopupOverlapGeometry.isHiddenByCSSClassList(info.classes, allowPointerEventsNone: true)
     }
 
     func enqueueTrailingChildren(
-        _ element: AXUIElement,
+        _ info: AXNodeSnapshot,
         nextDepth: Int,
         into queue: inout [(element: AXUIElement, depth: Int)]
     ) {
-        let children = WindowGeometryProbe.readAXChildrenAttribute(element)
-        if let rect = WindowGeometryProbe.readAXFrameQuartz(element),
+        let children = WindowGeometryProbe.readAXChildrenAttribute(info.element)
+        if let rect = info.frame,
            rect.height > 240,
            children.count > 4 {
             return

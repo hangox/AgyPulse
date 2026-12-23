@@ -58,6 +58,36 @@ public enum WindowGeometryProbe {
         )
     }
 
+    /// 位移通知只查指定宿主。多个伴随组件同一轮回调共享查询，松手复核始终取实时值。
+    private struct FrameSample {
+        let id: Int
+        let time: TimeInterval
+        let frame: CGRect
+    }
+    @MainActor private static var recentFrame: FrameSample?
+
+    @MainActor static func liveFrame(windowID: Int, coalescing: Bool = false) -> CGRect? {
+        guard windowID > 0 else { return nil }
+        let now = ProcessInfo.processInfo.systemUptime
+        if coalescing, let recentFrame, recentFrame.id == windowID, now - recentFrame.time < 0.008 {
+            return recentFrame.frame
+        }
+        guard let list = CGWindowListCopyWindowInfo(
+                  [.optionIncludingWindow],
+                  CGWindowID(windowID)
+              ) as? [[String: Any]],
+              let boundsDict = list.first?[kCGWindowBounds as String] as? NSDictionary,
+              let quartzRect = CGRect(dictionaryRepresentation: boundsDict) else {
+            return nil
+        }
+        let frame = ScreenCoordinateConverter.quartzToCocoa(
+            rect: quartzRect,
+            primaryScreenHeight: WindowGeometryProbe.primaryScreenHeight()
+        )
+        recentFrame = FrameSample(id: windowID, time: now, frame: frame)
+        return frame
+    }
+
     /// 仅从内存缓存查询指定窗口条目（不触发 CGWindowListCopyWindowInfo 系统调用）
     static func cachedOnScreenWindow(
         windowID: Int,

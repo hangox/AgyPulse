@@ -32,6 +32,8 @@ public actor CodexTelemetryService {
     var cachedGlobalQuotas: [QuotaBucket] = []
     var cachedGlobalQuotaTimestampSec: Double = 0
     var lastGlobalQuotaScanAtSec: Double = 0
+    let startedAt = ContinuousClock.now
+    var quotaMissAtSec: [String: Double] = [:]
     var cachedGlobalQuotaSourceStamps: [String: FileStamp] = [:]
 
     public init(

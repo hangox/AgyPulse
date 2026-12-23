@@ -76,11 +76,15 @@ public final class CornerPetStageView: NSView {
     var isSideDragging = false
     var dragLiftScale: CGFloat { isSideDragging ? 1.055 : 1.0 }
     var isDraggableDockEdge: Bool { resolvedDockEdge.isSideEdge }
+    var ambientTimer: Timer?
     var displayLink: CADisplayLink?
     var displayLinkProxy: AnyObject?
     var lastFrameTimestamp: CFTimeInterval?
     var currentActiveFpsHint: Float = 60
     var holdingSleepPose = false
+    var quietSince: TimeInterval?
+    var quietWake: Task<Void, Never>?
+    var onQuietElapsed: ((TimeInterval) -> Void)?
 
     public init(frame frameRect: NSRect, visual: CornerPetLoadedVisual) {
         self.visual = visual
@@ -152,6 +156,7 @@ public final class CornerPetStageView: NSView {
         guard isRenderingSuspended != suspended else { return }
         isRenderingSuspended = suspended
         if suspended {
+            clearQuietHold()
             holdingSleepPose = false
             layerRig.alphaVideoPlayer.update(clip: .none, token: lastSnapshot.videoPlaybackToken, suspended: true)
         }

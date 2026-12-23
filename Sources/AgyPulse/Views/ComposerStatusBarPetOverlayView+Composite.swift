@@ -266,7 +266,7 @@ extension PetRoofCALayerView {
             return
         }
         let samePixels = !layer.isHidden
-            && layer.contents != nil
+            && fingerprint != nil && layer.drawContent != nil
             && layer.bounds.size == rect.size
             && abs(layer.contentsScale - scale) < 0.01
             && layer.lastRenderedFingerprint == fingerprint

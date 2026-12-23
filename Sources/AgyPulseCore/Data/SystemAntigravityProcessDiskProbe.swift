@@ -164,7 +164,7 @@ public final class SystemAntigravityProcessDiskProbe: AntigravityProcessDiskProb
 
         let stale = lastDiscoveryDate.map { now.timeIntervalSince($0) >= Self.discoveryIntervalSec } ?? true
         return DiscoveryContext(
-            needsDiscovery: stale || matchedPIDPaths.isEmpty,
+            needsDiscovery: stale,
             knownMatched: matchedPIDPaths,
             knownNonMatch: nonMatchingPIDs
         )
@@ -184,12 +184,19 @@ public final class SystemAntigravityProcessDiskProbe: AntigravityProcessDiskProb
             return [:]
         }
 
-        let aliveSet = Set(userPIDs)
-        var nextMatched = knownMatched.filter { aliveSet.contains($0.key) }
-        var nextNonMatch = knownNonMatch.intersection(aliveSet)
+        var nextMatched: [Int32: CachedProcessIdentity] = [:]
+        var nextNonMatch = Set<Int32>(minimumCapacity: userPIDs.count)
         var pathBuffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN) * 4)
 
-        for pid in userPIDs where pid > 0 && nextMatched[pid] == nil && !nextNonMatch.contains(pid) {
+        for pid in userPIDs where pid > 0 {
+            if let match = knownMatched[pid] {
+                nextMatched[pid] = match
+                continue
+            }
+            if knownNonMatch.contains(pid) {
+                nextNonMatch.insert(pid)
+                continue
+            }
             let pathLen = pathBuffer.withUnsafeMutableBytes { rawBuf -> Int32 in
                 guard let base = rawBuf.baseAddress else { return 0 }
                 return proc_pidpath(pid, base, UInt32(rawBuf.count))
@@ -216,6 +223,9 @@ public final class SystemAntigravityProcessDiskProbe: AntigravityProcessDiskProb
         return nextMatched
     }
 
+}
+
+extension SystemAntigravityProcessDiskProbe {
     private static func listCurrentUserPIDs() -> [Int32] {
         let uid = getuid()
         let neededBytes = proc_listpids(UInt32(PROC_UID_ONLY), uid, nil, 0)
@@ -230,7 +240,8 @@ public final class SystemAntigravityProcessDiskProbe: AntigravityProcessDiskProb
         )
         guard bytesWritten > 0 else { return [] }
         let count = Int(bytesWritten) / MemoryLayout<Int32>.stride
-        return Array(pids.prefix(count))
+        pids.removeLast(pids.count - count)
+        return pids
     }
 
     static func isAntigravityProcessPath(_ path: String) -> Bool {

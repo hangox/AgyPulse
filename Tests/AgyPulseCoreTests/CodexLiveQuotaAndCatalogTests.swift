@@ -69,6 +69,20 @@ final class CodexLiveQuotaAndCatalogTests: XCTestCase {
         XCTAssertEqual(result?.quotas.first?.remainingPct, 40.0)
     }
 
+    func testTailSkipsBrokenNewestLineAndHandlesMissingFinalNewline() throws {
+        let tempDir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let file = tempDir.appendingPathComponent("tail.jsonl")
+        let valid = makeTokenCountLine(
+            ts: "2026-12-23T05:00:00Z", usedPercent: 60, windowMinutes: 10080, resetsAt: 1_798_321_753
+        )
+        for suffix in ["", "\n{\"rate_limits\":null}\n{\"rate_limits\":"] {
+            try (valid + suffix).write(to: file, atomically: true, encoding: .utf8)
+            let hit = CodexRolloutParser.readLatestRateLimitsFromTail(rolloutPath: file.path)
+            XCTAssertEqual(hit?.quotas.first?.remainingPct, 40)
+        }
+    }
+
     func testResolveLatestGlobalQuotasPicksNewestTimestampAcrossTopThreads() async throws {
         let tempDir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: tempDir) }

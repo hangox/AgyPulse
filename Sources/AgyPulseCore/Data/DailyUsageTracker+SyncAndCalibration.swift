@@ -266,10 +266,10 @@ extension DailyUsageTracker {
 
     /// 结合同时间窗全设备等效 Token 变化，在线学习并刷新动态配额汇率画像
     func recordBurnRateSampleIfNeeded(
+        merged: DailyUsageSessionAccumulator,
         context: BurnRateSampleContext,
         state: inout DailyUsageMemoryState
     ) {
-        let merged = mergeAllActiveConversations(state: state)
         let curEqTotal = QuotaBurnRateEstimator.equivalentTokens(
             input: merged.inputTokens,
             cached: merged.cachedTokens,
@@ -326,7 +326,7 @@ extension DailyUsageTracker {
         )
     }
 
-    private func mergeAllActiveConversations(state: DailyUsageMemoryState) -> DailyUsageSessionAccumulator {
+    func mergeAllActiveConversations(state: DailyUsageMemoryState) -> DailyUsageSessionAccumulator {
         let localConvs = localActiveConversationMap(from: state.fileRecords)
         return DailyUsageSyncEngine.mergeConversations(
             local: localConvs,

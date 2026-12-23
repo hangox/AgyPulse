@@ -185,12 +185,13 @@ public final class DiskWriteMonitor: @unchecked Sendable {
         elapsedSec: TimeInterval?
     ) -> RateSnapshot {
         var nextByPID: [Int32: PreviousSample] = [:]
+        nextByPID.reserveCapacity(rawSamples.count)
         var totalDiskBytes: UInt64 = 0
         var totalLogicalBytes: UInt64 = 0
         var totalDiskRate: Double = 0
         var totalLogicalRate: Double = 0
 
-        let computedSamples = rawSamples.map { sample -> DiskWriteProcessSample in
+        var computedSamples = rawSamples.map { sample -> DiskWriteProcessSample in
             totalDiskBytes &+= sample.diskWrittenBytes; totalLogicalBytes &+= sample.logicalWrittenBytes
             nextByPID[sample.pid] = PreviousSample(
                 diskWrittenBytes: sample.diskWrittenBytes, logicalWrittenBytes: sample.logicalWrittenBytes
@@ -205,14 +206,12 @@ public final class DiskWriteMonitor: @unchecked Sendable {
         }
         previousByPID = nextByPID
 
-        let topProcesses = computedSamples
-            .sorted { lhs, rhs in
-                abs(lhs.diskWriteRateBps - rhs.diskWriteRateBps) > 1.0
-                    ? lhs.diskWriteRateBps > rhs.diskWriteRateBps
-                    : lhs.diskWrittenBytes > rhs.diskWrittenBytes
-            }
-            .prefix(4)
-            .map { $0 }
+        computedSamples.sort { lhs, rhs in
+            abs(lhs.diskWriteRateBps - rhs.diskWriteRateBps) > 1.0
+                ? lhs.diskWriteRateBps > rhs.diskWriteRateBps
+                : lhs.diskWrittenBytes > rhs.diskWrittenBytes
+        }
+        let topProcesses = Array(computedSamples.prefix(4))
 
         return RateSnapshot(
             totalDiskRateBps: totalDiskRate, totalLogicalRateBps: totalLogicalRate,

@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 @Observable
 public final class OverlayViewModel {
-    public static let pollIntervalNs: UInt64 = 1_500_000_000
+    public static let pollIntervalNs: UInt64 = 3_000_000_000
     /// 活跃工作态或时间轴微条队列播报中的高频轮询间隔（0.7s）
     public static let activePollIntervalNs: UInt64 = 700_000_000
     public static let toastDismissNs: UInt64 = 1_600_000_000
@@ -19,6 +19,7 @@ public final class OverlayViewModel {
         }
     }
     public internal(set) var timelineRenderState: TimelineRenderState = .empty
+    var ringDisplay: MiniDotRingDisplay?
     public internal(set) var hudHeroSlice: HUDHeroRenderSlice = .empty
     public internal(set) var hudTrendSlice: HUDTrendRenderSlice = .empty
     public internal(set) var hudQuotas: [QuotaBucket] = []
@@ -132,6 +133,8 @@ public final class OverlayViewModel {
             ?? composerStatusBarControllers.keys.sorted().first.flatMap { composerStatusBarControllers[$0] }
     }
 
+    @ObservationIgnored var fileRefreshTask: Task<Void, Never>?
+    @ObservationIgnored var lastFetchStart = 0.0
     @ObservationIgnored var pollingTask: Task<Void, Never>?
     @ObservationIgnored var activeRefreshTask: Task<Void, Never>?
     @ObservationIgnored var pendingForceRefresh = false
@@ -162,6 +165,8 @@ public final class OverlayViewModel {
     @ObservationIgnored var lastNotifiedMenuBarIconName: String?
     @ObservationIgnored var lastStatusBarDisplayRefreshUptime: TimeInterval = 0
     @ObservationIgnored var lastTimelineSyncStats: ConversationStatsSnapshot?
+    @ObservationIgnored let auditReadyAt = ContinuousClock.now + .seconds(4)
+    @ObservationIgnored var auditRead: Task<Void, Never>?
     @ObservationIgnored var auditLogMonitor = BackgroundAuditLogMonitor(startupCutoffDate: nil)
     @ObservationIgnored var auditQuotaTracker = BackgroundAuditQuotaImpactTracker()
     @ObservationIgnored var auditQuotaRevision: UInt64 = 0
@@ -228,7 +233,7 @@ public final class OverlayViewModel {
     }
 
     public var miniDotDisplay: MiniDotRingDisplay {
-        let base = MiniDotRingEvaluator.evaluate(stats: snapshot.stats, preferences: dropletPreferences)
+        let base = ringDisplay ?? MiniDotRingEvaluator.evaluate(stats: snapshot.stats, preferences: dropletPreferences)
         return applyingDiskWriteSeverityIfNeeded(to: applyingAuditSeverityIfNeeded(to: base))
     }
 
@@ -307,6 +312,8 @@ private extension OverlayViewModel {
         recapIdlePregenTask?.cancel()
         recapModelFetchTasks.cancelAll()
         backdropSampling.sampleTask?.cancel()
+        auditRead?.cancel()
+        auditRead = nil
         diskWritePollRuntime.reset()
         pendingStarThanksTask?.cancel()
         pendingStarThanksTask = nil

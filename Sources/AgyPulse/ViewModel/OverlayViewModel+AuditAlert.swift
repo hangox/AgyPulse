@@ -123,10 +123,21 @@ extension OverlayViewModel {
 
     /// 增量读取 `language_server.log` 全量历史/新增事件并执行毫秒级会话步骤对齐
     func pollBackgroundAuditLogIfNeeded() {
-        let snapshotLog = auditLogMonitor.pollAndSnapshot()
-        cachedGlobalAuditEvents = snapshotLog.events
-        cachedAuditLogRevision = snapshotLog.revision
-        recomputeAuditSummary()
+        guard auditRead == nil else { return }
+        let monitor = auditLogMonitor
+        auditRead = Task.detached(priority: .utility) { [weak self, auditReadyAt] in
+            try? await Task.sleep(until: auditReadyAt, clock: .continuous)
+            guard !Task.isCancelled else { return }
+            let result = monitor.pollAndSnapshot()
+            await MainActor.run {
+                guard !Task.isCancelled, let self else { return }
+                self.auditRead = nil
+                // 日志为全局数据，匹配时始终读取当前会话的锚点。
+                self.cachedGlobalAuditEvents = result.events
+                self.cachedAuditLogRevision = result.revision
+                self.recomputeAuditSummary()
+            }
+        }
     }
 
     /// 依据当前会话步骤时间锚点、全局安检日志与阈值配置重算安检汇总，并同步大面板自动展开态

@@ -94,7 +94,8 @@ extension ComposerGeometryProbe {
         role: String,
         subrole: String? = nil,
         domId: String? = nil,
-        classes: [String]? = nil
+        classes: [String]? = nil,
+        roleDescription: String? = nil
     ) -> Bool {
         let resolvedSubrole = subrole ?? WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXSubroleAttribute) ?? ""
         if Self.popupRoles.contains(role) {
@@ -104,7 +105,7 @@ extension ComposerGeometryProbe {
             }
             return true
         }
-        let roleDesc = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXRoleDescriptionAttribute) ?? ""
+        let roleDesc = roleDescription ?? WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXRoleDescriptionAttribute) ?? ""
         let resolvedDomId = domId ?? WindowGeometryProbe.readAXStringAttribute(element, attribute: "AXDOMIdentifier") ?? ""
         let resolvedClasses = (classes ?? WindowGeometryProbe.readAXStringArrayAttribute(element, attribute: "AXDOMClassList"))
             .joined(separator: " ")
@@ -239,10 +240,12 @@ private extension ComposerGeometryProbe {
         var candidates: [AXUIElement] = []
         var skippedAppRoot = false
         for (index, element) in rootList.enumerated() {
-            let role = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXRoleAttribute) ?? ""
-            let domId = WindowGeometryProbe.readAXStringAttribute(element, attribute: "AXDOMIdentifier") ?? ""
-            let frame = WindowGeometryProbe.readAXFrameQuartz(element)
-            let isPopup = hasExplicitPopupSemantics(element, role: role)
+            let info = AXNodeSnapshot(element)
+            let domId = info.domId
+            let frame = info.frame
+            let isPopup = hasExplicitPopupSemantics(
+                element, role: info.role, subrole: info.subrole, domId: domId, classes: info.classes
+            )
             if ComposerPopupOverlapGeometry.isPrimaryAppRootContainer(
                 domId: domId, frameQuartz: frame, composerQuartz: query.composerQuartz,
                 hostQuartz: query.hostQuartz, isFirstChild: index == 0, hasExplicitPopupSemantics: isPopup
@@ -269,14 +272,15 @@ private extension ComposerGeometryProbe {
         allowUnmarkedOverlay: Bool,
         query: OverlapQuery
     ) -> PortalNodeOutcome {
-        let role = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXRoleAttribute) ?? ""
-        let subrole = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXSubroleAttribute) ?? ""
-        let domId = WindowGeometryProbe.readAXStringAttribute(element, attribute: "AXDOMIdentifier") ?? ""
-        let classes = WindowGeometryProbe.readAXStringArrayAttribute(element, attribute: "AXDOMClassList")
+        let info = AXNodeSnapshot(element)
+        let role = info.role
+        let subrole = info.subrole
+        let domId = info.domId
+        let classes = info.classes
         if ComposerPopupOverlapGeometry.shouldIgnorePortalNode(role: role, subrole: subrole, domId: domId, classList: classes) {
             return .ignore
         }
-        guard let frame = WindowGeometryProbe.readAXFrameQuartz(element) else {
+        guard let frame = info.frame else {
             return .continueScan
         }
         let overlapsStandard = query.overlapsPopupRect(frame)

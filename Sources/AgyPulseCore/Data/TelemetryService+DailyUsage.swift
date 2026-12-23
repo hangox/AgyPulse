@@ -27,11 +27,12 @@ extension TelemetryService {
 
         let tracker = dailyUsageTracker
         let lock = syncStateLock
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .utility) { [startedAt] in
             defer {
                 lock.withLock { $0.isDailyUsageScanRunning = false }
             }
             if needFullScan {
+                try? await Task.sleep(until: startedAt + .seconds(1), clock: .continuous)
                 let nextSnapshot = tracker.refreshFullScan()
                 let callback = lock.withLock { $0.onDailyUsageRefreshed }
                 callback?(nextSnapshot)

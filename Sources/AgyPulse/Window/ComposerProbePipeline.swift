@@ -100,7 +100,8 @@ final class ComposerProbePipeline {
             guard generation == self.generation, !Task.isCancelled else { return }
             let now = ProcessInfo.processInfo.systemUptime
             let elapsed = now - start
-            self.nextAllowed = max(start + 1 / 30.0, now + (elapsed > 0.12 ? min(0.6, elapsed) : 0))
+            let floor = result == nil ? 0.32 : 0.08
+            self.nextAllowed = max(start + floor, now + (elapsed > 0.12 ? min(0.6, elapsed) : 0))
             self.job = nil
             if let newer = self.queued, newer.windowID != input.windowID || newer.pid != input.pid
                 || newer.frame != input.frame || newer.active != input.active || newer.rebind {

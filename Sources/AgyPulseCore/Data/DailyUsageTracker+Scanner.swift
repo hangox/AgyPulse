@@ -29,14 +29,13 @@ extension DailyUsageTracker {
             return []
         }
         let cutoffSec = modifiedSinceSec - 5.0
+        let walFiles = Set(files.filter { $0.hasSuffix(".db-wal") })
         var candidates: [CandidateDatabaseFile] = []
         for fileName in files where fileName.hasSuffix(".db") {
             let convId = String(fileName.dropLast(3))
             guard ConversationSQLiteReader.isValidConversationId(convId) else { continue }
             let dbPath = convDir.appendingPathComponent(fileName, isDirectory: false).path
-            let dbMtime = FastFileStat.modificationSec(path: dbPath)
-            let walMtime = FastFileStat.modificationSec(path: "\(dbPath)-wal")
-            let latestMtime = max(dbMtime, walMtime)
+            let latestMtime = FastFileStat.latestDatabaseModification(path: dbPath, fileName: fileName, walFiles: walFiles)
             guard latestMtime > 0, latestMtime >= cutoffSec else { continue }
             candidates.append(CandidateDatabaseFile(conversationId: convId, dbPath: dbPath, mtimeSec: latestMtime))
         }
@@ -220,6 +219,7 @@ extension DailyUsageTracker {
         let grouped = Dictionary(grouping: quotas) {
             DailyUsageSnapshot.normalizedQuotaGroupKey(from: "\($0.group) \($0.id)")
         }
+        let merged = mergeAllActiveConversations(state: state)
         var changed = false
 
         for (groupKey, buckets) in grouped {
@@ -249,6 +249,7 @@ extension DailyUsageTracker {
             }
             let prevProfile = state.burnRateProfile
             recordBurnRateSampleIfNeeded(
+                merged: merged,
                 context: BurnRateSampleContext(
                     groupKey: groupKey,
                     deltaWeeklyPct: weeklyOutcome.deltaWeeklyPct,

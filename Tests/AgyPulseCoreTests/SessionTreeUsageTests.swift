@@ -79,6 +79,17 @@ final class SessionTreeUsageTests: XCTestCase {
         XCTAssertEqual(effective.totalStepCount, 5)
     }
 
+    func testSelectionIsStableOverBudgetAndKeepsRunningChild() {
+        let idle = makeStatus(status: "CASCADE_RUN_STATUS_IDLE", parentId: "root", agentName: "")
+        let busy = makeStatus(status: "CASCADE_RUN_STATUS_RUNNING", parentId: "root", agentName: "")
+        var rows: [SessionTreeUsageTracker.ChildStatus] = (0...80).map { ("child-\($0)", idle) }
+        rows.append(("worker", busy))
+        let first = SessionTreeUsageTracker.orderedChildren(rows).prefix(64).map(\.id)
+        let second = SessionTreeUsageTracker.orderedChildren(rows.reversed()).prefix(64).map(\.id)
+        XCTAssertEqual(first, second)
+        XCTAssertEqual(first.first, "worker")
+    }
+
     func testIncrementalScanHandlesTransientToTerminalWithoutDoubleCount() throws {
         let rootId = "root-inc"
         let childId = "child-inc"

@@ -58,7 +58,7 @@ extension ComposerGeometryProbe {
         if let button = cachedScrollButton, let since = cachedScrollButtonSince,
            ProcessInfo.processInfo.systemUptime - since < 0.9,
            let match = evaluateFloatingBallCandidate(
-               button, role: WindowGeometryProbe.readAXStringAttribute(button, attribute: kAXRoleAttribute) ?? "",
+               AXNodeSnapshot(button),
                expectedZone: expectedZone, effectiveQuartz: effectiveQuartz
            ) { return match }
         cachedScrollButton = nil
@@ -116,20 +116,20 @@ extension ComposerGeometryProbe {
                 cursor = parent
                 continue
             }
-            let role = WindowGeometryProbe.readAXStringAttribute(node, attribute: kAXRoleAttribute) ?? ""
+            let info = AXNodeSnapshot(node)
+            let role = info.role
             if role == "AXWebArea" || role == "AXWindow" || role == "AXApplication" {
                 break
             }
             if let rect = evaluateFloatingBallCandidate(
-                node,
-                role: role,
+                info,
                 expectedZone: expectedZone,
                 effectiveQuartz: effectiveQuartz
             ) {
                 rememberBall(node)
                 return rect
             }
-            cursor = WindowGeometryProbe.readAXElementAttribute(node, attribute: kAXParentAttribute)
+            cursor = info.parent
             visited.updateValue(cursor, forKey: node)
         }
         return nil
@@ -141,80 +141,28 @@ extension ComposerGeometryProbe {
     }
 
     func evaluateFloatingBallCandidate(
-        _ element: AXUIElement,
-        role: String,
+        _ info: AXNodeSnapshot,
         expectedZone: CGRect,
         effectiveQuartz: CGRect
     ) -> CGRect? {
-        guard role == "AXButton" || role == "AXGroup",
-              WindowGeometryProbe.readAXBoolAttribute(element, attribute: "AXHidden") != true else {
-            return nil
-        }
-        let classList = WindowGeometryProbe.readAXStringArrayAttribute(element, attribute: "AXDOMClassList")
-        let isButton = role == "AXButton"
-        guard !ComposerPopupOverlapGeometry.isHiddenByCSSClassList(
-            classList,
-            allowPointerEventsNone: !isButton
-        ) else {
-            return nil
-        }
-
-        if isButton {
-            return evaluateButtonBall(
-                element,
-                expectedZone: expectedZone,
-                effectiveQuartz: effectiveQuartz
-            )
-        }
-        if role == "AXGroup" {
-            return evaluateGroupFallbackBall(
-                element,
-                classList: classList,
-                expectedZone: expectedZone,
-                effectiveQuartz: effectiveQuartz
-            )
-        }
-        return nil
-    }
-
-    func evaluateButtonBall(
-        _ element: AXUIElement,
-        expectedZone: CGRect,
-        effectiveQuartz: CGRect
-    ) -> CGRect? {
-        guard WindowGeometryProbe.readAXBoolAttribute(element, attribute: kAXEnabledAttribute) != false,
-              let rect = WindowGeometryProbe.readAXFrameQuartz(element),
+        let isButton = info.role == "AXButton"
+        let classList = info.classes
+        guard !info.isHidden, isButton || info.role == "AXGroup",
+              !ComposerPopupOverlapGeometry.isHiddenByCSSClassList(classList, allowPointerEventsNone: !isButton),
+              let rect = info.frame,
               ComposerPopupOverlapGeometry.isCenteredFloatingScrollBallRect(
-                  rect,
-                  expectedBarZone: expectedZone,
-                  composerQuartz: effectiveQuartz
-              ) else {
-            return nil
-        }
-        return rect
-    }
-
-    func evaluateGroupFallbackBall(
-        _ element: AXUIElement,
-        classList: [String],
-        expectedZone: CGRect,
-        effectiveQuartz: CGRect
-    ) -> CGRect? {
+                  rect, expectedBarZone: expectedZone, composerQuartz: effectiveQuartz
+              ) else { return nil }
+        if isButton { return info.isDisabled ? nil : rect }
         guard !hasOverflowScrollClass(classList),
               !ComposerPopupOverlapGeometry.isHiddenByCSSClassList(classList, allowPointerEventsNone: false),
-              let rect = WindowGeometryProbe.readAXFrameQuartz(element),
-              abs(rect.width - rect.height) <= 6,
-              ComposerPopupOverlapGeometry.isCenteredFloatingScrollBallRect(
-                  rect,
-                  expectedBarZone: expectedZone,
-                  composerQuartz: effectiveQuartz
-              ) else {
+              abs(rect.width - rect.height) <= 6 else {
             return nil
         }
         if ComposerPopupOverlapGeometry.isFloatingBallFallbackGroupClassList(classList) {
             return rect
         }
-        if let parent = WindowGeometryProbe.readAXElementAttribute(element, attribute: kAXParentAttribute) {
+        if let parent = info.parent {
             let parentClasses = WindowGeometryProbe.readAXStringArrayAttribute(
                 parent,
                 attribute: "AXDOMClassList"

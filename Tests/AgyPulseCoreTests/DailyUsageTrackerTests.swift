@@ -376,3 +376,19 @@ private struct DailyTestStepSpec {
     let cached: Int
     let output: Int
 }
+
+extension DailyUsageTrackerTests {
+    func testRepeatedQuotaSamplesAndUsageInvalidation() throws {
+        let tracker = DailyUsageTracker(antigravityDir: tempRootURL, cacheFileURL: cacheFileURL)
+        let sample = [QuotaBucket(id: "gemini-w", group: "Gemini", window: "weekly", remainingPct: 80)]
+        XCTAssertNotNil(tracker.recordQuotas(sample))
+        XCTAssertNil(tracker.recordQuotas(sample))
+        tracker.stateLock.withLock { state in
+            XCTAssertEqual(state.sampledQuotas, sample)
+            state.remoteShards = []
+            XCTAssertTrue(state.sampledQuotas.isEmpty)
+        }
+        XCTAssertNil(tracker.recordQuotas(sample))
+        XCTAssertEqual(tracker.stateLock.withLock { $0.sampledQuotas }, sample)
+    }
+}

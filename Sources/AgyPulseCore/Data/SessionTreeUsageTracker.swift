@@ -110,8 +110,9 @@ public final class SessionTreeUsageTracker: Sendable {
             return true
         }
         return summaryStatuses.contains { convId, status in
-            ConversationSQLiteReader.isValidConversationId(convId)
+            !status.parentConversationId.isEmpty
                 && status.parentConversationId.trimmingCharacters(in: .whitespacesAndNewlines) == trimmedRoot
+                && ConversationSQLiteReader.isValidConversationId(convId)
         }
     }
 
@@ -209,7 +210,7 @@ private extension SessionTreeUsageTracker {
             let (currentId, depth) = queue[cursor]
             cursor += 1
             guard depth < Self.maxTraversalDepth else { continue }
-            for (childId, status) in childrenByParent[currentId] ?? [] {
+            for (childId, status) in Self.orderedChildren(childrenByParent[currentId] ?? []) {
                 guard visited.insert(childId).inserted else { continue }
                 let nextDepth = depth + 1
                 let running = !status.killed && status.status == "CASCADE_RUN_STATUS_RUNNING"
@@ -300,7 +301,7 @@ private extension SessionTreeUsageTracker {
             dbPath: dbPath,
             dbStamp: dbStamp,
             walStamp: walStamp,
-            previous: cachedHit
+            previous: cachedHit.flatMap { $0.dbStamp.inode == dbStamp.inode && $0.dbStamp.size <= dbStamp.size ? $0 : nil }
         )
         guard let updatedEntry else {
             return cachedHit.map { $0.committed.combined(with: $0.transient) }

@@ -34,29 +34,6 @@ extension PetRoofCALayerView {
             || swarmState.overflowCount > 0
     }
 
-    var resolvedSwarmCadence: ComposerStatusBarPetCadence {
-        if (window as? FloatingCompanionPanel)?.isPassiveComposer == true,
-           !isDraggingPet, !isPointerInsidePet, hoveredSwarmMemberName == nil { return .lowPower }
-        if swarmState.boat.isVisible {
-            let boat = swarmState.boat
-            let needsHigh = boat.transitionPhase == .entering || boat.transitionPhase == .exiting
-                || !boat.activeSweeps.isEmpty || !boat.ripples.isEmpty || !boat.drumWaves.isEmpty
-                || boat.isJumpingGap || boat.shakeTimer > 0
-                || boat.seats.contains { $0.activity == .working || $0.popBounce > 0.02 }
-            return needsHigh ? .high : .standard
-        }
-        let hostCadence = petState.preferredCadence
-        if !swarmState.projectiles.isEmpty || !swarmState.broadcastWaves.isEmpty { return .high }
-        let guestHigh = swarmState.guests.contains {
-            $0.isEmergingFromRoof || abs($0.spawnDropOffsetY) > 0.01 || $0.isExiting || $0.state.preferredCadence == .high
-        }
-        if hostCadence == .high || guestHigh { return .high }
-        if hostCadence == .standard || swarmState.guests.contains(where: { $0.state.preferredCadence == .standard }) {
-            return .standard
-        }
-        return .lowPower
-    }
-
     func stepSwarmOrSingleSimulation(dt: Double, config: PetOverlayConfig) {
         if config.swarmDemoDirectorEnabled {
             stepDemoDirectorSimulation(dt: dt, config: config)
