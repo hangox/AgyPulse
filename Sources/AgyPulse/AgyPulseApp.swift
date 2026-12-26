@@ -14,7 +14,11 @@ final class AppCoordinator {
     let analyticsReporter: InstallAnalyticsReporter
     let crashReportCoordinator: CrashReportCoordinator
     private let onboardingStore = OnboardingStore()
+    let featureAnnouncementStore = FeatureAnnouncementStore()
     private var hasStartedOverlay = false
+    lazy var featureAnnouncementWindowController: FeatureAnnouncementWindowController = {
+        makeFeatureAnnouncementWindowController()
+    }()
     private lazy var settingsWindowController: SettingsWindowController = {
         let controller = SettingsWindowController(
             viewModel: viewModel,
@@ -34,7 +38,9 @@ final class AppCoordinator {
             onboardingStore: onboardingStore
         )
         controller.onDidFinishOnboarding = { [weak self] _ in
-            self?.startOverlayIfNeeded()
+            guard let self else { return }
+            self.featureAnnouncementStore.markAllCurrentFeaturesSeen()
+            self.startOverlayIfNeeded()
         }
         controller.onDidCloseWindow = { [weak self] in
             self?.updateActivationPolicyIfNeeded()
@@ -70,6 +76,7 @@ final class AppCoordinator {
             self.menuBarController.refreshLocalizedLabels()
             self.settingsWindowController.refreshLocalizedWindowTitle()
             self.onboardingWindowController.refreshLocalizedWindowTitle()
+            self.featureAnnouncementWindowController.refreshLocalizedWindowTitle()
         }
         menuBarController.updateIcon(symbolName: viewModel.menuBarIconName)
 
@@ -102,6 +109,7 @@ final class AppCoordinator {
                 )
             }
             startOverlayIfNeeded()
+            presentFeatureAnnouncementIfNeeded(onboardingDecision: decision, arguments: arguments)
         case .show(let initialStep, let isResumed):
             onboardingWindowController.showWindow(initialStep: initialStep, isResumed: isResumed)
         }
@@ -129,11 +137,16 @@ final class AppCoordinator {
             onboardingWindowController.bringForwardIfOpen(includeMinimized: true)
             return
         }
+        if featureAnnouncementWindowController.isWindowOpen {
+            featureAnnouncementWindowController.bringForwardIfOpen(includeMinimized: true)
+            return
+        }
         settingsWindowController.showWindow()
     }
 
     func handleAppDidBecomeActive() {
         onboardingWindowController.bringForwardIfOpen(includeMinimized: true)
+        featureAnnouncementWindowController.bringForwardIfOpen(includeMinimized: true)
         settingsWindowController.bringForwardIfOpen(includeMinimized: true)
     }
 
@@ -151,6 +164,7 @@ final class AppCoordinator {
         updateManager.stop()
         menuBarController.tearDown()
         onboardingWindowController.closeForTermination()
+        featureAnnouncementWindowController.closeForTermination()
         accessibilityGuideWindowController.closeWindow()
         CornerPetCoordinator.shared.stop()
         CodexCompanionCoordinator.shared.stop()
@@ -225,9 +239,10 @@ final class AppCoordinator {
         }
     }
 
-    private func updateActivationPolicyIfNeeded() {
+    func updateActivationPolicyIfNeeded() {
         guard !settingsWindowController.isWindowOpen,
               !onboardingWindowController.isWindowOpen,
+              !featureAnnouncementWindowController.isWindowOpen,
               !updateManager.isPresentingUpdateUI else {
             return
         }

@@ -40,6 +40,7 @@ struct SettingsGeneralPaneView: View {
             languageSection
             windowFollowSection
             SettingsDailyUsageSyncSectionView(viewModel: viewModel)
+            SettingsClaudeWeeklyCycleSectionView(viewModel: viewModel)
             launchAtLoginSection
             softwareUpdateSection
             analyticsSection

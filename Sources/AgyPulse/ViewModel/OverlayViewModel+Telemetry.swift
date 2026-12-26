@@ -58,6 +58,7 @@ extension OverlayViewModel {
                 self.lastStatusBarDisplayRefreshUptime = ProcessInfo.processInfo.systemUptime
                 self.refreshComposerStatusBarDisplayModel()
                 self.recordAuditQuotaObservation(effective)
+                self.evaluateClaudeWeeklyCycleIfNeeded(quotas: effective)
             }
         }
     }
@@ -263,6 +264,7 @@ extension OverlayViewModel {
         lastObservedSessionKey = nextSessionKey
         observeActivityForRecapPregeneration(snapshot: fetched)
         recordAuditQuotaObservation(fetched.quotas)
+        evaluateClaudeWeeklyCycleIfNeeded(quotas: fetched.quotas)
         pollBackgroundAuditLogIfNeeded()
         pollDiskWriteMonitorIfNeeded()
 
@@ -303,14 +305,13 @@ extension OverlayViewModel {
 
         taskHintWakeTask?.cancel()
         taskHintWakeTask = nil
-        if let delaySec = resolution.nextWakeDelaySec {
-            let delayNs = UInt64(max(0.05, delaySec) * 1_000_000_000)
-            taskHintWakeTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: delayNs)
-                guard !Task.isCancelled, let self else { return }
-                self.taskHintWakeTask = nil
-                self.syncTaskHintDisplay()
-            }
+        guard let delaySec = resolution.nextWakeDelaySec else { return }
+        let delayNs = UInt64(max(0.05, delaySec) * 1_000_000_000)
+        taskHintWakeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard !Task.isCancelled, let self else { return }
+            self.taskHintWakeTask = nil
+            self.syncTaskHintDisplay()
         }
     }
 }

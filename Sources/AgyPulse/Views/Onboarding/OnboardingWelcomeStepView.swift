@@ -33,8 +33,8 @@ struct OnboardingWelcomeStepView: View {
                     title: "Antigravity CLI (agy)",
                     subtitle: hasAgyCLI
                         ? L10n.tr(
-                            "切会话智能回顾引擎（缺失时自动回退本地）",
-                            en: "Smart recap engine (auto-falls back locally if missing)"
+                            "用于切会话智能回顾与 Claude 周周期自动激活",
+                            en: "Powers smart session recap & Claude weekly cycle activation"
                         )
                         : L10n.tr(
                             "未找到 agy，切会话回顾将自动使用纯本地摘要",

@@ -92,6 +92,10 @@ public final class OverlayViewModel {
     public internal(set) var petDailyStats: ComposerStatusBarPetDailyStats
     /// 多设备今日消耗同步偏好设置（默认关闭，开启后通过 iCloud Drive 单文件分片同步）
     public internal(set) var dailyUsageSyncPreferences: DailyUsageSyncPreferences
+    /// Claude 周周期自动激活偏好设置（默认开启，检测到未激活时自动唤醒）
+    public internal(set) var claudeWeeklyCyclePreferences: ClaudeWeeklyCyclePreferences
+    /// Claude 周周期自动激活运行态（防抖、退避与执行中状态）
+    public internal(set) var claudeWeeklyCycleRuntime = ClaudeWeeklyCycleRuntimeTracker()
     /// ~/.config/agypulse/pets/ 目录热重载出来的开放式自定义宠物列表
     public internal(set) var customPets: [CustomPetDefinition] = []
     public internal(set) var customPetIssues: [CustomPetLoadIssue] = []
@@ -102,6 +106,7 @@ public final class OverlayViewModel {
     @ObservationIgnored public let anchorStore: DockAnchorStore
     @ObservationIgnored public let preferencesStore: DropletPreferencesStore
     @ObservationIgnored public let dailyUsageSyncStore: DailyUsageSyncPreferencesStore
+    @ObservationIgnored public let claudeWeeklyCycleStore: ClaudeWeeklyCyclePreferencesStore
     @ObservationIgnored public let petStatsStore = ComposerStatusBarPetStatsStore()
     @ObservationIgnored let petInteractionBridge = ComposerStatusBarPetInteractionBridge()
     @ObservationIgnored var statusBarPetBridgesByHost: [Int: ComposerStatusBarPetInteractionBridge] = [:]
@@ -178,6 +183,8 @@ public final class OverlayViewModel {
     @ObservationIgnored var diskWriteMonitor = DiskWriteMonitor()
     @ObservationIgnored var diskWritePollRuntime = DiskWritePollRuntime()
     @ObservationIgnored var pendingStarThanksTask: Task<Void, Never>?
+    @ObservationIgnored var claudeWeeklyCycleTask: Task<Void, Never>?
+    @ObservationIgnored var isClaudeWeeklyCyclePromptPending: Bool = false
 
     public init(
         telemetryService: TelemetryService = TelemetryService(),
@@ -185,6 +192,7 @@ public final class OverlayViewModel {
         anchorStore: DockAnchorStore = DockAnchorStore(),
         preferencesStore: DropletPreferencesStore = DropletPreferencesStore(),
         dailyUsageSyncStore: DailyUsageSyncPreferencesStore = DailyUsageSyncPreferencesStore(),
+        claudeWeeklyCycleStore: ClaudeWeeklyCyclePreferencesStore = ClaudeWeeklyCyclePreferencesStore(),
         recapPreferencesStore: SessionRecapPreferencesStore = SessionRecapPreferencesStore(),
         recapCacheStore: SessionRecapCacheStore = SessionRecapCacheStore(),
         recapSecretStore: SessionRecapSecretStore = SessionRecapSecretStore(),
@@ -203,6 +211,7 @@ public final class OverlayViewModel {
         self.anchorStore = anchorStore
         self.preferencesStore = preferencesStore
         self.dailyUsageSyncStore = dailyUsageSyncStore
+        self.claudeWeeklyCycleStore = claudeWeeklyCycleStore
         self.recapPreferencesStore = recapPreferencesStore
         self.recapCacheStore = recapCacheStore
         self.recapSecretStore = recapSecretStore
@@ -213,6 +222,7 @@ public final class OverlayViewModel {
         self.stateMachine = initialState
         self.dropletPreferences = initialPreferences
         self.dailyUsageSyncPreferences = initialSyncPrefs
+        self.claudeWeeklyCyclePreferences = claudeWeeklyCycleStore.load()
         telemetryService.dailyUsageTracker.updateSyncPreferences(initialSyncPrefs)
         self.petDailyStats = petStatsStore.load()
         self.recapPreferences = recapPreferencesStore.load()
@@ -317,6 +327,7 @@ private extension OverlayViewModel {
         diskWritePollRuntime.reset()
         pendingStarThanksTask?.cancel()
         pendingStarThanksTask = nil
+        cancelClaudeWeeklyCycleTask()
     }
 }
 
@@ -375,24 +386,5 @@ public extension OverlayViewModel {
         for controller in panelControllers.values {
             controller.setControlCenterPopoverVisible(visible)
         }
-    }
-
-    /// 停用伴随浮窗全部池实例与清理状态字典（从 stop() 提取以保持主类精简）
-    internal func tearDownCompanionPoolsOnStop() {
-        for controller in panelControllers.values { controller.tearDownMonitors() }
-        panelControllers.removeAll()
-        for controller in composerStatusBarControllers.values { controller.tearDown(destroyPanel: true) }
-        composerStatusBarControllers.removeAll()
-        statusBarPetBridgesByHost.removeAll()
-        composerStatusBarStatesByHost.removeAll()
-        composerStatusBarAvailableWidthsByHost.removeAll()
-        composerStatusBarSplitGapsByHost.removeAll()
-        composerStatusBarDropHoverStatesByHost.removeAll()
-        composerStatusBarDrawerModelsByHost.removeAll()
-        composerStatusBarDrawerMetricsByHost.removeAll()
-        expandedDrawerHostWindowID = nil
-        composerFramesByHost.removeAll()
-        snapshotsByHostWindowID.removeAll()
-        activeInteractiveHostWindowID = nil
     }
 }

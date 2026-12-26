@@ -299,6 +299,29 @@ public enum SessionRecapGenerator {
             }
         }
     }
+    /// 静默清理 Recap / 探测生成的一次性临时会话（不占用并发闸门，失败静默忽略）
+    internal static func cleanupAgyConversationIfNeeded(
+        configuredPath: String,
+        conversationId: String?
+    ) async {
+        let cleanId = conversationId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard ConversationSQLiteReader.isValidConversationId(cleanId),
+              let execPath = resolveAgyExecutablePath(configuredPath: configuredPath) else {
+            return
+        }
+        let box = AgyProcessRunnerBox(
+            executablePath: execPath,
+            arguments: ["--log-file", "/dev/null", "conversations", "clean", "--yes", cleanId],
+            hardTimeoutSec: 5.0
+        )
+        _ = try? await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                box.start(continuation: continuation)
+            }
+        } onCancel: {
+            box.cancel()
+        }
+    }
 }
 
 private extension SessionRecapGenerator {
@@ -371,29 +394,5 @@ private extension SessionRecapGenerator {
             }
         }
         return parsed.text
-    }
-
-    /// 静默清理 Recap 生成的一次性临时会话（不占用并发闸门，失败静默忽略）
-    static func cleanupAgyConversationIfNeeded(
-        configuredPath: String,
-        conversationId: String?
-    ) async {
-        let cleanId = conversationId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard ConversationSQLiteReader.isValidConversationId(cleanId),
-              let execPath = resolveAgyExecutablePath(configuredPath: configuredPath) else {
-            return
-        }
-        let box = AgyProcessRunnerBox(
-            executablePath: execPath,
-            arguments: ["--log-file", "/dev/null", "conversations", "clean", "--yes", cleanId],
-            hardTimeoutSec: 5.0
-        )
-        _ = try? await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                box.start(continuation: continuation)
-            }
-        } onCancel: {
-            box.cancel()
-        }
     }
 }

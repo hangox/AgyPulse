@@ -7,7 +7,7 @@ struct OnboardingReadyStepView: View {
     let launchAtLoginManager: LaunchAtLoginManager
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(L10n.tr("准备就绪", en: "All Set"))
                     .font(.system(size: 18, weight: .bold))
@@ -24,6 +24,7 @@ struct OnboardingReadyStepView: View {
             }
 
             startupSection
+            claudeWeeklyCycleSection
             tipsSection
 
             Spacer(minLength: 4)
@@ -68,6 +69,55 @@ private extension OnboardingReadyStepView {
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .disabled(!launchAtLoginManager.isRunningInsideAppBundle)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        }
+    }
+
+    var claudeWeeklyCycleSection: some View {
+        let hasAgyCLI = viewModel.detectedAgyCLIPath != nil
+        return OnboardingGroupedSection {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(L10n.tr("自动激活 Claude 周周期", en: "Auto-Activate Claude Weekly Cycle"))
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.primary)
+                        Text(L10n.tr("默认开启", en: "Recommended"))
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(SemanticTokens.accent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule(style: .continuous).fill(SemanticTokens.accentTint))
+                    }
+
+                    Text(
+                        L10n.tr(
+                            "Antigravity 的 Claude 模型不用时不会开启 7 天周周期。"
+                                + "勾选后在未激活时自动通过 agy 发一条极简探测并清理临时会话。",
+                            en: "Antigravity won't start Claude's 7-day cycle until used. "
+                                + "When enabled, AgyPulse sends a minimal agy probe and cleans up the temp chat."
+                        )
+                    )
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                    if !hasAgyCLI {
+                        Text(L10n.tr("当前未检测到 agy CLI，安装后将自动生效", en: "agy CLI not detected; activates once installed"))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(SemanticTokens.warning)
+                    }
+                }
+
+                Spacer(minLength: 8)
+
+                Toggle("", isOn: claudeWeeklyCycleBinding)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .padding(.top, 2)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -129,13 +179,20 @@ private extension OnboardingReadyStepView {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
     }
 
     var launchAtLoginBinding: Binding<Bool> {
         Binding(
             get: { launchAtLoginManager.isEnabled },
             set: { launchAtLoginManager.setLaunchAtLogin(enabled: $0) }
+        )
+    }
+
+    var claudeWeeklyCycleBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.claudeWeeklyCyclePreferences.isEnabled },
+            set: { viewModel.setClaudeWeeklyCycleEnabled($0) }
         )
     }
 }
