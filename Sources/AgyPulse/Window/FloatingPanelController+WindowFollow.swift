@@ -4,10 +4,6 @@ import QuartzCore
 
 /// FloatingPanelController 延迟窗口跟随、左键松手触发与 120Hz 物理弹簧收尾扩展
 extension FloatingPanelController {
-    static var isLeftMouseButtonCurrentlyPressed: Bool {
-        (NSEvent.pressedMouseButtons & 1) != 0
-    }
-
     func bindFollowAnimator() {
         followAnimator.onFrameOrigin = { [weak self] origin in
             self?.panel.applyManagedOrigin(origin)
@@ -47,7 +43,7 @@ extension FloatingPanelController {
         let decision = WindowFollowPolicy.decide(
             isPanelVisible: panel.isVisible,
             isDraggingAnchor: isPointerPressedOnAnchor || stateMachine.isDragging || isResizingHud,
-            isLeftMouseButtonPressed: Self.isLeftMouseButtonCurrentlyPressed,
+            isLeftMouseButtonPressed: isLeftMouseButtonPressed(),
             forceCommitDeferred: forceCommitDeferred,
             isHostWindowTransitioning: isHostWindowTransitioning
         )
@@ -65,7 +61,9 @@ extension FloatingPanelController {
     }
 
     func handleGlobalLeftMouseUp() {
-        guard panel.isVisible || isHostWindowTransitioning,
+        // 只有实际跟随中的窗口才需立即读取松手几何。普通点击由路由监听和 AX 变更处理。
+        guard hasDeferredHostFrame || isHostWindowTransitioning,
+              panel.isVisible || isHostWindowTransitioning,
               !isPointerPressedOnAnchor,
               !stateMachine.isDragging,
               !isResizingHud else {
@@ -219,14 +217,14 @@ private extension FloatingPanelController {
         }
         debouncedTransitionHostFrame = hostFrame
         windowFollowDebounceTask?.cancel()
-        let debounceNs = UInt64(AgyMotion.windowFollowSettleDebounceMs) * 1_000_000
+        let deadline = ContinuousClock.now + .milliseconds(AgyMotion.windowFollowSettleDebounceMs)
         windowFollowDebounceTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: debounceNs)
+            try? await Task.sleep(until: deadline, clock: .continuous)
             guard !Task.isCancelled, let self else { return }
             self.windowFollowDebounceTask = nil
             self.debouncedTransitionHostFrame = nil
             guard self.panel.isVisible || self.isHostWindowTransitioning,
-                  !Self.isLeftMouseButtonCurrentlyPressed,
+                  !self.isLeftMouseButtonPressed(),
                   !self.isPointerPressedOnAnchor,
                   !self.stateMachine.isDragging,
                   !self.isResizingHud,
@@ -244,7 +242,7 @@ private extension FloatingPanelController {
             guard !Task.isCancelled,
                   let self,
                   self.panel.isVisible || self.isHostWindowTransitioning,
-                  !Self.isLeftMouseButtonCurrentlyPressed,
+                  !self.isLeftMouseButtonPressed(),
                   !self.isPointerPressedOnAnchor,
                   !self.stateMachine.isDragging,
                   !self.isResizingHud else {

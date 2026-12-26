@@ -12,6 +12,12 @@ extension CornerPetRigEngine {
         return step(input: stepInput)
     }
 
+    /// 停表期间只在真正到达自动入睡时刻唤醒一次。
+    public func remainingTimeToSleep(threshold: Double) -> TimeInterval? {
+        guard !isSleeping, !isAutoSleeping else { return nil }
+        return max(0, max(10, threshold) - idleInactiveDurationSec)
+    }
+
     /// 仅补记静置时间，避免把停表期间的大步长传给弹簧和视频。
     public mutating func advanceQuietTime(_ elapsed: TimeInterval) {
         guard !isSleeping, !isAutoSleeping, activePatrolElapsedSec == nil,

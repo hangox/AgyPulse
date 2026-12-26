@@ -26,25 +26,29 @@ extension PetRoofCALayerView {
     var resolvedSwarmCadence: ComposerStatusBarPetCadence {
         if (window as? FloatingCompanionPanel)?.isPassiveComposer == true,
            !isDraggingPet, !isPointerInsidePet, hoveredSwarmMemberName == nil { return .lowPower }
+        if swarmState.boat.isVisible && isSteadyLoop { return .lowPower }
         if isDraggingPet || isPointerInsidePet || mouseDownLocalPoint != nil || hoveredSwarmMemberName != nil { return .high }
         if swarmState.boat.isVisible {
             let boat = swarmState.boat
-            // 巡航时水面、船舷和船员均需重新光栅化。只在转场与跳跃时提高帧率。
-            if boat.transitionPhase == .entering || boat.transitionPhase == .exiting || boat.isJumpingGap { return .high }
-            if config?.swarmDemoDirectorEnabled == true { return .standard }
+            // 转场、跳跃保持同步刷新，常规巡航和击鼓共用 8 帧时钟。
+            if boat.transitionPhase == .entering || boat.transitionPhase == .exiting
+                || boat.isJumpingGap || !boat.drumWaves.isEmpty || boat.shakeTimer > 0 { return .high }
+            return .standard
+        }
+        if config?.swarmDemoDirectorEnabled != true,
+           (config?.activityState ?? .idle) == .idle,
+           petState.isQuietSleepOrIdleLoop,
+           swarmState.guests.isEmpty,
+           swarmState.broadcastWaves.isEmpty,
+           swarmState.projectiles.isEmpty {
             return .lowPower
         }
-        if window is FloatingCompanionPanel, config?.swarmDemoDirectorEnabled != true,
-           petState.canHoldQuietLoop, swarmState.guests.isEmpty, swarmState.broadcastWaves.isEmpty,
-           swarmState.projectiles.isEmpty { return .lowPower }
         let hostCadence = petState.preferredCadence
         if !swarmState.projectiles.isEmpty || !swarmState.broadcastWaves.isEmpty { return .high }
         let guestHigh = swarmState.guests.contains {
             $0.isEmergingFromRoof || abs($0.spawnDropOffsetY) > 0.01 || $0.isExiting || $0.state.preferredCadence == .high
         }
         if hostCadence == .high || guestHigh {
-            if petState.pose == .run, !guestHigh, petState.activeShot == nil, !petState.isJumpingGap,
-               config?.swarmDemoDirectorEnabled != true { return .standard }
             return .high
         }
         if hostCadence == .standard || swarmState.guests.contains(where: { $0.state.preferredCadence == .standard }) {
@@ -65,9 +69,16 @@ extension PetRoofCALayerView {
             renderCurrentFrame()
             return
         }
-        let target = resolvedSwarmCadence
-        scheduleFrames(for: target)
-        renderCurrentFrame()
+        // 遥测改变姿态时只提交新的静帧。若模拟触发跳跃等短时动作，继续调度直到动作结束。
+        if let panel = window as? FloatingCompanionPanel,
+           panel.isPassiveComposer || OverlayRestPolicy.isQuiet, isSteadyLoop {
+            stepSimulation(dt: 0.016)
+            renderCurrentFrame()
+            if holdQuietLoopIfNeeded(config) { return }
+        } else {
+            renderCurrentFrame()
+        }
+        scheduleFrames(for: resolvedSwarmCadence)
     }
 
     func stopTimer() {
@@ -91,10 +102,15 @@ extension PetRoofCALayerView {
         }
         let now = ProcessInfo.processInfo.systemUptime
         let rawDt = now - lastTickUptime
-        // 系统帧率提示不保证实际回调频率。低帧率按小步长补齐模拟时间，每轮只合成一次。
-        let fps: Double = currentCadence == .lowPower ? 10 : (currentCadence == .standard ? 24 : 60)
-        guard rawDt <= 0 || rawDt >= 0.9 / fps else { return }
-        let dt = rawDt > 0 ? min(0.15, rawDt) : fallbackDt
+        // 对齐 60Hz/120Hz 整除分频窗口：30fps 对应 33.3ms，60fps 对应 16.7ms。低帧率按小步长补齐模拟时间，每轮只合成一次。
+        let minInterval: Double
+        switch currentCadence {
+        case .lowPower: minInterval = 0.09
+        case .standard: minInterval = 0.027
+        case .high, .none: minInterval = 0.0125
+        }
+        guard rawDt <= 0 || rawDt >= minInterval else { return }
+        let dt = rawDt > 0 ? min(0.25, rawDt) : fallbackDt
         lastTickUptime = now
 
         let steps = max(1, Int(ceil(dt / 0.05)))
@@ -105,17 +121,19 @@ extension PetRoofCALayerView {
         scheduleFrames(for: resolvedSwarmCadence)
     }
 
-    private func scheduleFrames(for cadence: ComposerStatusBarPetCadence) {
-        if currentCadence == cadence { return }
-        if cadence == .lowPower {
-            stopTimer()
-            currentCadence = cadence
-            lastTickUptime = ProcessInfo.processInfo.systemUptime
-            ambientTimer = OverlayRestPolicy.ambientTimer(for: self) { view in
-                view.stepRoofFrame(fallbackDt: OverlayRestPolicy.ambientInterval)
-            }
-            return
+    private func needsHardwareVSyncLink(for cadence: ComposerStatusBarPetCadence) -> Bool {
+        guard cadence != .lowPower else { return false }
+        if isDraggingPet || isPointerInsidePet || mouseDownLocalPoint != nil || hoveredSwarmMemberName != nil {
+            return true
         }
+        return swarmState.boat.isVisible && (
+            swarmState.boat.transitionPhase == .entering
+                || swarmState.boat.transitionPhase == .exiting
+                || swarmState.boat.isJumpingGap
+        )
+    }
+
+    private func scheduleVSyncLink(for cadence: ComposerStatusBarPetCadence) {
         if let displayLink {
             applyFrameRateRange(for: cadence, to: displayLink)
             return
@@ -130,6 +148,52 @@ extension PetRoofCALayerView {
         displayLink = link
     }
 
+    private func scheduleFrames(for cadence: ComposerStatusBarPetCadence) {
+        if needsHardwareVSyncLink(for: cadence) {
+            scheduleVSyncLink(for: cadence)
+            return
+        }
+        let targetInterval: TimeInterval
+        let tolerance: TimeInterval
+        // 非交互的持续奔跑、漫步和巡航由低频时钟驱动；拖拽和短时特效保留原始节奏。
+        if isSteadyLoop && cadence != .lowPower {
+            targetInterval = 1.0 / 12.0
+            tolerance = 0.006
+        } else {
+            switch cadence {
+            case .lowPower:
+                targetInterval = OverlayRestPolicy.ambientInterval
+                tolerance = 0.012
+            case .standard:
+                targetInterval = 1.0 / 30.0
+                tolerance = 0.004
+            case .high:
+                targetInterval = 1.0 / 30.0
+                tolerance = 0.002
+            }
+        }
+        if currentCadence == cadence, displayLink == nil,
+           let timer = ambientTimer, abs(timer.timeInterval - targetInterval) < 0.001 {
+            return
+        }
+        stopTimer()
+        currentCadence = cadence
+        lastTickUptime = ProcessInfo.processInfo.systemUptime
+        if cadence == .lowPower {
+            ambientTimer = OverlayRestPolicy.ambientTimer(for: self) { view in
+                view.stepRoofFrame(fallbackDt: OverlayRestPolicy.ambientInterval)
+            }
+        } else {
+            let timer = Timer(timeInterval: targetInterval, repeats: true) { [weak self] timer in
+                guard let self else { timer.invalidate(); return }
+                MainActor.assumeIsolated { self.stepRoofFrame(fallbackDt: targetInterval) }
+            }
+            timer.tolerance = tolerance
+            RunLoop.main.add(timer, forMode: .common)
+            ambientTimer = timer
+        }
+    }
+
     private func applyFrameRateRange(for cadence: ComposerStatusBarPetCadence, to link: CADisplayLink?) {
         currentCadence = cadence
         guard let link else { return }
@@ -137,7 +201,7 @@ extension PetRoofCALayerView {
         case .high:
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         case .standard:
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 24, preferred: 24)
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
         case .lowPower:
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 12, preferred: 10)
         }

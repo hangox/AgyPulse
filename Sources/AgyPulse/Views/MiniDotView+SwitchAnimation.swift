@@ -190,7 +190,7 @@ extension MiniDotView {
     func handleSessionSwitchTokenChange(nextToken: Int) {
         switchAnimClearTask?.cancel()
         switchAnimClearTask = nil
-        guard !reduceMotion, switchAnimationStyle != .none, nextToken > 0 else {
+        guard motionEnabled, !reduceMotion, switchAnimationStyle != .none, nextToken > 0 else {
             switchAnimStartDate = nil
             return
         }

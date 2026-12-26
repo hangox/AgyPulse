@@ -5,7 +5,9 @@ import AppKit
 enum OverlayRestPolicy {
     private static var nextCheck: TimeInterval = 0
     private static var quiet = false
-    private static var wakeTask: Task<Void, Never>?
+    private static var waitingForInput = false
+    private static var localMonitor: Any?
+    private static var tokens: [UUID] = []
 
     static let ambientInterval = 0.125
 
@@ -24,36 +26,55 @@ enum OverlayRestPolicy {
         let now = ProcessInfo.processInfo.systemUptime
         if now >= nextCheck {
             nextCheck = now + 0.25
-            let events: [CGEventType] = [.mouseMoved, .leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel, .leftMouseDragged]
-            quiet = events.allSatisfy {
-                CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) >= 8
-            }
+            quiet = secondsWithoutInput >= 8
         }
         return quiet
     }
 
+    /// 低频兜底仍负责捕获漏报的文件变动；宿主切换和主动刷新不走该节流。
+    static func telemetryInterval(working: Bool, foreground: Bool, active: UInt64, idle: UInt64) -> UInt64 {
+        if working { return foreground ? active : idle }
+        return foreground && !isQuiet ? idle : 8_000_000_000
+    }
+
+    static var secondsWithoutInput: TimeInterval {
+        let events: [CGEventType] = [.mouseMoved, .leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel, .leftMouseDragged]
+        return events.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? 0
+    }
+
+    /// 复用全局事件监听，静置期间不再每半秒轮询键鼠。
     static func watchForInput() {
-        guard wakeTask == nil else { return }
-        wakeTask = Task { @MainActor in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(500))
-                if !isQuiet { resume(); return }
-                let registry = OverlayPerformance.shared
-                if !registry.roofs.allObjects.contains(where: \.quietHold),
-                   !registry.corners.allObjects.contains(where: { $0.quietSince != nil }) {
-                    wakeTask = nil
-                    return
-                }
-            }
+        guard !waitingForInput, !OverlayMotion.shared.suspended else { return }
+        waitingForInput = true
+        let monitor = OverlayPointerMonitor.shared
+        tokens = [
+            monitor.observe(includingDrags: true) { _ in resume() },
+            monitor.observeMouseDown { _ in resume() },
+            monitor.observeKeyDown { _, _ in resume() },
+            monitor.observeScrollWheel { resume() }
+        ]
+        localMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.mouseMoved, .leftMouseDragged, .leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel]
+        ) { event in
+            MainActor.assumeIsolated { resume() }
+            return event
         }
     }
 
+    static func stopWatching() {
+        waitingForInput = false
+        for token in tokens { OverlayPointerMonitor.shared.remove(token) }
+        tokens.removeAll()
+        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
+        localMonitor = nil
+    }
+
     static func resume() {
-        guard let task = wakeTask else { return }
-        task.cancel()
-        wakeTask = nil
+        guard waitingForInput else { return }
+        stopWatching()
         quiet = false
-        nextCheck = 0
+        nextCheck = ProcessInfo.processInfo.systemUptime + 0.25
+        OverlayMotion.shared.refresh()
         for roof in OverlayPerformance.shared.roofs.allObjects where roof.quietHold {
             roof.updateTimerAndRenderIfNeeded()
         }

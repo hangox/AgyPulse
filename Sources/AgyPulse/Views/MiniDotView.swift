@@ -12,6 +12,7 @@ public struct MiniDotView: View {
 
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.liquidGlassIntensity) private var intensity
+    @State var motionEnabled = false
     @State var switchAnimStartDate: Date?
     @State var switchAnimClearTask: Task<Void, Never>?
 
@@ -78,11 +79,15 @@ public struct MiniDotView: View {
         }
         .frame(width: orbDiameter, height: orbDiameter)
         .background { backdropShadowAndCausticLayer }
+        .background {
+            OverlayMotionReader(enabled: $motionEnabled, requested: !reduceMotion)
+                .allowsHitTesting(false)
+        }
         .onChange(of: sessionSwitchToken) { _, nextToken in
             handleSessionSwitchTokenChange(nextToken: nextToken)
         }
-        .onChange(of: reduceMotion) { _, isReduced in
-            if isReduced {
+        .onChange(of: motionEnabled) { _, enabled in
+            if !enabled {
                 switchAnimClearTask?.cancel()
                 switchAnimClearTask = nil
                 switchAnimStartDate = nil

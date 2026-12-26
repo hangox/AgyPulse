@@ -114,11 +114,12 @@ extension FloatingPanelController {
         guard panel.isVisible, isRelevantHostOrPanel else {
             return
         }
-        onHostInteractionDetected?()
-        guard elevationMode == .attachedNormal else {
-            return
-        }
+        // 屏幕坐标相交时，按实际顶层命中区分宿主与覆盖它的其他应用。
         let hitWindowID = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0)
+        guard lastTrackedState.isAntigravityActive || hitWindowID == trackedHostWindowID
+                || hitWindowID == panel.windowNumber else { return }
+        onHostInteractionDetected?()
+        guard elevationMode == .attachedNormal else { return }
         if let hostID = trackedHostWindowID, hostID > 0, hitWindowID == hostID {
             onHostZOrderCheckRequested?()
             return

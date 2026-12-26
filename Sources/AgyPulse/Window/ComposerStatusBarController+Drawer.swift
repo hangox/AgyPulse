@@ -201,11 +201,15 @@ extension ComposerStatusBarController {
 
     /// 统一分流全局键盘事件（Esc 收起抽屉 / 修饰快捷键触发恢复探测 / 宿主输入提速）
     func handleGlobalKeyMonitorEvent(_ event: NSEvent) {
-        if event.keyCode == Self.drawerEscapeKeyCode {
+        handleGlobalKeyInput(keyCode: event.keyCode, modifierFlags: event.modifierFlags)
+    }
+
+    func handleGlobalKeyInput(keyCode: UInt16, modifierFlags: NSEvent.ModifierFlags) {
+        if keyCode == Self.drawerEscapeKeyCode {
             handleEscapeKeyForDrawer()
             return
         }
-        if Self.shouldIgnoreKeyEventForComposerHotTracking(event) {
+        if Self.shouldIgnoreKeyModifiersForComposerHotTracking(modifierFlags) {
             handleGlobalKeyShortcutRecoveryIfNeeded()
             return
         }
@@ -213,14 +217,14 @@ extension ComposerStatusBarController {
               lastTrackedState.isAntigravityActive else {
             return
         }
-        let isPlainSubmitKey = (event.keyCode == 36 || event.keyCode == 76)
-            && event.modifierFlags.isDisjoint(with: [.shift, .option, .control, .command])
+        let isPlainSubmitKey = (keyCode == 36 || keyCode == 76)
+            && modifierFlags.isDisjoint(with: [.shift, .option, .control, .command])
         if isPlainSubmitKey && lastTrackedState.hostRouteSignal == .blankNewConversation {
             onHostInteractionDetected?()
         }
         boostHotTracking(duration: Self.hotWindowDurationSec)
         let now = ProcessInfo.processInfo.systemUptime
-        guard (now - lastKeyboardReprobeUptime) >= 0.18 else { return }
+        guard (now - lastKeyboardReprobeUptime) >= 0.35 else { return }
         lastKeyboardReprobeUptime = now
         pendingForcePopupCheck = true
         if !isHostWindowTransitioning {

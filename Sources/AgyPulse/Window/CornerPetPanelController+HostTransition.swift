@@ -11,7 +11,7 @@ extension CornerPetPanelController {
     ) {
         let referenceFrame = edgeTransitionTargetHostFrame ?? displayedHostFrame
         let hasSignificantMove = hasSignificantHostDisplacement(from: referenceFrame, to: hostFrame)
-        let isLeftPressed = (NSEvent.pressedMouseButtons & 1) != 0
+        let isLeftPressed = isLeftMouseButtonPressed()
         if tryContinueSteadyOrActiveEdgeTransition(
             hostFrame: hostFrame,
             layout: layout,
@@ -90,7 +90,7 @@ extension CornerPetPanelController {
               let liveFrame = liveHostFrameProvider?(hostID) else {
             return
         }
-        let isLeftPressed = (NSEvent.pressedMouseButtons & 1) != 0
+        let isLeftPressed = isLeftMouseButtonPressed()
         if isHostWindowTransitioning {
             let needsReschedule = debouncedTransitionHostFrame.map {
                 Self.hasSignificantDebouncedHostChange($0, liveFrame)
@@ -219,9 +219,9 @@ extension CornerPetPanelController {
         }
         debouncedTransitionHostFrame = hostFrame
         followDebounceTask?.cancel()
-        let debounceNs = UInt64(max(1, delayMs)) * 1_000_000
+        let deadline = ContinuousClock.now + .milliseconds(max(1, delayMs))
         followDebounceTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: debounceNs)
+            try? await Task.sleep(until: deadline, clock: .continuous)
             guard !Task.isCancelled, let self else { return }
             self.followDebounceTask = nil
             self.debouncedTransitionHostFrame = nil
@@ -240,16 +240,13 @@ extension CornerPetPanelController {
 
     private func attemptSettledHostReveal(anchorFrame: CGRect) {
         guard shouldShowPetPanel else { return }
-        if (NSEvent.pressedMouseButtons & 1) != 0 {
+        if isLeftMouseButtonPressed() {
             hasDeferredHostFrame = true
             return
         }
         let hostID = trackedHostWindowID ?? lastTrackedState.hostWindowID
         let liveFrame = hostID.flatMap { liveHostFrameProvider?($0) }
-        let anchorCompare = latestHostFrame ?? anchorFrame
-        if let liveFrame,
-           Self.hasSignificantDebouncedHostChange(anchorFrame, liveFrame)
-               || Self.hasSignificantDebouncedHostChange(anchorCompare, liveFrame) {
+        if let liveFrame, Self.hasSignificantDebouncedHostChange(anchorFrame, liveFrame) {
             latestHostFrame = liveFrame
             scheduleDebouncedHostSettle(
                 hostFrame: liveFrame,

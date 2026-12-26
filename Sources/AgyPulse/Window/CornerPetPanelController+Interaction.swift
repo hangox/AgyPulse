@@ -28,6 +28,10 @@ extension CornerPetPanelController {
     }
 
     func bindStageCallbacks() {
+        stageView.remainingIdleTime = { [weak self] in
+            guard let self, self.aiState == .idle, let spec = self.stageView.visual.spec.multiState else { return nil }
+            return self.engine.remainingTimeToSleep(threshold: spec.idleSleepAfterSec)
+        }
         stageView.onQuietElapsed = { [weak self] elapsed in
             guard let self, self.aiState == .idle else { return }
             self.engine.advanceQuietTime(elapsed)
@@ -54,17 +58,20 @@ extension CornerPetPanelController {
     }
 
     func removeInteractionMonitors() {
-        let monitors: [Any?] = [
+        let localMonitors: [Any?] = [
             localMouseMoveMonitor,
-            globalMouseUpMonitor,
             localMouseUpMonitor,
-            globalMouseDownMonitor,
             localMouseDownMonitor,
-            globalKeyDownMonitor,
             localKeyDownMonitor,
         ]
-        monitors.compactMap { $0 }.forEach { NSEvent.removeMonitor($0) }
-        OverlayPointerMonitor.shared.remove(globalMouseMoveMonitor)
+        localMonitors.compactMap { $0 }.forEach { NSEvent.removeMonitor($0) }
+        let sharedTokens: [Any?] = [
+            globalMouseMoveMonitor,
+            globalMouseUpMonitor,
+            globalMouseDownMonitor,
+            globalKeyDownMonitor,
+        ]
+        sharedTokens.forEach { OverlayPointerMonitor.shared.remove($0) }
         globalMouseMoveMonitor = nil
         localMouseMoveMonitor = nil
         globalMouseUpMonitor = nil
@@ -73,6 +80,13 @@ extension CornerPetPanelController {
         localMouseDownMonitor = nil
         globalKeyDownMonitor = nil
         localKeyDownMonitor = nil
+    }
+
+    private func wakeForEyeTracking() {
+        if isFocusedHost, stageView.quietSince != nil, preferences.eyeTrackingEnabled,
+           CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved) < 0.25 {
+            stageView.wakeFromSleepHold()
+        }
     }
 
     func syncMousePassthrough(at screenPointCocoa: CGPoint) {
@@ -92,6 +106,10 @@ extension CornerPetPanelController {
             stageView.syncHoverCursor(isHoveringBody: false)
             return
         }
+        wakeForEyeTracking()
+        if stageView.ambientTimer != nil, panel.frame.insetBy(dx: -80, dy: -80).contains(screenPointCocoa) {
+            stageView.promoteToDisplayLinkForInteractionIfNeeded()
+        }
         if panel.ignoresMouseEvents && !panel.frame.contains(screenPointCocoa) { return }
         let localInStage = stagePoint(fromScreenPoint: screenPointCocoa)
         let hitsAlphaBody = stageView.isHitAtLocalPoint(localInStage)
@@ -110,16 +128,17 @@ extension CornerPetPanelController {
 
     func handleGlobalLeftMouseUp() {
         scheduleFallbackBottomLeftRecheckIfNeeded()
-        guard shouldShowPetPanel, hasDeferredHostFrame || isHostWindowTransitioning else {
-            return
-        }
+        guard shouldShowPetPanel, hasDeferredHostFrame else { return }
         hasDeferredHostFrame = false
         mouseUpRecheckTask?.cancel()
         mouseUpRecheckTask = nil
         DispatchQueue.main.async { [weak self] in
             self?.onHostWindowRefreshRequested?()
         }
-        if let targetHost = latestHostFrame {
+        // 松手时追踪快照可能还停在上一次拖动位置，直接以实时位置开始停稳检查。
+        let hostID = trackedHostWindowID ?? lastTrackedState.hostWindowID
+        if let targetHost = hostID.flatMap({ liveHostFrameProvider?($0) }) ?? latestHostFrame {
+            latestHostFrame = targetHost
             scheduleDebouncedHostSettle(
                 hostFrame: targetHost,
                 delayMs: AgyMotion.cornerPetMouseUpSettleDebounceMs
@@ -135,7 +154,7 @@ extension CornerPetPanelController {
             try? await Task.sleep(nanoseconds: recheckNs)
             guard !Task.isCancelled, let self,
                   self.shouldShowPetPanel,
-                  (NSEvent.pressedMouseButtons & 1) == 0 else {
+                  !self.isLeftMouseButtonPressed() else {
                 return
             }
             self.onHostWindowRefreshRequested?()
@@ -157,8 +176,8 @@ extension CornerPetPanelController {
             MainActor.assumeIsolated { self?.syncMousePassthrough(at: NSEvent.mouseLocation) }
             return event
         }
-        globalMouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.handleGlobalLeftMouseUp() }
+        globalMouseUpMonitor = OverlayPointerMonitor.shared.observeLeftMouseUp { [weak self] in
+            self?.handleGlobalLeftMouseUp()
         }
         localMouseUpMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] event in
             MainActor.assumeIsolated { self?.handleGlobalLeftMouseUp() }
@@ -167,16 +186,17 @@ extension CornerPetPanelController {
     }
 
     private func installInterruptMonitors() {
-        globalMouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.handlePotentialPatrolInterruptClick(at: NSEvent.mouseLocation) }
+        globalMouseDownMonitor = OverlayPointerMonitor.shared.observeMouseDown { [weak self] eventType in
+            guard eventType == .leftMouseDown else { return }
+            self?.handlePotentialPatrolInterruptClick(at: NSEvent.mouseLocation)
         }
         localMouseDownMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
             MainActor.assumeIsolated { self?.handlePotentialPatrolInterruptClick(at: NSEvent.mouseLocation) }
             return event
         }
-        globalKeyDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            let isReturn = event.keyCode == 36 || event.keyCode == 76
-            MainActor.assumeIsolated { self?.handleUserKeyboardInterrupt(isReturnKey: isReturn) }
+        globalKeyDownMonitor = OverlayPointerMonitor.shared.observeKeyDown { [weak self] keyCode, _ in
+            let isReturn = keyCode == 36 || keyCode == 76
+            self?.handleUserKeyboardInterrupt(isReturnKey: isReturn)
         }
         localKeyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             let isReturn = event.keyCode == 36 || event.keyCode == 76

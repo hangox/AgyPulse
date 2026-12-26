@@ -32,7 +32,7 @@ extension ComposerGeometryProbe {
             || (options.isHostActive && dueByThrottle)
             || (cachedFloatingControlQuartz != nil && dueByThrottle)
         if shouldProbe {
-            if options.forceRebind || options.forceFloatingControlCheck { cachedScrollButton = nil }
+            if options.forceRebind { cachedScrollButton = nil }
             cachedFloatingControlQuartz = detectFloatingBottomScrollButton(
                 pid: pid,
                 hostFrameQuartz: hostFrameQuartz,
@@ -69,6 +69,12 @@ extension ComposerGeometryProbe {
         ) {
             return directHit
         }
+        // 定点探测每次执行；连续未命中且位置未变时复用最近的近邻扫描结果。
+        let now = ProcessInfo.processInfo.systemUptime
+        guard cachedFloatingControlQuartz != nil || lastFloatingTreeScan != expectedZone
+            || now - lastFloatingTreeScanTime >= 1 else { return nil }
+        lastFloatingTreeScanTime = now
+        lastFloatingTreeScan = expectedZone
         return scanNeighborhoodOverlaySlots(
             hostFrameQuartz: hostFrameQuartz,
             effectiveQuartz: effectiveQuartz,

@@ -74,13 +74,16 @@ extension OverlayViewModel {
 
     /// 连续 WAL 写入合并到固定的尾次刷新。切会话、用户操作和模型变更不等待。
     func scheduleFileRefresh(immediate: Bool) {
-        if immediate { cancelFileRefresh() }
+        let urgent = immediate || snapshot.loadingState.isSessionLoading
+        if urgent { cancelFileRefresh() }
         guard fileRefreshTask == nil else { return }
-        let delay = immediate ? 0 : max(0, lastFetchStart + 0.5 - ProcessInfo.processInfo.systemUptime)
+        // 键鼠静置不代表会话停止输出，文件事件仍按前台响应时间合并。
+        let delay = urgent ? 0 : max(0, lastFetchStart + 0.5 - ProcessInfo.processInfo.systemUptime)
         fileRefreshTask = Task { @MainActor [weak self] in
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
-            guard !Task.isCancelled, let self, self.shouldRunTelemetry else { return }
+            guard !Task.isCancelled, let self else { return }
             self.fileRefreshTask = nil
+            guard self.shouldRunTelemetry else { return }
             await self.refreshTelemetry(force: true)
         }
     }

@@ -71,7 +71,7 @@ struct PetOverlayConfig: Equatable {
     let aobaiPullMode: AobaiSleighPullMode
     let petScale: CGFloat
     let activityState: LiveActivityState
-    let streamTps: Double
+    var streamTps: Double
     let isDarkBackdrop: Bool
     let isCriticalContext: Bool
     let splitGap: ComposerStatusBarSplitGap?
@@ -102,12 +102,7 @@ private struct PetRoofHostView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> PetRoofCALayerView {
         let view = PetRoofCALayerView(frame: .zero)
-        view.attachDependencies(
-            beamSync: petBeamSync,
-            bridge: interactionBridge,
-            onInteractionEvent: onInteractionEvent
-        )
-        view.applyConfig(config)
+        updateNSView(view, context: context)
         return view
     }
 
@@ -129,12 +124,13 @@ final class PetRoofCALayerView: NSView {
     let swarmGuestClipLayer = CALayer()
     let bodyLayer = CALayer()
     let frontEffectsLayer = PetWorldEffectsLayer()
+    let speechBubbleLayer = CALayer()
     let swarmOverflowBadgeLayer = CALayer()
     let bodyCache = PetBodySpriteCache()
     let groundShadowCache = PetGroundShadowCache()
+    let speechBubbleCache = PetSpeechBubbleCache()
     var lastRenderedBodyKey: PetBodySpriteCacheKey?
     var windowObservers: [NSObjectProtocol] = []
-    var workspaceObservers: [NSObjectProtocol] = []
 
     var config: PetOverlayConfig?
     var petState = ComposerStatusBarPetState(initialX: 120)
@@ -143,7 +139,6 @@ final class PetRoofCALayerView: NSView {
     var idleWake: Task<Void, Never>?
     var quietHold = false
     var parkedSince: TimeInterval?
-    var screenAsleep = false
     var ambientTimer: Timer?
     var displayLink: CADisplayLink?
     var displayLinkProxy: AnyObject?
@@ -174,7 +169,8 @@ final class PetRoofCALayerView: NSView {
 
     var isEffectivelyVisible: Bool {
         guard let win = window else { return false }
-        return !screenAsleep && win.isVisible && win.occlusionState.contains(.visible)
+        return !isHiddenOrHasHiddenAncestor && !OverlayMotion.shared.suspended
+            && win.isVisible && win.occlusionState.contains(.visible)
     }
 
     override init(frame frameRect: NSRect) {
@@ -204,6 +200,9 @@ final class PetRoofCALayerView: NSView {
             interactionBridge?.resetHitSurface()
         }
     }
+
+    override func viewDidHide() { super.viewDidHide(); stopTimer() }
+    override func viewDidUnhide() { super.viewDidUnhide(); updateTimerAndRenderIfNeeded() }
 
     override func layout() {
         super.layout()
@@ -240,6 +239,8 @@ final class PetRoofCALayerView: NSView {
     }
 
     func applyConfig(_ next: PetOverlayConfig) {
+        // 吞吐量只参与下一次模拟，不改变静帧，也不应唤醒已停下的时钟。
+        config?.streamTps = next.streamTps
         if config == next { return }
         leaveIdleHold()
         let prev = config
@@ -375,7 +376,9 @@ final class PetRoofCALayerView: NSView {
         lastTickUptime = ProcessInfo.processInfo.systemUptime
         stepSimulation(dt: 0.016)
     }
+}
 
+extension PetRoofCALayerView {
     func stepSimulation(dt: Double) {
         guard let config, bounds.width > 40 else { return }
         stepSwarmOrSingleSimulation(dt: dt, config: config)

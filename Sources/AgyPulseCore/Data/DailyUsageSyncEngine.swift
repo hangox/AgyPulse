@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// 按设备固定的 iCloud Drive 单文件同步分片（零日期目录，10 年也只保留 N 台设备的 N 个文件）
 struct DailyUsageDeviceShard: Codable, Equatable, Sendable {
@@ -57,6 +58,19 @@ struct DailyUsageMergeOutcome {
 
 /// iCloud Drive 按设备单文件同步引擎与多机去重聚合器
 enum DailyUsageSyncEngine {
+    private struct CachedRemoteShard {
+        let metadata: FastFileMetadata
+        let shard: DailyUsageDeviceShard?
+    }
+
+    private struct RemoteShardCacheState {
+        var entries: [String: CachedRemoteShard] = [:]
+        var lruOrder: [String] = []
+    }
+
+    private static let maxCachedShardEntries = 32
+    private static let remoteShardCache = OSAllocatedUnfairLock(initialState: RemoteShardCacheState())
+
     static func shardFileURL(in directoryURL: URL, deviceId: String) -> URL {
         let safeId = sanitizedFileToken(deviceId)
         return directoryURL.appendingPathComponent("\(safeId).json", isDirectory: false)
@@ -99,14 +113,48 @@ enum DailyUsageSyncEngine {
             }
             guard name.hasSuffix(".json"), name != localFileName else { continue }
             let fileURL = directoryURL.appendingPathComponent(name, isDirectory: false)
-            guard let data = try? Data(contentsOf: fileURL),
-                  let shard = try? decoder.decode(DailyUsageDeviceShard.self, from: data),
+            guard let shard = loadCachedRemoteShard(at: fileURL, decoder: decoder),
                   shard.deviceId != excludingDeviceId else {
                 continue
             }
             result.append(shard)
         }
         return result
+    }
+
+    private static func loadCachedRemoteShard(
+        at fileURL: URL,
+        decoder: JSONDecoder
+    ) -> DailyUsageDeviceShard? {
+        let path = fileURL.path
+        guard let metadata = FastFileStat.read(path: path) else {
+            remoteShardCache.withLock { state in
+                state.entries.removeValue(forKey: path)
+                state.lruOrder.removeAll { $0 == path }
+            }
+            return nil
+        }
+        if let hit = remoteShardCache.withLock({ state -> DailyUsageDeviceShard?? in
+            guard let cached = state.entries[path], cached.metadata == metadata else {
+                return nil
+            }
+            return .some(cached.shard)
+        }) {
+            return hit
+        }
+        let decoded = (try? Data(contentsOf: fileURL)).flatMap {
+            try? decoder.decode(DailyUsageDeviceShard.self, from: $0)
+        }
+        remoteShardCache.withLock { state in
+            state.entries[path] = CachedRemoteShard(metadata: metadata, shard: decoded)
+            state.lruOrder.removeAll { $0 == path }
+            state.lruOrder.append(path)
+            while state.lruOrder.count > maxCachedShardEntries {
+                let evicted = state.lruOrder.removeFirst()
+                state.entries.removeValue(forKey: evicted)
+            }
+        }
+        return decoded
     }
 
     static func loadRemoteShards(

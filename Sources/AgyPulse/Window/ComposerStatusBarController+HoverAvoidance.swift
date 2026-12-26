@@ -45,7 +45,7 @@ extension ComposerStatusBarController {
 
     func currentPointerProbeContext() -> (pointerQuartz: CGPoint?, isPointerOnStatusBar: Bool) {
         let mouseCocoa = NSEvent.mouseLocation
-        guard lastTrackedState.isAntigravityActive || lastTrackedState.hostFrameCocoa?.contains(mouseCocoa) == true else {
+        guard isPointInsideHoverAvoidanceHotZone(mouseCocoa) else {
             return (nil, false)
         }
         let pointerQuartz = ScreenCoordinateConverter.cocoaToQuartz(

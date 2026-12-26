@@ -49,6 +49,37 @@ internal final class AgyProcessRunnerBox: @unchecked Sendable {
         }
     }
 
+    /// 清洗拉起 `agy` 子进程时的环境变量，防止继承已失效的沙盒代理、临时证书及宿主会话变量
+    static func sanitizedChildEnvironment(
+        from baseEnv: [String: String],
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> [String: String] {
+        let certKeys = [
+            "SSL_CERT_FILE", "CURL_CA_BUNDLE", "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH",
+            "NODE_EXTRA_CA_CERTS", "AWS_CA_BUNDLE", "PIP_CERT",
+            "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "npm_config_cafile",
+        ]
+        let isSandboxPolluted = hasSandboxPollution(in: baseEnv, certKeys: certKeys, fileExists: fileExists)
+        var env = baseEnv.filter { key, _ in
+            !key.hasPrefix("ANTIGRAVITY_") && !key.hasPrefix("JETSKI_")
+                && key != "AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP"
+        }
+        if let rawPath = env["PATH"] {
+            env["PATH"] = rawPath.split(separator: ":", omittingEmptySubsequences: false)
+                .filter { !$0.contains("/agy-plugin-cli-") }.joined(separator: ":")
+        }
+        for key in certKeys where !(env[key] ?? "").isEmpty && !fileExists(env[key] ?? "") { env.removeValue(forKey: key) }
+        if isSandboxPolluted {
+            for key in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy"] {
+                if let value = env[key]?.lowercased(), value.contains("127.0.0.1") || value.contains("localhost") {
+                    env.removeValue(forKey: key)
+                }
+            }
+        }
+        env["AGYPULSE_RECAP_CHILD"] = "1"
+        return env
+    }
+
     /// 响应外部 Task 取消：立即终止整个进程组并抛出 `CancellationError`
     func cancel() {
         let (contToResume, pidToKill) = stateLock.withLock { state -> (CheckedContinuation<String, Error>?, pid_t) in
@@ -294,37 +325,6 @@ private extension AgyProcessRunnerBox {
             state.continuation = nil
             return cont
         }
-    }
-
-    /// 清洗拉起 `agy` 子进程时的环境变量，防止继承已失效的沙盒代理、临时证书及宿主会话变量
-    internal static func sanitizedChildEnvironment(
-        from baseEnv: [String: String],
-        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
-    ) -> [String: String] {
-        let certKeys = [
-            "SSL_CERT_FILE", "CURL_CA_BUNDLE", "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH",
-            "NODE_EXTRA_CA_CERTS", "AWS_CA_BUNDLE", "PIP_CERT",
-            "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "npm_config_cafile",
-        ]
-        let isSandboxPolluted = hasSandboxPollution(in: baseEnv, certKeys: certKeys, fileExists: fileExists)
-        var env = baseEnv.filter { key, _ in
-            !key.hasPrefix("ANTIGRAVITY_") && !key.hasPrefix("JETSKI_")
-                && key != "AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP"
-        }
-        if let rawPath = env["PATH"] {
-            env["PATH"] = rawPath.split(separator: ":", omittingEmptySubsequences: false)
-                .filter { !$0.contains("/agy-plugin-cli-") }.joined(separator: ":")
-        }
-        for key in certKeys where !(env[key] ?? "").isEmpty && !fileExists(env[key] ?? "") { env.removeValue(forKey: key) }
-        if isSandboxPolluted {
-            for key in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy"] {
-                if let value = env[key]?.lowercased(), value.contains("127.0.0.1") || value.contains("localhost") {
-                    env.removeValue(forKey: key)
-                }
-            }
-        }
-        env["AGYPULSE_RECAP_CHILD"] = "1"
-        return env
     }
 
     static func hasSandboxPollution(

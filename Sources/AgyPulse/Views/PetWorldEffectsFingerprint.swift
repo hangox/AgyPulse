@@ -49,12 +49,6 @@ enum PetWorldEffectsFingerprint {
             h.combine(Int((treat.eatProgress * 50.0).rounded()))
             h.combine(treat.customEmoji)
         }
-        h.combine(request.state.speechBubble?.text)
-        h.combine(request.state.speechBubble.map { Int(($0.life * 20.0).rounded()) })
-        if request.state.speechBubble != nil {
-            h.combine(Int((request.state.x * 2.0).rounded()))
-            h.combine(Int((request.state.y * 2.0).rounded()))
-        }
         if showSwarmFX {
             combineSwarmFront(&h, swarmContext: swarmContext)
         }
@@ -110,8 +104,6 @@ enum PetWorldEffectsFingerprint {
             h.combine(Int((rp.life * 25.0).rounded()))
         }
         h.combine(state.activeShot.map { Int(($0.hoopAppearProgress * 50.0).rounded()) })
-        h.combine(state.activeShot.map { Int(($0.ballWorldX * 2.0).rounded()) })
-        h.combine(state.activeShot.map { Int(($0.ballWorldY * 2.0).rounded()) })
         h.combine(state.activeShot.map { Int(($0.swishTimer * 25.0).rounded()) })
     }
 

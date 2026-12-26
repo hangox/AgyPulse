@@ -3,7 +3,7 @@ import os
 import XCTest
 @testable import AgyPulseCore
 
-private class LocalOpenAIMockURLProtocol: URLProtocol, @unchecked Sendable {
+private class LocalOpenAIMockURLProtocol: URLProtocol {
     typealias Handler = @Sendable (URLRequest) throws -> (Int, Data)
     private static let handlerLock = OSAllocatedUnfairLock<Handler?>(initialState: nil)
 

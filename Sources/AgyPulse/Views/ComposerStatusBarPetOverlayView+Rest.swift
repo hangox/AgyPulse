@@ -2,22 +2,32 @@ import AgyPulseCore
 import AppKit
 
 extension PetRoofCALayerView {
-    /// 仅冻结稳定的循环动作。投篮、出入场、互动、群体切换仍完整推进。
-    func holdQuietLoopIfNeeded(_ config: PetOverlayConfig) -> Bool {
-        guard window is FloatingCompanionPanel, OverlayRestPolicy.isQuiet, !config.swarmDemoDirectorEnabled,
-              !isDraggingPet, !isPointerInsidePet, mouseDownLocalPoint == nil, hoveredSwarmMemberName == nil,
-              petState.activeShot == nil, !petState.isJumpingGap, petState.celebrationTimer <= 0, petState.happyTimer <= 0,
-              swarmState.projectiles.isEmpty, swarmState.broadcastWaves.isEmpty else { return false }
+    /// 只允许稳定循环降频，保留拖拽、短时反馈、跳跃和转场的完整时间轴。
+    var isSteadyLoop: Bool {
+        guard window is FloatingCompanionPanel, config?.swarmDemoDirectorEnabled == false,
+              !isDraggingPet, mouseDownLocalPoint == nil else { return false }
+        // 鼓波按节拍循环，阻塞抖动会反复续期，不能因此永久阻止巡航静置。
         if swarmState.boat.isVisible {
-            guard swarmState.boat.transitionPhase == .cruising, !swarmState.boat.isJumpingGap else { return false }
-        } else {
-            guard petState.canHoldQuietLoop, swarmState.guests.allSatisfy({
-                !$0.isEmergingFromRoof && !$0.isExiting && $0.state.canHoldQuietLoop
-            }) else { return false }
+            return swarmState.boat.transitionPhase == .cruising && !swarmState.boat.isJumpingGap
         }
+        guard OverlayRestPolicy.isQuiet || (!isPointerInsidePet && hoveredSwarmMemberName == nil),
+              swarmState.broadcastWaves.isEmpty, swarmState.projectiles.isEmpty else { return false }
+        return petState.canHoldPassiveQuietLoop && swarmState.guests.allSatisfy {
+            !$0.isEmergingFromRoof && !$0.isExiting && $0.state.canHoldPassiveQuietLoop
+        }
+    }
+
+    /// 任务状态仍由遥测更新。无输入或非焦点时保留当前状态的一帧，结束短时反馈后停表。
+    func holdQuietLoopIfNeeded(_ config: PetOverlayConfig) -> Bool {
+        guard let panel = window as? FloatingCompanionPanel, isSteadyLoop,
+              panel.isPassiveComposer || OverlayRestPolicy.isQuiet
+                || (config.activityState == .idle && petState.pose == .sleep && !swarmState.boat.isVisible)
+        else { return false }
         stopTimer()
-        quietHold = true
-        OverlayRestPolicy.watchForInput()
+        if !panel.isPassiveComposer && (petState.pose != .sleep || swarmState.boat.isVisible) {
+            quietHold = true
+            OverlayRestPolicy.watchForInput()
+        }
         return true
     }
 
@@ -54,9 +64,26 @@ extension PetRoofCALayerView {
 }
 
 extension ComposerStatusBarPetState {
-    var canHoldQuietLoop: Bool {
-        (pose == .sleep || pose == .run || pose == .walk || pose == .compact)
-            && !isJumpingGap && activeShot == nil && !isBlinking && turnTimer <= 0 && happyTimer <= 0
+    /// 前台空闲态允许保持低功耗及静置停表的姿态（不排除 isBlinking 与 floaters，避免睡眠 Zzz 飘字和眨眼周期引发反复启停抖动）。
+    var isQuietSleepOrIdleLoop: Bool {
+        (pose == .sleep || pose == .sit)
+            && !isJumpingGap && !drawerBounce.isActive
+            && happyTimer <= 0 && hoverLookTimer <= 0 && celebrationTimer <= 0
+            && turnTimer <= 0 && eatTimer <= 0 && tapComboResetTimer <= 0
+            && activeShot == nil && activeTreat == nil && speechBubble == nil
+            && !isInteractingPose && !isSleighLowFlying
+            && celebrationParticles.isEmpty && landingDust.isEmpty && footprints.isEmpty
+    }
+
+    /// 可随宿主失焦或输入静置冻结的循环姿态。
+    var canHoldPassiveQuietLoop: Bool {
+        isQuietSleepOrIdleLoop || (
+            (pose == .run || pose == .walk || pose == .compact)
+                && !isJumpingGap && !drawerBounce.isActive
+                && activeShot == nil && !isBlinking && turnTimer <= 0
+                && happyTimer <= 0 && celebrationTimer <= 0
+                && activeTreat == nil && speechBubble == nil
+        )
     }
 
     func staticHoldDuration(sleepDelay: Double?) -> TimeInterval? {

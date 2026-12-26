@@ -164,6 +164,8 @@ extension CodexCompanionCoordinator {
         pollingTask = nil
         activeRefreshTask?.cancel()
         activeRefreshTask = nil
+        fileRefreshTask?.cancel()
+        fileRefreshTask = nil
         fileWatcher?.stop()
         fileWatcher = nil
     }
@@ -175,14 +177,26 @@ extension CodexCompanionCoordinator {
                 guard let self, self.shouldRunTelemetry else { return }
                 if kinds.contains(.metadata) {
                     self.refreshHostThemeAsync()
-                } else if ProcessInfo.processInfo.systemUptime - self.lastFetchUptime < 0.7 {
-                    return
                 }
-                await self.refreshTelemetry(force: true)
+                self.scheduleFileRefresh(immediate: kinds.contains(.metadata))
             }
         }
         watcher.start()
         fileWatcher = watcher
+    }
+
+    /// 保留节流窗口内的尾次写入，不等下一轮保底轮询。
+    private func scheduleFileRefresh(immediate: Bool) {
+        if immediate { fileRefreshTask?.cancel() }
+        guard immediate || fileRefreshTask == nil else { return }
+        let delay = immediate ? 0 : max(0, lastFetchUptime + 0.7 - ProcessInfo.processInfo.systemUptime)
+        fileRefreshTask = Task { @MainActor [weak self] in
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard !Task.isCancelled, let self else { return }
+            self.fileRefreshTask = nil
+            guard self.shouldRunTelemetry else { return }
+            await self.refreshTelemetry(force: immediate)
+        }
     }
 
     private func startPollingLoopIfNeeded() {
@@ -195,8 +209,10 @@ extension CodexCompanionCoordinator {
             while !Task.isCancelled && self.shouldRunTelemetry {
                 await self.refreshTelemetry(force: false)
                 let anyWorking = self.snapshotsByHost.values.contains { $0.stats.liveActivity.state != .idle }
-                let intervalNs = anyWorking && self.trackedWindow.isAntigravityActive && !OverlayRestPolicy.isQuiet
-                    ? Self.activePollIntervalNs : Self.idlePollIntervalNs
+                let intervalNs = OverlayRestPolicy.telemetryInterval(
+                    working: anyWorking, foreground: self.trackedWindow.isAntigravityActive,
+                    active: Self.activePollIntervalNs, idle: Self.idlePollIntervalNs
+                )
                 try? await Task.sleep(nanoseconds: intervalNs)
             }
         }

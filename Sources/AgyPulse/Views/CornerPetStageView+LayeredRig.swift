@@ -228,7 +228,7 @@ extension CornerPetStageView {
         spec: CornerPetRigSpec,
         assets: CornerPetLayeredRigAssets
     ) {
-        let canPlayVideo = !isRenderingSuspended
+        let canPlayVideo = canRenderFrames
             && snapshot.activeVideoClip != .none
             && layerRig.alphaVideoPlayer.hasClip(snapshot.activeVideoClip)
         if canPlayVideo {

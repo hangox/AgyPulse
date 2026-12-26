@@ -74,19 +74,17 @@ extension ComposerGeometryProbe {
         if detectFrontChildPopupWindow(pid: pid, hostWindowID: hostWindowID, query: query) {
             return true
         }
-        if detectExpandedComposerPopupTrigger() {
+        // 连续滚动和键入优先命中当前焦点与实际覆盖区。仅对同一位置的阴性结果合并全树补查。
+        if detectFocusedPopupAncestor(pid: pid, query: query) || detectPointHitInlinePopup(pid: pid, query: query) {
             return true
         }
-        if detectComposerInlinePopups(query: query) {
-            return true
-        }
-        if detectFocusedPopupAncestor(pid: pid, query: query) {
-            return true
-        }
-        if detectPortalOrSiblingPopup(query: query) {
-            return true
-        }
-        return detectPointHitInlinePopup(pid: pid, query: query)
+        let now = ProcessInfo.processInfo.systemUptime
+        guard cachedPopupObscured || options.forceRebind || lastPopupTreeScan != expectedZone
+            || now - lastPopupTreeScanTime >= 1 else { return false }
+        lastPopupTreeScan = expectedZone
+        lastPopupTreeScanTime = now
+        return detectExpandedComposerPopupTrigger() || detectComposerInlinePopups(query: query)
+            || detectPortalOrSiblingPopup(query: query)
     }
 
     func hasExplicitPopupSemantics(

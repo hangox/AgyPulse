@@ -132,11 +132,11 @@ private extension CodexWindowProvider {
         var current: AXUIElement? = element
         for _ in 0 ... Self.messagingAncestorSearchDepth {
             guard let node = current else { break }
-            let classList = WindowGeometryProbe.readAXStringArrayAttribute(node, attribute: "AXDOMClassList")
-            if ComposerSemanticSignals.isCodexNonSessionMessagingAncestorClassList(classList) {
+            let snapshot = AXNodeSnapshot(node)
+            if ComposerSemanticSignals.isCodexNonSessionMessagingAncestorClassList(snapshot.classes) {
                 return true
             }
-            current = WindowGeometryProbe.readAXElementAttribute(node, attribute: kAXParentAttribute)
+            current = snapshot.parent
         }
         return false
     }
@@ -162,21 +162,20 @@ private extension CodexWindowProvider {
     }
 
     func scanParentHierarchy(from textField: AXUIElement) -> ComposerGeometryProbe.AncestorScanResult {
-        var anyFocused = WindowGeometryProbe.readAXBoolAttribute(textField, attribute: kAXFocusedAttribute) == true
-        var current: AXUIElement? = textField
+        let fieldSnapshot = AXNodeSnapshot(textField)
+        var anyFocused = fieldSnapshot.isFocused
+        var current = fieldSnapshot.parent
         var tier1: (AXUIElement, AXUIElement?)?
         var tier2: (AXUIElement, AXUIElement?)?
 
         for _ in 0 ..< ComposerGeometryProbe.parentAncestorSearchDepth {
-            guard let node = current,
-                  let parent = WindowGeometryProbe.readAXElementAttribute(node, attribute: kAXParentAttribute) else {
-                break
-            }
-            if WindowGeometryProbe.readAXBoolAttribute(parent, attribute: kAXFocusedAttribute) == true {
+            guard let parent = current else { break }
+            let snapshot = AXNodeSnapshot(parent)
+            if snapshot.isFocused {
                 anyFocused = true
             }
-            let classList = WindowGeometryProbe.readAXStringArrayAttribute(parent, attribute: "AXDOMClassList")
-            let grandParent = WindowGeometryProbe.readAXElementAttribute(parent, attribute: kAXParentAttribute)
+            let classList = snapshot.classes
+            let grandParent = snapshot.parent
 
             if classList.contains(where: { $0.hasPrefix(Self.composerClassPrefix) }) {
                 tier1 = (parent, resolveStackWrapper(above: parent) ?? grandParent)
@@ -187,7 +186,7 @@ private extension CodexWindowProvider {
             }) {
                 tier2 = (parent, grandParent)
             }
-            current = parent
+            current = grandParent
         }
         return ComposerGeometryProbe.AncestorScanResult(
             tier1Match: tier1,
@@ -215,19 +214,16 @@ private extension CodexWindowProvider {
     }
 
     func resolveStackWrapper(above composerElement: AXUIElement) -> AXUIElement? {
-        var cursor: AXUIElement? = composerElement
+        var cursor = AXNodeSnapshot(composerElement).parent
         var candidate: AXUIElement?
         for _ in 0 ..< 3 {
-            guard let node = cursor,
-                  let parent = WindowGeometryProbe.readAXElementAttribute(node, attribute: kAXParentAttribute) else {
-                break
-            }
-            let classes = WindowGeometryProbe.readAXStringArrayAttribute(parent, attribute: "AXDOMClassList")
-            if classes.contains("flex-col") {
+            guard let parent = cursor else { break }
+            let snapshot = AXNodeSnapshot(parent)
+            if snapshot.classes.contains("flex-col") {
                 return parent
             }
             candidate = parent
-            cursor = parent
+            cursor = snapshot.parent
         }
         return candidate
     }
@@ -235,8 +231,9 @@ private extension CodexWindowProvider {
     func accumulateNodeSignals(_ element: AXUIElement, into signals: inout ComposerSemanticSignals) {
         let role = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXRoleAttribute) ?? ""
         if role == "AXPopUpButton" || role == "AXButton" || role == "AXMenuButton" {
-            let desc = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXDescriptionAttribute) ?? ""
-            let title = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXTitleAttribute) ?? ""
+            let labels = AXNodeSnapshot.strings(element, keys: [kAXDescriptionAttribute, kAXTitleAttribute])
+            let desc = labels[0] ?? ""
+            let title = labels[1] ?? ""
             let label = "\(desc) \(title)"
             if ComposerSemanticSignals.isModelSelectorDescription(label) {
                 signals.hasModelSelector = true
@@ -255,12 +252,9 @@ private extension CodexWindowProvider {
     }
 
     func accumulateTextSignals(_ element: AXUIElement, into signals: inout ComposerSemanticSignals) {
-        let candidates = [
-            WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXValueAttribute),
-            WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXPlaceholderValueAttribute),
-            WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXDescriptionAttribute),
-            WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXTitleAttribute),
-        ]
+        let candidates = AXNodeSnapshot.strings(element, keys: [
+            kAXValueAttribute, kAXPlaceholderValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute
+        ])
         for raw in candidates {
             guard let text = raw, !text.isEmpty else { continue }
             if ComposerSemanticSignals.isSubagentComposerPlaceholder(text) {

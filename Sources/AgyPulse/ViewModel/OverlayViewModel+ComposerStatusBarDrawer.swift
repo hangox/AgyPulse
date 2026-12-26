@@ -51,8 +51,8 @@ extension OverlayViewModel {
             windowTracker.requestImmediateRouteRefreshIfNeeded(bypassCooldown: true)
         }
         activeInteractiveHostWindowID = targetHostID
-        refreshComposerStatusBarDisplayModel(forHostWindowID: targetHostID)
         expandedDrawerHostWindowID = targetHostID
+        refreshComposerStatusBarDisplayModel(forHostWindowID: targetHostID)
         composerStatusBarControllers[targetHostID]?.setDrawerExpanded(true)
         triggerDailyUsageRefreshOnDrawerOpenIfNeeded()
     }
@@ -250,25 +250,22 @@ extension OverlayViewModel {
         extraTop: CGFloat
     ) {
         let nextState = evaluateStatusBarViewState(forHostWindowID: hostID)
-        let shouldEvalDrawer = isStatusBarDrawerExpanded(forHostWindowID: hostID)
-            || composerStatusBarDrawerModelsByHost[hostID] == nil
+        let current = snapshot(forHostWindowID: hostID)
+        let cached = composerStatusBarDrawerModelsByHost[hostID]
         let nextDrawerModel: ComposerStatusBarDrawerModel
-        if shouldEvalDrawer {
-            let evaluated = ComposerStatusBarDrawerEvaluator.evaluate(
-                snapshot: snapshot(forHostWindowID: hostID),
-                preferences: resolvedDropletPreferencesForStatusBar(host: .antigravity)
-            )
-            if composerStatusBarDrawerModelsByHost[hostID] != evaluated {
-                composerStatusBarDrawerModelsByHost[hostID] = evaluated
-            }
-            nextDrawerModel = evaluated
-        } else if let cached = composerStatusBarDrawerModelsByHost[hostID] {
+        // 收起时只在占位数据就绪时更新，展开首帧始终按当前宿主重新计算内容和高度。
+        if let cached, !isStatusBarDrawerExpanded(forHostWindowID: hostID),
+           !cached.context.isLoading || current.loadingState.isSessionLoading,
+           !cached.quota5h.isLoading || current.loadingState.isQuotaLoading {
             nextDrawerModel = cached
         } else {
             nextDrawerModel = ComposerStatusBarDrawerEvaluator.evaluate(
-                snapshot: snapshot(forHostWindowID: hostID),
+                snapshot: current,
                 preferences: resolvedDropletPreferencesForStatusBar(host: .antigravity)
             )
+            if cached != nextDrawerModel {
+                composerStatusBarDrawerModelsByHost[hostID] = nextDrawerModel
+            }
         }
         if composerStatusBarStatesByHost[hostID] != nextState {
             composerStatusBarStatesByHost[hostID] = nextState

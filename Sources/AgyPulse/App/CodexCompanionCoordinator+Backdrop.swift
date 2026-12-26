@@ -25,6 +25,7 @@ extension CodexCompanionCoordinator {
             guard nextTheme != self.latestHostTheme else { return }
             self.latestHostTheme = nextTheme
             self.recomputeResolvedBackdrop()
+            self.scheduleBackdropLuminanceSample(force: true)
         }
     }
 
@@ -60,20 +61,32 @@ extension CodexCompanionCoordinator {
             return
         }
 
+        let signature = BackdropSampleSignature(
+            hostWindowID: hostWindowID,
+            dropletFrame: nil,
+            barFrame: barFrame,
+            theme: latestHostTheme
+        )
         let nowNs = DispatchTime.now().uptimeNanoseconds
-        let throttleNs: UInt64 = 12_000_000_000
-        if !force, nowNs >= lastSampleNs, (nowNs - lastSampleNs) < throttleNs {
-            return
+        if !force, sampledBarLuminance != nil, signature == lastSampleSignature {
+            if OverlayRestPolicy.isQuiet { return }
+            let steadyIntervalNs: UInt64 = 180_000_000_000
+            if lastSampleNs > 0, nowNs >= lastSampleNs, (nowNs - lastSampleNs) < steadyIntervalNs {
+                return
+            }
         }
-        lastSampleNs = nowNs
         sampleTask?.cancel()
         sampleTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let self else { return }
             let sample = await BackdropLuminanceSampler.sampleLuminances(
                 dropletAnchorCocoaFrame: nil,
                 composerBarCocoaFrame: barFrame,
                 hostWindowID: hostWindowID
             )
-            guard !Task.isCancelled, let self, self.trackedWindow.hostWindowID == hostWindowID else { return }
+            guard !Task.isCancelled, self.trackedWindow.hostWindowID == hostWindowID else { return }
+            self.lastSampleSignature = signature
+            self.lastSampleNs = DispatchTime.now().uptimeNanoseconds
             if let lum = sample.composerBarLuminance {
                 self.sampledBarLuminance = lum
                 self.recomputeResolvedBackdrop()

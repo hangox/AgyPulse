@@ -62,7 +62,7 @@ private struct ComposerStatusBarDotHostView: NSViewRepresentable {
 }
 
 @MainActor
-private final class ActivityDotCALayerView: NSView {
+private final class ActivityDotCALayerView: OverlayMotionView {
     private static let breathAnimKey = "agypulse.dot.breath"
     private static let haloAnimKey = "agypulse.dot.halo"
 
@@ -101,7 +101,13 @@ private final class ActivityDotCALayerView: NSView {
         }
     }
 
+    override func motionChanged() {
+        guard let config = currentConfig else { return }
+        updateAnimations(config: config)
+    }
+
     func applyConfig(_ config: ActivityDotRenderConfig) {
+        requestsMotion = !config.reduceMotion && config.motionStyle != .off && config.activityState != .idle
         currentConfig = config
         let scale = resolvedBackingScale()
         let signature = ActivityDotRenderSignature(config: config, scale: scale)
@@ -181,7 +187,7 @@ private final class ActivityDotCALayerView: NSView {
         coreLayer.removeAnimation(forKey: Self.breathAnimKey)
         haloLayer.removeAnimation(forKey: Self.haloAnimKey)
 
-        let shouldAnimate = !config.reduceMotion
+        let shouldAnimate = motionEnabled && !config.reduceMotion
             && config.motionStyle != .off
             && config.activityState != .idle
         guard shouldAnimate,

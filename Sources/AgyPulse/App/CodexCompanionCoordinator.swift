@@ -8,7 +8,6 @@ import SwiftUI
 @Observable
 public final class CodexCompanionCoordinator {
     public static let shared = CodexCompanionCoordinator()
-
     public static let idlePollIntervalNs: UInt64 = 3_000_000_000
     public static let activePollIntervalNs: UInt64 = 750_000_000
 
@@ -33,6 +32,7 @@ public final class CodexCompanionCoordinator {
     @ObservationIgnored var liveHintsByHost: [Int: CodexComposerLiveHints] = [:]
     @ObservationIgnored var lastHostFramesByHost: [Int: CGRect] = [:]
     @ObservationIgnored var lastObservedSessionKeyByHost: [Int: String] = [:]
+    @ObservationIgnored var fileRefreshTask: Task<Void, Never>?
     @ObservationIgnored var fileWatcher: CodexStateFileWatcher?
     @ObservationIgnored let backgroundReadyAt = ContinuousClock.now + .seconds(2)
     @ObservationIgnored var lastFetchUptime: TimeInterval = 0
@@ -44,6 +44,7 @@ public final class CodexCompanionCoordinator {
     @ObservationIgnored var latestHostTheme: AntigravityThemeSnapshot = .unavailable
     @ObservationIgnored var sampledBarLuminance: Double?
     @ObservationIgnored var lastSampleNs: UInt64 = 0
+    @ObservationIgnored var lastSampleSignature: BackdropSampleSignature?
     @ObservationIgnored var sampleTask: Task<Void, Never>?
     @ObservationIgnored var lastDisplayRefreshUptime: TimeInterval = 0
     @ObservationIgnored var isObservingViewModel = false
@@ -214,8 +215,8 @@ public final class CodexCompanionCoordinator {
             return
         }
         dismissAllDrawers()
-        refreshDisplayModel(forHostWindowID: targetID)
         expandedDrawerHostWindowID = targetID
+        refreshDisplayModel(forHostWindowID: targetID)
         statusBarControllers[targetID]?.setDrawerExpanded(true)
         Task { await self.refreshTelemetry(force: true, forceDailyUsage: true) }
     }

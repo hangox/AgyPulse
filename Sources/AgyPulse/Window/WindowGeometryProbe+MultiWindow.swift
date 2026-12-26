@@ -4,7 +4,7 @@ import CoreGraphics
 import Foundation
 
 /// 单个枚举到的宿主在屏常规主窗口快照
-struct HostWindowCandidateSnapshot {
+struct HostWindowCandidateSnapshot: @unchecked Sendable {
     let windowID: Int
     let zOrderIndex: Int
     let frameCocoa: CGRect
@@ -30,6 +30,21 @@ extension WindowGeometryProbe {
         windows: [ScreenWindowEntry],
         hostProvider: any HostWindowProvider = AntigravityWindowProvider.shared
     ) -> [HostWindowCandidateSnapshot] {
+        enumerateAccessibilityHostWindows(
+            pid: pid,
+            windows: windows,
+            primaryScreenHeight: primaryScreenHeight(),
+            hostProvider: hostProvider
+        )
+    }
+
+    /// 后台线程安全的通道 A 重载：由调用方传入已采集的主屏高度，避免跨线程读取 `NSScreen.screens`
+    static func enumerateAccessibilityHostWindows(
+        pid: pid_t,
+        windows: [ScreenWindowEntry],
+        primaryScreenHeight screenHeight: CGFloat,
+        hostProvider: any HostWindowProvider = AntigravityWindowProvider.shared
+    ) -> [HostWindowCandidateSnapshot] {
         let appElement = AXUIElementCreateApplication(pid)
         _ = hostProvider.activateAccessibility(appElement: appElement, pid: pid)
         let entries = collectOrderedHostEntries(
@@ -39,7 +54,6 @@ extension WindowGeometryProbe {
             requireOnScreenMatch: true,
             descriptor: hostProvider.core.descriptor
         )
-        let screenHeight = primaryScreenHeight()
         var seenWindowIDs: Set<Int> = []
         var result: [HostWindowCandidateSnapshot] = []
         result.reserveCapacity(entries.count)
@@ -75,7 +89,19 @@ extension WindowGeometryProbe {
         pid: pid_t,
         windows: [ScreenWindowEntry]
     ) -> [HostWindowCandidateSnapshot] {
-        let screenHeight = primaryScreenHeight()
+        enumerateCGWindowListHostWindows(
+            pid: pid,
+            windows: windows,
+            primaryScreenHeight: primaryScreenHeight()
+        )
+    }
+
+    /// 后台线程安全的通道 B 重载：由调用方传入已采集的主屏高度，避免跨线程读取 `NSScreen.screens`
+    static func enumerateCGWindowListHostWindows(
+        pid: pid_t,
+        windows: [ScreenWindowEntry],
+        primaryScreenHeight screenHeight: CGFloat
+    ) -> [HostWindowCandidateSnapshot] {
         var result: [HostWindowCandidateSnapshot] = []
         for (zIdx, entry) in windows.enumerated() {
             guard entry.ownerPID == Int32(pid),

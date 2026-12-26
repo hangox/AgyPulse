@@ -7,6 +7,7 @@ public final class FloatingCompanionPanel: NSPanel {
     var isPassiveComposer = false {
         didSet {
             guard oldValue != isPassiveComposer else { return }
+            OverlayMotion.shared.refresh(self)
             for view in OverlayPerformance.shared.roofs.allObjects where view.window === self {
                 view.updateTimerAndRenderIfNeeded()
             }
@@ -156,6 +157,7 @@ public final class FloatingCompanionPanel: NSPanel {
         // 拒绝 Accessibility API 外部改写浮窗位置与尺寸
     }
 
+    @available(macOS, deprecated: 10.10, message: "仅用于兼容旧版辅助功能接口")
     override public func accessibilityIsAttributeSettable(_ attribute: NSAccessibility.Attribute) -> Bool {
         if Self.isBlockedAXAttribute(attribute) {
             return false
@@ -163,6 +165,7 @@ public final class FloatingCompanionPanel: NSPanel {
         return super.accessibilityIsAttributeSettable(attribute)
     }
 
+    @available(macOS, deprecated: 10.10, message: "仅用于兼容旧版辅助功能接口")
     override public func accessibilitySetValue(_ value: Any?, forAttribute attribute: NSAccessibility.Attribute) {
         if Self.isBlockedAXAttribute(attribute) {
             return

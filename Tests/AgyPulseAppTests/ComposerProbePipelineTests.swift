@@ -131,3 +131,14 @@ extension ComposerProbePipelineTests {
         }
     }
 }
+
+extension ComposerProbePipelineTests {
+    func testStablePollDoesNotDuplicateAnEventDrivenProbe() async {
+        let controller = ComposerStatusBarController { EmptyView() }
+        defer { controller.tearDown(destroyPanel: true) }
+        controller.currentPollCadence = .fast
+        XCTAssertEqual(controller.stableLayoutPollInterval, 0.24)
+        controller.currentPollCadence = nil
+        XCTAssertGreaterThanOrEqual(controller.stableLayoutPollInterval, 2)
+    }
+}

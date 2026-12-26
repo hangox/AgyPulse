@@ -21,6 +21,16 @@ struct AXNodeSnapshot {
 
     var frame: CGRect? { bounds ?? WindowGeometryProbe.readAXFrameQuartz(element) }
 
+    /// 仅查询语义识别所需的属性，缺失项保留原下标，不支持批读的宿主回退到单读。
+    static func strings(_ element: AXUIElement, keys: [String]) -> [String?] {
+        var result: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(element, keys as CFArray, [], &result) == .success,
+              let values = result as? [AnyObject], values.count == keys.count else {
+            return keys.map { WindowGeometryProbe.readAXStringAttribute(element, attribute: $0) }
+        }
+        return values.map { $0 as? String }
+    }
+
     init(_ element: AXUIElement) {
         self.element = element
         var result: CFArray?

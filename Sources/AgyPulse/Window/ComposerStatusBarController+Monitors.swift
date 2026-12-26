@@ -94,9 +94,9 @@ extension ComposerStatusBarController {
         if lastTrackedState.isAntigravityActive {
             boostUnavailableRecovery()
         }
-        requestHostTrackerSyncAsync()
-
+        // 常规点击只复测输入框。几何变化由运动门禁请求宿主刷新，避免与水滴、路由探测重复。
         if isHostWindowTransitioning {
+            requestHostTrackerSyncAsync()
             scheduleHostSettleReveal(delayNs: Self.hostSettleDelayAfterMouseUpNs)
             return
         }
@@ -278,47 +278,42 @@ extension ComposerStatusBarController {
     }
 
     private func installMouseButtonAndKeyMonitors() {
-        globalMouseDownMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown]
-        ) { [weak self] event in
-            MainActor.assumeIsolated {
-                self?.handleGlobalMouseDownForDrawer()
-                if event.type == .leftMouseDown {
-                    self?.recordLeftPress(inside: false)
-                    self?.handleGlobalLeftMouseDown()
-                }
+        globalMouseDownMonitor = OverlayPointerMonitor.shared.observeMouseDown { [weak self] eventType in
+            self?.handleGlobalMouseDownForDrawer()
+            if eventType == .leftMouseDown {
+                self?.recordLeftPress(inside: false)
+                self?.handleGlobalLeftMouseDown()
             }
         }
-        globalMouseDraggedMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.hostPressStarted, self.lastTrackedState.isAntigravityActive else { return }
-                self.boostHotTracking(duration: Self.composerChangeBoostSec)
-                if !self.isHostWindowTransitioning { self.scheduleCoalescedReprobe(forceRebind: false) }
-            }
+        globalMouseDraggedMonitor = OverlayPointerMonitor.shared.observeLeftMouseDragged { [weak self] in
+            guard let self, self.hostPressStarted, self.lastTrackedState.isAntigravityActive else { return }
+            self.boostHotTracking(duration: Self.composerChangeBoostSec)
+            if !self.isHostWindowTransitioning { self.scheduleCoalescedReprobe(forceRebind: false) }
         }
-        globalMouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.handleGlobalLeftMouseUp() }
+        globalMouseUpMonitor = OverlayPointerMonitor.shared.observeLeftMouseUp { [weak self] in
+            self?.handleGlobalLeftMouseUp()
         }
         localMouseUpMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] event in
             MainActor.assumeIsolated { self?.handleGlobalLeftMouseUp() }
             return event
         }
-        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            MainActor.assumeIsolated { self?.handleGlobalKeyMonitorEvent(event) }
+        globalKeyMonitor = OverlayPointerMonitor.shared.observeKeyDown { [weak self] keyCode, modifierFlags in
+            self?.handleGlobalKeyInput(keyCode: keyCode, modifierFlags: modifierFlags)
         }
-        globalScrollWheelMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.handleGlobalScrollWheel() }
+        globalScrollWheelMonitor = OverlayPointerMonitor.shared.observeScrollWheel { [weak self] in
+            self?.handleGlobalScrollWheel()
         }
     }
 
     func removeMonitors() {
-        let activeMonitors: [Any?] = [
-            localMouseMoveMonitor, globalMouseDownMonitor,
-            globalMouseDraggedMonitor, globalMouseUpMonitor, localMouseUpMonitor,
+        let localMonitors: [Any?] = [localMouseMoveMonitor, localMouseUpMonitor]
+        localMonitors.compactMap { $0 }.forEach { NSEvent.removeMonitor($0) }
+        let sharedTokens: [Any?] = [
+            globalMouseMoveMonitor, globalMouseDownMonitor,
+            globalMouseDraggedMonitor, globalMouseUpMonitor,
             globalKeyMonitor, globalScrollWheelMonitor,
         ]
-        activeMonitors.compactMap { $0 }.forEach { NSEvent.removeMonitor($0) }
-        OverlayPointerMonitor.shared.remove(globalMouseMoveMonitor)
+        sharedTokens.forEach { OverlayPointerMonitor.shared.remove($0) }
         globalMouseMoveMonitor = nil; localMouseMoveMonitor = nil
         globalMouseDownMonitor = nil; globalMouseDraggedMonitor = nil
         globalMouseUpMonitor = nil; localMouseUpMonitor = nil
@@ -356,16 +351,23 @@ extension ComposerStatusBarController {
         pollTimer = timer
     }
 
+    /// AX 和用户事件已经触发探测时，轮询只补漏。真实拖动仍走独立的跟随路径。
+    var stableLayoutPollInterval: TimeInterval {
+        if currentPollCadence == .fast { return 0.24 }
+        return OverlayRestPolicy.isQuiet ? 8 : 2
+    }
+
     func handlePollTick() {
         if isHostWindowTransitioning {
             if !Self.isLeftMouseButtonCurrentlyPressed { checkLiveHostFrameDuringTransition() }
             ensurePollTimerRunning()
             return
         }
-        if currentPollCadence != .fast, currentPollCadence != .unavailableRecovery,
+        if currentPollCadence != .unavailableRecovery,
            currentLayout != nil, !isHiddenByPopup, !pendingForceRebind,
            !pendingForcePopupCheck, !pendingForceFloatingControlCheck,
-           ProcessInfo.processInfo.systemUptime - lastLayoutRequestUptime < (OverlayRestPolicy.isQuiet ? 8 : 2) {
+           ProcessInfo.processInfo.systemUptime - lastLayoutRequestUptime < stableLayoutPollInterval {
+            ensurePollTimerRunning()
             return
         }
         if currentPollCadence == .unavailableRecovery || currentLayout == nil {

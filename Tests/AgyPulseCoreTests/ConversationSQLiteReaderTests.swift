@@ -73,13 +73,8 @@ final class ConversationSQLiteReaderTests: XCTestCase {
             dbURL: dbURL,
             idx: 1,
             spec: PlannerStepSpec(
-                modelId: 1437,
-                startSec: 1000,
-                firstOutSec: 1001,
-                endSec: 1003,
-                inputTokens: 1000,
-                cachedTokens: 4000,
-                outputTokens: 200
+                modelId: 1437, startSec: 1000, firstOutSec: 1001, endSec: 1003,
+                inputTokens: 1000, cachedTokens: 4000, outputTokens: 200
             )
         )
 
@@ -100,13 +95,8 @@ final class ConversationSQLiteReaderTests: XCTestCase {
             dbURL: dbURL,
             idx: 5,
             spec: PlannerStepSpec(
-                modelId: 1405,
-                startSec: 1020,
-                firstOutSec: 1021,
-                endSec: 1023,
-                inputTokens: 500,
-                cachedTokens: 4500,
-                outputTokens: 300
+                modelId: 1405, startSec: 1020, firstOutSec: 1021, endSec: 1023,
+                inputTokens: 500, cachedTokens: 4500, outputTokens: 300
             )
         )
         let snap2 = reader.parseConversationStats(conversationId: convId, stepLimit: 1)
@@ -115,6 +105,25 @@ final class ConversationSQLiteReaderTests: XCTestCase {
         XCTAssertEqual(snap2.steps.count, 1)
         XCTAssertTrue(snap2.hasMoreSteps)
         XCTAssertEqual(snap2.modelsUsed, ["Gemini 2.5 Pro (Med)", "Claude Sonnet 4 (High)"])
+    }
+
+    func testTransientGapDoesNotDecodeCompletedTailAgain() throws {
+        let id = "conv-gap"
+        let db = try createEmptyConversationDB(id: id)
+        let spec = PlannerStepSpec(
+            modelId: 1, startSec: 100, firstOutSec: 101, endSec: 102, inputTokens: 10, cachedTokens: 5, outputTokens: 20
+        )
+        try insertPlannerStep(dbURL: db, idx: 1, spec: spec)
+        try insertPlannerStep(dbURL: db, idx: 2, spec: spec)
+        try executeSQL(dbURL: db, sql: "UPDATE steps SET status = 2 WHERE idx = 1")
+        let reader = ConversationSQLiteReader(antigravityDir: tempRootURL)
+        XCTAssertEqual(reader.parseConversationStats(conversationId: id, stepLimit: 40).totalSteps, 2)
+        try insertPlannerStep(dbURL: db, idx: 3, spec: spec)
+        XCTAssertEqual(reader.parseConversationStats(conversationId: id, stepLimit: 40).totalSteps, 3)
+        XCTAssertEqual(reader.parsedPayloadCount(for: id), 4)
+        try executeSQL(dbURL: db, sql: "UPDATE steps SET status = 3 WHERE idx = 1")
+        XCTAssertEqual(reader.parseConversationStats(conversationId: id, stepLimit: 40).totalSteps, 3)
+        XCTAssertEqual(reader.parsedPayloadCount(for: id), 5)
     }
 
     func testBoundedLRUEvictsOldestBeyondFiveConversations() throws {

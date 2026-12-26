@@ -10,6 +10,7 @@ extension MiniDotView {
         if let params = RimDiffusionParams.resolve(style: ringGlowStyle, isDarkBackdrop: isDarkBackdrop) {
             DropletAnimatedDiffusionRingView(
                 display: display,
+                motionEnabled: motionEnabled,
                 arcColorSpec: resolvedArcColorSpec,
                 orbDiameter: orbDiameter,
                 params: params
@@ -24,6 +25,7 @@ extension MiniDotView {
         if ringGlowStyle == .none {
             DropletAnimatedHairlineRingView(
                 display: display,
+                motionEnabled: motionEnabled,
                 arcColorSpec: resolvedArcColorSpec,
                 isDarkBackdrop: isDarkBackdrop,
                 hairlineWidth: hairlineWidth,
@@ -35,6 +37,7 @@ extension MiniDotView {
 
 private struct DropletAnimatedDiffusionRingView: View {
     let display: MiniDotRingDisplay
+    let motionEnabled: Bool
     let arcColorSpec: RGBAColorSpec
     let orbDiameter: CGFloat
     let params: RimDiffusionParams
@@ -47,7 +50,7 @@ private struct DropletAnimatedDiffusionRingView: View {
     }
 
     private var needsContinuousSpin: Bool {
-        !reduceMotion && (isCompacting || (display.isAnimatedPulse && display.contextRatio <= 0.005))
+        motionEnabled && !reduceMotion && (isCompacting || (display.isAnimatedPulse && display.contextRatio <= 0.005))
     }
 
     private var arcTransitionAnimation: Animation? {
@@ -59,12 +62,12 @@ private struct DropletAnimatedDiffusionRingView: View {
         let trimTo = span?.trimTo ?? 0
         let arcColor = arcColorSpec.color
 
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !needsContinuousSpin)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: !needsContinuousSpin)) { context in
             let frame = RingMotionMath.motionFrame(
                 at: context.date,
                 origin: motionOriginDate,
                 display: display,
-                reduceMotion: reduceMotion
+                reduceMotion: !needsContinuousSpin
             )
             let angleDeg = RingMotionMath.resolvedAngleDeg(for: display, spinDeg: frame.rotationDeg)
 
@@ -79,7 +82,6 @@ private struct DropletAnimatedDiffusionRingView: View {
                 .animation(arcTransitionAnimation, value: trimTo)
                 .animation(arcTransitionAnimation, value: arcColorSpec)
                 .animation(arcTransitionAnimation, value: span != nil)
-                .rotationEffect(.degrees(angleDeg))
                 .blur(radius: params.wideBlur)
                 .frame(width: orbDiameter, height: orbDiameter)
                 .mask {
@@ -90,6 +92,7 @@ private struct DropletAnimatedDiffusionRingView: View {
                         endRadius: orbDiameter / 2.0
                     )
                 }
+                .rotationEffect(.degrees(angleDeg))
                 .allowsHitTesting(false)
         }
         .onChange(of: needsContinuousSpin) { _, active in
@@ -107,6 +110,7 @@ private struct DropletAnimatedDiffusionRingView: View {
 
 private struct DropletAnimatedHairlineRingView: View {
     let display: MiniDotRingDisplay
+    let motionEnabled: Bool
     let arcColorSpec: RGBAColorSpec
     let isDarkBackdrop: Bool
     let hairlineWidth: CGFloat
@@ -120,7 +124,7 @@ private struct DropletAnimatedHairlineRingView: View {
     }
 
     private var needsContinuousSpin: Bool {
-        !reduceMotion && (isCompacting || (display.isAnimatedPulse && display.contextRatio <= 0.005))
+        motionEnabled && !reduceMotion && (isCompacting || (display.isAnimatedPulse && display.contextRatio <= 0.005))
     }
 
     private var arcTransitionAnimation: Animation? {
@@ -138,12 +142,12 @@ private struct DropletAnimatedHairlineRingView: View {
         let arcColor = arcColorSpec.color
         let glowRadius = max(1.4, hairlineWidth * 1.6)
 
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !needsContinuousSpin)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: !needsContinuousSpin)) { context in
             let frame = RingMotionMath.motionFrame(
                 at: context.date,
                 origin: motionOriginDate,
                 display: display,
-                reduceMotion: reduceMotion
+                reduceMotion: !needsContinuousSpin
             )
             let angleDeg = RingMotionMath.resolvedAngleDeg(for: display, spinDeg: frame.rotationDeg)
 

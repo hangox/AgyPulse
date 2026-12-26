@@ -51,6 +51,8 @@ final class MultiWindowPanelRootViewTests: XCTestCase {
 
         let viewModel = makeIsolatedViewModel(antigravityDir: tempDir)
         let controller = viewModel.makePanelController(forHostWindowID: 40628)
+        controller.removeAllEventMonitors()
+        controller.isLeftMouseButtonPressed = { false }
         controller.containerView.isHidden = true
         defer { controller.tearDownMonitors() }
 
@@ -165,5 +167,72 @@ final class MultiWindowPanelRootViewTests: XCTestCase {
             isOccludedByFrontWindow: false,
             visibleHostWindows: [host]
         )
+    }
+}
+
+extension MultiWindowPanelRootViewTests {
+    func testBackgroundDropletIgnoresUnrelatedMouseUpButFinishesTracking() async {
+        let controller = FloatingPanelController(
+            anchorStore: DockAnchorStore(userDefaults: UserDefaults(suiteName: UUID().uuidString) ?? .standard),
+            fixedHostWindowID: 10086
+        ) { _ in EmptyView() }
+        defer { controller.tearDownMonitors() }
+        controller.panel.orderFrontRegardless()
+        controller.handleGlobalLeftMouseUp()
+        XCTAssertNil(controller.mouseUpRecheckTask)
+        controller.lastTrackedState.isAntigravityActive = true
+        controller.handleGlobalLeftMouseUp()
+        XCTAssertNil(controller.mouseUpRecheckTask)
+        controller.hasDeferredHostFrame = true
+        controller.handleGlobalLeftMouseUp()
+        XCTAssertNotNil(controller.mouseUpRecheckTask)
+    }
+}
+
+extension MultiWindowPanelRootViewTests {
+    func testFirstDrawerOpenUsesFetchedSnapshotAndReopenUpdatesDiagnostics() {
+        let hostID = 42
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let viewModel = makeIsolatedViewModel(antigravityDir: directory)
+        let controller = ComposerStatusBarController { EmptyView() }
+        defer { controller.tearDown(destroyPanel: true) }
+        viewModel.trackedWindow.hostWindowID = hostID
+        viewModel.composerStatusBarControllers[hostID] = controller
+        viewModel.refreshComposerStatusBarDisplayModel(forHostWindowID: hostID)
+        let placeholder = viewModel.statusBarDrawerModel(forHostWindowID: hostID)
+        XCTAssertTrue(placeholder.context.isLoading)
+        XCTAssertTrue(placeholder.quota5h.isLoading)
+
+        var fetched = viewModel.snapshot
+        fetched.loadingState = .idle
+        fetched.conversationId = "session-1"
+        fetched.conversationTitle = "首个会话"
+        fetched.stats.exists = true
+        fetched.stats.conversationId = fetched.conversationId
+        fetched.stats.totalSteps = 2
+        fetched.stats.trendSteps = (1...2).map { index in
+            StepMetrics(
+                idx: index, modelId: 1, modelLabel: "Gemini 2.5 Pro", ttftSec: 0.9, streamSec: 1.5,
+                totalSec: 2.4, inputTokens: 100, cachedTokens: 0, contextTokens: 100 * index,
+                thinkingTokens: 100, candidateTokens: 400, outputTokens: 500, streamTps: 45,
+                e2eTps: 40, displayTps: 45, isOneShot: false, actions: [], thinkingPreview: ""
+            )
+        }
+        fetched.stats.steps = fetched.stats.trendSteps
+        viewModel.applyFetchedTelemetrySnapshot(fetched, requestedLimit: ConversationSQLiteReader.defaultStepLimit)
+        viewModel.toggleStatusBarDrawer(forHostWindowID: hostID)
+        let first = viewModel.statusBarDrawerModel(forHostWindowID: hostID)
+        XCTAssertFalse(first.context.isLoading)
+        XCTAssertFalse(first.quota5h.isLoading)
+        XCTAssertEqual(first.header.conversationTitle, "首个会话")
+        XCTAssertTrue(controller.drawerState.hasDiagnostics)
+
+        viewModel.dismissStatusBarDrawer(forHostWindowID: hostID)
+        fetched.conversationTitle = "已更新的会话"
+        fetched.stats.trendSteps = []
+        viewModel.applyFetchedTelemetrySnapshot(fetched, requestedLimit: ConversationSQLiteReader.defaultStepLimit)
+        viewModel.toggleStatusBarDrawer(forHostWindowID: hostID)
+        XCTAssertEqual(viewModel.statusBarDrawerModel(forHostWindowID: hostID).header.conversationTitle, "已更新的会话")
+        XCTAssertFalse(controller.drawerState.hasDiagnostics)
     }
 }

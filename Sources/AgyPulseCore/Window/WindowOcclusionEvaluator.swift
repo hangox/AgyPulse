@@ -102,6 +102,26 @@ public enum WindowOcclusionEvaluator {
         return true
     }
 
+    /// 纯内存按 Z-Order 从前到后计算指定 Quartz 坐标点命中的顶层常规可见窗口 ID（未命中返回 0）
+    public static func topWindowID(
+        at pointQuartz: CGPoint,
+        in windowsFrontToBack: [ScreenWindowEntry]
+    ) -> Int {
+        for entry in windowsFrontToBack {
+            if entry.alpha <= minVisibleAlpha
+                || entry.layer < 0
+                || entry.layer > maxNormalFloatingLayer
+                || entry.boundsQuartz.width < minOccluderDimension
+                || entry.boundsQuartz.height < minOccluderDimension {
+                continue
+            }
+            if entry.boundsQuartz.contains(pointQuartz) {
+                return entry.windowID
+            }
+        }
+        return 0
+    }
+
     /// 判断伴随浮窗在当前同层 Z-Order 栈中是否需要重新紧贴宿主窗口正上方
     public static func shouldReorderCompanionAboveHost(
         context: WindowOcclusionContext,

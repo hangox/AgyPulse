@@ -185,12 +185,11 @@ extension FloatingPanelController {
             }
             return event
         }
-        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated {
-                let point = NSEvent.mouseLocation
-                self?.handleGlobalMouseDownElevationAndZOrder(at: point)
-                self?.handlePotentialOutsideClick(at: point, eventWindow: nil)
-            }
+        globalMouseMonitor = OverlayPointerMonitor.shared.observeMouseDown { [weak self] eventType in
+            guard eventType == .leftMouseDown else { return }
+            let point = NSEvent.mouseLocation
+            self?.handleGlobalMouseDownElevationAndZOrder(at: point)
+            self?.handlePotentialOutsideClick(at: point, eventWindow: nil)
         }
         localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
             let eventWindow = event.window
@@ -282,10 +281,8 @@ extension FloatingPanelController {
 
 private extension FloatingPanelController {
     func installMouseUpAndMenuObservers() {
-        globalMouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.handleGlobalLeftMouseUp()
-            }
+        globalMouseUpMonitor = OverlayPointerMonitor.shared.observeLeftMouseUp { [weak self] in
+            self?.handleGlobalLeftMouseUp()
         }
         localMouseUpMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] event in
             let clickCount = max(1, event.clickCount)
@@ -323,11 +320,9 @@ private extension FloatingPanelController {
     }
 
     func installKeyboardMonitors() {
-        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            guard event.keyCode == Self.escapeKeyCode else { return }
-            MainActor.assumeIsolated {
-                self?.handleEscapeKey()
-            }
+        globalKeyMonitor = OverlayPointerMonitor.shared.observeKeyDown { [weak self] keyCode, _ in
+            guard keyCode == Self.escapeKeyCode else { return }
+            self?.handleEscapeKey()
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             if event.keyCode == Self.escapeKeyCode {

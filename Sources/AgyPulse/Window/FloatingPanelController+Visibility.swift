@@ -24,6 +24,7 @@ extension FloatingPanelController {
     public func applyTrackedWindowState(_ tracked: TrackedWindowState) {
         let prevHostWindowID = trackedHostWindowID
         lastTrackedState = tracked
+        panel.isPassiveComposer = !tracked.isAntigravityActive && !tracked.isSettingsPreviewActive
         latestHostFrame = tracked.hostFrameCocoa
         guard shouldPresentPanelForCurrentState, tracked.shouldShowOverlay, let hostFrame = tracked.hostFrameCocoa else {
             let reason = AgyPulseLog.resolveHideReason(
@@ -184,17 +185,20 @@ extension FloatingPanelController {
     }
 
     func removeAllEventMonitors() {
-        let monitors: [Any?] = [
+        let localMonitors: [Any?] = [
             localMouseMoveMonitor,
-            globalMouseMonitor,
             localMouseMonitor,
-            globalMouseUpMonitor,
             localMouseUpMonitor,
-            globalKeyMonitor,
             localKeyMonitor,
         ]
-        monitors.compactMap { $0 }.forEach { NSEvent.removeMonitor($0) }
-        OverlayPointerMonitor.shared.remove(globalMouseMoveMonitor)
+        localMonitors.compactMap { $0 }.forEach { NSEvent.removeMonitor($0) }
+        let sharedTokens: [Any?] = [
+            globalMouseMoveMonitor,
+            globalMouseMonitor,
+            globalMouseUpMonitor,
+            globalKeyMonitor,
+        ]
+        sharedTokens.forEach { OverlayPointerMonitor.shared.remove($0) }
         globalMouseMoveMonitor = nil
         localMouseMoveMonitor = nil
         globalMouseMonitor = nil

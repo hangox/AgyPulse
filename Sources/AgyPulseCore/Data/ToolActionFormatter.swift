@@ -68,12 +68,13 @@ public enum ToolActionFormatter {
         var merged = collectMergedToolActions(from: planner.getDataList(7))
         let replyText = planner.getString(1)
         if !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let detail = cleanOneLine(replyText, maxLen: 160)
             merged.append(
                 ToolAction(
                     kind: .reply,
                     badge: L10n.tr("回复", en: "Reply"),
-                    text: cleanOneLine(replyText, maxLen: 56),
-                    detail: cleanOneLine(replyText, maxLen: 160)
+                    text: truncateByUTF16(detail, maxLen: 56),
+                    detail: detail
                 )
             )
         }
@@ -86,7 +87,7 @@ public enum ToolActionFormatter {
                 ToolAction(
                     kind: .think,
                     badge: L10n.tr("思考", en: "Think"),
-                    text: cleanOneLine(thinkingText, maxLen: 52),
+                    text: truncateByUTF16(thinkingPreview, maxLen: 52),
                     detail: thinkingPreview
                 )
             )
@@ -122,7 +123,7 @@ private extension ToolActionFormatter {
 
     static func collapseWhitespace(_ input: String) -> String {
         var normalized = ""
-        normalized.reserveCapacity(input.count)
+        normalized.reserveCapacity(input.utf8.count)
         var inWhitespace = false
         for ch in input {
             if ch.isWhitespace || ch.isNewline {
@@ -158,12 +159,13 @@ private extension ToolActionFormatter {
 
     static func formatRunCommand(args: [String: Any]) -> ToolAction {
         let cmdLine = stringArg(args, "CommandLine")
-        let summary = nonEmpty(stringArg(args, "toolSummary")) ?? cleanOneLine(cmdLine, maxLen: 52)
+        let detail = cleanOneLine(cmdLine, maxLen: 160)
+        let summary = nonEmpty(stringArg(args, "toolSummary")) ?? truncateByUTF16(detail, maxLen: 52)
         return ToolAction(
             kind: .cmd,
             badge: L10n.tr("终端", en: "Shell"),
             text: nonEmpty(summary) ?? L10n.tr("执行终端命令", en: "Run command"),
-            detail: cleanOneLine(cmdLine, maxLen: 160),
+            detail: detail,
             copyPayload: cmdLine
         )
     }

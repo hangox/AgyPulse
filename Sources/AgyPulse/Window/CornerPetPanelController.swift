@@ -44,6 +44,7 @@ public final class CornerPetPanelController {
     var isManuallyHidden = false
     var isHostWindowTransitioning = false
     var hasDeferredHostFrame = false
+    var isLeftMouseButtonPressed = OverlayPointerMonitor.isLeftPressed
     var commitNextTrackedUpdateImmediately = false
     var isMenuTrackingActive = false
     var isScreenAsleep = false

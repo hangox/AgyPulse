@@ -224,4 +224,51 @@ final class OverlayPerformanceTests: XCTestCase {
         counts.misses = 1
         XCTAssertTrue(counts.report(seconds: 1).contains("75%"))
     }
+
+    func testOverlayPointerMonitorSharesAndReleasesGlobalMonitors() async {
+        let hub = OverlayPointerMonitor()
+        var events: [String] = []
+        let t1 = hub.observeMouseDown { type in events.append("d1:\(type.rawValue)") }
+        let t2 = hub.observeMouseDown { type in events.append("d2:\(type.rawValue)") }
+        let t3 = hub.observeLeftMouseUp { events.append("up") }
+        let t4 = hub.observeKeyDown { code, _ in events.append("k:\(code)") }
+        let t5 = hub.observeScrollWheel { events.append("sw") }
+        let t6 = hub.observeLeftMouseDragged { events.append("drag") }
+
+        XCTAssertEqual(hub.activeGlobalMonitorCount, 5)
+        hub.dispatchMouseDown(type: .leftMouseDown)
+        hub.dispatchLeftMouseUp()
+        hub.dispatchKeyDown(keyCode: 53, modifierFlags: [])
+        hub.dispatchScrollWheel()
+        hub.dispatchLeftMouseDragged()
+        XCTAssertTrue(events.contains("up"))
+        XCTAssertTrue(events.contains("k:53"))
+        XCTAssertTrue(events.contains("sw"))
+        XCTAssertTrue(events.contains("drag"))
+        XCTAssertEqual(events.filter { $0.hasPrefix("d1:") || $0.hasPrefix("d2:") }.count, 2)
+
+        [t1, t2, t3, t4, t5, t6].forEach { hub.remove($0) }
+        XCTAssertEqual(hub.activeGlobalMonitorCount, 0)
+    }
+
+    func testSpeechBubbleCacheReusesRenderedSprite() async throws {
+        let cache = PetSpeechBubbleCache()
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let first = try XCTUnwrap(cache.sprite(
+            text: "鸡你太美", isDark: false, petScale: 1.0, backingScale: 2.0, colorSpace: colorSpace
+        ))
+        let second = try XCTUnwrap(cache.sprite(
+            text: "鸡你太美", isDark: false, petScale: 1.0, backingScale: 2.0, colorSpace: colorSpace
+        ))
+        let dark = try XCTUnwrap(cache.sprite(
+            text: "鸡你太美", isDark: true, petScale: 1.0, backingScale: 2.0, colorSpace: colorSpace
+        ))
+        let other = try XCTUnwrap(cache.sprite(
+            text: "练习时长两年半", isDark: false, petScale: 1.0, backingScale: 2.0, colorSpace: colorSpace
+        ))
+        XCTAssertTrue(first.image === second.image, "同文案与外观应直接复用缓存 CGImage")
+        XCTAssertFalse(first.image === dark.image, "切换暗亮主题应生成新纹理")
+        XCTAssertFalse(first.image === other.image, "切换文案应生成新纹理")
+        cache.clear()
+    }
 }

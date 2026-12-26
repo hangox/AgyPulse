@@ -12,7 +12,7 @@ public final class ComposerGeometryProbe {
     private var failedAttempts = 0
     static let minForcedPopupIntervalNs: UInt64 = 220_000_000
     static let minForcedFloatingIntervalNs: UInt64 = 240_000_000
-    static let minForcedExposureIntervalNs: UInt64 = 160_000_000
+    static let minForcedExposureIntervalNs: UInt64 = 320_000_000
     static let minValidWidth: CGFloat = 180
     static let minValidHeight: CGFloat = 40
     static let parentAncestorSearchDepth = 8
@@ -21,7 +21,7 @@ public final class ComposerGeometryProbe {
     static let floatingControlProbeThrottleNs: UInt64 = 3_500_000_000
     static let floatingControlActiveThrottleNs: UInt64 = 220_000_000
     static let expansionRecheckThrottleNs: UInt64 = 3_000_000_000
-    static let exposureProbeThrottleNs: UInt64 = 240_000_000
+    static let exposureProbeThrottleNs: UInt64 = 600_000_000
 
     static func retryDelay(failures: Int) -> UInt64 {
         coldProbeRetryCooldownNs << min(3, max(0, failures - 2))
@@ -49,6 +49,11 @@ public final class ComposerGeometryProbe {
     private var lastFailedColdProbeNs: UInt64 = 0
     var lastExposureProbeUptimeNs: UInt64 = 0
     var cachedComposerExposed = true
+    var cachedComposerExclusionVerified = false
+    var lastPopupTreeScan: CGRect?
+    var lastPopupTreeScanTime: TimeInterval = 0
+    var lastFloatingTreeScan: CGRect?
+    var lastFloatingTreeScanTime: TimeInterval = 0
     var lastPopupProbeUptimeNs: UInt64 = 0
     var cachedPopupObscured = false
     var lastFloatingControlProbeUptimeNs: UInt64 = 0
@@ -150,6 +155,9 @@ private extension ComposerGeometryProbe {
         cachedCandidateSignals = ComposerSemanticSignals()
         lastExposureProbeUptimeNs = 0
         cachedComposerExposed = true
+        cachedComposerExclusionVerified = false
+        lastPopupTreeScan = nil
+        lastFloatingTreeScan = nil
         lastPopupProbeUptimeNs = 0
         cachedPopupObscured = false
         lastFloatingControlProbeUptimeNs = 0
@@ -293,14 +301,12 @@ private extension ComposerGeometryProbe {
             return nil
         }
 
-        let nowNs = DispatchTime.now().uptimeNanoseconds
-        let shouldCheckExclusion = options.forceRebind
-            || lastExposureProbeUptimeNs == 0
-            || nowNs < lastExposureProbeUptimeNs
-            || (nowNs - lastExposureProbeUptimeNs) >= Self.exposureProbeThrottleNs
-        if shouldCheckExclusion && hostProvider.isCachedComposerExcluded(composer) {
-            clearCachedNodes()
-            return nil
+        if options.forceRebind || !cachedComposerExclusionVerified {
+            if hostProvider.isCachedComposerExcluded(composer) {
+                clearCachedNodes()
+                return nil
+            }
+            cachedComposerExclusionVerified = true
         }
 
         let isExposed = resolveComposerExposureWithThrottle(
@@ -372,6 +378,7 @@ extension ComposerGeometryProbe {
         cachedCandidateSignals = bestMatch.descriptor.signals
         lastExposureProbeUptimeNs = DispatchTime.now().uptimeNanoseconds
         cachedComposerExposed = true
+        cachedComposerExclusionVerified = true
         return true
     }
 }

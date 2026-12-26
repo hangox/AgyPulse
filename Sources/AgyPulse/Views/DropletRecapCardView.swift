@@ -294,19 +294,18 @@ private extension DropletRecapCardView {
 private struct RecapSyncPulseDot: View {
     let color: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isDimmed = false
+    @State private var enabled = false
 
     var body: some View {
-        Circle()
-            .fill(color)
-            .frame(width: 5.5, height: 5.5)
-            .opacity(reduceMotion ? 0.85 : (isDimmed ? 0.35 : 1.0))
-            .scaleEffect(reduceMotion ? 1.0 : (isDimmed ? 0.72 : 1.0))
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) {
-                    isDimmed = true
-                }
-            }
+        TimelineView(.animation(minimumInterval: 0.1, paused: !enabled)) { context in
+            let phase = context.date.timeIntervalSinceReferenceDate * .pi / 0.7
+            let amount = enabled ? 0.5 + 0.5 * cos(phase) : 0
+            Circle()
+                .fill(color)
+                .frame(width: 5.5, height: 5.5)
+                .opacity(1 - 0.65 * amount)
+                .scaleEffect(1 - 0.28 * amount)
+        }
+        .background { OverlayMotionReader(enabled: $enabled, requested: !reduceMotion).allowsHitTesting(false) }
     }
 }

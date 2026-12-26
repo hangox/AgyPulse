@@ -157,8 +157,9 @@ private extension AntigravityWindowProvider {
     func accumulateNodeSignals(_ element: AXUIElement, into signals: inout ComposerSemanticSignals) {
         let role = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXRoleAttribute) ?? ""
         if role == "AXPopUpButton" || role == "AXButton" || role == "AXMenuButton" {
-            let desc = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXDescriptionAttribute) ?? ""
-            let title = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXTitleAttribute) ?? ""
+            let labels = AXNodeSnapshot.strings(element, keys: [kAXDescriptionAttribute, kAXTitleAttribute])
+            let desc = labels[0] ?? ""
+            let title = labels[1] ?? ""
             let label = "\(desc) \(title)"
             if ComposerSemanticSignals.isModelSelectorDescription(label) {
                 signals.hasModelSelector = true
@@ -174,12 +175,9 @@ private extension AntigravityWindowProvider {
     }
 
     func accumulateTextSignals(_ element: AXUIElement, into signals: inout ComposerSemanticSignals) {
-        let candidates = [
-            WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXValueAttribute),
-            WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXPlaceholderValueAttribute),
-            WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXDescriptionAttribute),
-            WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXTitleAttribute),
-        ]
+        let candidates = AXNodeSnapshot.strings(element, keys: [
+            kAXValueAttribute, kAXPlaceholderValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute
+        ])
         for raw in candidates {
             guard let text = raw, !text.isEmpty else { continue }
             if ComposerSemanticSignals.isSubagentComposerPlaceholder(text) {

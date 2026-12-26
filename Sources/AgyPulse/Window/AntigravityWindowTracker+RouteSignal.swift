@@ -49,9 +49,12 @@ extension AntigravityWindowTracker {
             || notifName == (kAXWindowDeminiaturizedNotification as String)
         if isFocusOrWindowChanged {
             pendingAXForceRouteProbe = true
+            pendingAXBypassWindowCache = true
             internalModalProbe.markNeedsImmediateProbe()
         } else if isTitleChanged {
             pendingAXForceRouteProbe = true
+        } else {
+            pendingAXBypassWindowCache = true
         }
         guard axCoalesceTask == nil else { return }
         let coalesceDelayNs = isTitleChanged && !isFocusOrWindowChanged
@@ -61,11 +64,13 @@ extension AntigravityWindowTracker {
             try? await Task.sleep(nanoseconds: coalesceDelayNs)
             guard !Task.isCancelled, let self, self.isRunning else { return }
             self.axCoalesceTask = nil
+            let bypassCache = self.pendingAXBypassWindowCache
+            self.pendingAXBypassWindowCache = false
             if self.pendingAXForceRouteProbe {
                 self.pendingAXForceRouteProbe = false
                 self.forceNextRouteProbe = true
             }
-            self.refreshWindowStateFromActiveChannel(bypassWindowListCache: true)
+            self.scheduleAsyncWindowStateRefresh(bypassWindowListCache: bypassCache)
         }
     }
 
@@ -113,7 +118,7 @@ extension AntigravityWindowTracker {
         }
 
         guard !spaceTransitionGuard.isSuppressing, !state.isSpaceTransitionActive else {
-            refreshWindowStateFromActiveChannel(bypassWindowListCache: true)
+            scheduleAsyncWindowStateRefresh(bypassWindowListCache: true)
             return
         }
         guard let steadyBatch = resolveCachedHostBatchIfSteady(
@@ -121,7 +126,7 @@ extension AntigravityWindowTracker {
             onScreenWindows: onScreenWindows,
             isFrontAntigravity: isFrontAntigravity
         ) else {
-            refreshWindowStateFromActiveChannel(bypassWindowListCache: false)
+            scheduleAsyncWindowStateRefresh(bypassWindowListCache: false)
             return
         }
 
@@ -224,7 +229,7 @@ extension AntigravityWindowTracker {
         }
         lastForcedRouteRefreshUptimeNs = nowNs
         forceNextRouteProbe = true
-        refreshWindowStateFromActiveChannel(bypassWindowListCache: false)
+        scheduleAsyncWindowStateRefresh(bypassWindowListCache: false)
     }
 
     /// 检测到用户点击或激活宿主后，防抖 90ms 强制重读 AXWebArea.AXURL 实现 0.1s 级会话秒切
@@ -241,7 +246,7 @@ extension AntigravityWindowTracker {
             }
             self.forceNextRouteProbe = true
             self.internalModalProbe.markNeedsImmediateProbe()
-            self.refreshWindowStateFromActiveChannel()
+            self.scheduleAsyncWindowStateRefresh(bypassWindowListCache: true)
         }
     }
 
@@ -315,7 +320,7 @@ private extension AntigravityWindowTracker {
             self.transientNilRecheckTask = nil
             self.forceNextRouteProbe = true
             self.internalModalProbe.markNeedsImmediateProbe()
-            self.refreshWindowStateFromActiveChannel()
+            self.scheduleAsyncWindowStateRefresh(bypassWindowListCache: false)
         }
     }
 }

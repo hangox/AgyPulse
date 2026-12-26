@@ -28,11 +28,16 @@ extension ComposerGeometryProbe {
         nodeSignalAccumulator: (AXUIElement, inout ComposerSemanticSignals) -> Void,
         textSignalAccumulator: (AXUIElement, inout ComposerSemanticSignals) -> Void
     ) -> ComposerSemanticSignals {
+        // 局部扫描与整框扫描可能命中同一节点，仅在本次探测内去重。
+        var visited = Set<AXUIElement>()
+        func accumulateOnce(_ element: AXUIElement, _ signals: inout ComposerSemanticSignals) {
+            if visited.insert(element).inserted { nodeSignalAccumulator(element, &signals) }
+        }
         var signals = ComposerSemanticSignals()
         scanLocalTextFieldSignals(
             from: textField,
             into: &signals,
-            nodeSignalAccumulator: nodeSignalAccumulator,
+            nodeSignalAccumulator: accumulateOnce,
             textSignalAccumulator: textSignalAccumulator
         )
         if signals.hasSubagentPlaceholder {
@@ -44,7 +49,7 @@ extension ComposerGeometryProbe {
         while !Task.isCancelled && cursor < queue.count && cursor < Self.semanticScanMaxNodes {
             let current = queue[cursor]
             cursor += 1
-            nodeSignalAccumulator(current.element, &signals)
+            accumulateOnce(current.element, &signals)
             if signals.hasSubagentPlaceholder {
                 return signals
             }

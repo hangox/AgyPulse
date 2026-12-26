@@ -81,6 +81,7 @@ public final class FloatingPanelController: ObservableObject {
     var followAnimator: PanelSpringFollowAnimator!
     var hoverDelayTask: Task<Void, Never>?
     var hoverExitTask: Task<Void, Never>?
+    var isLeftMouseButtonPressed = OverlayPointerMonitor.isLeftPressed
     var windowFollowDebounceTask: Task<Void, Never>?
     var mouseUpRecheckTask: Task<Void, Never>?
     var globalMouseMoveMonitor: Any?

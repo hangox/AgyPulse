@@ -237,11 +237,10 @@ extension ConversationSQLiteReader {
         forceImmutable: Bool = false
     ) throws -> ConversationStatsSnapshot {
         var working = initialEntry
-        let batch = try readIncrementalDatabaseBatch(
-            dbPath: request.dbPath,
-            working: &working,
-            forceImmutable: forceImmutable
-        )
+        if let old = initialEntry.lastDbStamp, let new = request.dbStamp, old.inode != new.inode || old.size > new.size {
+            working = CachedConversationEntry()
+        }
+        let batch = try readIncrementalDatabaseBatch(dbPath: request.dbPath, working: &working, forceImmutable: forceImmutable)
         if batch.streamedRowCount > 8 || batch.parsedLargeGenBlob {
             malloc_zone_pressure_relief(nil, 0)
         }
@@ -311,11 +310,8 @@ extension ConversationSQLiteReader {
         ) { row in
             streamedRowCount += 1
             consumePlannerRow(
-                row,
-                dbMaxIdx: dbMaxIdx,
-                canAdvanceMaxDone: &canAdvanceMaxDone,
-                transientSteps: &transientSteps,
-                into: &working
+                row, dbMaxIdx: dbMaxIdx, canAdvanceMaxDone: &canAdvanceMaxDone,
+                transientSteps: &transientSteps, into: &working
             )
         }
         try queryAndMergeCompactSteps(db: dbHandle, working: &working)
@@ -373,6 +369,11 @@ extension ConversationSQLiteReader {
         into working: inout CachedConversationEntry
     ) {
         let isTerminal = StepRowParser.isTerminalStatus(row.status)
+        // 早期未完成行会卡住游标，越过缺口时复用已解析的终态步骤。
+        if isTerminal, working.doneSteps[row.idx] != nil {
+            if canAdvanceMaxDone { working.maxDoneIdx = row.idx }
+            return
+        }
         if row.stepPayload != nil {
             working.parsedPayloadCount += 1
         }

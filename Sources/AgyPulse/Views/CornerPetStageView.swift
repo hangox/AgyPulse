@@ -84,6 +84,7 @@ public final class CornerPetStageView: NSView {
     var holdingSleepPose = false
     var quietSince: TimeInterval?
     var quietWake: Task<Void, Never>?
+    var remainingIdleTime: (() -> TimeInterval?)?
     var onQuietElapsed: ((TimeInterval) -> Void)?
 
     public init(frame frameRect: NSRect, visual: CornerPetLoadedVisual) {
@@ -110,6 +111,9 @@ public final class CornerPetStageView: NSView {
         layoutLayerRig()
         applyRenderSnapshot(lastSnapshot)
     }
+
+    override public func viewDidHide() { super.viewDidHide(); syncDisplayLinkState() }
+    override public func viewDidUnhide() { super.viewDidUnhide(); syncDisplayLinkState() }
 
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -150,23 +154,20 @@ public final class CornerPetStageView: NSView {
         layoutLayerRig()
         applyRenderSnapshot(lastSnapshot)
     }
+}
 
+extension CornerPetStageView {
     /// 控制渲染挂起态（窗口隐藏、被完全遮挡或息屏时设为 true，立即停表并暂停视频归零功耗）
     public func setRenderingSuspended(_ suspended: Bool) {
         guard isRenderingSuspended != suspended else { return }
         isRenderingSuspended = suspended
-        if suspended {
-            clearQuietHold()
-            holdingSleepPose = false
-            layerRig.alphaVideoPlayer.update(clip: .none, token: lastSnapshot.videoPlaybackToken, suspended: true)
-        }
         syncDisplayLinkState()
     }
 
     /// 手动刷新一次静态渲染快照（在暂停态切换皮肤/参数时同步单帧画面）
     public func applyRenderSnapshot(_ snapshot: CornerPetRenderSnapshot) {
         lastSnapshot = snapshot
-        guard !OverlayPerformance.shared.cornerPaused else { return }
+        guard !OverlayPerformance.shared.cornerPaused, !OverlayMotion.shared.suspended, !isHiddenOrHasHiddenAncestor else { return }
         OverlayPerformance.shared.record(\.corner)
         updateLayerRig(with: snapshot, spec: visual.spec)
         updatePreferredFrameRateIfNeeded(for: snapshot)

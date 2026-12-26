@@ -159,11 +159,13 @@ enum ComposerStatusBarPetRenderer {
     }
 
     /// 绘制宠物前景的世界坐标特效（离手飞球、庆祝粒子、飘浮符号与状态短气泡）
-    static func drawFrontWorldEffects(in ctx: CGContext, request: RenderRequest) {
+    static func drawFrontWorldEffects(in ctx: CGContext, request: RenderRequest, includeSpeechBubble: Bool = true) {
         drawBasketballShotBallWorld(in: ctx, request: request)
         drawCelebrationParticles(in: ctx, request: request)
         drawFloaters(in: ctx, floaters: request.state.floaters, roofY: request.roofY, isDark: request.isDark)
-        drawSpeechBubble(in: ctx, request: request)
+        if includeSpeechBubble {
+            drawSpeechBubble(in: ctx, request: request)
+        }
     }
 
     private static func applyBodyRenderStyle(

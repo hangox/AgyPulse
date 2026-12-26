@@ -34,18 +34,20 @@ extension CornerPetStageView {
 
     /// 根据窗口可见性、遮挡态与息屏状态启停渲染定时器
     public func syncDisplayLinkState() {
-        if holdingSleepPose { return }
-        if OverlayPerformance.shared.cornerPaused {
+        guard canRenderFrames else {
+            clearQuietHold()
+            holdingSleepPose = false
             stopDisplayLink()
             layerRig.alphaVideoPlayer.update(clip: .none, token: lastSnapshot.videoPlaybackToken, suspended: true)
             return
         }
-        let shouldRun = !isRenderingSuspended && window != nil && (window?.isVisible ?? false)
-        if shouldRun {
-            startDisplayLinkIfNeeded()
-        } else {
-            stopDisplayLink()
-        }
+        if !holdingSleepPose { startDisplayLinkIfNeeded() }
+    }
+
+    var canRenderFrames: Bool {
+        !isRenderingSuspended && !isHiddenOrHasHiddenAncestor && !OverlayMotion.shared.suspended
+            && window?.isVisible == true && window?.occlusionState.contains(.visible) == true
+            && !OverlayPerformance.shared.cornerPaused
     }
 
     func stepFrame(link: CADisplayLink) {
@@ -53,7 +55,7 @@ extension CornerPetStageView {
     }
 
     private func advanceFrame(fallbackDt: Double) {
-        guard !isRenderingSuspended, window?.isVisible == true, !OverlayPerformance.shared.cornerPaused else {
+        guard canRenderFrames else {
             stopDisplayLink()
             return
         }
@@ -81,25 +83,55 @@ extension CornerPetStageView {
             && !isEdgeTransitionActive && !isSideDragging
     }
 
-    private func syncAmbientTimer(_ snapshot: CornerPetRenderSnapshot) {
-        let canThrottle = !isPowerSavingPassiveMode && window is FloatingCompanionPanel
-            && (snapshot.behaviorState == .idle || snapshot.behaviorState == .tracking || snapshot.behaviorState == .sleeping)
-            && snapshot.activeVideoClip == .none && snapshot.patrolPhase == .none && !isSideDragging && !isEdgeTransitionActive
-            && window?.frame.insetBy(dx: -80, dy: -80).contains(NSEvent.mouseLocation) == false
-        guard canThrottle != (ambientTimer != nil) else { return }
+    func promoteToDisplayLinkForInteractionIfNeeded() {
+        guard ambientTimer != nil, !holdingSleepPose, canRenderFrames else { return }
         stopDisplayLink()
-        if canThrottle {
-            lastFrameTimestamp = CACurrentMediaTime()
+        startDisplayLinkIfNeeded()
+    }
+
+    private func syncAmbientTimer(_ snapshot: CornerPetRenderSnapshot) {
+        let needsVSync = snapshot.activeVideoClip != .none
+            || snapshot.patrolPhase != .none
+            || isSideDragging
+            || isEdgeTransitionActive
+            || snapshot.behaviorState == .petted
+            || snapshot.behaviorState == .celebrating
+            || window?.frame.insetBy(dx: -80, dy: -80).contains(NSEvent.mouseLocation) == true
+        guard window is FloatingCompanionPanel, !needsVSync else {
+            if ambientTimer != nil {
+                stopDisplayLink()
+                syncDisplayLinkState()
+            }
+            return
+        }
+        let useLowPower = isPowerSavingPassiveMode
+            || snapshot.behaviorState == .idle
+            || snapshot.behaviorState == .tracking
+            || snapshot.behaviorState == .sleeping
+        let targetInterval = useLowPower ? OverlayRestPolicy.ambientInterval : 0.0625
+        if let timer = ambientTimer, abs(timer.timeInterval - targetInterval) < 0.001 {
+            return
+        }
+        stopDisplayLink()
+        lastFrameTimestamp = CACurrentMediaTime()
+        if useLowPower {
             ambientTimer = OverlayRestPolicy.ambientTimer(for: self) { view in
                 view.advanceFrame(fallbackDt: OverlayRestPolicy.ambientInterval)
             }
         } else {
-            syncDisplayLinkState()
+            let timer = Timer(timeInterval: targetInterval, repeats: true) { [weak self] timer in
+                guard let self else { timer.invalidate(); return }
+                MainActor.assumeIsolated { self.advanceFrame(fallbackDt: targetInterval) }
+            }
+            timer.tolerance = 0.008
+            RunLoop.main.add(timer, forMode: .common)
+            ambientTimer = timer
         }
     }
 
     func canHoldQuietPose(_ snapshot: CornerPetRenderSnapshot) -> Bool {
         let stable = snapshot.behaviorState == .tracking || snapshot.behaviorState == .idle
+            || snapshot.behaviorState == .alert || snapshot.behaviorState == .hunting
             || (snapshot.behaviorState == .sleeping && snapshot.eyelidClosure >= 0.98)
         return stable && (snapshot.eyelidClosure < 0.01 || snapshot.behaviorState == .sleeping)
             && snapshot.mouthYawnOpacity < 0.01 && snapshot.activeVideoClip == .none && snapshot.patrolPhase == .none
@@ -107,12 +139,15 @@ extension CornerPetStageView {
     }
 
     private func beginQuietHold(_ snapshot: CornerPetRenderSnapshot) -> Bool {
-        guard window is FloatingCompanionPanel, OverlayRestPolicy.isQuiet, canHoldQuietPose(snapshot) else { return false }
+        guard window is FloatingCompanionPanel, canHoldQuietPose(snapshot) else { return false }
+        if isPowerSavingPassiveMode { return true }
+        guard OverlayRestPolicy.isQuiet || snapshot.behaviorState == .sleeping
+            || CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved) >= 2 else { return false }
         quietSince = CACurrentMediaTime()
-        OverlayRestPolicy.watchForInput()
-        if snapshot.behaviorState != .sleeping {
+        if OverlayRestPolicy.isQuiet { OverlayRestPolicy.watchForInput() }
+        if snapshot.behaviorState != .sleeping, let delay = remainingIdleTime?(), delay > 0 {
             quietWake = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(10))
+                try? await Task.sleep(for: .seconds(delay))
                 if !Task.isCancelled { self?.wakeFromSleepHold() }
             }
         }

@@ -83,6 +83,12 @@ public final class AntigravityWindowTracker: ObservableObject {
     var lastForcedRouteRefreshUptimeNs: UInt64 = 0
     var lastHostInteractionUptimeNs: UInt64 = 0
     var pendingAXForceRouteProbe = false
+    var pendingAXBypassWindowCache = false
+    var asyncProbeGeneration: UInt64 = 0
+    var activeAsyncProbeTask: Task<Void, Never>?
+    var hasPendingAsyncRefresh = false
+    var pendingAsyncBypassCache = false
+    lazy var hostProbeWorker = HostWindowProbeWorker(hostProvider: hostProvider)
     let internalModalProbe: HostInternalModalProbe
     var hoverRecheck: Task<Void, Never>?
     var lastHoverPreElevationCheckUptimeNs: UInt64 = 0
@@ -128,6 +134,7 @@ public final class AntigravityWindowTracker: ObservableObject {
         axCoalesceTask?.cancel()
         axCoalesceTask = nil
         pendingAXForceRouteProbe = false
+        cancelAsyncWindowProbe()
         cancelHoverRecheck()
         cachedHostApp = nil
         resetRouteStabilizerAndRecheck()
@@ -156,6 +163,8 @@ public final class AntigravityWindowTracker: ObservableObject {
 
     /// 立即使用当前可用通道刷新一次宿主窗口状态与前层遮挡状态（事件主动刷新默认绕过 WindowList 短缓存）
     public func refreshWindowStateFromActiveChannel(bypassWindowListCache: Bool = true) {
+        guard !OverlayMotion.shared.suspended else { return }
+        cancelAsyncWindowProbe()
         cancelOcclusionRead()
         let trusted = permissionManager.isTrusted()
         let frontApp = NSWorkspace.shared.frontmostApplication
@@ -241,20 +250,14 @@ extension AntigravityWindowTracker {
         observedPID = 0
     }
 
-    func findRunningAntigravityApplication(
-        preferredFrontApp: NSRunningApplication?
-    ) -> NSRunningApplication? {
-        if let front = preferredFrontApp,
-           front.bundleIdentifier == targetBundleIdentifier,
-           !front.isTerminated {
+    func findRunningAntigravityApplication(preferredFrontApp: NSRunningApplication?) -> NSRunningApplication? {
+        if let front = preferredFrontApp, front.bundleIdentifier == targetBundleIdentifier, !front.isTerminated {
             cachedHostApp = front
             return front
         }
-        if let cached = cachedHostApp, !cached.isTerminated {
-            return cached
-        }
-        let resolved = NSWorkspace.shared.runningApplications.first { app in
-            app.bundleIdentifier == targetBundleIdentifier && !app.isTerminated
+        if let cached = cachedHostApp, !cached.isTerminated { return cached }
+        let resolved = NSWorkspace.shared.runningApplications.first {
+            $0.bundleIdentifier == targetBundleIdentifier && !$0.isTerminated
         }
         cachedHostApp = resolved
         return resolved
@@ -262,26 +265,17 @@ extension AntigravityWindowTracker {
 }
 
 extension AntigravityWindowTracker {
-    func syncTrackingChannelAndRefresh() {
-        if permissionManager.isTrusted() {
-            stopFallbackPollingTimer()
-        } else {
-            stopOcclusionPollingTimer()
-            ensureFallbackPollingTimerRunning()
-        }
-        refreshWindowStateFromActiveChannel()
-    }
-
     func syncOcclusionTimerState(shouldWatch: Bool) {
-        if shouldWatch {
-            ensureOcclusionPollingTimerRunning()
-        } else {
-            stopOcclusionPollingTimer()
-        }
+        if shouldWatch { ensureOcclusionPollingTimerRunning() } else { stopOcclusionPollingTimer() }
     }
 
     func registerWorkspaceNotifications() {
         let wsCenter = NSWorkspace.shared.notificationCenter
+        workspaceObservers.append(NotificationCenter.default.addObserver(
+            forName: OverlayMotion.suspensionChanged, object: OverlayMotion.shared, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncTrackingChannelAndRefresh() }
+        })
         let names: [Notification.Name] = [
             NSWorkspace.didActivateApplicationNotification,
             NSWorkspace.didDeactivateApplicationNotification,
@@ -291,9 +285,16 @@ extension AntigravityWindowTracker {
             NSWorkspace.didUnhideApplicationNotification,
         ]
         for name in names {
-            let token = wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            let token = wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                let bundle = app?.bundleIdentifier
                 MainActor.assumeIsolated {
-                    self?.syncTrackingChannelAndRefresh()
+                    guard let self else { return }
+                    if bundle == self.targetBundleIdentifier || bundle == Bundle.main.bundleIdentifier || bundle == nil {
+                        self.syncTrackingChannelAndRefresh()
+                    } else if name == NSWorkspace.didActivateApplicationNotification || name == NSWorkspace.didHideApplicationNotification {
+                        self.refreshLightweightOcclusionTick()
+                    }
                 }
             }
             workspaceObservers.append(token)
@@ -329,7 +330,9 @@ extension AntigravityWindowTracker {
         }
         workspaceObservers.removeAll()
     }
+}
 
+extension AntigravityWindowTracker {
     func makePollingTimer(interval: TimeInterval, action: @escaping @MainActor () -> Void) -> Timer {
         let timer = Timer(timeInterval: interval, repeats: true) { _ in
             MainActor.assumeIsolated {

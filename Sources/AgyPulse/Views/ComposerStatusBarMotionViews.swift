@@ -83,7 +83,7 @@ private struct ComposerStatusBarOpticalHostView: NSViewRepresentable {
 }
 
 @MainActor
-private final class OpticalBeamCALayerView: NSView {
+private final class OpticalBeamCALayerView: OverlayMotionView {
     private static let beamAnimKey = "agypulse.statusbar.beam"
 
     private let beamLayer = CALayer()
@@ -143,7 +143,18 @@ private final class OpticalBeamCALayerView: NSView {
         }
     }
 
+    override func motionChanged() {
+        guard let config = currentConfig, petBeamSync?.isExternalDriven != true else { return }
+        guard motionEnabled else {
+            beamLayer.removeAnimation(forKey: Self.beamAnimKey)
+            return
+        }
+        lastSignature = nil
+        refreshIfNeeded(config)
+    }
+
     func applyConfig(_ config: OpticalOverlayConfig) {
+        requestsMotion = !config.reduceMotion && config.motionStyle != .off && config.activityState != .idle
         currentConfig = config
         refreshIfNeeded(config)
     }
@@ -152,9 +163,14 @@ private final class OpticalBeamCALayerView: NSView {
         lastExternalCenterX = centerX
         lastExternalAlpha = alpha
         guard petBeamSync?.isExternalDriven == true, !beamLayer.isHidden else { return }
+        let targetX = centerX - (currentConfig?.virtualOffsetX ?? 0)
+        guard abs(targetX - beamLayer.position.x) >= 0.35 || abs(alpha - beamLayer.opacity) >= 0.01 else {
+            return
+        }
+        // 跟随帧已经做过插值，避免每次位移再叠加隐式动画。
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        beamLayer.position.x = centerX - (currentConfig?.virtualOffsetX ?? 0)
+        beamLayer.position.x = targetX
         beamLayer.opacity = alpha
         CATransaction.commit()
     }
@@ -228,7 +244,7 @@ private final class OpticalBeamCALayerView: NSView {
         let motionSpec = BeamMotionAnimationSpec(
             kind: kind, period: period, totalWidth: beamTotalWidth, beamW: beamW, offsetX: Double(config.virtualOffsetX)
         )
-        installMotionAnimation(motionSpec)
+        if motionEnabled { installMotionAnimation(motionSpec) }
     }
 
     private func applyStaticFallback(

@@ -142,6 +142,38 @@ final class CornerPetWindowFollowTests: XCTestCase {
         XCTAssertEqual(controller.panel.frame.origin.y, expected.petFrameCocoa.origin.y, accuracy: 0.5)
     }
 
+}
+
+extension CornerPetWindowFollowTests {
+    func testReleaseAfterSecondMoveUsesLiveFrameOnFirstSettle() async throws {
+        let controller = makeTestController()
+        defer { controller.tearDown() }
+        let initial = CGRect(x: 40, y: 80, width: 1000, height: 820)
+        let moved = initial.offsetBy(dx: 120, dy: 0)
+        let final = initial.offsetBy(dx: 220, dy: 0)
+        controller.applyTrackedWindowState(makeTrackedState(hostID: 46105, frame: initial))
+        controller.applyTrackedWindowState(makeTrackedState(hostID: 46105, frame: moved))
+        controller.liveHostFrameProvider = { _ in final }
+        controller.isLeftMouseButtonPressed = { true }
+        let first = try XCTUnwrap(controller.followDebounceTask)
+        await first.value
+        XCTAssertTrue(controller.hasDeferredHostFrame)
+        XCTAssertTrue(controller.isHostWindowTransitioning)
+        XCTAssertTrue(controller.stageView.isRenderingSuspended)
+        controller.isLeftMouseButtonPressed = { false }
+        controller.handleGlobalLeftMouseUp()
+        let release = try XCTUnwrap(controller.followDebounceTask)
+        await release.value
+        XCTAssertFalse(controller.isHostWindowTransitioning)
+        XCTAssertTrue(controller.panel.isVisible)
+        XCTAssertFalse(controller.stageView.isRenderingSuspended)
+        let visual = controller.assetLoader.loadVisual(for: .corgiRedScarf)
+        let expected = controller.solvePetLayout(for: final, spec: visual.spec)
+        XCTAssertEqual(controller.panel.frame.origin.x, expected.petFrameCocoa.origin.x, accuracy: 0.5)
+        XCTAssertEqual(controller.panel.frame.origin.y, expected.petFrameCocoa.origin.y, accuracy: 0.5)
+        XCTAssertNil(controller.followDebounceTask)
+    }
+
     func testHostMovementDuringActiveEdgeTransitionHidesWithoutOpacityFlash() async throws {
         try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         let controller = makeTestController(dockPosition: .auto)
@@ -271,6 +303,9 @@ final class CornerPetWindowFollowTests: XCTestCase {
             dockPosition: dockPosition
         )
         let controller = CornerPetPanelController(preferences: prefs, fixedHostWindowID: nil)
+        // 几何测试由用例显式驱动输入，不接收桌面上其他应用的按键和松手事件。
+        controller.removeInteractionMonitors()
+        controller.isLeftMouseButtonPressed = { false }
         controller.stageView.isHidden = true
         return controller
     }
@@ -306,6 +341,9 @@ extension CornerPetWindowFollowTests {
         }
         controller.applyTrackedWindowState(makeTrackedState(hostID: 46108, frame: CGRect(x: 0, y: 89, width: 660, height: 860)))
         let view = controller.stageView
+        XCTAssertNil(view.displayLink)
+        try await waitForPanelVisibility(controller.panel)
+        view.isHidden = false
         view.setPowerSavingPassiveMode(true)
         state.setPaused(roof: true, corner: false)
         XCTAssertNotNil(view.displayLink)

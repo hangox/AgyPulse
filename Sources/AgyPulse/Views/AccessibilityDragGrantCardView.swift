@@ -197,9 +197,11 @@ private struct FlowingDragArrowStrip: View {
     }
 
     let direction: Direction
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var enabled = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.36)) { context in
+        TimelineView(.animation(minimumInterval: 0.36, paused: !enabled)) { context in
             let tick = Int(context.date.timeIntervalSinceReferenceDate / 0.36) % 2
             HStack(spacing: 1) {
                 ForEach(0..<2, id: \.self) { index in
@@ -207,11 +209,12 @@ private struct FlowingDragArrowStrip: View {
                     Image(systemName: direction.symbolName)
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(SemanticTokens.accentSpec.color)
-                        .opacity(tick == activeStep ? 0.95 : 0.25)
-                        .animation(.easeInOut(duration: 0.24), value: tick)
+                        .opacity(!enabled || tick == activeStep ? 0.95 : 0.25)
+                        .animation(enabled ? .easeInOut(duration: 0.24) : nil, value: tick)
                 }
             }
         }
+        .background { OverlayMotionReader(enabled: $enabled, requested: !reduceMotion).allowsHitTesting(false) }
         .accessibilityHidden(true)
     }
 }

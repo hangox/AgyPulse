@@ -18,6 +18,9 @@ extension PetRoofCALayerView {
         bodyLayer.anchorPoint = ComposerStatusBarPetBodyCanvas.anchorPoint
         backEffectsLayer.isHidden = true
         frontEffectsLayer.isHidden = true
+        speechBubbleLayer.anchorPoint = .zero
+        speechBubbleLayer.zPosition = 52
+        speechBubbleLayer.isHidden = true
         swarmOverflowBadgeLayer.anchorPoint = .zero
         swarmOverflowBadgeLayer.zPosition = 55
         swarmOverflowBadgeLayer.isHidden = true
@@ -28,6 +31,7 @@ extension PetRoofCALayerView {
         stageContainerLayer.addSublayer(swarmGuestClipLayer)
         stageContainerLayer.addSublayer(bodyLayer)
         stageContainerLayer.addSublayer(frontEffectsLayer)
+        stageContainerLayer.addSublayer(speechBubbleLayer)
         stageContainerLayer.addSublayer(swarmOverflowBadgeLayer)
     }
 
@@ -37,7 +41,7 @@ extension PetRoofCALayerView {
             interactionBridge?.resetHitSurface()
             return
         }
-        guard !OverlayPerformance.shared.roofPaused else { return }
+        guard isEffectivelyVisible, !OverlayPerformance.shared.roofPaused else { return }
         OverlayPerformance.shared.record(\.roof)
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
         let colorSpace = NativeBitmapContextFactory.resolveDisplayColorSpace(for: window)
@@ -53,6 +57,7 @@ extension PetRoofCALayerView {
         updateBodyLayer(request: request, scale: scale, colorSpace: colorSpace, hiddenByBoat: boatActive)
         renderSwarmGuestLayers(config: config, scale: scale, colorSpace: colorSpace)
         renderWorldEffectsLayers(request: request, config: config, scale: scale)
+        updateSpeechBubbleLayer(config: config, scale: scale, colorSpace: colorSpace, hiddenByBoat: boatActive)
         updateSwarmOverflowBadgeLayer(config: config, scale: scale, colorSpace: colorSpace)
         CATransaction.commit()
         reportHitSurface()
@@ -127,7 +132,8 @@ extension PetRoofCALayerView {
             boatActive
                 ? nil
                 : ComposerStatusBarPetEffectsBounds.frontEffectsRect(
-                    state: petState, roofY: config.roofHeight, containerSize: bounds.size, petScale: config.petScale
+                    state: petState, roofY: config.roofHeight, containerSize: bounds.size,
+                    petScale: config.petScale, includeSpeechBubble: false
                 ),
             showSwarmFX ? ComposerStatusBarPetSwarmEffectsBounds.frontEffectsRect(context: swarmContext) : nil
         )
@@ -136,12 +142,47 @@ extension PetRoofCALayerView {
         }
         updateWorldEffectsLayer(frontEffectsLayer, rect: frontRect, scale: scale, fingerprint: frontFp) { ctx in
             if !boatActive {
-                ComposerStatusBarPetRenderer.drawFrontWorldEffects(in: ctx, request: request)
+                ComposerStatusBarPetRenderer.drawFrontWorldEffects(
+                    in: ctx, request: request, includeSpeechBubble: false
+                )
             }
             if showSwarmFX {
                 ComposerStatusBarPetRenderer.drawSwarmFrontWorldEffects(in: ctx, context: swarmContext)
             }
         }
+    }
+
+    private func updateSpeechBubbleLayer(
+        config: PetOverlayConfig, scale: CGFloat, colorSpace: CGColorSpace, hiddenByBoat: Bool
+    ) {
+        guard !hiddenByBoat,
+              let bubble = petState.speechBubble,
+              !bubble.text.isEmpty,
+              let sprite = speechBubbleCache.sprite(
+                  text: bubble.text, isDark: config.isDarkBackdrop,
+                  petScale: config.petScale, backingScale: scale, colorSpace: colorSpace
+              ) else {
+            if !speechBubbleLayer.isHidden {
+                speechBubbleLayer.isHidden = true
+                speechBubbleLayer.contents = nil
+            }
+            return
+        }
+        let ps = max(0.5, config.petScale)
+        let fadeAlpha = Float(min(1.0, max(0.0, bubble.life / 0.35)))
+        let floatUp = CGFloat(max(0.0, 1.0 - bubble.life / max(0.01, bubble.maxLife))) * 3.0 * ps
+        let bubbleW = sprite.size.width - sprite.bleed * 2.0
+        let minX: CGFloat = 8.0
+        let maxX = max(minX, bounds.width - bubbleW - 8.0)
+        let bx = min(maxX, max(minX, CGFloat(petState.x) - bubbleW * 0.5))
+        let by = max(2.0, config.roofHeight - CGFloat(petState.y) * ps - 43.0 * ps - floatUp)
+
+        speechBubbleLayer.isHidden = false
+        speechBubbleLayer.contentsScale = scale
+        speechBubbleLayer.bounds = CGRect(origin: .zero, size: sprite.size)
+        speechBubbleLayer.position = CGPoint(x: bx - sprite.bleed, y: by - sprite.bleed)
+        speechBubbleLayer.opacity = fadeAlpha
+        speechBubbleLayer.applyImageIfChanged(sprite.image)
     }
 
     private func combineEffectsRect(_ lhs: CGRect?, _ rhs: CGRect?) -> CGRect? {
@@ -290,7 +331,7 @@ extension PetRoofCALayerView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         stageContainerLayer.transform = CATransform3DIdentity
-        for sublayer in [groundShadowLayer, bodyLayer, swarmOverflowBadgeLayer] {
+        for sublayer in [groundShadowLayer, bodyLayer, speechBubbleLayer, swarmOverflowBadgeLayer] {
             sublayer.isHidden = true
             sublayer.contents = nil
         }
@@ -305,15 +346,13 @@ extension PetRoofCALayerView {
         lastRenderedBodyKey = nil
         bodyCache.clear()
         groundShadowCache.clear()
+        speechBubbleCache.clear()
     }
 
     func installVisibilityObservers(for win: NSWindow) {
         let nc = NotificationCenter.default
-        let wakeAction: @Sendable (Notification) -> Void = { [weak self] notification in
-            let name = notification.name
+        let wakeAction: @Sendable (Notification) -> Void = { [weak self] _ in
             Task { @MainActor [weak self] in
-                if name == NSWorkspace.screensDidSleepNotification { self?.screenAsleep = true }
-                if name == NSWorkspace.screensDidWakeNotification { self?.screenAsleep = false }
                 self?.lastTickUptime = ProcessInfo.processInfo.systemUptime
                 self?.updateTimerAndRenderIfNeeded()
             }
@@ -322,19 +361,11 @@ extension PetRoofCALayerView {
             nc.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: win, queue: .main, using: wakeAction),
             nc.addObserver(forName: NSWindow.didChangeScreenNotification, object: win, queue: .main, using: wakeAction),
         ]
-        let ws = NSWorkspace.shared.notificationCenter
-        workspaceObservers = [
-            ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main, using: wakeAction),
-            ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main, using: wakeAction),
-        ]
     }
 
     func removeVisibilityObservers() {
         let nc = NotificationCenter.default
         windowObservers.forEach { nc.removeObserver($0) }
         windowObservers.removeAll()
-        let ws = NSWorkspace.shared.notificationCenter
-        workspaceObservers.forEach { ws.removeObserver($0) }
-        workspaceObservers.removeAll()
     }
 }

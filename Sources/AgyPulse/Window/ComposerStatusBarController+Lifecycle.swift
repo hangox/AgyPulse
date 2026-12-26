@@ -74,20 +74,24 @@ extension ComposerStatusBarController {
     }
 
     /// 过滤带 Control/Command/Option 修饰符的系统快捷键事件，仅判定修饰位绝不读取键码或字符
-    nonisolated static func shouldIgnoreKeyEventForComposerHotTracking(_ event: NSEvent) -> Bool {
-        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+    nonisolated static func shouldIgnoreKeyModifiersForComposerHotTracking(_ modifierFlags: NSEvent.ModifierFlags) -> Bool {
+        let modifiers = modifierFlags.intersection(.deviceIndependentFlagsMask)
         return !modifiers.isDisjoint(with: [.control, .command, .option])
+    }
+
+    nonisolated static func shouldIgnoreKeyEventForComposerHotTracking(_ event: NSEvent) -> Bool {
+        shouldIgnoreKeyModifiersForComposerHotTracking(event.modifierFlags)
     }
 
     /// 响应宿主窗口滚轮事件，使消息区向上滚动露出 ↓ 回底球时状态条能即时动态裂开
     func handleGlobalScrollWheel() {
         guard isEnabled, !isManuallyHidden, lastTrackedState.shouldShowOverlay, !isHostWindowTransitioning else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        guard (now - lastScrollBoostUptime) >= 0.20 else { return }
+        guard (now - lastScrollBoostUptime) >= 0.32 else { return }
         lastScrollBoostUptime = now
         guard acceptsHostPointer(at: NSEvent.mouseLocation) else { return }
         pendingForceFloatingControlCheck = true
-        boostHotTracking(duration: 0.7)
+        // 滚轮只影响回底按钮，无需为每个滚动事件重新开启对话框快速轮询。
         scheduleCoalescedReprobe(forceRebind: false)
     }
 
@@ -325,7 +329,7 @@ extension ComposerStatusBarController {
             ? 0.12 : (OverlayRestPolicy.isQuiet ? 1.2 : 0.4)
         guard (now - lastLayoutEventReprobeUptime) >= interval else { return false }
         lastLayoutEventReprobeUptime = now
-        if now < hotTrackingUntilUptime || hoverAvoidanceState.isPointerInHotZone || isHiddenByPopup || currentLayout == nil {
+        if hoverAvoidanceState.isPointerInHotZone || isHiddenByPopup || currentLayout == nil {
             pendingForcePopupCheck = true
         }
         if ComposerStatusBarRecoveryPolicy.shouldArmUnavailableRecoveryFromLayoutEvent(

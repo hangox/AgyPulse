@@ -11,6 +11,7 @@ extension AntigravityWindowTracker {
         axCoalesceTask?.cancel()
         axCoalesceTask = nil
         pendingAXForceRouteProbe = false
+        cancelAsyncWindowProbe()
         cancelHoverRecheck()
         routeRecheckTask?.cancel()
         routeRecheckTask = nil
@@ -60,6 +61,14 @@ extension AntigravityWindowTracker {
         }
     }
 
+    private func topWindowID(atCocoaPoint point: CGPoint, in windows: [ScreenWindowEntry]) -> Int {
+        let pointQuartz = ScreenCoordinateConverter.cocoaToQuartz(
+            point: point,
+            primaryScreenHeight: WindowGeometryProbe.primaryScreenHeight()
+        )
+        return WindowOcclusionEvaluator.topWindowID(at: pointQuartz, in: windows)
+    }
+
     /// 同步评估指针是否悬停于后台宿主裸露区以及水滴自身的遮挡状态
     func evaluatePointerHoverAndOcclusion(
         snapshot: WindowGeometrySnapshot?,
@@ -67,30 +76,22 @@ extension AntigravityWindowTracker {
         hostPID: pid_t,
         windows: [ScreenWindowEntry]
     ) -> (isHoveringExposedHost: Bool, isOccluded: Bool) {
-        guard let snapshot, let hostWindowID = snapshot.windowID else {
-            return (false, false)
-        }
+        guard let snapshot, let hostWindowID = snapshot.windowID else { return (false, false) }
         let hoveringHost: Bool
         if !isFrontAntigravity {
-            let topWin = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
-            let preserveDuringHostClick = state.isPointerHoveringExposedHost && (NSEvent.pressedMouseButtons & 1) != 0
+            let topWin = topWindowID(atCocoaPoint: NSEvent.mouseLocation, in: windows)
+            let preserveClick = state.isPointerHoveringExposedHost && (NSEvent.pressedMouseButtons & 1) != 0
             hoveringHost = CompanionWindowElevationPolicy.evaluatePointerHoverElevation(
-                topWindowIDAtPointer: topWin,
-                hostWindowID: hostWindowID,
+                topWindowIDAtPointer: topWin, hostWindowID: hostWindowID,
                 companionWindowIDs: allCompanionWindowIDs(),
-                pressedMouseButtons: NSEvent.pressedMouseButtons,
-                isMouseDownEvent: preserveDuringHostClick
+                pressedMouseButtons: NSEvent.pressedMouseButtons, isMouseDownEvent: preserveClick
             )
         } else {
             hoveringHost = false
         }
-        let strictGuard = !isFrontAntigravity && hoveringHost
         let occluded = isDropletOccluded(
-            hostWindowID: hostWindowID,
-            hostFrameCocoa: snapshot.frameCocoa,
-            hostPID: hostPID,
-            windows: windows,
-            strictEdgeGuard: strictGuard
+            hostWindowID: hostWindowID, hostFrameCocoa: snapshot.frameCocoa,
+            hostPID: hostPID, windows: windows, strictEdgeGuard: !isFrontAntigravity && hoveringHost
         )
         return (hoveringHost, occluded)
     }
@@ -115,7 +116,11 @@ extension AntigravityWindowTracker {
             return
         }
 
-        let topWin = NSWindow.windowNumber(at: screenPointCocoa, belowWindowWithWindowNumber: 0)
+        let cachedWindows: [ScreenWindowEntry]? = isMouseDownEvent
+            ? nil
+            : WindowGeometryProbe.readOnScreenWindowsFrontToBack(maxAgeNs: 250_000_000)
+        let topWin = cachedWindows.map { topWindowID(atCocoaPoint: screenPointCocoa, in: $0) }
+            ?? NSWindow.windowNumber(at: screenPointCocoa, belowWindowWithWindowNumber: 0)
         let nextHover = CompanionWindowElevationPolicy.evaluatePointerHoverElevation(
             topWindowIDAtPointer: topWin,
             hostWindowID: state.hostWindowID,
@@ -128,7 +133,7 @@ extension AntigravityWindowTracker {
         var updated = state
         updated.isPointerHoveringExposedHost = nextHover
         if nextHover, let hostWindowID = state.hostWindowID, let hostFrameCocoa = state.hostFrameCocoa {
-            let windows = WindowGeometryProbe.readOnScreenWindowsFrontToBack(maxAgeNs: 0)
+            let windows = cachedWindows ?? WindowGeometryProbe.readOnScreenWindowsFrontToBack(maxAgeNs: 0)
             updated.isOccludedByFrontWindow = isDropletOccluded(
                 hostWindowID: hostWindowID,
                 hostFrameCocoa: hostFrameCocoa,
@@ -340,10 +345,6 @@ extension AntigravityWindowTracker {
     ) -> Bool {
         guard let hostWindowID = overrideHostWindowID ?? state.hostWindowID else {
             return true
-        }
-        let topWin = NSWindow.windowNumber(at: screenPointCocoa, belowWindowWithWindowNumber: 0)
-        if topWin > 0 && (topWin == hostWindowID || allCompanionWindowIDs().contains(topWin)) {
-            return false
         }
         let pointQuartz = ScreenCoordinateConverter.cocoaToQuartz(
             point: screenPointCocoa,

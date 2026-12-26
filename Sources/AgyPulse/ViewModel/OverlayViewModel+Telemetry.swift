@@ -147,7 +147,10 @@ extension OverlayViewModel {
             while !Task.isCancelled && self.shouldRunTelemetry {
                 await self.refreshTelemetry(force: false)
                 let isWorking = self.snapshot.stats.liveActivity.state != .idle || self.taskHintFeed.hasPendingOrActiveFeed
-                let intervalNs = isWorking ? Self.activePollIntervalNs : Self.pollIntervalNs
+                let intervalNs = OverlayRestPolicy.telemetryInterval(
+                    working: isWorking, foreground: self.trackedWindow.isAntigravityActive,
+                    active: Self.activePollIntervalNs, idle: Self.pollIntervalNs
+                )
                 try? await Task.sleep(nanoseconds: intervalNs)
             }
         }
