@@ -28,7 +28,7 @@ extension ComposerGeometryProbe {
         while !Task.isCancelled && cursor < queue.count && cursor < Self.floatingScanMaxNodes {
             let current = queue[cursor]
             cursor += 1
-            let info = AXNodeSnapshot(current.element)
+            let info = AXNodeSnapshot(current.element, includeChildren: true)
             if let hit = evaluateFloatingBallCandidate(
                 info,
                 expectedZone: expectedZone,
@@ -56,7 +56,7 @@ extension ComposerGeometryProbe {
         nextDepth: Int,
         into queue: inout [(element: AXUIElement, depth: Int)]
     ) {
-        let children = WindowGeometryProbe.readAXChildrenAttribute(info.element)
+        let children = info.children
         if let rect = info.frame,
            rect.height > 240,
            children.count > 4 {

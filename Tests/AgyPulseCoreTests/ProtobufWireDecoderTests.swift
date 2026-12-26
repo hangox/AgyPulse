@@ -202,3 +202,18 @@ final class ProtobufWireDecoderTests: XCTestCase {
         XCTAssertTrue(longBadgeAction.badge.hasSuffix("…"))
     }
 }
+
+extension ProtobufWireDecoderTests {
+    func testToolPreviewStopsAtUTF16BoundaryAndPreservesCopyPayload() {
+        let longText = "  #标题  🐾\n" + String(repeating: "长正文", count: 10_000)
+        XCTAssertEqual(ToolActionFormatter.cleanOneLine(longText, maxLen: 5), "标题 🐾…")
+        XCTAssertEqual(ToolActionFormatter.cleanOneLine("a🐾b", maxLen: 2), "a…")
+        XCTAssertEqual(ToolActionFormatter.cleanOneLine("a👨‍👩‍👧b", maxLen: 4), "a…")
+        XCTAssertEqual(ToolActionFormatter.collapseSingleLine("  #标题  🐾  ", maxLen: 6), "#标题 🐾")
+        XCTAssertEqual(ToolActionFormatter.cleanOneLine("  ## a   _  ", maxLen: 1), "a")
+        let command = String(repeating: "echo test ", count: 90) + "done"
+        let action = ToolActionFormatter.formatToolAction(toolName: "run_command", rawArgs: "{\"CommandLine\":\"\(command)\"}")
+        XCTAssertEqual(action.copyPayload, command)
+        XCTAssertLessThanOrEqual(action.detail.utf16.count, 161)
+    }
+}

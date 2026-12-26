@@ -78,9 +78,9 @@ extension ComposerStatusBarPetState {
     /// 可随宿主失焦或输入静置冻结的循环姿态。
     var canHoldPassiveQuietLoop: Bool {
         isQuietSleepOrIdleLoop || (
-            (pose == .run || pose == .walk || pose == .compact)
+            (pose == .run || pose == .walk || pose == .compact || pose == .paw)
                 && !isJumpingGap && !drawerBounce.isActive
-                && activeShot == nil && !isBlinking && turnTimer <= 0
+                && activeShot == nil && fingerSpinTimer <= 0 && turnTimer <= 0
                 && happyTimer <= 0 && celebrationTimer <= 0
                 && activeTreat == nil && speechBubble == nil
         )

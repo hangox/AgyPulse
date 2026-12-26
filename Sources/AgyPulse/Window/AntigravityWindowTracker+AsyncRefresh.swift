@@ -5,6 +5,8 @@ import Foundation
 /// AntigravityWindowTracker 后台异步窗口与 AX 探测调度扩展（避免主线程同步阻塞等待 IPC）
 extension AntigravityWindowTracker {
     func syncTrackingChannelAndRefresh() {
+        cancelAsyncWindowProbe()
+        cancelOcclusionRead()
         guard !OverlayMotion.shared.suspended else {
             stopFallbackPollingTimer()
             resetTrackingToNoHost(trusted: state.isAccessibilityTrusted)
@@ -13,7 +15,7 @@ extension AntigravityWindowTracker {
         if permissionManager.isTrusted() { stopFallbackPollingTimer() } else {
             stopOcclusionPollingTimer(); ensureFallbackPollingTimerRunning()
         }
-        refreshWindowStateFromActiveChannel()
+        scheduleAsyncWindowStateRefresh(bypassWindowListCache: true)
     }
 
     /// 异步调度一次宿主窗口探测；在途期间自动合并待办并保证最后一次变更不丢失
@@ -89,7 +91,8 @@ extension AntigravityWindowTracker {
             guard let self else { return }
             let shouldFinish = self.asyncProbeGeneration == generation
             if shouldFinish { self.activeAsyncProbeTask = nil }
-            if !Task.isCancelled, shouldFinish, self.isRunning, let result {
+            if !Task.isCancelled, shouldFinish, self.isRunning, !OverlayMotion.shared.suspended,
+               self.trackedHostPID == pid, let result {
                 self.applyAsyncProbeResult(
                     result, pid: pid, trusted: trusted,
                     isFrontAntigravity: isFrontAntigravity, isSettingsPreviewActive: isSettingsPreviewActive

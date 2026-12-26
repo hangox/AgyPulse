@@ -117,7 +117,7 @@ extension CornerPetCoordinator {
             source?.glassIntensity ?? .clear
         }
         controller.onHostWindowRefreshRequested = { [weak source] in
-            source?.windowTracker.refreshWindowStateFromActiveChannel()
+            source?.windowTracker.refreshGeometryFromWindowStack()
         }
         controller.onRoofPetGreetEchoRequested = { [weak source] in
             source?.dispatchRoofPetGreetEcho(forHostWindowID: hostWindowID)

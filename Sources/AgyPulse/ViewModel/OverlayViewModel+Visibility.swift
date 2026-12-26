@@ -137,7 +137,7 @@ extension OverlayViewModel {
             self?.toggleShowDroplet()
         }
         controller.onHostZOrderCheckRequested = { [weak self] in
-            self?.windowTracker.refreshWindowStateFromActiveChannel()
+            self?.windowTracker.refreshGeometryFromWindowStack()
         }
         controller.onHostInteractionDetected = { [weak self] in
             self?.windowTracker.scheduleRouteRefreshAfterInteraction()

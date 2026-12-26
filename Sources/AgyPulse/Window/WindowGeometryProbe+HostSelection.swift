@@ -155,12 +155,11 @@ extension WindowGeometryProbe {
         guard let bounds = readAXFrameQuartz(element) else {
             return nil
         }
-        let role = readAXStringAttribute(element, attribute: kAXRoleAttribute)
-        let subrole = readAXStringAttribute(element, attribute: kAXSubroleAttribute)
-        let identifier = readAXStringAttribute(element, attribute: kAXIdentifierAttribute)
-        let title = readAXWindowTitle(element)
-        let isMinimized = readAXBoolAttribute(element, attribute: kAXMinimizedAttribute) == true
-        let isModal = readAXBoolAttribute(element, attribute: kAXModalAttribute) == true
+        let fields = AXNodeSnapshot.attributes(element, keys: [
+            kAXRoleAttribute, kAXSubroleAttribute, kAXIdentifierAttribute, kAXTitleAttribute, kAXMinimizedAttribute, kAXModalAttribute
+        ])
+        let trimmed = (fields[3] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmed?.isEmpty == true ? nil : trimmed
         let isFocused = context.focusedElement.map { CFEqual($0, element) } ?? false
         let isMain = context.mainElement.map { CFEqual($0, element) } ?? false
         let windowID = context.pid > 0
@@ -177,13 +176,13 @@ extension WindowGeometryProbe {
         return HostAXWindowDescriptor(
             index: index,
             frameQuartz: bounds,
-            role: role,
-            subrole: subrole,
+            role: fields[0] as? String,
+            subrole: fields[1] as? String,
             windowID: windowID,
-            identifier: identifier,
+            identifier: fields[2] as? String,
             title: title,
-            isMinimized: isMinimized,
-            isModal: isModal,
+            isMinimized: (fields[4] as? NSNumber)?.boolValue == true,
+            isModal: (fields[5] as? NSNumber)?.boolValue == true,
             isFocusedWindow: isFocused,
             isMainWindow: isMain,
             hasWebArea: hasWebArea,

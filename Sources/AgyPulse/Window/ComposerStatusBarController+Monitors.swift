@@ -69,12 +69,13 @@ extension ComposerStatusBarController {
               lastTrackedState.isAntigravityActive, !isHostWindowTransitioning else {
             return
         }
+        onHostInteractionDetected?()
+        // 消息区的普通点击只在松手时复测一次，输入框热区与已遮挡的弹窗仍在按下时立即探测。
+        guard isHiddenByPopup || currentLayout == nil || hoverAvoidanceState.isPointerInHotZone else { return }
         pendingForcePopupCheck = true
         pendingForceFloatingControlCheck = true
-        onHostInteractionDetected?()
         boostHotTracking(duration: Self.composerChangeBoostSec)
         scheduleCoalescedReprobe(forceRebind: false)
-        schedulePopupRecheck()
     }
 
     func handleGlobalLeftMouseUp() {
@@ -101,15 +102,7 @@ extension ComposerStatusBarController {
             return
         }
 
-        DispatchQueue.main.async { [weak self] in
-            guard let self, !self.isHostWindowTransitioning else { return }
-            self.pendingForcePopupCheck = true
-            self.pendingForceFloatingControlCheck = true
-            self.refreshComposerPlacement(forceRebind: false)
-        }
-        if lastTrackedState.isAntigravityActive {
-            schedulePopupRecheck()
-        }
+        schedulePopupRecheck()
     }
 
     func schedulePopupRecheck(delayNs: UInt64 = 60_000_000) {

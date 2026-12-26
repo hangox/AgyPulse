@@ -71,7 +71,9 @@ extension WindowGeometryProbe {
         while cursor < queue.count && cursor < maxVisitedNodes {
             let current = queue[cursor]
             cursor += 1
-            let role = readAXStringAttribute(current.element, attribute: kAXRoleAttribute)
+            let fields = AXNodeSnapshot.attributes(current.element, keys: [kAXRoleAttribute, kAXChildrenAttribute])
+            let role = fields[0] as? String
+            let children = fields[1] as? [AXUIElement] ?? []
             if role == "AXWebArea" {
                 let urlText = readAXURLStringAttribute(current.element) ?? ""
                 if descriptor.isPrimaryHostWebAreaURL(urlText) {
@@ -79,14 +81,14 @@ extension WindowGeometryProbe {
                 } else if descriptor.isEmbeddedPreviewWebAreaURL(urlText) {
                     secondaryEntries.append((current.element, urlText))
                 } else if !HostWindowCandidateEvaluator.isIgnoredNonHostWebAreaURL(urlText),
-                          !readAXChildrenAttribute(current.element).isEmpty {
+                          !children.isEmpty {
                     fallbackEntries.append(FallbackWebAreaEntry(element: current.element, urlText: urlText, hasChildren: true))
                 }
                 continue
             }
             if let role, ignoredSubtreeRoles.contains(role) { continue }
             guard current.depth < maxDepth else { continue }
-            for child in readAXChildrenAttribute(current.element) where queue.count < maxVisitedNodes {
+            for child in children where queue.count < maxVisitedNodes {
                 queue.append((child, current.depth + 1))
             }
         }

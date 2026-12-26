@@ -14,7 +14,7 @@ extension ComposerGeometryProbe {
     ]
 
     /// 扫描输入框与外层包装节点的浅层子树，捕捉直接挂在 `surface-composer` 内的 `bottom-full` 斜杠/`@` 菜单及悬停 Tooltip
-    func detectComposerInlinePopups(query: OverlapQuery) -> Bool {
+    func detectComposerInlinePopups(query: OverlapQuery, tree: inout PopupTree) -> Bool {
         var roots: [AXUIElement] = []
         if let composer = cachedComposerElement {
             roots.append(composer)
@@ -34,15 +34,15 @@ extension ComposerGeometryProbe {
         while !Task.isCancelled && cursor < queue.count && cursor < maxNodes {
             let current = queue[cursor]
             cursor += 1
-            if current.depth > 0, evaluateInlinePopupNode(AXNodeSnapshot(current.element), query: query) {
+            let info = tree.read(current.element)
+            if current.depth > 0, evaluateInlinePopupNode(info, query: query) {
                 return true
             }
             guard current.depth < maxDepth else { continue }
-            for child in WindowGeometryProbe.readAXChildrenAttribute(current.element) {
+            for child in info.children {
                 if queue.count >= maxNodes { break }
                 if queue.contains(where: { CFEqual($0.element, child) }) { continue }
-                let role = WindowGeometryProbe.readAXStringAttribute(child, attribute: kAXRoleAttribute) ?? ""
-                if Self.inlinePopupSkipRoles.contains(role) { continue }
+                if Self.inlinePopupSkipRoles.contains(tree.read(child).role) { continue }
                 queue.append((child, current.depth + 1))
             }
         }
@@ -75,6 +75,8 @@ extension ComposerGeometryProbe {
               ) else {
             return false
         }
+        // 聚焦的是已绑定的编辑区时，单独的按钮、内联菜单与命中探测已经覆盖其余分支。
+        if let field = cachedTextFieldElement, CFEqual(focused, field) { return false }
         if isElementInsideCachedComposer(focused),
            isFocusedTriggerOrAncestorExpanded(focused) {
             return true

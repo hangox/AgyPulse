@@ -325,8 +325,8 @@ extension ComposerStatusBarController {
     /// 响应 AXLayoutChanged 节流重探，并在无可用布局等待恢复期按冷却窗重臂短窗恢复轮询
     func handleLayoutChangedAXNotification() -> Bool {
         let now = ProcessInfo.processInfo.systemUptime
-        let interval = now < hotTrackingUntilUptime || currentLayout == nil || isHiddenByPopup
-            ? 0.12 : (OverlayRestPolicy.isQuiet ? 1.2 : 0.4)
+        let interval = currentLayout == nil || isHiddenByPopup
+            ? 0.18 : (OverlayRestPolicy.isQuiet ? 1.2 : 0.5)
         guard (now - lastLayoutEventReprobeUptime) >= interval else { return false }
         lastLayoutEventReprobeUptime = now
         if hoverAvoidanceState.isPointerInHotZone || isHiddenByPopup || currentLayout == nil {

@@ -80,11 +80,24 @@ extension ComposerGeometryProbe {
         }
         let now = ProcessInfo.processInfo.systemUptime
         guard cachedPopupObscured || options.forceRebind || lastPopupTreeScan != expectedZone
-            || now - lastPopupTreeScanTime >= 1 else { return false }
+            || now - lastPopupTreeScanTime >= 1.5 else { return false }
         lastPopupTreeScan = expectedZone
         lastPopupTreeScanTime = now
-        return detectExpandedComposerPopupTrigger() || detectComposerInlinePopups(query: query)
+        var tree = PopupTree()
+        return detectExpandedComposerPopupTrigger(tree: &tree) || detectComposerInlinePopups(query: query, tree: &tree)
             || detectPortalOrSiblingPopup(query: query)
+    }
+
+    /// 同一轮检测的按钮与内联菜单遍历共享节点快照。离开探测后释放全部句柄。
+    struct PopupTree {
+        private var nodes: [AXUIElement: AXNodeSnapshot] = [:]
+
+        mutating func read(_ element: AXUIElement) -> AXNodeSnapshot {
+            if let node = nodes[element] { return node }
+            let node = AXNodeSnapshot(element, includeChildren: true)
+            nodes[element] = node
+            return node
+        }
     }
 
     func hasExplicitPopupSemantics(
@@ -163,7 +176,7 @@ private extension ComposerGeometryProbe {
         return false
     }
 
-    func detectExpandedComposerPopupTrigger() -> Bool {
+    func detectExpandedComposerPopupTrigger(tree: inout PopupTree) -> Bool {
         guard let root = cachedStackWrapperElement ?? cachedComposerElement else {
             return false
         }
@@ -173,16 +186,15 @@ private extension ComposerGeometryProbe {
         while !Task.isCancelled && cursor < queue.count && cursor < maxVisited {
             let current = queue[cursor]
             cursor += 1
-            let role = WindowGeometryProbe.readAXStringAttribute(current.element, attribute: kAXRoleAttribute) ?? ""
-            if Self.composerTriggerSkipRoles.contains(role) {
+            let info = tree.read(current.element)
+            if Self.composerTriggerSkipRoles.contains(info.role) {
                 continue
             }
-            if Self.expandedCheckableTriggerRoles.contains(role),
-               isExpandedPopupTrigger(current.element, role: role) {
+            if Self.expandedCheckableTriggerRoles.contains(info.role), info.expandedPopup {
                 return true
             }
             guard current.depth < 5 else { continue }
-            for child in WindowGeometryProbe.readAXChildrenAttribute(current.element) {
+            for child in info.children {
                 if queue.count >= maxVisited { break }
                 queue.append((child, current.depth + 1))
             }

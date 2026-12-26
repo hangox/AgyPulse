@@ -55,12 +55,12 @@ public final class AntigravityWindowTracker: ObservableObject {
     public var isDraggingAnchorProvider: (() -> Bool)?
 
     public var currentHostPID: pid_t { trackedHostPID }
-
     let permissionManager: AccessibilityPermissionManager
     private var workspaceObservers: [NSObjectProtocol] = []
     private var fallbackTimer: Timer?
     private var occlusionPollTimer: Timer?
     var occlusionRead: Task<Void, Never>?
+    var needsFreshStack = false
     private var axObserver: AXObserver?
     var observedPID: pid_t = 0
     var trackedHostPID: pid_t = 0

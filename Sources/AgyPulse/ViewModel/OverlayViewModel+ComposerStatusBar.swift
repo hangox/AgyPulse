@@ -283,7 +283,7 @@ extension OverlayViewModel {
             return (plan.leftWingWidth, plan.rightWingWidth)
         }
         controller.onHostWindowRefreshRequested = { [weak self] in
-            self?.windowTracker.refreshWindowStateFromActiveChannel()
+            self?.windowTracker.refreshGeometryFromWindowStack()
         }
         controller.onHostInteractionDetected = { [weak self] in
             self?.windowTracker.scheduleRouteRefreshAfterInteraction()

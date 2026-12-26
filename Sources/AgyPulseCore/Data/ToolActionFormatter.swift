@@ -18,16 +18,13 @@ public enum ToolActionFormatter {
     /// 去除 Markdown 标记符、折叠连续空白并按 UTF-16 长度上限截断加省略号（对齐 JS cleanOneLine）
     public static func cleanOneLine(_ raw: String?, maxLen: Int = 70) -> String {
         guard let raw, !raw.isEmpty else { return "" }
-        let strippedScalars = raw.unicodeScalars.filter { !markdownStripSet.contains($0) }
-        let normalized = collapseWhitespace(String(String.UnicodeScalarView(strippedScalars)))
-        return truncateByUTF16(normalized, maxLen: maxLen)
+        return compactLine(raw, maxLen: maxLen, stripMarkdown: true)
     }
 
     /// 折叠连续空白与换行为单空格并按 UTF-16 长度上限截断（保留 `#`、`_`、`` ` `` 等用户输入原字符）
     public static func collapseSingleLine(_ raw: String?, maxLen: Int = 120) -> String {
         guard let raw, !raw.isEmpty else { return "" }
-        let normalized = collapseWhitespace(raw)
-        return truncateByUTF16(normalized, maxLen: maxLen)
+        return compactLine(raw, maxLen: maxLen, stripMarkdown: false)
     }
 
     /// 格式化单个工具调用记录，提取悬停复制所需的完整命令或文件路径（限长 2048）
@@ -121,24 +118,27 @@ private extension ToolActionFormatter {
         return merged
     }
 
-    static func collapseWhitespace(_ input: String) -> String {
+    // 工具参数可能包含完整文件内容。预览只处理需要展示的前缀，复制载荷仍单独保留。
+    static func compactLine(_ input: String, maxLen: Int, stripMarkdown: Bool) -> String {
         var normalized = ""
-        normalized.reserveCapacity(input.utf8.count)
-        var inWhitespace = false
-        for ch in input {
-            if ch.isWhitespace || ch.isNewline {
-                if !normalized.isEmpty {
-                    inWhitespace = true
-                }
-            } else {
-                if inWhitespace {
-                    normalized.append(" ")
-                    inWhitespace = false
-                }
-                normalized.append(ch)
+        var units = 0
+        var pendingSpace = false
+        for scalar in input.unicodeScalars {
+            if stripMarkdown && markdownStripSet.contains(scalar) { continue }
+            if scalar.properties.isWhitespace {
+                pendingSpace = units > 0
+                continue
             }
+            if pendingSpace {
+                normalized.append(" ")
+                pendingSpace = false
+                units += 1
+            }
+            normalized.unicodeScalars.append(scalar)
+            units += scalar.utf16.count
+            if units > maxLen { break }
         }
-        return normalized
+        return truncateByUTF16(normalized, maxLen: max(0, maxLen))
     }
 
     static func truncateByUTF16(_ normalized: String, maxLen: Int) -> String {
@@ -146,15 +146,11 @@ private extension ToolActionFormatter {
         if utf16View.count <= maxLen {
             return normalized
         }
-        let targetIdx = utf16View.index(utf16View.startIndex, offsetBy: maxLen)
-        if let scalarIdx = targetIdx.samePosition(in: normalized) {
-            return String(normalized[..<scalarIdx]) + "…"
+        var end = utf16View.index(utf16View.startIndex, offsetBy: maxLen)
+        while end > utf16View.startIndex, end.samePosition(in: normalized) == nil {
+            end = utf16View.index(before: end)
         }
-        let safeIdx = utf16View.index(before: targetIdx)
-        if let safeScalarIdx = safeIdx.samePosition(in: normalized) {
-            return String(normalized[..<safeScalarIdx]) + "…"
-        }
-        return String(normalized.prefix(maxLen)) + "…"
+        return String(normalized[..<end]) + "…"
     }
 
     static func formatRunCommand(args: [String: Any]) -> ToolAction {
@@ -302,12 +298,13 @@ private extension ToolActionFormatter {
                 detail: cleanOneLine(stringArg(args, "reason"), maxLen: 140)
             )
         }
-        let cleaned = cleanOneLine(rawArgs, maxLen: 46)
+        let detail = cleanOneLine(rawArgs, maxLen: 120)
+        let cleaned = truncateByUTF16(detail, maxLen: 46)
         return ToolAction(
             kind: .tool,
             badge: cleanOneLine(nonEmpty(toolName) ?? L10n.tr("工具", en: "Tool"), maxLen: 16),
             text: nonEmpty(cleaned) ?? toolName,
-            detail: cleanOneLine(rawArgs, maxLen: 120)
+            detail: detail
         )
     }
 

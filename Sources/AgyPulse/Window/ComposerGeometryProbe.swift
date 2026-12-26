@@ -10,8 +10,8 @@ public final class ComposerGeometryProbe {
     static let codexLiveHintsThrottleNs: UInt64 = 600_000_000
     static let coldProbeRetryCooldownNs: UInt64 = 320_000_000
     private var failedAttempts = 0
-    static let minForcedPopupIntervalNs: UInt64 = 220_000_000
-    static let minForcedFloatingIntervalNs: UInt64 = 240_000_000
+    static let minForcedPopupIntervalNs: UInt64 = 360_000_000
+    static let minForcedFloatingIntervalNs: UInt64 = 400_000_000
     static let minForcedExposureIntervalNs: UInt64 = 320_000_000
     static let minValidWidth: CGFloat = 180
     static let minValidHeight: CGFloat = 40

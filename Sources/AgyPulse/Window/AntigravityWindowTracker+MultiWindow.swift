@@ -255,12 +255,7 @@ extension AntigravityWindowTracker {
                 rect: item.entry.boundsQuartz,
                 primaryScreenHeight: screenHeight
             )
-            guard abs(liveCocoa.minX - prev.frameCocoa.minX) <= 1.0,
-                  abs(liveCocoa.minY - prev.frameCocoa.minY) <= 1.0,
-                  abs(liveCocoa.width - prev.frameCocoa.width) <= 1.0,
-                  abs(liveCocoa.height - prev.frameCocoa.height) <= 1.0 else {
-                return nil
-            }
+            // 同一窗口 ID 的位移与缩放直接采用实时 CG 几何，标题和焦点由 AX 事件独立更新。
             candidates.append(
                 HostWindowCandidateSnapshot(
                     windowID: item.entry.windowID,

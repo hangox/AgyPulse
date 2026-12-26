@@ -63,6 +63,7 @@ final class OverlayRoofCadenceTests: XCTestCase {
         // 活跃循环与睡姿区分，允许无输入或后台时停表
         for (activity, pose) in [(LiveActivityState.thinking, ComposerStatusBarPetPose.walk),
                                  (.streaming, .run),
+                                 (.tool, .paw),
                                  (.compacting, .compact)] {
             view.config = makeConfig(activity)
             view.petState.pose = pose

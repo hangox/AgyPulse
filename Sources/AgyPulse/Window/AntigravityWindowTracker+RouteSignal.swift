@@ -6,8 +6,9 @@ import Foundation
 private actor WindowStackReader {
     static let shared = WindowStackReader()
 
-    func read() -> [ScreenWindowEntry] {
-        Task.isCancelled ? [] : WindowGeometryProbe.readOnScreenWindowsFrontToBack()
+    func read(fresh: Bool) -> [ScreenWindowEntry] {
+        let maxAge: UInt64 = fresh ? 8_000_000 : WindowGeometryProbe.defaultWindowListCacheTtlNs
+        return Task.isCancelled ? [] : WindowGeometryProbe.readOnScreenWindowsFrontToBack(maxAgeNs: maxAge)
     }
 }
 
@@ -40,6 +41,8 @@ extension AntigravityWindowTracker {
                let frame = WindowGeometryProbe.liveFrame(windowID: hostID, coalescing: true),
                frame == state.hostFrameCocoa { return }
             onHostGeometryChangeDetected?(hostID)
+            refreshGeometryFromWindowStack()
+            return
         }
         let isTitleChanged = notifName == (kAXTitleChangedNotification as String)
         let isFocusOrWindowChanged = notifName == (kAXFocusedWindowChangedNotification as String)
@@ -76,20 +79,38 @@ extension AntigravityWindowTracker {
 
     /// 500ms 轻量遮挡轮询入口：所有可见宿主窗口位置尺寸稳态期间跳过跨进程 AX 枚举，仅在集合变化或失配时回退全量刷新
     func refreshLightweightOcclusionTick() {
-        guard occlusionRead == nil, isRunning else { return }
+        scheduleWindowStackRead(fresh: false)
+    }
+
+    /// 位移和层级事件只刷新窗口栈，宿主集合、焦点或路由失效时才补做 AX 枚举。
+    func refreshGeometryFromWindowStack() {
+        scheduleWindowStackRead(fresh: true)
+    }
+
+    private func scheduleWindowStackRead(fresh: Bool) {
+        guard isRunning, !OverlayMotion.shared.suspended else { return }
+        if occlusionRead != nil {
+            if fresh { needsFreshStack = true }
+            return
+        }
         let now = ProcessInfo.processInfo.systemUptime
-        if OverlayRestPolicy.isQuiet, !state.isSpaceTransitionActive, now - lastOcclusionUptime < 1.4 { return }
+        if !fresh, OverlayRestPolicy.isQuiet, !state.isSpaceTransitionActive, now - lastOcclusionUptime < 1.4 { return }
         lastOcclusionUptime = now
         occlusionRead = Task { [weak self, trackedHostPID] in
-            let windows = await WindowStackReader.shared.read()
+            let windows = await WindowStackReader.shared.read(fresh: fresh)
             guard !Task.isCancelled, let self else { return }
             self.occlusionRead = nil
+            if self.needsFreshStack {
+                self.needsFreshStack = false
+                self.refreshGeometryFromWindowStack()
+            }
             guard self.isRunning, self.trackedHostPID == trackedHostPID, !windows.isEmpty else { return }
             self.applyOcclusionTick(windows)
         }
     }
 
     func cancelOcclusionRead() {
+        needsFreshStack = false
         occlusionRead?.cancel()
         occlusionRead = nil
     }

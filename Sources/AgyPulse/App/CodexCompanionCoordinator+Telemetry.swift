@@ -113,7 +113,7 @@ extension CodexCompanionCoordinator {
             return (plan.leftWingWidth, plan.rightWingWidth)
         }
         controller.onHostWindowRefreshRequested = { [weak self] in
-            self?.windowTracker.refreshWindowStateFromActiveChannel()
+            self?.windowTracker.refreshGeometryFromWindowStack()
         }
         controller.onBarScreenFrameChanged = { [weak self] in
             self?.scheduleBackdropLuminanceSample(force: true)
