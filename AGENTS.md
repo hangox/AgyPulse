@@ -19,7 +19,7 @@ flowchart TD
 ```
 
 - `Sources/AgyPulseCore/`：所有核心算法、Protobuf/SQLite 只读解码器、状态机、水滴/状态条模型与布局求解、弹簧跟随引擎、穿透判定策略与设计 Token。严禁直接耦合 UI 副作用，确保无 UI 下跑通 `swift test`。
-- `Sources/AgyPulse/`：macOS App 入口、MenuBarExtra、无焦点透明 `NSPanel` 控制器、`PanelSpringFollowAnimator`（120Hz `CADisplayLink`）、`BackdropLuminanceSampler`、`LiquidGlassSurface`、`MiniDotView`、`PopoverHUDView`、`ComposerStatusBarView` 与设置窗口。
+- `Sources/AgyPulse/`：macOS App 入口、MenuBarExtra、无焦点透明 `NSPanel` 控制器、`PanelSpringFollowAnimator`（120Hz `CADisplayLink`）、`LiquidGlassSurface`、`MiniDotView`、`PopoverHUDView`、`ComposerStatusBarView` 与设置窗口。
 - `Tests/AgyPulseCoreTests/`：`AgyPulseCore` 单元测试集合。
 - `scripts/build-app.ts`：通用 Release 编译、`.app` 组装、逐层签名与可选公证/appcast 脚本。
 - `.agents/skills/agypulse-design-system/SKILL.md`：全界面视觉、双外观域隔离与配色联动规范。
@@ -48,7 +48,7 @@ bun scripts/build-app.ts --sign "<Signing Identity>"
 1. **语言约定**：
    - 仓内代码注释、调试日志与文档统一使用**简体中文**撰写。
 2. **固定包络 `NSPanel`、内核级穿透与松手物理弹簧平移**：
-   - 保持透明无边框 `NSPanel` 为恒定包络尺寸（严禁改变 `NSWindow` 宽高做展开动画），通过 `FloatingPointerPassthroughPolicy` + 鼠标准确命中实时切换 `panel.ignoresMouseEvents`，确保空白区 100% 透传给下层窗口。
+   - 状态条与水滴的透明无边框 `NSPanel` 使用收起、展开静态两档包络。水滴收起档按单行提示或多行任务卡预留固定空间，同档内切换步骤不改变窗口尺寸。展开或显示浮卡前一次放大，收起动画完全结束后一次缩回，重开、隐藏或切换宿主须取消旧任务。切档保持状态条底缘和水滴屏幕中心不变，动画期间仍严禁逐帧改变窗口尺寸，通过 `FloatingPointerPassthroughPolicy` + 鼠标准确命中实时切换 `panel.ignoresMouseEvents`，确保空白区 100% 透传给下层窗口。
    - 宿主窗口拖动期间保持锚点原位不动，松手瞬间经 `PanelSpringFollowAnimator` 以 120Hz `CADisplayLink` 仅驱动 `panel.setFrameOrigin(...)` 播放二阶阻尼弹簧动画。
 3. **macOS 26+ Liquid Glass 渲染铁律**：
    - 大尺寸表面、任务微条及 3D 水滴统一使用 `.glassEffect(.clear, ...)`，严禁对主面板使用 `.regular` 或垫实色背板。

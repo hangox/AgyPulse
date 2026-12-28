@@ -293,7 +293,8 @@ AgyPulse follows least-privilege and local-first principles (see [SECURITY.md](S
 | Permission | Purpose | Fallback Behavior |
 |---|---|---|
 | **Accessibility** | Track Antigravity / Codex window moves/resizes, locate the composer input box, match the active conversation, insert dropped paths, and drive smart pet avoidance | Falls back to low-frequency window polling; core droplet and HUD remain usable |
-| **Screen Recording (Optional)** | Sample window backdrop luminance for automatic light/dark appearance matching | Falls back to host theme configuration and system appearance |
+
+Appearance follows the host’s local theme and falls back to macOS. Click the appearance button in the expanded panel or status bar drawer to cycle modes. Right-click to choose a mode and glass clarity.
 
 ### Anonymous Install and Upgrade Telemetry (No Daily Heartbeats)
 

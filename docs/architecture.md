@@ -17,7 +17,7 @@ flowchart TD
 ```
 
 - **`AgyPulseCore`**：严禁引入 AppKit 窗口副作用，保证所有核心算法都能通过 `swift test` 脱离桌面独立回归。
-- **`AgyPulse`**：负责 `MenuBarExtra`、无焦点 `.nonactivatingPanel` 悬浮宿主、120Hz `CADisplayLink` 弹簧平移、8×8 局部屏幕亮度采样与 SwiftUI 视图渲染。
+- **`AgyPulse`**：负责 `MenuBarExtra`、无焦点 `.nonactivatingPanel` 悬浮宿主、120Hz `CADisplayLink` 弹簧平移、宿主本地主题读取与 SwiftUI 视图渲染。
 
 ---
 
@@ -36,7 +36,7 @@ flowchart TD
 - **内部文字置入玻璃修饰层内部**：确保前景内容位于 `SDFLayer` 上方。
 - **禁止嵌套双层 `.glassEffect`**：大面板内部子卡使用通透蚀刻凹槽（`liquidGlassWell`）实现层次对比。
 - **Even-Odd 中心挖空外部阴影**：使用自定义挖空遮罩绘制外部投影，防止投影渗透到透明玻璃内部导致发灰。
-- **双外观域隔离**：宿主伴随层随 `resolvedDarkBackdrop`（Antigravity 主题/采样）独立切换 `panel.appearance`；菜单栏控台与设置窗外壳跟随 macOS 系统外观。
+- **双外观域隔离**：宿主伴随层随 `resolvedDarkBackdrop`（宿主本地主题，缺失时跟随系统）独立切换 `panel.appearance`；菜单栏控台与设置窗外壳跟随 macOS 系统外观。
 
 ---
 

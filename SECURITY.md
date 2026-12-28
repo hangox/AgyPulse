@@ -19,7 +19,7 @@
   - If you explicitly configure an OpenAI-compatible HTTP endpoint in **Session Recap** settings, AgyPulse sends sanitized local summary requests to your chosen endpoint only when you actively enable that mode.
 - **Local Permission Boundaries**:
   - **Accessibility** permission is used strictly to read host window geometry and composer focus bounds; it never records keystrokes.
-  - **Screen Recording** permission is optional and is used only to compute the average luminance of a small local region around the droplet when automatic light/dark adaptation is enabled; no screen images are ever saved or transmitted.
+  - Automatic appearance reads the host’s local theme settings and falls back to the macOS appearance. It does not read screen pixels.
 
 ---
 
