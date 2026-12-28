@@ -21,24 +21,10 @@ extension OverlayViewModel {
         token: Int,
         blankCompactTitle: String
     ) {
-        let capMode = dropletPreferences.contextCapMode
-        let agyDir = telemetryService.sqliteReader.antigravityDir
         let nowEpoch = Date().timeIntervalSince1970
         let isExplicitSelection = selectedConversationId != "auto" && !selectedConversationId.isEmpty
-        let extractTask = Task.detached(priority: .userInitiated) {
-            SessionRecapContextExtractor.extract(
-                snapshot: fetched,
-                contextCapMode: capMode,
-                antigravityDir: agyDir,
-                nowEpochSec: nowEpoch
-            )
-        }
         recapExtractionTask = Task { @MainActor [weak self] in
-            let context = await withTaskCancellationHandler {
-                await extractTask.value
-            } onCancel: {
-                extractTask.cancel()
-            }
+            let context = await self?.extractRecapContext(fetched, now: nowEpoch, priority: .userInitiated)
             guard !Task.isCancelled, let self, self.sessionSwitchToken == token else { return }
             self.recapExtractionTask = nil
             guard let context else {
@@ -67,6 +53,24 @@ extension OverlayViewModel {
         }
     }
 
+    private func extractRecapContext(
+        _ source: TelemetrySnapshot, now: TimeInterval, priority: TaskPriority
+    ) async -> SessionRecapContext? {
+        guard !Task.isCancelled else { return nil }
+        let directory = telemetryService.sqliteReader.antigravityDir
+        let mode = dropletPreferences.contextCapMode
+        let extraction = Task.detached(priority: priority) {
+            SessionRecapContextExtractor.extract(
+                snapshot: source, contextCapMode: mode, antigravityDir: directory, nowEpochSec: now
+            )
+        }
+        return await withTaskCancellationHandler {
+            await extraction.value
+        } onCancel: {
+            extraction.cancel()
+        }
+    }
+
     func performIdlePregeneration(for conversationId: String) async {
         let isExplicitSelection = selectedConversationId != "auto" && !selectedConversationId.isEmpty
         guard recapPreferences.isEnabled,
@@ -82,15 +86,12 @@ extension OverlayViewModel {
             return
         }
 
-        let agyDir = telemetryService.sqliteReader.antigravityDir
-        guard let context = SessionRecapContextExtractor.extract(
-            snapshot: snapshot,
-            contextCapMode: dropletPreferences.contextCapMode,
-            antigravityDir: agyDir,
-            nowEpochSec: Date().timeIntervalSince1970
-        ) else {
-            return
-        }
+        let source = snapshot
+        let extracted = await extractRecapContext(source, now: Date().timeIntervalSince1970, priority: .utility)
+        guard !Task.isCancelled, let context = extracted, recapGenerationTask == nil,
+              recapPreferences.isEnabled, recapPreferences.pregenerateOnIdle,
+              snapshot.conversationId == conversationId, snapshot.stats.liveActivity.state == .idle,
+              snapshot.stats.liveActivity.stepIdx == source.stats.liveActivity.stepIdx else { return }
         if recapCacheStore.lookup(conversationId: context.conversationId, lastStepIdx: context.lastStepIdx) != nil {
             return
         }

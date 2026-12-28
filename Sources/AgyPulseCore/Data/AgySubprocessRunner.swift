@@ -80,27 +80,33 @@ internal final class AgyProcessRunnerBox: @unchecked Sendable {
         return env
     }
 
-    /// 响应外部 Task 取消：立即终止整个进程组并抛出 `CancellationError`
+    /// 取消回调可能由主线程同步调用。立即发出终止信号，宽限期与子进程回收留在后台。
     func cancel() {
-        let (contToResume, pidToKill) = stateLock.withLock { state -> (CheckedContinuation<String, Error>?, pid_t) in
+        let (continuation, pid) = stateLock.withLock { state -> (CheckedContinuation<String, Error>?, pid_t) in
+            guard !state.finished else { return (nil, 0) }
+            state.finished = true
             state.wasCancelled = true
             state.timeoutTimer?.cancel()
             state.timeoutTimer = nil
-            guard !state.finished else { return (nil, state.childPid) }
-            state.finished = true
-            let cont = state.continuation
-            state.continuation = nil
-            return (cont, state.childPid)
+            defer { state.continuation = nil }
+            let pid = state.childPid
+            if pid > 1 { _ = kill(-pid, SIGTERM) }
+            return (state.continuation, pid)
         }
-        if pidToKill > 0 {
-            Self.terminateProcessGroup(pidToKill)
+        if pid > 1 {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(150)) { [self] in
+                stateLock.withLock { state in
+                    if state.childPid == pid { _ = kill(-pid, SIGKILL) }
+                }
+            }
         }
-        contToResume?.resume(throwing: CancellationError())
+        continuation?.resume(throwing: CancellationError())
     }
 }
 
 private extension AgyProcessRunnerBox {
     func runBlocking() {
+        guard !stateLock.withLock({ $0.finished }) else { return }
         do {
             let spawnResult = try spawnIsolatedChild()
             let pid = spawnResult.pid
@@ -143,16 +149,13 @@ private extension AgyProcessRunnerBox {
             state.timeoutTimer = timer
             return true
         }
-        if installed {
-            timer.resume()
-        } else {
-            timer.cancel()
-        }
+        timer.activate()
+        if !installed { timer.cancel() }
     }
 
     func handleWatchdogExpired(pid: pid_t) {
         let shouldKill = stateLock.withLock { state -> Bool in
-            guard !state.finished else { return false }
+            guard !state.finished, state.childPid == pid else { return false }
             state.didTimeOut = true
             state.timeoutTimer?.cancel()
             state.timeoutTimer = nil
@@ -263,21 +266,16 @@ private extension AgyProcessRunnerBox {
         let outBox = OSAllocatedUnfairLock(initialState: Data())
         let errBox = OSAllocatedUnfairLock(initialState: Data())
 
-        pipeGroup.enter()
-        DispatchQueue.global(qos: .utility).async {
-            let data = spawnResult.stdoutHandle.readDataToEndOfFile()
-            outBox.withLock { $0 = data }
-            pipeGroup.leave()
+        func drain(_ handle: FileHandle, into box: OSAllocatedUnfairLock<Data>) {
+            DispatchQueue.global(qos: .utility).async(group: pipeGroup) {
+                let data = handle.readDataToEndOfFile()
+                box.withLock { $0 = data }
+            }
         }
-
-        pipeGroup.enter()
-        DispatchQueue.global(qos: .utility).async {
-            let data = spawnResult.stderrHandle.readDataToEndOfFile()
-            errBox.withLock { $0 = data }
-            pipeGroup.leave()
-        }
-
+        drain(spawnResult.stdoutHandle, into: outBox)
+        drain(spawnResult.stderrHandle, into: errBox)
         let exitStatus = Self.waitForChildExit(pid: pid)
+        stateLock.withLock { $0.childPid = 0 }
         // 主子进程退出后立刻清扫整个进程组，防止派生的 MCP/npx 孙进程成为孤儿占用内存并拖住管道 EOF
         Self.terminateProcessGroup(pid)
         _ = pipeGroup.wait(timeout: .now() + 1.0)
@@ -381,16 +379,14 @@ private extension AgyProcessRunnerBox {
 
     static func terminateProcessGroup(_ pgid: pid_t) {
         guard pgid > 1 else { return }
-        if kill(-pgid, SIGTERM) != 0 && errno == ESRCH {
-            return
-        }
-        for _ in 0 ..< 6 {
-            usleep(25_000)
-            if kill(-pgid, 0) != 0 && errno == ESRCH {
-                return
+        // 信号发出后进程组可能尚未回收。在后台分别等待正常终止和强制终止完成。
+        for signal in [SIGTERM, SIGKILL] {
+            if kill(-pgid, signal) != 0 && errno == ESRCH { return }
+            for _ in 0 ..< 6 {
+                usleep(signal == SIGTERM ? 25_000 : 5_000)
+                if kill(-pgid, 0) != 0 && errno == ESRCH { return }
             }
         }
-        _ = kill(-pgid, SIGKILL)
     }
 
     static func looksLikeTimeoutMessage(_ lowerText: String) -> Bool {

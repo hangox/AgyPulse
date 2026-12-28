@@ -22,9 +22,13 @@ final class DropletRecapDismissTests: XCTestCase {
             recapPayload: loadingRecap, holdSec: nil, baselineStepIdx: 12
         )
         XCTAssertNotNil(resolveAt(.idleWaiting, 100.5).hint?.recapPayload)
+        XCTAssertTrue(coordinator.needsRecapGeneration(sessionKey: "conv-a", token: 1, nowSec: 100.5))
+        XCTAssertFalse(coordinator.needsRecapGeneration(sessionKey: "conv-a", token: 0, nowSec: 100.5))
+        XCTAssertFalse(coordinator.needsRecapGeneration(sessionKey: "conv-b", token: 1, nowSec: 100.5))
 
         // 1. 加载态点击 × 立即关闭
         coordinator.dismissSessionSwitchHint()
+        XCTAssertFalse(coordinator.needsRecapGeneration(sessionKey: "conv-a", token: 1, nowSec: 100.6))
         XCTAssertNil(resolveAt(.idleWaiting, 100.6).hint)
         XCTAssertFalse(coordinator.hasPendingOrActiveFeed)
 
@@ -51,6 +55,22 @@ final class DropletRecapDismissTests: XCTestCase {
             recapPayload: narrativeRecap, holdSec: nil, baselineStepIdx: 5
         )
         XCTAssertEqual(resolveAt(.idleWaiting, 110.5).hint?.recapPayload?.narrativeText, "已完成配置检查。")
+    }
+
+    func testRecapExpiresBeforeDelayedLaunchAndRejectsOldTokenOnReentry() {
+        var feed = DropletTaskHintFeedCoordinator()
+        let loading = DropletRecapPayload(
+            title: "会话", rightMeta: "整理中", isLoading: true,
+            footerPrefix: "测试", contextText: "上下文", contextSeverity: .normal
+        )
+        for token in 1...2 {
+            feed.triggerSessionSwitchHint(
+                sessionKey: "a", title: "会话", token: token, nowSec: 10, recapPayload: loading, holdSec: 2
+            )
+        }
+        XCTAssertFalse(feed.needsRecapGeneration(sessionKey: "a", token: 1, nowSec: 11))
+        XCTAssertTrue(feed.needsRecapGeneration(sessionKey: "a", token: 2, nowSec: 11))
+        XCTAssertFalse(feed.needsRecapGeneration(sessionKey: "a", token: 2, nowSec: 13))
     }
 
     func testDismissButtonInteractiveZonePausesGhostingWhileRestOfCardStaysGhostedAndPassthrough() {

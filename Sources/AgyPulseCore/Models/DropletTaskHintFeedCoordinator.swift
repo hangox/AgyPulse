@@ -115,6 +115,13 @@ public struct DropletTaskHintFeedCoordinator: Sendable {
         )
     }
 
+    /// 延迟启动前重新核对卡片，避免用户关闭、同会话重入或定时到期后才唤醒推理进程。
+    public mutating func needsRecapGeneration(sessionKey: String, token: Int, nowSec: Double) -> Bool {
+        expireSessionSwitchHintIfNeeded(at: nowSec)
+        return activeSessionSwitchKey == sessionKey && activeSessionSwitchToken == token
+            && activeSessionSwitchHint?.recapPayload?.isLoading == true
+    }
+
     /// 异步 Recap 总结完成后，若用户仍停留在同一切换会话回顾卡片上，原地平滑升级并按策略更新停留计时
     public mutating func updateSessionSwitchHintIfMatching(
         sessionKey: String,

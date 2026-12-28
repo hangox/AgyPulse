@@ -279,17 +279,27 @@ extension OverlayViewModel {
     private static let idlePregenerationDelayNs: UInt64 = 45_000_000_000
 
     func launchAsyncRecapGeneration(context: SessionRecapContext, sessionKey: String) {
+        let token = sessionSwitchToken
         let prefs = recapPreferences
         let key = recapOpenAIAPIKey
         let agyModels = recapModelCatalog.agyModels
         let codexModels = recapModelCatalog.codexModels
         let quotas = snapshot.quotas
         recapGenerationTask = Task { @MainActor [weak self] in
-            defer { self?.recapGenerationTask = nil }
+            defer { if !Task.isCancelled { self?.recapGenerationTask = nil } }
             // 切会话驻留 1.5s 防抖：快速连点翻找会话时只展示 0ms 本地兜底，不连续冷启动 CLI 子进程
             try? await Task.sleep(nanoseconds: Self.sessionSwitchRecapDebounceNs)
-            guard !Task.isCancelled, let self, self.lastObservedSessionKey == sessionKey else { return }
+            guard !Task.isCancelled, let self, self.lastObservedSessionKey == sessionKey,
+                  self.sessionSwitchToken == token, self.snapshot.conversationId == context.conversationId,
+                  self.snapshot.stats.liveActivity.state == .idle,
+                  self.taskHintFeed.needsRecapGeneration(
+                      sessionKey: sessionKey, token: token, nowSec: ProcessInfo.processInfo.systemUptime
+                  ) else { return }
             do {
+                guard self.recapPreferences.isEnabled, self.recapPreferences.engineMode == prefs.engineMode,
+                      self.shouldLaunchAsyncRecap(conversationId: context.conversationId, lastStepIdx: context.lastStepIdx),
+                      self.recapCacheStore.lookup(conversationId: context.conversationId, lastStepIdx: context.lastStepIdx) == nil
+                else { throw CancellationError() }
                 let result = try await SessionRecapGenerator.generateWithDetails(
                     context: context,
                     preferences: prefs,
@@ -362,7 +372,7 @@ extension OverlayViewModel {
     func scheduleIdlePregeneration(for conversationId: String) {
         recapIdlePregenTask?.cancel()
         recapIdlePregenTask = Task { @MainActor [weak self] in
-            defer { self?.recapIdlePregenTask = nil }
+            defer { if !Task.isCancelled { self?.recapIdlePregenTask = nil } }
             try? await Task.sleep(nanoseconds: Self.idlePregenerationDelayNs)
             guard !Task.isCancelled, let self else { return }
             await self.performIdlePregeneration(for: conversationId)

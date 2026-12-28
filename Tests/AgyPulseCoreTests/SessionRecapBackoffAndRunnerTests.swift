@@ -109,6 +109,42 @@ final class SessionRecapBackoffAndRunnerTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testCancelDoesNotWaitForUnresponsiveChildAndStillReapsIt() async throws {
+        let marker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.trashItem(at: marker, resultingItemURL: nil) }
+        let runner = AgyProcessRunnerBox(
+            executablePath: "/bin/sh",
+            arguments: ["-c", "trap '' TERM; echo $$ > \"$1\"; exec /bin/sleep 10", "test", marker.path],
+            hardTimeoutSec: 4
+        )
+        let job = Task {
+            try await withCheckedThrowingContinuation { runner.start(continuation: $0) }
+        }
+        defer { runner.cancel() }
+        var pid: Int32?
+        for _ in 0..<100 {
+            if let raw = try? String(contentsOf: marker, encoding: .utf8) {
+                pid = Int32(raw.trimmingCharacters(in: .whitespacesAndNewlines))
+                if pid != nil { break }
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let child = try XCTUnwrap(pid)
+        let start = ContinuousClock.now
+        runner.cancel()
+        runner.cancel()
+        XCTAssertLessThan(start.duration(to: .now), .milliseconds(100))
+        do {
+            _ = try await job.value
+            XCTFail("取消后不应成功返回")
+        } catch is CancellationError {}
+        for _ in 0..<100 where kill(child, 0) == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNotEqual(kill(child, 0), 0)
+    }
+
     func testConcurrencyGateEnforcesSingleSlotAndDropsBusyBackgroundTask() async throws {
         XCTAssertEqual(
             SessionRecapModelOrchestrator.classifyAgyFailure(SessionRecapError.agyBusySkipped),
