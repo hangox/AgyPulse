@@ -47,6 +47,9 @@ public struct DropletRecapPayload: Equatable, Sendable {
 
 /// 水滴头顶双行液态时间轴卡片（兼容旧 3 参数预览初始化器）的展示数据模型
 public struct DropletTaskHint: Equatable, Sendable {
+    /// 工作态和增量步骤共用时间轴排版。复盘卡即使有元信息也走独立交互路径。
+    public var isTimelineCard: Bool { recapPayload == nil && metaLine != nil }
+
     /// SF Symbol 极细单色微图标名称（保留以兼容轻量预览场景）
     public let symbolName: String
     /// 步骤编号标签（如 `#733`，运行中工具或旧预览可为 nil）

@@ -106,7 +106,7 @@ extension ComposerGeometryProbe {
                 return true
             }
             guard current.depth < Self.readableTextScanMaxDepth else { continue }
-            for child in WindowGeometryProbe.readAXChildrenAttribute(current.element) {
+            for child in roundNodes.read(current.element).children {
                 if queue.count >= Self.readableTextScanMaxNodes { break }
                 queue.append((child, current.depth + 1))
             }
@@ -123,9 +123,10 @@ extension ComposerGeometryProbe {
         if staleHoverGhostSignatures.contains(ownSignature) {
             return true
         }
-        if let parent = WindowGeometryProbe.readAXElementAttribute(element, attribute: kAXParentAttribute),
-           let parentDomId = WindowGeometryProbe.readAXStringAttribute(parent, attribute: "AXDOMIdentifier"),
-           !parentDomId.isEmpty {
+        guard !staleHoverGhostSignatures.isEmpty,
+              let parent = roundNodes.read(element, includeChildren: false).parent else { return false }
+        let parentDomId = roundNodes.read(parent, includeChildren: false).domId
+        if !parentDomId.isEmpty {
             let parentSignature = ComposerHoverGhostSignature(domId: parentDomId, frameQuartz: metadata.frame)
             return staleHoverGhostSignatures.contains(parentSignature)
         }
@@ -144,18 +145,19 @@ private extension ComposerGeometryProbe {
         var classes = base.classes
         var seen = Set(classes)
 
-        for child in WindowGeometryProbe.readAXChildrenAttribute(element).prefix(Self.hoverMetadataChildLimit) {
-            guard let childFrame = WindowGeometryProbe.readAXFrameQuartz(child),
+        for child in roundNodes.read(element).children.prefix(Self.hoverMetadataChildLimit) {
+            let info = roundNodes.read(child, includeChildren: false)
+            guard let childFrame = info.frame,
                   isChildOverlayMetadataCompatible(childFrame, parentFrame: base.frame, query: query) else {
                 continue
             }
             if subrole.isEmpty {
-                subrole = WindowGeometryProbe.readAXStringAttribute(child, attribute: kAXSubroleAttribute) ?? ""
+                subrole = info.subrole
             }
             if roleDesc.isEmpty {
-                roleDesc = WindowGeometryProbe.readAXStringAttribute(child, attribute: kAXRoleDescriptionAttribute) ?? ""
+                roleDesc = info.roleDescription
             }
-            for cls in WindowGeometryProbe.readAXStringArrayAttribute(child, attribute: "AXDOMClassList")
+            for cls in info.classes
                 where seen.insert(cls).inserted {
                 classes.append(cls)
             }
@@ -221,18 +223,9 @@ private extension ComposerGeometryProbe {
     }
 
     func hasOwnReadableText(_ element: AXUIElement) -> Bool {
-        let role = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXRoleAttribute) ?? ""
-        if role == "AXStaticText",
-           let value = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXValueAttribute),
-           !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return true
+        let keys = [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute]
+        return AXNodeSnapshot.strings(element, keys: keys).contains { text in
+            text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         }
-        for attr in [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute] {
-            if let text = WindowGeometryProbe.readAXStringAttribute(element, attribute: attr),
-               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return true
-            }
-        }
-        return false
     }
 }

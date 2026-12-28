@@ -19,6 +19,7 @@ struct ComposerStatusBarDrawerView: View {
     let stageOpacities: DrawerMorphStageOpacities
     let kineticMetrics: DrawerKineticMetrics
     let hiddenMorphSlots: Set<DrawerMorphSlot>
+    var appearanceControls: CompanionAppearanceControls?
     var inlineUpdatePrompt: AppUpdateInlinePromptSnapshot?
     var onInstallInlineUpdate: (() -> Void)?
     var onDismissInlineUpdate: (() -> Void)?
@@ -193,6 +194,7 @@ struct ComposerStatusBarDrawerView: View {
         VStack(alignment: .leading, spacing: 11) {
             ComposerStatusBarDrawerHeaderRow(
                 header: drawerModel.header, motionStyle: motionStyle,
+                appearanceControls: appearanceControls,
                 isDarkBackdrop: isDarkBackdrop, hiddenMorphSlots: hiddenMorphSlots
             )
             .opacity(stageOpacities.headerOpacity)

@@ -152,129 +152,37 @@ public enum MiniDotRingEvaluator {
     }
 }
 
-/// 基于 BT.709 相对亮度与迟滞死区实现水滴底层自动反色判断（无 AppKit/ScreenCaptureKit 依赖，可纯单测）
+/// 解析宿主本地主题。自定义配色的亮度来自配置中的颜色值。
 public enum BackdropContrastEvaluator {
-    /// 低于该亮度阈值切换为暗底白字模式
-    public static let darkThreshold: Double = 0.44
-    /// 高于该亮度阈值切换为亮底黑字模式（中间 0.44...0.56 为防闪烁迟滞死区）
-    public static let lightThreshold: Double = 0.56
-
     /// 计算 sRGB 归一化颜色的 BT.709 感知相对亮度
     public static func relativeLuminance(red: Double, green: Double, blue: Double) -> Double {
         0.2126 * red + 0.7152 * green + 0.0722 * blue
     }
 
-    /// 统计 premultiplied RGBA8 像素缓冲区的有效不透明区域平均相对亮度；跳过低不透明度像素，有效像素为 0 返回 nil
-    public static func averageLuminance(rgba8Bytes: UnsafeBufferPointer<UInt8>) -> Double? {
-        let pixelCount = rgba8Bytes.count / 4
-        guard pixelCount > 0 else { return nil }
-
-        var totalLuminance = 0.0
-        var validPixelCount = 0
-        for offset in stride(from: 0, to: pixelCount * 4, by: 4) {
-            let alphaByte = rgba8Bytes[offset + 3]
-            // 跳过低不透明度像素（如窗口圆角外空白区），避免 (0,0,0,0) 拉低采样亮度
-            guard alphaByte >= 128 else { continue }
-            let alpha = Double(alphaByte)
-            let r = min(1.0, Double(rgba8Bytes[offset]) / alpha)
-            let g = min(1.0, Double(rgba8Bytes[offset + 1]) / alpha)
-            let b = min(1.0, Double(rgba8Bytes[offset + 2]) / alpha)
-            totalLuminance += relativeLuminance(red: r, green: g, blue: b)
-            validPixelCount += 1
-        }
-        guard validPixelCount > 0 else { return nil }
-        return totalLuminance / Double(validPixelCount)
-    }
-
-    /// 计算采样目标与 Antigravity 宿主窗口交集后，在目标显示器局部坐标系中的有效抓拍矩形
-    public static func hostLocalSampleRect(
-        targetQuartzRect: CGRect,
-        hostWindowQuartzRect: CGRect,
-        displayQuartzRect: CGRect
-    ) -> CGRect? {
-        let hostOverlap = targetQuartzRect.intersection(hostWindowQuartzRect)
-        guard !hostOverlap.isNull, hostOverlap.width >= 2, hostOverlap.height >= 2 else {
-            return nil
-        }
-        let localRect = CGRect(
-            x: hostOverlap.minX - displayQuartzRect.minX,
-            y: hostOverlap.minY - displayQuartzRect.minY,
-            width: hostOverlap.width,
-            height: hostOverlap.height
-        ).intersection(CGRect(origin: .zero, size: displayQuartzRect.size))
-        guard !localRect.isNull, localRect.width >= 2, localRect.height >= 2 else {
-            return nil
-        }
-        return localRect
-    }
-
-    /// 按采样区域实际宽高比计算无 letterbox 黑边失真的下采样像素尺寸（最短边至少 8px，最长边封顶 256px）
-    public static func samplePixelSize(
-        forAspectSize size: CGSize,
-        minShortSide: Int = 8,
-        maxLongSide: Int = 256
-    ) -> (width: Int, height: Int) {
-        let shortSide = max(4, minShortSide)
-        let longLimit = max(shortSide, maxLongSide)
-        guard size.width > 0, size.height > 0 else {
-            return (shortSide, shortSide)
-        }
-        if size.width >= size.height {
-            let ratio = size.width / size.height
-            let width = min(longLimit, max(shortSide, Int((Double(shortSide) * ratio).rounded())))
-            return (width, shortSide)
-        }
-        let ratio = size.height / size.width
-        let height = min(longLimit, max(shortSide, Int((Double(shortSide) * ratio).rounded())))
-        return (shortSide, height)
-    }
-
-    /// 结合用户偏好、实时屏幕采样亮度、宿主应用主题配置与系统外观，解析水滴当前是否处于深色底板之上
+    /// 手动选择始终优先。自动模式只读宿主主题，缺少明确主题和可用配色时跟随系统。
     public static func resolveDarkBackdrop(
         mode: DropletContrastMode,
-        sampledLuminance: Double?,
         hostTheme: AntigravityThemeSnapshot? = nil,
-        systemIsDark: Bool,
-        previousIsDark: Bool
+        systemIsDark: Bool
     ) -> Bool {
         switch mode {
-        case .darkBackdrop:
-            return true
-        case .lightBackdrop:
-            return false
-        case .auto:
-            if let luminance = sampledLuminance {
-                return resolveLuminanceWithHysteresis(luminance, previousIsDark: previousIsDark)
-            }
-            if let hostTheme {
-                return resolveFromHostTheme(hostTheme, systemIsDark: systemIsDark, previousIsDark: previousIsDark)
-            }
-            return systemIsDark
+        case .darkBackdrop: return true
+        case .lightBackdrop: return false
+        case .auto: return automaticAppearance(hostTheme, systemIsDark: systemIsDark)
         }
     }
 
-    private static func resolveLuminanceWithHysteresis(_ luminance: Double, previousIsDark: Bool) -> Bool {
-        if luminance < darkThreshold { return true }
-        if luminance > lightThreshold { return false }
-        return previousIsDark
-    }
-
-    private static func resolveFromHostTheme(
-        _ hostTheme: AntigravityThemeSnapshot,
-        systemIsDark: Bool,
-        previousIsDark: Bool
-    ) -> Bool {
+    private static func automaticAppearance(_ hostTheme: AntigravityThemeSnapshot?, systemIsDark: Bool) -> Bool {
+        guard let hostTheme else { return systemIsDark }
         switch hostTheme.themeMode {
-        case .dark:
-            return true
-        case .light:
-            return false
-        case .inheritSystem:
-            return systemIsDark
+        case .dark: return true
+        case .light: return false
+        case .inheritSystem: return systemIsDark
         case .unknown:
-            if let surfaceLum = hostTheme.surfaceBackgroundLuminance {
-                return resolveLuminanceWithHysteresis(surfaceLum, previousIsDark: previousIsDark)
-            }
+            // 本地自定义配色在中间亮度区间时，避免沿用上次手动选择的外观。
+            guard let value = hostTheme.surfaceBackgroundLuminance else { return systemIsDark }
+            if value < 0.44 { return true }
+            if value > 0.56 { return false }
             return systemIsDark
         }
     }

@@ -41,9 +41,6 @@ extension ComposerStatusBarController {
         forceFadeReveal: Bool
     ) {
         unavailableRecoveryUntilUptime = 0
-        if let prev = lastComposerFrameCocoa, hasSignificantChange(prev, composerFrame) {
-            boostHotTracking(duration: Self.composerChangeBoostSec)
-        }
         if isRelocatingForComposerJump {
             updatePendingRelocationLayout(layout, composerFrame: composerFrame)
             return
@@ -59,6 +56,9 @@ extension ComposerStatusBarController {
            ) {
             beginRelocationTransition(to: layout, composerFrame: composerFrame)
             return
+        }
+        if let previousComposerFrame, hasSignificantChange(previousComposerFrame, composerFrame) {
+            boostHotTracking(duration: Self.composerChangeBoostSec)
         }
         lastComposerFrameCocoa = composerFrame
         reportComposerFrameIfChanged(composerFrame)
@@ -84,10 +84,12 @@ extension ComposerStatusBarController {
             pid: trackedHostPID, windowID: hostWindowID, frame: liveHostFrame,
             active: lastTrackedState.isAntigravityActive, rebind: forceRebind || pendingForceRebind,
             popup: pendingForcePopupCheck, floating: pendingForceFloatingControlCheck, reveal: reveal,
-            barHeight: preferredBarHeight, pointer: pointer.pointerQuartz, onBar: pointer.isPointerOnStatusBar
+            barHeight: preferredBarHeight, pointer: pointer.pointerQuartz, onBar: pointer.isPointerOnStatusBar,
+            needsWindowList: isRectOccludedBeforeHostProvider != nil, popupIntent: pendingPopupIntent
         )
         pendingForceRebind = false
         pendingForcePopupCheck = false
+        pendingPopupIntent = .routine
         pendingForceFloatingControlCheck = false
         pipeline.enqueue(request) { [weak self] input, snapshot in
             guard let self, self.isEnabled, !self.isManuallyHidden, !self.isHostWindowTransitioning,
@@ -115,6 +117,11 @@ extension ComposerStatusBarController {
             return .obscuredByPopup
         }
 
+        if ComposerStatusBarRelocationPlanner.changedComposerColumn(lastComposerFrameCocoa, snapshot.composerFrameCocoa) {
+            floatingControlClearDebounceTask?.cancel()
+            floatingControlClearDebounceTask = nil
+            activeFloatingControlFrameCocoa = nil
+        }
         let effectiveFloatingControl = reconcileFloatingControlFrame(snapshot.floatingCenterControlFrameCocoa)
         let visibleScreen = screenContaining(hostFrame: liveHostFrame)?.visibleFrame
         guard let layout = ComposerStatusBarLayoutCalculator.solveLayout(
@@ -122,10 +129,7 @@ extension ComposerStatusBarController {
             visibleScreenFrame: visibleScreen, barHeight: preferredBarHeight, maxBarWidth: preferredMaxBarWidth,
             extraTopBleed: preferredExtraTopBleed,
             floatingControlFrameCocoa: effectiveFloatingControl,
-            drawerEnvelope: ComposerStatusBarDrawerEnvelopeConfig(
-                uiScale: drawerState.uiScale,
-                petRoofHeight: drawerState.petRoofHeight
-            ),
+            drawerEnvelope: drawerEnvelopeConfig,
             splitWingWidthsProvider: splitWingWidthsProvider
         ) else { return .unavailable }
         if isLayoutOccludedByExternalWindow(layout) {
@@ -136,13 +140,27 @@ extension ComposerStatusBarController {
         return .resolved(layout: layout, composerFrame: snapshot.composerFrameCocoa)
     }
 
+    /// 当前宿主与最近实测几何一致时，键鼠与 AX 布局回调共享一次窗口栈轮询周期内的外框。
+    /// 拖动、转场、切窗与实际位移通知仍走实时读取。输入框位置由独立 AX 探针核实。
+    func reusableHostFrame(for windowID: Int, tracked: CGRect, reveal: Bool, now: TimeInterval) -> CGRect? {
+        guard trackedHostWindowID == windowID, stableHostFrameCocoa == tracked,
+              !reveal, !isHostWindowTransitioning, !hostPressStarted, !pendingRevealWithFade,
+              lastGeometryReadUptime > 0, now >= lastGeometryReadUptime,
+              now - lastGeometryReadUptime < AntigravityWindowTracker.occlusionPollInterval else { return nil }
+        return tracked
+    }
+
     func evaluateMotionGate(
         hostWindowID: Int,
         fallbackHostFrame: CGRect,
         hostFrameOverride: CGRect?,
         forceFadeReveal: Bool
     ) -> CGRect? {
-        let liveHostFrame = hostFrameOverride ?? readLiveHostFrameCocoa(windowID: hostWindowID) ?? fallbackHostFrame
+        // 连续的按键、布局与滚轮补查共享已有宿主几何。移动通知、拖动和松手确认仍直接取实时窗口。
+        let now = ProcessInfo.processInfo.systemUptime
+        let stable = reusableHostFrame(for: hostWindowID, tracked: fallbackHostFrame, reveal: forceFadeReveal, now: now)
+        if hostFrameOverride != nil || stable == nil { lastGeometryReadUptime = now }
+        let liveHostFrame = hostFrameOverride ?? stable ?? readLiveHostFrameCocoa(windowID: hostWindowID) ?? fallbackHostFrame
         let hostFrameChanged: Bool
         if let stable = stableHostFrameCocoa {
             hostFrameChanged = hasSignificantChange(stable, liveHostFrame)
@@ -208,20 +226,5 @@ extension ComposerStatusBarController {
     func screenContaining(hostFrame: CGRect) -> NSScreen? {
         let center = CGPoint(x: hostFrame.midX, y: hostFrame.midY)
         return NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main
-    }
-
-    func notifyBarScreenFrameChangedIfNeeded(wasVisible: Bool) {
-        guard let barFrame = currentBarScreenFrameCocoa else { return }
-        let movedSignificantly: Bool = if let previous = lastSampledBarScreenFrame {
-            abs(previous.minX - barFrame.minX) > 24.0
-                || abs(previous.minY - barFrame.minY) > 24.0
-                || abs(previous.width - barFrame.width) > 24.0
-                || abs(previous.height - barFrame.height) > 24.0
-        } else {
-            true
-        }
-        guard !wasVisible || movedSignificantly else { return }
-        lastSampledBarScreenFrame = barFrame
-        onBarScreenFrameChanged?()
     }
 }

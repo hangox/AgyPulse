@@ -51,9 +51,9 @@ extension OverlayViewModel {
             windowTracker.requestImmediateRouteRefreshIfNeeded(bypassCooldown: true)
         }
         activeInteractiveHostWindowID = targetHostID
+        composerStatusBarControllers[targetHostID]?.setDrawerExpanded(true)
         expandedDrawerHostWindowID = targetHostID
         refreshComposerStatusBarDisplayModel(forHostWindowID: targetHostID)
-        composerStatusBarControllers[targetHostID]?.setDrawerExpanded(true)
         triggerDailyUsageRefreshOnDrawerOpenIfNeeded()
     }
 

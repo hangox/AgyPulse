@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import AgyPulseCore
 
-/// 3D 透明水滴偏好持久化、外围发丝环指标评估与背景自动反色亮度算法单元测试
+/// 3D 透明水滴偏好持久化、外围发丝环指标评估与本地主题解析单元测试
 final class DropletAndRingMetricsTests: XCTestCase {
     func testDropletPreferencesDefaultAndStoreRoundTrip() throws {
         let suiteName = "com.agypulse.droplet.tests.\(UUID().uuidString)"
@@ -135,43 +135,15 @@ final class DropletAndRingMetricsTests: XCTestCase {
         XCTAssertEqual(display.unitText, "t/s")
     }
 
-    func testBackdropLuminanceCalculationAndBufferSafety() {
-        XCTAssertEqual(BackdropContrastEvaluator.relativeLuminance(red: 0, green: 0, blue: 0), 0.0, accuracy: 0.0001)
-        XCTAssertEqual(BackdropContrastEvaluator.relativeLuminance(red: 1, green: 1, blue: 1), 1.0, accuracy: 0.0001)
-        XCTAssertEqual(BackdropContrastEvaluator.relativeLuminance(red: 0, green: 1, blue: 0), 0.7152, accuracy: 0.0001)
-
-        let shortBytes: [UInt8] = [10, 20]
-        XCTAssertNil(shortBytes.withUnsafeBufferPointer { BackdropContrastEvaluator.averageLuminance(rgba8Bytes: $0) })
-
-        let darkPixels: [UInt8] = [0, 0, 0, 255, 51, 51, 51, 255]
-        let avgLum = darkPixels.withUnsafeBufferPointer { BackdropContrastEvaluator.averageLuminance(rgba8Bytes: $0) }
-        XCTAssertEqual(avgLum ?? -1, 0.1, accuracy: 0.001)
-    }
-
-    func testBackdropContrastHysteresisDeadband() {
-        XCTAssertTrue(BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: .auto, sampledLuminance: 0.30, systemIsDark: false, previousIsDark: false
-        ))
-        XCTAssertFalse(BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: .auto, sampledLuminance: 0.75, systemIsDark: true, previousIsDark: true
-        ))
-        XCTAssertTrue(BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: .auto, sampledLuminance: 0.50, systemIsDark: false, previousIsDark: true
-        ))
-        XCTAssertFalse(BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: .auto, sampledLuminance: 0.50, systemIsDark: true, previousIsDark: false
-        ))
-    }
-
     func testBackdropContrastModeOverridesAndFallback() {
         XCTAssertTrue(BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: .auto, sampledLuminance: nil, systemIsDark: true, previousIsDark: false
+            mode: .auto, systemIsDark: true
         ))
         XCTAssertTrue(BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: .darkBackdrop, sampledLuminance: 0.99, systemIsDark: false, previousIsDark: false
+            mode: .darkBackdrop, systemIsDark: false
         ))
         XCTAssertFalse(BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: .lightBackdrop, sampledLuminance: 0.01, systemIsDark: true, previousIsDark: true
+            mode: .lightBackdrop, systemIsDark: true
         ))
     }
 
@@ -362,35 +334,44 @@ extension DropletAndRingMetricsTests {
         XCTAssertLessThan(bEnd.sweepOpacity, 0.02)
     }
 
-    func testSamplePixelSizePreservesWideStatusBarAspectRatio() {
-        let droplet = BackdropContrastEvaluator.samplePixelSize(forAspectSize: CGSize(width: 42, height: 42))
-        XCTAssertTrue(droplet.width == 8 && droplet.height == 8)
-        let wide = BackdropContrastEvaluator.samplePixelSize(forAspectSize: CGSize(width: 760, height: 28))
-        XCTAssertTrue(wide.width == 217 && wide.height == 8)
-        let extremeWide = BackdropContrastEvaluator.samplePixelSize(forAspectSize: CGSize(width: 5000, height: 10))
-        XCTAssertTrue(extremeWide.width == 256 && extremeWide.height == 8)
-        let tall = BackdropContrastEvaluator.samplePixelSize(forAspectSize: CGSize(width: 28, height: 280))
-        XCTAssertTrue(tall.width == 8 && tall.height == 80)
-        let invalid = BackdropContrastEvaluator.samplePixelSize(forAspectSize: .zero)
-        XCTAssertTrue(invalid.width == 8 && invalid.height == 8)
+    func testAppearanceCycleOrderAndSymbols() {
+        var mode = DropletContrastMode.auto
+        let sequence = (0..<4).map { _ in
+            defer { mode = mode.nextCycledMode }
+            return mode
+        }
+        XCTAssertEqual(sequence, [.auto, .lightBackdrop, .darkBackdrop, .auto])
+        XCTAssertEqual(DropletContrastMode.allCases.map(\.symbolName), ["circle.lefthalf.filled", "sun.max.fill", "moon.fill"])
+    }
+
+    func testAllContrastAndGlassCombinationsPersist() throws {
+        let name = "agypulse.appearance.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        for mode in DropletContrastMode.allCases {
+            for intensity in LiquidGlassIntensity.allCases {
+                let preferences = DropletDisplayPreferences(contrastMode: mode, glassIntensity: intensity)
+                DropletPreferencesStore(userDefaults: defaults).save(preferences)
+                let restored = DropletPreferencesStore(userDefaults: defaults).load()
+                XCTAssertEqual(restored.contrastMode, mode)
+                XCTAssertEqual(restored.glassIntensity, intensity)
+            }
+        }
     }
 
     func testSplitBackdropResolutionForMixedLightComposerAndDarkDroplet() {
         let lightHost = AntigravityThemeSnapshot(themeMode: .light, surfaceBackgroundLuminance: 0.96)
         let dropletDark = BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: .auto, sampledLuminance: 0.04, hostTheme: lightHost, systemIsDark: false, previousIsDark: false
+            mode: .darkBackdrop, hostTheme: lightHost, systemIsDark: false
         )
         let barLight = BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: .auto, sampledLuminance: 0.94, hostTheme: lightHost, systemIsDark: false, previousIsDark: true
+            mode: .auto, hostTheme: lightHost, systemIsDark: false
         )
         XCTAssertTrue(dropletDark)
         XCTAssertFalse(barLight)
 
-        XCTAssertTrue(BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: .darkBackdrop, sampledLuminance: 0.94, hostTheme: lightHost, systemIsDark: false, previousIsDark: false
-        ))
         XCTAssertFalse(BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: .lightBackdrop, sampledLuminance: 0.04, hostTheme: lightHost, systemIsDark: true, previousIsDark: true
+            mode: .lightBackdrop, hostTheme: lightHost, systemIsDark: true
         ))
     }
 }

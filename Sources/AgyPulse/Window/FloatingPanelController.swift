@@ -23,7 +23,6 @@ public final class FloatingPanelController: ObservableObject {
     public var onSelectContrastMode: ((DropletContrastMode) -> Void)?
     public var onOpenSettings: (() -> Void)?
     public var onHostWindowRefreshRequested: (() -> Void)?
-    public var onFollowAnimationSettled: (() -> Void)?
     public var onPointerActiveChanged: ((Bool) -> Void)?
     public var onPointerNearTaskHintChanged: ((Bool) -> Void)?
     public var onHoveredResizeZoneChanged: ((HudResizeZone?) -> Void)?
@@ -43,6 +42,9 @@ public final class FloatingPanelController: ObservableObject {
         followAnimator.isAnimating || isHostWindowTransitioning
     }
 
+    let envelopeCollapse = EnvelopeCollapse()
+    var floatingCard: FloatingCardKind = .none
+    var hasFloatingCard: Bool { floatingCard != .none }
     var customInteractiveRects: [CGRect]?
     var taskHintProximity: (frameInPanel: CGRect?, isNear: Bool) = (nil, false)
     var trackedHostWindowID: Int?
@@ -102,7 +104,9 @@ public final class FloatingPanelController: ObservableObject {
     ) {
         self.fixedHostWindowID = fixedHostWindowID
         let savedAnchor = anchorStore.load()
-        let initialEnvelope = CGRect(origin: .zero, size: DockAnchorCalculator.defaultPanelEnvelopeSize)
+        let initialSize = initialState.needsFullEnvelope
+            ? DockAnchorCalculator.defaultPanelEnvelopeSize : DockAnchorCalculator.compactPanelEnvelopeSize
+        let initialEnvelope = CGRect(origin: .zero, size: initialSize)
         let container = PassthroughHostingContainerView(frameRect: initialEnvelope, rootView: rootContent())
         let companionPanel = FloatingCompanionPanel(contentRect: initialEnvelope)
         companionPanel.contentView = container
@@ -141,7 +145,7 @@ public final class FloatingPanelController: ObservableObject {
         let prevPhase = stateMachine.phase
         var next = stateMachine
         body(&next)
-        if next != stateMachine { stateMachine = next }
+        commitPanelState(next)
         if stateMachine.phase != prevPhase {
             customInteractiveRects = nil
             pointerOcclusionCache.reset()
@@ -158,111 +162,11 @@ public final class FloatingPanelController: ObservableObject {
             notifyStateChanged()
             return
         }
-        if let layoutHost = hasDeferredHostFrame ? (displayedHostFrame ?? latestHostFrame) : latestHostFrame {
+        if followAnimator.isAnimating, let currentLayout {
+            applySolvedDockLayout(currentLayout)
+        } else if let layoutHost = hasDeferredHostFrame ? (displayedHostFrame ?? latestHostFrame) : latestHostFrame {
             recalculateAndPositionPanel(in: layoutHost, animated: false)
         }
-        applyEffectivePanelOpacity(animated: true)
-        notifyStateChanged()
-    }
-
-    /// 按下胶囊或圆点准备拖拽（锁定事件捕获，确保拖动全程不断触）
-    public func beginAnchorDrag() {
-        hoverDelayTask?.cancel()
-        hoverExitTask?.cancel()
-        windowFollowDebounceTask?.cancel()
-        windowFollowDebounceTask = nil
-        mouseUpRecheckTask?.cancel()
-        mouseUpRecheckTask = nil
-        followAnimator.stop()
-        clearHostTransitionState(advanceGeneration: true)
-        hasDeferredHostFrame = false
-        if let latestHostFrame {
-            displayedHostFrame = latestHostFrame
-        }
-        isPointerPressedOnAnchor = true
-        latestLeftMouseUpClickCount = 1
-        if panel.ignoresMouseEvents {
-            panel.ignoresMouseEvents = false
-        }
-        stateMachine.onPointerDown()
-        dragStartAnchorOrigin = currentLayout?.anchorFrame.origin
-        lastDragScreenDelta = .zero
-        syncPointerActiveState()
-    }
-
-    /// 拖拽移动中：超过 4pt 进入自由拖拽，按宿主窗口 8px 安全留白实时更新位置
-    public func updateAnchorDrag(screenDeltaX: CGFloat, screenDeltaY: CGFloat) {
-        guard let hostFrame = latestHostFrame,
-              let baseOrigin = dragStartAnchorOrigin else {
-            return
-        }
-        let dragging = stateMachine.onPointerDrag(
-            deltaX: Double(screenDeltaX),
-            deltaY: Double(screenDeltaY)
-        )
-        guard dragging else { return }
-        lastDragScreenDelta = CGPoint(x: screenDeltaX, y: screenDeltaY)
-
-        let candidateOrigin = CGPoint(
-            x: baseOrigin.x + screenDeltaX,
-            y: baseOrigin.y + screenDeltaY
-        )
-        let currentSize = currentAnchorElementSize()
-        let clampedOrigin = DockAnchorCalculator.clampOrigin(
-            candidateOrigin,
-            itemSize: currentSize,
-            in: hostFrame
-        )
-        anchorPosition = DockAnchorCalculator.anchorPositionAfterDrag(
-            draggedOrigin: clampedOrigin,
-            anchorSize: currentSize,
-            hostFrame: hostFrame
-        )
-        displayedHostFrame = hostFrame
-        recalculateAndPositionPanel(in: hostFrame, animated: false)
-        notifyStateChanged()
-    }
-
-    /// 松开鼠标结束本轮按压：若触发了拖拽则执行 ≤16px 磁吸并持久化，未拖拽时按单/双击流转状态并恢复空白区穿透
-    public func endAnchorDrag(
-        screenDeltaX: CGFloat? = nil,
-        screenDeltaY: CGFloat? = nil,
-        clickCount: Int? = nil
-    ) {
-        let resolvedClickCount = max(clickCount ?? latestLeftMouseUpClickCount, 1)
-        latestLeftMouseUpClickCount = 1
-
-        let resolvedDeltaX = screenDeltaX ?? lastDragScreenDelta.x
-        let resolvedDeltaY = screenDeltaY ?? lastDragScreenDelta.y
-        let wasDragging = stateMachine.didExceedDragThreshold
-        if wasDragging,
-           let hostFrame = latestHostFrame,
-           let baseOrigin = dragStartAnchorOrigin {
-            let rawEnd = CGPoint(x: baseOrigin.x + resolvedDeltaX, y: baseOrigin.y + resolvedDeltaY)
-            let snappedAnchor = DockAnchorCalculator.anchorPositionAfterDrag(
-                draggedOrigin: rawEnd,
-                anchorSize: currentAnchorElementSize(),
-                hostFrame: hostFrame
-            )
-            anchorPosition = snappedAnchor
-            anchorStore.save(snappedAnchor)
-        }
-        dragStartAnchorOrigin = nil
-        lastDragScreenDelta = .zero
-        isPointerPressedOnAnchor = false
-        stateMachine.onPointerUpOnAnchor(clickCount: resolvedClickCount)
-        if !shouldPresentPanelForCurrentState {
-            hidePanelAfterStateCollapse()
-            notifyStateChanged()
-            return
-        }
-        if let hostFrame = latestHostFrame {
-            displayedHostFrame = hostFrame
-            hasDeferredHostFrame = false
-            recalculateAndPositionPanel(in: hostFrame, animated: wasDragging)
-        }
-        syncMousePassthrough(at: NSEvent.mouseLocation)
-        syncPointerActiveState()
         applyEffectivePanelOpacity(animated: true)
         notifyStateChanged()
     }
@@ -390,5 +294,15 @@ public extension FloatingPanelController {
             EmptyView()
         }
         containerView.updateRootView(rootContentBuilder(self))
+    }
+}
+
+extension FloatingPanelController {
+    func commitPanelState(_ next: OverlayStateMachine) {
+        guard next != stateMachine else { return }
+        if next.needsFullEnvelope != stateMachine.needsFullEnvelope {
+            prepareEnvelope(for: next)
+        }
+        stateMachine = next
     }
 }

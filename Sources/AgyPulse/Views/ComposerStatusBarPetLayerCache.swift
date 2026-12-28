@@ -12,6 +12,8 @@ struct PetBodySpriteCacheKey: Hashable {
     let scaleQuarter: Int
     let colorSpaceName: String
     let poseKey: ComposerStatusBarPetBodyPoseKey
+    let separateBall: Bool
+    let huggingGap: Bool
 
     /// 共享环境纪元键（仅随画风、暗亮、缩放与色域变化，允许不同品种在 Swarm 同屏时共用 LRU 缓存）
     var appearanceEpochKey: String {

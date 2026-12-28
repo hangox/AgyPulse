@@ -124,11 +124,10 @@ private extension OnboardingWizardView {
     }
 
     func handleSkipRequested() {
-        permissionManager.refreshAllStatuses()
+        permissionManager.refreshTrustStatus()
         let plan = OnboardingSkipWarningEvaluator.evaluate(
             trigger: .skipWizard,
             isAccessibilityTrusted: permissionManager.isAccessibilityTrusted,
-            isScreenCaptureTrusted: permissionManager.isScreenCaptureTrusted,
             hasAcknowledgedMissingAccessibility: hasAcknowledgedMissingAccessibility
         )
         if plan.shouldPresent {
@@ -143,11 +142,10 @@ private extension OnboardingWizardView {
         case .ready:
             onFinish()
         case .permissions:
-            permissionManager.refreshAllStatuses()
+            permissionManager.refreshTrustStatus()
             let plan = OnboardingSkipWarningEvaluator.evaluate(
                 trigger: .continueWithoutPermission,
                 isAccessibilityTrusted: permissionManager.isAccessibilityTrusted,
-                isScreenCaptureTrusted: permissionManager.isScreenCaptureTrusted,
                 hasAcknowledgedMissingAccessibility: hasAcknowledgedMissingAccessibility
             )
             if plan.shouldPresent {
@@ -166,7 +164,7 @@ private extension OnboardingWizardView {
         case .skipWizard:
             flowState.move(to: .permissions)
         case .continueWithoutPermission:
-            AppCoordinator.shared.openPermissionGuide(for: .accessibility)
+            AppCoordinator.shared.openAccessibilityGuide()
         }
     }
 

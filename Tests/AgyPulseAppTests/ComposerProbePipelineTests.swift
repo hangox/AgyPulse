@@ -142,3 +142,147 @@ extension ComposerProbePipelineTests {
         XCTAssertGreaterThanOrEqual(controller.stableLayoutPollInterval, 2)
     }
 }
+
+extension ComposerProbePipelineTests {
+    func testRepeatedNegativeTreeScansBackOffButResumeImmediatelyAfterPauseOrMovement() {
+        var gate = ComposerTreeScanGate()
+        func scan(_ time: Double) -> Bool { gate.shouldScan(zone: frame, now: time, recovering: false) }
+        XCTAssertTrue(scan(0))
+        XCTAssertFalse(scan(1))
+        XCTAssertTrue(scan(1.5))
+        XCTAssertFalse(scan(2.5))
+        XCTAssertFalse(scan(3.5))
+        XCTAssertTrue(scan(4.5))
+        XCTAssertTrue(scan(6))
+        XCTAssertTrue(gate.shouldScan(zone: .zero, now: 6.1, recovering: false))
+        XCTAssertTrue(gate.shouldScan(zone: .zero, now: 6.2, recovering: true))
+        XCTAssertTrue(scan(0))
+    }
+
+    func testOnlyBurstingTitlesWaitForRouteCooldown() {
+        typealias Tracker = AntigravityWindowTracker
+        XCTAssertEqual(Tracker.axRefreshDelay(titleOnly: true, now: 100, lastProbe: 0), 120_000_000)
+        XCTAssertEqual(Tracker.axRefreshDelay(titleOnly: true, now: 100_000_001, lastProbe: 1), 500_000_000)
+        XCTAssertEqual(Tracker.axRefreshDelay(titleOnly: true, now: 1_000_000_001, lastProbe: 1), 120_000_000)
+        XCTAssertEqual(Tracker.axRefreshDelay(titleOnly: false, now: 100, lastProbe: 99), 32_000_000)
+        XCTAssertEqual(Tracker.axRefreshDelay(titleOnly: true, now: 99, lastProbe: 100), 120_000_000)
+    }
+
+    func testFailedBatchDoesNotFanOutOnTimeoutOrInvalidNode() {
+        XCTAssertFalse(AXNodeSnapshot.permitsSingleReads(after: .cannotComplete))
+        XCTAssertFalse(AXNodeSnapshot.permitsSingleReads(after: .invalidUIElement))
+        XCTAssertFalse(AXNodeSnapshot.permitsSingleReads(after: .apiDisabled))
+        XCTAssertTrue(AXNodeSnapshot.permitsSingleReads(after: .notImplemented))
+        XCTAssertTrue(AXNodeSnapshot.permitsSingleReads(after: .attributeUnsupported))
+    }
+
+    func testRecapPulseIsSingleAndStopsOnSuspension() {
+        let view = RecapPulseView()
+        view.wantsLayer = true
+        view.setPulseEnabled(true)
+        view.setPulseEnabled(true)
+        XCTAssertEqual(view.layer?.animationKeys(), ["recapPulse"])
+        view.setPulseEnabled(false)
+        XCTAssertNil(view.layer?.animation(forKey: "recapPulse"))
+    }
+}
+
+extension ComposerProbePipelineTests {
+    func testRouteRevalidationRejectsPreviewOldTitleAndDetachedPage() async {
+        let window = CGRect(x: 100, y: 50, width: 1200, height: 900)
+        var page = HostWebAreaRouteCandidate(url: "about:blank", title: "主会话", frameQuartz: window)
+        func matches() -> Bool { HostWindowProbeWorker.matchesMainArea(page, window: window, title: "主会话") }
+        XCTAssertTrue(matches())
+        page.title = "上一会话"
+        XCTAssertFalse(matches())
+        page.title = "主会话"
+        page.frameQuartz = window.offsetBy(dx: 1200, dy: 0)
+        XCTAssertFalse(matches())
+        page.frameQuartz = window.insetBy(dx: 300, dy: 0)
+        XCTAssertFalse(matches())
+        page.frameQuartz = window
+        page.hasChildren = false
+        XCTAssertFalse(matches())
+    }
+}
+
+extension ComposerProbePipelineTests {
+    func testResizeCursorTrackingIsScopedToTheHotZone() async {
+        let container = PassthroughHostingContainerView(frameRect: frame, rootView: EmptyView())
+        defer { container.tearDown() }
+        func ownAreas() -> [NSTrackingArea] { container.trackingAreas.filter { $0.owner === container } }
+        container.updateTrackingAreas()
+        XCTAssertTrue(ownAreas().isEmpty)
+        container.activeResizeCursorZone = .corner(.topLeft)
+        container.updateTrackingAreas()
+        container.activeResizeCursorZone = .corner(.bottomRight)
+        XCTAssertEqual(ownAreas().count, 1)
+        container.activeResizeCursorZone = nil
+        XCTAssertTrue(ownAreas().isEmpty)
+    }
+
+    func testSpringComparesBothAxesAtCurrentBackingScale() async {
+        let origin = CGPoint(x: -24, y: 18)
+        let offset = CGPoint(x: -23.6, y: 18)
+        XCTAssertTrue(PanelSpringFollowAnimator.occupiesSamePixel(origin, offset, scale: 1))
+        XCTAssertFalse(PanelSpringFollowAnimator.occupiesSamePixel(origin, offset, scale: 2))
+        XCTAssertFalse(PanelSpringFollowAnimator.occupiesSamePixel(origin, CGPoint(x: -24, y: 18.5), scale: 2))
+        XCTAssertFalse(PanelSpringFollowAnimator.occupiesSamePixel(origin, origin, scale: 0))
+    }
+
+    func testWindowGeometryReuseRequiresStableHostAndStopsOnInteraction() async {
+        let controller = ComposerStatusBarController { EmptyView() }
+        defer { controller.tearDown(destroyPanel: true) }
+        controller.trackedHostWindowID = 9
+        controller.stableHostFrameCocoa = frame
+        controller.lastGeometryReadUptime = 10
+        func read(_ id: Int = 9, tracked: CGRect? = nil, reveal: Bool = false, now: Double = 10.2) -> CGRect? {
+            controller.reusableHostFrame(for: id, tracked: tracked ?? frame, reveal: reveal, now: now)
+        }
+        XCTAssertEqual(read(), frame)
+        XCTAssertNil(read(10))
+        XCTAssertNil(read(tracked: frame.offsetBy(dx: 1, dy: 0)))
+        XCTAssertNil(read(reveal: true))
+        XCTAssertNil(read(now: 10.5))
+        XCTAssertNil(read(now: 9.9))
+        controller.hostPressStarted = true
+        XCTAssertNil(read())
+        controller.hostPressStarted = false
+        controller.isHostWindowTransitioning = true
+        XCTAssertNil(read())
+    }
+}
+
+extension ComposerProbePipelineTests {
+    func testOrdinaryClickKeepsPopupRecheckWithoutBurst() async {
+        let controller = ComposerStatusBarController { EmptyView() }
+        defer { controller.tearDown(destroyPanel: true) }
+        controller.lastTrackedState = TrackedWindowState(
+            isAntigravityActive: true, hostWindowID: 23, hostFrameCocoa: frame, windowTitle: nil, isAccessibilityTrusted: true
+        )
+        controller.currentLayout = ComposerStatusBarLayout(
+            barFrameCocoa: frame, panelEnvelopeFrame: frame, barRectInPanel: CGRect(origin: .zero, size: frame.size),
+            availableWidth: frame.width, splitGap: nil
+        )
+        controller.hostPressStarted = true
+        controller.handleGlobalLeftMouseUp()
+        XCTAssertNotNil(controller.popupRecheckTask)
+        XCTAssertFalse(controller.pendingForcePopupCheck)
+        XCTAssertFalse(controller.pendingForceFloatingControlCheck)
+        XCTAssertEqual(controller.hotTrackingUntilUptime, 0)
+        controller.hostPressStarted = true
+        controller.isHiddenByPopup = true
+        controller.handleGlobalLeftMouseUp()
+        XCTAssertTrue(controller.pendingForcePopupCheck)
+        XCTAssertTrue(controller.pendingForceFloatingControlCheck)
+        XCTAssertGreaterThan(controller.hotTrackingUntilUptime, 0)
+    }
+
+    func testOcclusionPreloadFollowsCurrentSubscriber() async {
+        var request = ComposerProbeRequest(pid: 101, windowID: 1, frame: frame, active: true)
+        let detached = request
+        request.needsWindowList = true
+        XCTAssertTrue(request.merging(detached).needsWindowList)
+        XCTAssertFalse(detached.merging(request).needsWindowList)
+    }
+}

@@ -24,14 +24,23 @@ struct DropletTaskHintPillView: View {
         let widthTierKey = Int(layoutSpec.cardWidth)
 
         ZStack(alignment: .topLeading) {
-            ZStack(alignment: .topLeading) {
-                cardContent(for: hint, isCompactSingleLine: isCompactSingleLine)
-                    .id(widthTierKey)
-                    .transition(.opacity)
+            if hint.isTimelineCard {
+                TaskHintTimelineContent(
+                    hint: hint, spec: layoutSpec, dark: isDarkBackdrop,
+                    reduceMotion: reduceMotion, content: fullTimelineCard(for: hint)
+                )
+            } else if hint.recapPayload != nil {
+                cardContent(for: hint)
+            } else {
+                ZStack(alignment: .topLeading) {
+                    compactSingleLineRow(for: hint)
+                        .id(widthTierKey)
+                        .transition(.opacity)
+                }
+                .animation(reduceMotion ? nil : Self.reflowCrossFadeAnimation, value: widthTierKey)
+                .id(hint.semanticKey)
+                .transition(slideTransition)
             }
-            .animation(reduceMotion ? nil : Self.reflowCrossFadeAnimation, value: widthTierKey)
-            .id(hint.semanticKey)
-            .transition(slideTransition)
         }
         .padding(.horizontal, isCompactSingleLine ? 8 : 11)
         .padding(.vertical, isCompactSingleLine ? 4.5 : 7.5)
@@ -50,7 +59,7 @@ struct DropletTaskHintPillView: View {
             CompactCardExternalShadowLayer(cornerRadius: cornerRadius, isDarkBackdrop: isDarkBackdrop)
         }
         .opacity(isGhosted ? Self.ghostOpacity : 1.0)
-        .animation(Self.slideAnimation, value: hint.semanticKey)
+        .animation(Self.slideAnimation, value: isCompactSingleLine ? hint.semanticKey : nil)
         .animation(reduceMotion ? nil : Self.widthAnimation, value: layoutSpec)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isGhosted)
         .environment(\.colorScheme, isDarkBackdrop ? .dark : .light)
@@ -68,7 +77,7 @@ struct DropletTaskHintPillView: View {
     }
 
     @ViewBuilder
-    private func cardContent(for item: DropletTaskHint, isCompactSingleLine: Bool) -> some View {
+    private func cardContent(for item: DropletTaskHint) -> some View {
         if let recap = item.recapPayload {
             DropletRecapCardView(
                 payload: recap,
@@ -78,12 +87,8 @@ struct DropletTaskHintPillView: View {
                 narrativeLineLimit: layoutSpec.narrativeLineLimit,
                 qaLineLimit: layoutSpec.qaLineLimit,
                 headerAndFooterLineLimit: layoutSpec.headerAndFooterLineLimit,
-                onDismiss: onDismissRecap
+                onDismiss: onDismissRecap, transitionHint: item, transitionSpec: layoutSpec
             )
-        } else if isCompactSingleLine {
-            compactSingleLineRow(for: item)
-        } else {
-            fullTimelineCard(for: item)
         }
     }
 

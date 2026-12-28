@@ -288,9 +288,6 @@ extension OverlayViewModel {
         controller.onHostInteractionDetected = { [weak self] in
             self?.windowTracker.scheduleRouteRefreshAfterInteraction()
         }
-        controller.onBarScreenFrameChanged = { [weak self] in
-            self?.scheduleBackdropLuminanceSample(force: true)
-        }
         controller.isPointOccludedProvider = { [weak self] point in
             self?.windowTracker.isScreenPointOccludedBeforeHost(point, hostWindowID: hostWindowID) ?? false
         }

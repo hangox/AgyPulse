@@ -87,11 +87,10 @@ private extension FloatingPanelController {
         let currentMode = currentContrastModeProvider?() ?? .auto
         let appearanceLabel = L10n.tr("外观", en: "Appearance")
         let submenu = NSMenu(title: appearanceLabel)
-        let orderedModes: [DropletContrastMode] = [.auto, .lightBackdrop, .darkBackdrop]
-        for mode in orderedModes {
+        for mode in DropletContrastMode.allCases {
             let item = makeMenuItem(
                 title: mode.contextMenuItemTitle,
-                symbolName: symbolName(for: mode),
+                symbolName: mode.symbolName,
                 action: #selector(onMenuSelectContrastMode(_:)),
                 state: currentMode == mode ? .on : .off
             )
@@ -109,17 +108,6 @@ private extension FloatingPanelController {
         rootItem.image = NSImage(systemSymbolName: "circle.lefthalf.filled", accessibilityDescription: appearanceLabel)
         rootItem.submenu = submenu
         return rootItem
-    }
-
-    func symbolName(for mode: DropletContrastMode) -> String {
-        switch mode {
-        case .auto:
-            return "circle.lefthalf.filled"
-        case .lightBackdrop:
-            return "sun.max"
-        case .darkBackdrop:
-            return "moon"
-        }
     }
 
     func appendSettingsAndPositionItems(to menu: NSMenu) {

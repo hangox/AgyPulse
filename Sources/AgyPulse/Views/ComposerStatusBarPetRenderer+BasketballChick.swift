@@ -17,11 +17,7 @@ extension ComposerStatusBarPetRenderer {
         request: RenderRequest,
         palette: PetEmoji3DPalette
     ) {
-        let shadowColor = request.isDark
-            ? CGColor(red: 0, green: 0, blue: 0, alpha: 0.48)
-            : CGColor(red: 0.18, green: 0.10, blue: 0.04, alpha: 0.18)
-        ctx.setShadow(offset: CGSize(width: 0, height: 0.8), blur: 2.6, color: shadowColor)
-
+        applyBipedalShadow(in: ctx, dark: request.isDark)
         let isBasketball = (request.companion == .basketballChick && request.customPet == nil)
             || request.customPet?.behavior.gaitProfile == .dribbleBounce
         if isBasketball {
@@ -29,6 +25,13 @@ extension ComposerStatusBarPetRenderer {
         } else {
             drawBipedalZombie(in: ctx, request: request, palette: palette)
         }
+    }
+
+    static func applyBipedalShadow(in ctx: CGContext, dark: Bool) {
+        let shadowColor = dark
+            ? CGColor(red: 0, green: 0, blue: 0, alpha: 0.48)
+            : CGColor(red: 0.18, green: 0.10, blue: 0.04, alpha: 0.18)
+        ctx.setShadow(offset: CGSize(width: 0, height: 0.8), blur: 2.6, color: shadowColor)
     }
 
     // MARK: - 中分篮球鸡（银灰蓬松中分头 + 奶白鹅黄圆身 + 黑背带裤双白扣 + 独立小篮球）
@@ -57,7 +60,7 @@ extension ComposerStatusBarPetRenderer {
         }
         c.ctx.restoreGState()
 
-        if !holdsBallInsideBodyTransform {
+        if !holdsBallInsideBodyTransform && !c.request.drawsBallSeparately {
             drawFloatingBasketball(c)
         }
     }

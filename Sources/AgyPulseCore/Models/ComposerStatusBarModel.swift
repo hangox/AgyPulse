@@ -46,6 +46,19 @@ public struct ComposerStatusBarLayout: Equatable, Sendable {
     /// 为一体式展开抽屉预留的顶部稳定透明包络高度（pt，动画期间保持 NSPanel 尺寸恒定）
     public let drawerEnvelopeTopReserve: CGFloat
 
+    /// 仅改变顶部留白，保留屋顶跑道、两翼命中区与全局底缘。
+    public func replacingDrawerReserve(_ height: CGFloat) -> Self {
+        let reserve = max(0, height)
+        var frame = panelEnvelopeFrame
+        frame.size.height += reserve - drawerEnvelopeTopReserve
+        return Self(
+            barFrameCocoa: barFrameCocoa, panelEnvelopeFrame: frame,
+            barRectInPanel: barRectInPanel, availableWidth: availableWidth,
+            splitGap: splitGap, interactiveRectsInPanel: interactiveRectsInPanel,
+            verticalAvoidanceOffset: verticalAvoidanceOffset, drawerEnvelopeTopReserve: reserve
+        )
+    }
+
     public init(
         barFrameCocoa: CGRect,
         panelEnvelopeFrame: CGRect,
@@ -252,6 +265,25 @@ public enum ComposerStatusBarLayoutCalculator {
             && obstacle.minY < barFrame.maxY + 6
             && obstacle.maxX > barFrame.minX
             && obstacle.minX < barFrame.maxX
+    }
+
+    /// 分栏后指标文字变化只影响双翼命中区。复用上次求解的窗口与缺口，不重新访问宿主。
+    public static func updatingSplitHitRects(
+        _ layout: ComposerStatusBarLayout,
+        widths: ((CGFloat, ComposerStatusBarSplitGap) -> (left: CGFloat, right: CGFloat))?
+    ) -> ComposerStatusBarLayout {
+        guard layout.splitGap != nil else { return layout }
+        let rects = resolveInteractiveRectsInPanel(
+            rectInPanel: layout.barRectInPanel, barWidth: layout.barFrameCocoa.width,
+            splitGap: layout.splitGap, splitWingWidthsProvider: widths
+        )
+        guard rects != layout.interactiveRectsInPanel else { return layout }
+        return ComposerStatusBarLayout(
+            barFrameCocoa: layout.barFrameCocoa, panelEnvelopeFrame: layout.panelEnvelopeFrame,
+            barRectInPanel: layout.barRectInPanel, availableWidth: layout.availableWidth, splitGap: layout.splitGap,
+            interactiveRectsInPanel: rects, verticalAvoidanceOffset: layout.verticalAvoidanceOffset,
+            drawerEnvelopeTopReserve: layout.drawerEnvelopeTopReserve
+        )
     }
 
     private static func resolveInteractiveRectsInPanel(

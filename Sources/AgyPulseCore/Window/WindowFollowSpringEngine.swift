@@ -236,6 +236,14 @@ public struct Spring2DAnimator: Equatable, Sendable {
         self.isAnimating = false
     }
 
+    /// 画布切档时一起平移弹簧坐标原点和终点，保留速度与余下行程。
+    public mutating func translate(dx: CGFloat, dy: CGFloat) {
+        position.x += dx
+        position.y += dy
+        target.x += dx
+        target.y += dy
+    }
+
     /// 立刻贴合至目标点并清零瞬时速度
     public mutating func snap(to point: CGPoint) {
         position = point

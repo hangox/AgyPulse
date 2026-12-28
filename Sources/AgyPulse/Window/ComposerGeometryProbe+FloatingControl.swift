@@ -15,6 +15,11 @@ extension ComposerGeometryProbe {
         effectiveQuartz: CGRect,
         options: ProbeOptions
     ) -> CGRect? {
+        if ComposerStatusBarRelocationPlanner.changedComposerColumn(lastFloatingComposerRect, effectiveQuartz) {
+            cachedScrollButton = nil
+            cachedFloatingControlQuartz = nil
+            lastFloatingControlProbeUptimeNs = 0
+        }
         let nowNs = DispatchTime.now().uptimeNanoseconds
         let throttleNs = cachedFloatingControlQuartz != nil
             ? Self.floatingControlActiveThrottleNs
@@ -39,6 +44,7 @@ extension ComposerGeometryProbe {
                 effectiveQuartz: effectiveQuartz,
                 expectedBarHeight: options.expectedBarHeight
             )
+            lastFloatingComposerRect = effectiveQuartz
             lastFloatingControlProbeUptimeNs = nowNs
         }
         return cachedFloatingControlQuartz
@@ -58,7 +64,7 @@ extension ComposerGeometryProbe {
         if let button = cachedScrollButton, let since = cachedScrollButtonSince,
            ProcessInfo.processInfo.systemUptime - since < 0.9,
            let match = evaluateFloatingBallCandidate(
-               AXNodeSnapshot(button),
+               roundNodes.read(button, includeChildren: false),
                expectedZone: expectedZone, effectiveQuartz: effectiveQuartz
            ) { return match }
         cachedScrollButton = nil
@@ -71,10 +77,9 @@ extension ComposerGeometryProbe {
         }
         // 定点探测每次执行；连续未命中且位置未变时复用最近的近邻扫描结果。
         let now = ProcessInfo.processInfo.systemUptime
-        guard cachedFloatingControlQuartz != nil || lastFloatingTreeScan != expectedZone
-            || now - lastFloatingTreeScanTime >= 1.5 else { return nil }
-        lastFloatingTreeScanTime = now
-        lastFloatingTreeScan = expectedZone
+        guard floatingScan.shouldScan(zone: expectedZone, now: now, recovering: cachedFloatingControlQuartz != nil) else {
+            return nil
+        }
         return scanNeighborhoodOverlaySlots(
             hostFrameQuartz: hostFrameQuartz,
             effectiveQuartz: effectiveQuartz,
@@ -122,7 +127,7 @@ extension ComposerGeometryProbe {
                 cursor = parent
                 continue
             }
-            let info = AXNodeSnapshot(node)
+            let info = roundNodes.read(node, includeChildren: false)
             let role = info.role
             if role == "AXWebArea" || role == "AXWindow" || role == "AXApplication" {
                 break
@@ -169,10 +174,7 @@ extension ComposerGeometryProbe {
             return rect
         }
         if let parent = info.parent {
-            let parentClasses = WindowGeometryProbe.readAXStringArrayAttribute(
-                parent,
-                attribute: "AXDOMClassList"
-            )
+            let parentClasses = roundNodes.read(parent, includeChildren: false).classes
             if ComposerPopupOverlapGeometry.isFloatingBallFallbackGroupClassList(parentClasses) {
                 return rect
             }

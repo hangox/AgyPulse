@@ -239,7 +239,7 @@ extension CornerPetStageView {
             )
             // 首帧真正就绪后再切换隐藏拆层，解码预热期间继续由 120Hz 拆层托底避免闪灭空白
             if layerRig.alphaVideoPlayer.isDisplayingActiveClip {
-                layerRig.foregroundPawsLayer.isHidden = true
+                layerRig.foregroundPawsLayer.applyHidden(true)
                 setLayeredSpriteVisibility(false)
                 hideBodyAndResetEyes(hideBody: true)
                 return
@@ -249,61 +249,61 @@ extension CornerPetStageView {
         }
 
         // 120Hz 常态拆层活眼 / 活耳 / 活爪 + 物理眼睑（含睡眠微风轻摇双耳）
-        layerRig.bodyImageLayer.isHidden = true
+        layerRig.bodyImageLayer.applyHidden(true)
         let showForegroundPaws = usesTopHalfHeadLayeredMode(for: snapshot, spec: spec)
-        layerRig.foregroundPawsLayer.isHidden = !showForegroundPaws
+        layerRig.foregroundPawsLayer.applyHidden(!showForegroundPaws)
         setLayeredSpriteVisibility(true)
         applyLayeredTransformsAndEyes(snapshot: snapshot)
     }
 
     /// 禁用程序化活眼时的统一隐藏与叠图回退（用于极简自定义皮肤保留原画眼睛）
     func applyDisabledLiveEyesPresentation(with snapshot: CornerPetRenderSnapshot) {
-        layerRig.leftEye.containerLayer.isHidden = true
-        layerRig.rightEye.containerLayer.isHidden = true
+        layerRig.leftEye.containerLayer.applyHidden(true)
+        layerRig.rightEye.containerLayer.applyHidden(true)
         layerRig.leftEye.updateEyelidOnly(closure: 0, isHappySquint: false)
         layerRig.rightEye.updateEyelidOnly(closure: 0, isHappySquint: false)
-        layerRig.happyOverlayLayer.opacity = (snapshot.showHappyOverlay && visual.happyOverlayImage != nil) ? 1 : 0
-        layerRig.sleepOverlayLayer.opacity = (snapshot.showSleepOverlay && visual.sleepOverlayImage != nil) ? 1 : 0
+        layerRig.happyOverlayLayer.applyOpacity((snapshot.showHappyOverlay && visual.happyOverlayImage != nil) ? 1 : 0)
+        layerRig.sleepOverlayLayer.applyOpacity((snapshot.showSleepOverlay && visual.sleepOverlayImage != nil) ? 1 : 0)
     }
 
     private func hideBodyAndResetEyes(hideBody: Bool) {
-        layerRig.bodyImageLayer.isHidden = hideBody
-        layerRig.leftEye.containerLayer.isHidden = true
-        layerRig.rightEye.containerLayer.isHidden = true
+        layerRig.bodyImageLayer.applyHidden(hideBody)
+        layerRig.leftEye.containerLayer.applyHidden(true)
+        layerRig.rightEye.containerLayer.applyHidden(true)
         layerRig.leftEye.updateEyelidOnly(closure: 0, isHappySquint: false)
         layerRig.rightEye.updateEyelidOnly(closure: 0, isHappySquint: false)
     }
 
     private func applyLayeredTransformsAndEyes(snapshot: CornerPetRenderSnapshot) {
-        layerRig.earLeftLayer.transform = CATransform3DMakeRotation(CGFloat(snapshot.earLeftTiltRadians), 0, 0, 1)
-        layerRig.earRightLayer.transform = CATransform3DMakeRotation(CGFloat(snapshot.earRightTiltRadians), 0, 0, 1)
+        layerRig.earLeftLayer.applyTransform(CATransform3DMakeRotation(CGFloat(snapshot.earLeftTiltRadians), 0, 0, 1))
+        layerRig.earRightLayer.applyTransform(CATransform3DMakeRotation(CGFloat(snapshot.earRightTiltRadians), 0, 0, 1))
 
         let frameHeight = max(1.0, currentSpriteFrame.height)
         let retractFactor = min(1.0, snapshot.peekSinkNormalizedY + Double(edgeTransitionRetractProgress))
         let hideDuringPeeking = snapshot.behaviorState == .peeking && retractFactor > 0.12
-        layerRig.foregroundPawsLayer.opacity = hideDuringPeeking
+        layerRig.foregroundPawsLayer.applyOpacity(hideDuringPeeking
             ? 0.0
-            : Float(max(0.0, 1.0 - retractFactor * 2.2))
+            : Float(max(0.0, 1.0 - retractFactor * 2.2)))
         let pawDownShift = CGFloat(retractFactor) * 28.0 * (frameHeight / 120.0)
         let sideTapScale: CGFloat = 1.0
 
-        layerRig.pawLeftLayer.transform = makePawTapTransform(
+        layerRig.pawLeftLayer.applyTransform(makePawTapTransform(
             liftNormalizedY: CGFloat(snapshot.pawLeftLiftNormalizedY) * sideTapScale,
             frameHeight: frameHeight,
             downShift: pawDownShift,
             tiltSign: 1.0
-        )
+        ))
         if visual.layeredRig?.spec.isPawRightAttachedToHead == true {
-            layerRig.pawRightLayer.transform = makeHeadAttachedSuckingTransform(
+            layerRig.pawRightLayer.applyTransform(makeHeadAttachedSuckingTransform(
                 liftNormalizedY: CGFloat(snapshot.pawRightLiftNormalizedY)
-            )
+            ))
         } else {
-            layerRig.pawRightLayer.transform = makePawTapTransform(
+            layerRig.pawRightLayer.applyTransform(makePawTapTransform(
                 liftNormalizedY: CGFloat(snapshot.pawRightLiftNormalizedY) * sideTapScale,
                 frameHeight: frameHeight,
                 downShift: pawDownShift,
                 tiltSign: -1.0
-            )
+            ))
         }
 
         hideDeprecatedExpressionOverlays()
@@ -312,16 +312,16 @@ extension CornerPetStageView {
 
     private func applyLayeredLiveEyes(snapshot: CornerPetRenderSnapshot) {
         guard visual.spec.isLiveEyesEnabled else {
-            layerRig.leftEye.containerLayer.isHidden = true
-            layerRig.rightEye.containerLayer.isHidden = true
+            layerRig.leftEye.containerLayer.applyHidden(true)
+            layerRig.rightEye.containerLayer.applyHidden(true)
             layerRig.leftEye.updateEyelidOnly(closure: 0, isHappySquint: false)
             layerRig.rightEye.updateEyelidOnly(closure: 0, isHappySquint: false)
-            layerRig.happyOverlayLayer.opacity = 0
-            layerRig.sleepOverlayLayer.opacity = 0
+            layerRig.happyOverlayLayer.applyOpacity(0)
+            layerRig.sleepOverlayLayer.applyOpacity(0)
             return
         }
-        layerRig.leftEye.containerLayer.isHidden = false
-        layerRig.rightEye.containerLayer.isHidden = false
+        layerRig.leftEye.containerLayer.applyHidden(false)
+        layerRig.rightEye.containerLayer.applyHidden(false)
         let isCorgi = visual.spec.usesCanineEyeStyle
         let eyeStageSize = currentSpriteFrame.width > 1 ? currentSpriteFrame.size : unrotatedStageSize
         layerRig.leftEye.updateFrame(
@@ -330,12 +330,12 @@ extension CornerPetStageView {
         layerRig.rightEye.updateFrame(
             offsetNormalized: snapshot.rightPupilOffsetNormalized, snapshot: snapshot, stageSize: eyeStageSize, isCorgi: isCorgi
         )
-        layerRig.happyOverlayLayer.opacity = 0
-        layerRig.sleepOverlayLayer.opacity = 0
+        layerRig.happyOverlayLayer.applyOpacity(0)
+        layerRig.sleepOverlayLayer.applyOpacity(0)
     }
 
     private func layoutPivotLayer(_ layer: CALayer, pivot: CornerPetNormalizedPoint, in spriteFrame: CGRect) {
-        layer.transform = CATransform3DIdentity
+        layer.applyTransform(CATransform3DIdentity)
         layer.anchorPoint = CGPoint(x: pivot.x, y: pivot.y)
         layer.bounds = CGRect(origin: .zero, size: spriteFrame.size)
         layer.position = CGPoint(
@@ -346,11 +346,11 @@ extension CornerPetStageView {
 
     private func setLayeredSpriteVisibility(_ visible: Bool) {
         let hide = !visible
-        layerRig.earLeftLayer.isHidden = hide
-        layerRig.earRightLayer.isHidden = hide
-        layerRig.baseHeadBodyLayer.isHidden = hide
-        layerRig.pawLeftLayer.isHidden = hide
-        layerRig.pawRightLayer.isHidden = hide
+        layerRig.earLeftLayer.applyHidden(hide)
+        layerRig.earRightLayer.applyHidden(hide)
+        layerRig.baseHeadBodyLayer.applyHidden(hide)
+        layerRig.pawLeftLayer.applyHidden(hide)
+        layerRig.pawRightLayer.applyHidden(hide)
         hideDeprecatedExpressionOverlays()
     }
 
@@ -360,8 +360,8 @@ extension CornerPetStageView {
         ]
         for layer in overlayLayers {
             if clearContents { layer.contents = nil }
-            layer.opacity = 0
-            layer.isHidden = true
+            layer.applyOpacity(0)
+            layer.applyHidden(true)
         }
     }
 

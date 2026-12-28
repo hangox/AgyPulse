@@ -5,6 +5,7 @@ import SwiftUI
 struct ComposerStatusBarDrawerHeaderRow: View {
     let header: ComposerStatusBarDrawerHeader
     let motionStyle: ComposerStatusBarMotionStyle
+    var appearanceControls: CompanionAppearanceControls?
     let isDarkBackdrop: Bool
     var hiddenMorphSlots: Set<DrawerMorphSlot> = []
 
@@ -48,6 +49,10 @@ struct ComposerStatusBarDrawerHeaderRow: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(1)
+
+            if let appearanceControls {
+                CompanionAppearanceButton(controls: appearanceControls, isDark: isDarkBackdrop, compact: true)
+            }
         }
     }
 

@@ -47,6 +47,13 @@ public struct ComposerStatusBarRelocationRevealPlan: Equatable, Sendable {
 
 /// 纯决策器：区分同会话内部平滑变化（打字换行/拖分隔条/圆球避让）与跨会话输入框大幅跳变（先在旧位淡出再在新位浮现）
 public enum ComposerStatusBarRelocationPlanner: Sendable {
+    /// 输入框跨列后旧的回底按钮位置不再有效。垂直换行不影响横向归属。
+    public static func changedComposerColumn(_ previous: CGRect?, _ current: CGRect) -> Bool {
+        guard let previous else { return false }
+        return abs(previous.midX - current.midX) >= AgyMotion.statusBarRelocationHorizontalJumpPt
+            || abs(previous.width - current.width) >= AgyMotion.statusBarRelocationHorizontalJumpPt
+    }
+
     public static func shouldRelocateWithFade(_ context: ComposerStatusBarRelocationContext) -> Bool {
         guard context.wasVisible,
               !context.isRecoveringOpacity,

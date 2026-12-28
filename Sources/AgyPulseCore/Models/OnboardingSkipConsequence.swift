@@ -56,7 +56,6 @@ public struct OnboardingSkipWarningPlan: Equatable, Sendable, Identifiable {
     public let primaryActionTitle: String
     public let secondaryActionTitle: String
     public let isAccessibilityMissing: Bool
-    public let isScreenCaptureMissing: Bool
     public let items: [OnboardingSkipConsequenceItem]
 
     public init(
@@ -67,7 +66,6 @@ public struct OnboardingSkipWarningPlan: Equatable, Sendable, Identifiable {
         primaryActionTitle: String,
         secondaryActionTitle: String,
         isAccessibilityMissing: Bool,
-        isScreenCaptureMissing: Bool,
         items: [OnboardingSkipConsequenceItem]
     ) {
         self.trigger = trigger
@@ -77,7 +75,6 @@ public struct OnboardingSkipWarningPlan: Equatable, Sendable, Identifiable {
         self.primaryActionTitle = primaryActionTitle
         self.secondaryActionTitle = secondaryActionTitle
         self.isAccessibilityMissing = isAccessibilityMissing
-        self.isScreenCaptureMissing = isScreenCaptureMissing
         self.items = items
     }
 }
@@ -88,27 +85,18 @@ public enum OnboardingSkipWarningEvaluator {
     public static func evaluate(
         trigger: OnboardingSkipTrigger,
         isAccessibilityTrusted: Bool,
-        isScreenCaptureTrusted: Bool,
         hasAcknowledgedMissingAccessibility: Bool = false
     ) -> OnboardingSkipWarningPlan {
         let isAccessibilityMissing = !isAccessibilityTrusted
-        let isScreenCaptureMissing = !isScreenCaptureTrusted
         let shouldPresent: Bool = switch trigger {
         case .skipWizard:
-            isAccessibilityMissing || isScreenCaptureMissing
+            isAccessibilityMissing
         case .continueWithoutPermission:
             isAccessibilityMissing && !hasAcknowledgedMissingAccessibility
         }
 
-        let copy = resolveCopy(
-            trigger: trigger,
-            isAccessibilityMissing: isAccessibilityMissing
-        )
-        let items = buildItems(
-            isAccessibilityMissing: isAccessibilityMissing,
-            isScreenCaptureMissing: isScreenCaptureMissing
-        )
-
+        let copy = resolveCopy(trigger: trigger)
+        let items = buildItems(isAccessibilityMissing: isAccessibilityMissing)
         return OnboardingSkipWarningPlan(
             trigger: trigger,
             shouldPresent: shouldPresent,
@@ -117,7 +105,6 @@ public enum OnboardingSkipWarningEvaluator {
             primaryActionTitle: copy.primaryActionTitle,
             secondaryActionTitle: copy.secondaryActionTitle,
             isAccessibilityMissing: isAccessibilityMissing,
-            isScreenCaptureMissing: isScreenCaptureMissing,
             items: items
         )
     }
@@ -129,32 +116,17 @@ public enum OnboardingSkipWarningEvaluator {
         let secondaryActionTitle: String
     }
 
-    private static func resolveCopy(
-        trigger: OnboardingSkipTrigger,
-        isAccessibilityMissing: Bool
-    ) -> ResolvedCopy {
+    private static func resolveCopy(trigger: OnboardingSkipTrigger) -> ResolvedCopy {
         switch trigger {
         case .skipWizard:
-            if isAccessibilityMissing {
-                return ResolvedCopy(
-                    title: L10n.tr("确定要跳过权限引导吗？", en: "Skip permission setup?"),
-                    subtitle: L10n.tr(
-                        "未开启「辅助功能」时，输入框顶部状态条将无法显示；随时可在设置或菜单栏补开。",
-                        en: "Without Accessibility permission, the composer status bar will be hidden. "
-                            + "You can enable it anytime in Settings or the menu bar."
-                    ),
-                    primaryActionTitle: L10n.tr("去开启权限", en: "Enable Permissions"),
-                    secondaryActionTitle: L10n.tr("仍要跳过", en: "Skip Anyway")
-                )
-            }
             return ResolvedCopy(
-                title: L10n.tr("确定要跳过反色权限吗？", en: "Skip auto-contrast permission?"),
+                title: L10n.tr("确定要跳过权限引导吗？", en: "Skip permission setup?"),
                 subtitle: L10n.tr(
-                    "未开启「屏幕录制」时，3D 水滴将无法随代码区明暗自动反色；随时可在设置中补开。",
-                    en: "Without Screen Recording permission, the 3D droplet won't adapt contrast automatically. "
-                        + "You can enable it anytime in Settings."
+                    "未开启「辅助功能」时，输入框顶部状态条将无法显示；随时可在设置或菜单栏补开。",
+                    en: "Without Accessibility permission, the composer status bar will be hidden. "
+                        + "You can enable it anytime in Settings or the menu bar."
                 ),
-                primaryActionTitle: L10n.tr("去开启权限", en: "Enable Permission"),
+                primaryActionTitle: L10n.tr("去开启权限", en: "Enable Accessibility"),
                 secondaryActionTitle: L10n.tr("仍要跳过", en: "Skip Anyway")
             )
         case .continueWithoutPermission:
@@ -171,16 +143,10 @@ public enum OnboardingSkipWarningEvaluator {
         }
     }
 
-    private static func buildItems(
-        isAccessibilityMissing: Bool,
-        isScreenCaptureMissing: Bool
-    ) -> [OnboardingSkipConsequenceItem] {
+    private static func buildItems(isAccessibilityMissing: Bool) -> [OnboardingSkipConsequenceItem] {
         var items: [OnboardingSkipConsequenceItem] = []
         if isAccessibilityMissing {
             items.append(contentsOf: accessibilityConsequenceItems())
-        }
-        if isScreenCaptureMissing {
-            items.append(screenCaptureConsequenceItem())
         }
         items.append(
             OnboardingSkipConsequenceItem(
@@ -223,19 +189,5 @@ public enum OnboardingSkipWarningEvaluator {
                 impactLevel: .degraded
             ),
         ]
-    }
-
-    private static func screenCaptureConsequenceItem() -> OnboardingSkipConsequenceItem {
-        OnboardingSkipConsequenceItem(
-            id: "backdrop-contrast",
-            symbolName: "circle.lefthalf.filled",
-            title: L10n.tr("水滴背景自动反色", en: "Auto Backdrop Contrast"),
-            badgeText: L10n.tr("手动外观", en: "Manual Theme"),
-            detail: L10n.tr(
-                "暂不按代码区明暗自动反色，可右键切换深浅外观",
-                en: "Won't auto-adapt to editor brightness; switch manually via context menu"
-            ),
-            impactLevel: .degraded
-        )
     }
 }

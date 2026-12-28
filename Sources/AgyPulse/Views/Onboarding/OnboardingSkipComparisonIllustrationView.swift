@@ -4,7 +4,6 @@ import SwiftUI
 /// 「开启权限（推荐）」vs「跳过后效果」左右双态矢量对比示意卡片
 struct OnboardingSkipComparisonIllustrationView: View {
     let isAccessibilityMissing: Bool
-    let isScreenCaptureMissing: Bool
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -13,13 +12,11 @@ struct OnboardingSkipComparisonIllustrationView: View {
             ComparisonScenarioCard(
                 isRecommended: true,
                 isAccessibilityMissing: false,
-                isScreenCaptureMissing: false,
                 isDarkSystem: colorScheme == .dark
             )
             ComparisonScenarioCard(
                 isRecommended: false,
                 isAccessibilityMissing: isAccessibilityMissing,
-                isScreenCaptureMissing: isScreenCaptureMissing,
                 isDarkSystem: colorScheme == .dark
             )
         }
@@ -30,7 +27,6 @@ struct OnboardingSkipComparisonIllustrationView: View {
 private struct ComparisonScenarioCard: View {
     let isRecommended: Bool
     let isAccessibilityMissing: Bool
-    let isScreenCaptureMissing: Bool
     let isDarkSystem: Bool
 
     private var accentTint: Color {
@@ -39,7 +35,7 @@ private struct ComparisonScenarioCard: View {
 
     private var titleText: String {
         isRecommended
-            ? L10n.tr("开启权限（推荐）", en: "With Permissions (Best)")
+            ? L10n.tr("开启辅助功能", en: "With Accessibility")
             : L10n.tr("跳过后效果", en: "If Skipped")
     }
 
@@ -129,8 +125,6 @@ private struct ComparisonScenarioCard: View {
         HStack(spacing: 4) {
             if isRecommended {
                 badgePill(text: L10n.tr("状态条可用", en: "Bar Active"), tint: SemanticTokens.success)
-            } else if !isAccessibilityMissing && isScreenCaptureMissing {
-                badgePill(text: L10n.tr("不自动反色", en: "No Auto Tint"), tint: SemanticTokens.warning)
             } else {
                 badgePill(text: L10n.tr("仅水滴可用", en: "Droplet Only"), tint: SemanticTokens.success)
             }
@@ -141,9 +135,7 @@ private struct ComparisonScenarioCard: View {
 
     private var miniDropletOrb: some View {
         let orbBlue = SemanticTokens.accentSpec.color(isDark: isDarkSystem)
-        let ringColor = (!isRecommended && isScreenCaptureMissing)
-            ? SemanticTokens.warning
-            : SemanticTokens.success
+        let ringColor = SemanticTokens.success
 
         return ZStack {
             Circle()

@@ -198,9 +198,12 @@ extension CornerPetCoordinator {
         let sourceID = source.id
         windowStateCancellables[sourceID]?.cancel()
         windowStateCancellables[sourceID] = source.windowTracker.$state
-            .sink { [weak self] _ in
+            .sink { [weak self, weak source] next in
                 MainActor.assumeIsolated {
-                    self?.syncAllFromViewModel()
+                    // @Published 在写入前通知，回读旧值会让刚缩进侧栏的桌宠多停留一轮。
+                    guard let self, let source else { return }
+                    self.syncPool(for: source, tracked: source.acceptsWindowUpdates ? next : .initial)
+                    self.isSleeping = self.activePrimaryController?.engine.isSleeping ?? false
                 }
             }
     }
@@ -220,20 +223,20 @@ extension CornerPetCoordinator {
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.isObservingViewModel else { return }
-                self.syncAllFromViewModel()
+                self.syncAllFromViewModel(observationOnly: true)
                 self.scheduleObservationCycle()
             }
         }
     }
 
-    func syncAllFromViewModel() {
+    func syncAllFromViewModel(observationOnly: Bool = false) {
         for source in orderedHostSources {
-            syncPool(for: source)
+            syncPool(for: source, observationOnly: observationOnly)
         }
         isSleeping = activePrimaryController?.engine.isSleeping ?? false
     }
 
-    func syncPool(for source: any CornerPetHostSource) {
+    func syncPool(for source: any CornerPetHostSource, observationOnly: Bool = false, tracked: TrackedWindowState? = nil) {
         let sourceID = source.id
         let existingIDs = Set(
             sourceIdByHostWindowID.compactMap { $0.value == sourceID ? $0.key : nil }
@@ -241,7 +244,7 @@ extension CornerPetCoordinator {
         let aiState = resolveAIState(for: source)
         let hostPrefs = resolvedPreferences(for: sourceID)
         let plan = CornerPetPoolPlanner.planPool(
-            tracked: source.trackedWindowState,
+            tracked: tracked ?? source.trackedWindowState,
             existingPoolHostIDs: existingIDs,
             isPetEnabled: hostPrefs.isEnabled,
             primaryAIState: aiState
@@ -262,7 +265,7 @@ extension CornerPetCoordinator {
                 isPowerSavingPassive: item.isPowerSavingPassive
             )
             controller.updateAIState(item.aiState)
-            controller.applyTrackedWindowState(item.projectedTrackedState)
+            controller.applyTrackedWindowState(item.projectedTrackedState, observationOnly: observationOnly)
         }
     }
 

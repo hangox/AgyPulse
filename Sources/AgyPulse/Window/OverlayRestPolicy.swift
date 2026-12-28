@@ -11,15 +11,48 @@ enum OverlayRestPolicy {
 
     static let ambientInterval = 0.125
 
-    /// 低频伴随动画无需订阅每次垂直同步。窗口隐藏、静置或进入交互时由视图销毁。
+    /// 以同一时间原点对齐不同窗口的常驻帧，8、12、16 Hz 每四分之一秒同拍。
+    /// 首拍不立即重绘刚刚提交的画面。定时器仍按各自原间隔重复，拖拽与弹簧独立。
+    static func nextFrameDate(interval: TimeInterval, now: Date = Date()) -> Date {
+        let tick = floor(now.timeIntervalSinceReferenceDate / interval) + 1
+        return Date(timeIntervalSinceReferenceDate: tick * interval)
+    }
+
+    static func frameTimer(interval: TimeInterval, tick: @escaping @Sendable (Timer) -> Void) -> Timer {
+        Timer(fire: nextFrameDate(interval: interval), interval: interval, repeats: true, block: tick)
+    }
+
+    private static var ambientClock: Timer?
+    private static var participants: [Timer] = []
+
+    /// 常驻动画共用一拍，只在主循环上注册一个时钟。独立的回调句柄仍可由视图立即注销。
+    /// 同拍的眼睛、船、光束和各自的效果层共用一次提交，交互与松手弹簧不经过这里。
     static func ambientTimer<View: NSView>(for view: View, _ tick: @escaping @MainActor @Sendable (View) -> Void) -> Timer {
         let timer = Timer(timeInterval: ambientInterval, repeats: true) { [weak view] timer in
             guard let view else { timer.invalidate(); return }
             MainActor.assumeIsolated { tick(view) }
         }
-        timer.tolerance = 0.012
-        RunLoop.main.add(timer, forMode: .common)
+        participants.removeAll { !$0.isValid }
+        participants.append(timer)
+        if ambientClock == nil {
+            let clock = frameTimer(interval: ambientInterval) { _ in
+                MainActor.assumeIsolated { tickAmbientViews() }
+            }
+            clock.tolerance = 0.012
+            ambientClock = clock
+            RunLoop.main.add(clock, forMode: .common)
+        }
         return timer
+    }
+
+    static func tickAmbientViews() {
+        // 回调可能切换帧率或销毁其他视图。仅处理本拍开始时的订阅。
+        for timer in participants where timer.isValid { timer.fire() }
+        participants.removeAll { !$0.isValid }
+        if participants.isEmpty {
+            ambientClock?.invalidate()
+            ambientClock = nil
+        }
     }
 
     static var isQuiet: Bool {

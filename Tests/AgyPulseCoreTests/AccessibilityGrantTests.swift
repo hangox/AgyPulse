@@ -122,19 +122,6 @@ final class AccessibilityGrantTests: XCTestCase {
         XCTAssertEqual(AccessibilityGrantEvaluator.systemPrivacyPaneTitle(macOSMajorVersion: 26), "辅助功能")
         XCTAssertEqual(AccessibilityGrantEvaluator.systemPrivacyPaneTitle(macOSMajorVersion: 27), "设备控制和数据访问")
         XCTAssertEqual(AccessibilityGrantEvaluator.systemPrivacyPaneTitle(macOSMajorVersion: 28), "设备控制和数据访问")
-
-        XCTAssertEqual(
-            AccessibilityGrantEvaluator.systemPrivacyPaneTitle(for: .screenCapture, macOSMajorVersion: 13),
-            "屏幕录制"
-        )
-        XCTAssertEqual(
-            AccessibilityGrantEvaluator.systemPrivacyPaneTitle(for: .screenCapture, macOSMajorVersion: 14),
-            "录屏与系统录音"
-        )
-        XCTAssertEqual(
-            AccessibilityGrantEvaluator.systemPrivacyPaneTitle(for: .screenCapture, macOSMajorVersion: 27),
-            "录屏与系统录音"
-        )
     }
 
     func testDockHintsAndRecoveryHintMatchExpectedCopy() {
@@ -152,21 +139,13 @@ final class AccessibilityGrantTests: XCTestCase {
             "请通过 AgyPulse.app 运行"
         )
 
-        let axRecovery = AccessibilityGrantEvaluator.recoveryHint(for: .accessibility)
+        let axRecovery = AccessibilityGrantEvaluator.staleEntryRecoveryHint
         XCTAssertTrue(axRecovery.contains("−"))
         XCTAssertTrue(axRecovery.contains("移除"))
 
-        let screenRecovery = AccessibilityGrantEvaluator.recoveryHint(for: .screenCapture)
-        XCTAssertTrue(screenRecovery.contains("−"))
-        XCTAssertTrue(screenRecovery.contains("重启"))
-
         XCTAssertEqual(
-            AccessibilityGrantEvaluator.grantedSubtitle(for: .accessibility),
+            AccessibilityGrantEvaluator.grantedSubtitle,
             "窗口跟随与会话同步已就绪"
-        )
-        XCTAssertEqual(
-            AccessibilityGrantEvaluator.grantedSubtitle(for: .screenCapture),
-            "水滴背景自动反色已就绪"
         )
     }
 }

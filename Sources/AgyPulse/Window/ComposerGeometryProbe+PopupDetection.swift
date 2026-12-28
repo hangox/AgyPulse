@@ -30,100 +30,66 @@ extension ComposerGeometryProbe {
         pid: pid_t, hostWindowID: Int, hostFrameQuartz: CGRect, effectiveQuartz: CGRect, options: ProbeOptions
     ) -> Bool {
         let nowNs = DispatchTime.now().uptimeNanoseconds
-        let throttleNs = cachedPopupObscured ? Self.popupRecoveryThrottleNs : Self.popupProbeThrottleNs
-        let dueByThrottle = lastPopupProbeUptimeNs == 0
-            || nowNs < lastPopupProbeUptimeNs
-            || (nowNs - lastPopupProbeUptimeNs) >= throttleNs
-        let forcedAllowed = options.forcePopupCheck && (
-            options.forceRebind
-                || lastPopupProbeUptimeNs == 0
-                || nowNs < lastPopupProbeUptimeNs
-                || (nowNs - lastPopupProbeUptimeNs) >= Self.minForcedPopupIntervalNs
+        let zone = ComposerPopupOverlapGeometry.expectedBarZoneQuartz(
+            composerQuartz: effectiveQuartz, barHeight: options.expectedBarHeight
         )
-        if forcedAllowed || ((options.isHostActive || cachedPopupObscured) && dueByThrottle) {
-            cachedPopupObscured = detectPopupOverlap(
-                pid: pid,
-                hostWindowID: hostWindowID,
-                hostFrameQuartz: hostFrameQuartz,
-                composerQuartz: effectiveQuartz,
-                options: options
+        if let plan = popupScan.plan(
+            zone: zone, now: nowNs, previous: lastPopupProbeUptimeNs, obscured: cachedPopupObscured, options: options
+        ) {
+            let query = OverlapQuery(
+                pid: pid, expectedZone: plan.zone, composerQuartz: effectiveQuartz, hostQuartz: hostFrameQuartz,
+                pointerQuartz: options.pointerQuartz, isPointerOnStatusBar: options.isPointerOnStatusBar
             )
+            cachedPopupObscured = detectPopupOverlap(hostWindowID: hostWindowID, query: query, plan: plan)
             lastPopupProbeUptimeNs = nowNs
         }
         return cachedPopupObscured
     }
 
-    func detectPopupOverlap(
-        pid: pid_t,
-        hostWindowID: Int,
-        hostFrameQuartz: CGRect,
-        composerQuartz: CGRect,
-        options: ProbeOptions
-    ) -> Bool {
-        let expectedZone = ComposerPopupOverlapGeometry.expectedBarZoneQuartz(
-            composerQuartz: composerQuartz, barHeight: options.expectedBarHeight
-        )
-        let query = OverlapQuery(
-            pid: pid,
-            expectedZone: expectedZone,
-            composerQuartz: composerQuartz,
-            hostQuartz: hostFrameQuartz,
-            pointerQuartz: options.pointerQuartz,
-            isPointerOnStatusBar: options.isPointerOnStatusBar
-        )
+    func detectPopupOverlap(hostWindowID: Int, query: OverlapQuery, plan: ComposerPopupGate.Plan) -> Bool {
+        let pid = query.pid
         if detectFrontChildPopupWindow(pid: pid, hostWindowID: hostWindowID, query: query) {
             return true
         }
-        // 连续滚动和键入优先命中当前焦点与实际覆盖区。仅对同一位置的阴性结果合并全树补查。
-        if detectFocusedPopupAncestor(pid: pid, query: query) || detectPointHitInlinePopup(pid: pid, query: query) {
+        // 原生子窗与焦点链优先。阴性结果只能复用于同一区域，菜单与恢复始终覆盖五点。
+        var tree = PopupTree(nodes: roundNodes)
+        if detectFocusedPopupAncestor(pid: pid, query: query, tree: &tree)
+            || detectPointHitInlinePopup(pid: pid, query: query, plan: plan, tree: &tree) {
             return true
         }
-        let now = ProcessInfo.processInfo.systemUptime
-        guard cachedPopupObscured || options.forceRebind || lastPopupTreeScan != expectedZone
-            || now - lastPopupTreeScanTime >= 1.5 else { return false }
-        lastPopupTreeScan = expectedZone
-        lastPopupTreeScanTime = now
-        var tree = PopupTree()
+        guard plan.scanTree else { return false }
         return detectExpandedComposerPopupTrigger(tree: &tree) || detectComposerInlinePopups(query: query, tree: &tree)
             || detectPortalOrSiblingPopup(query: query)
     }
 
     /// 同一轮检测的按钮与内联菜单遍历共享节点快照。离开探测后释放全部句柄。
     struct PopupTree {
-        private var nodes: [AXUIElement: AXNodeSnapshot] = [:]
+        let nodes: AXProbeNodes
+        var paths = PopupAncestorPaths<AXUIElement>()
 
-        mutating func read(_ element: AXUIElement) -> AXNodeSnapshot {
-            if let node = nodes[element] { return node }
-            let node = AXNodeSnapshot(element, includeChildren: true)
-            nodes[element] = node
-            return node
+        init(nodes: AXProbeNodes = AXProbeNodes()) {
+            self.nodes = nodes
+        }
+
+        private var evaluated: Set<AXUIElement> = []
+
+        // 任一阳性都会结束整轮查询。仅在相同指针和遮挡区内跳过已排除的共同祖先。
+        mutating func firstVisit(_ element: AXUIElement) -> Bool {
+            evaluated.insert(element).inserted
+        }
+
+        func read(_ element: AXUIElement, includeChildren: Bool = true) -> AXNodeSnapshot {
+            nodes.read(element, includeChildren: includeChildren)
         }
     }
 
-    func hasExplicitPopupSemantics(
-        _ element: AXUIElement,
-        role: String,
-        subrole: String? = nil,
-        domId: String? = nil,
-        classes: [String]? = nil,
-        roleDescription: String? = nil
-    ) -> Bool {
-        let resolvedSubrole = subrole ?? WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXSubroleAttribute) ?? ""
-        if Self.popupRoles.contains(role) {
-            // Markdown 正文无序/有序列表为 AXList + AXContentList，绝非浮层弹窗
-            if role == "AXList" && resolvedSubrole == "AXContentList" {
-                return false
-            }
-            return true
+    func hasExplicitPopupSemantics(_ info: AXNodeSnapshot) -> Bool {
+        if Self.popupRoles.contains(info.role) {
+            // 消息正文中的 Markdown 列表不是弹窗。
+            return info.role != "AXList" || info.subrole != "AXContentList"
         }
-        let roleDesc = roleDescription ?? WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXRoleDescriptionAttribute) ?? ""
-        let resolvedDomId = domId ?? WindowGeometryProbe.readAXStringAttribute(element, attribute: "AXDOMIdentifier") ?? ""
-        let resolvedClasses = (classes ?? WindowGeometryProbe.readAXStringArrayAttribute(element, attribute: "AXDOMClassList"))
-            .joined(separator: " ")
-        let combined = "\(resolvedSubrole) \(roleDesc) \(resolvedDomId) \(resolvedClasses)".lowercased()
-        guard !combined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return false
-        }
+        let combined = [info.subrole, info.roleDescription, info.domId, info.classes.joined(separator: " ")]
+            .joined(separator: " ").lowercased()
         return Self.popupSemanticKeywords.contains { combined.contains($0) }
     }
 
@@ -146,17 +112,6 @@ extension ComposerGeometryProbe {
                 rect, overlapping: expectedZone, composerQuartz: composerQuartz, hostQuartz: hostQuartz
             )
         }
-    }
-
-    func isExpandedPopupTrigger(_ node: AXUIElement, role: String? = nil) -> Bool {
-        guard WindowGeometryProbe.readAXBoolAttribute(node, attribute: kAXExpandedAttribute) == true else {
-            return false
-        }
-        let resolvedRole = role ?? WindowGeometryProbe.readAXStringAttribute(node, attribute: kAXRoleAttribute) ?? ""
-        if resolvedRole == "AXPopUpButton" || resolvedRole == "AXMenuButton" {
-            return true
-        }
-        return WindowGeometryProbe.readAXBoolAttribute(node, attribute: "AXHasPopup") == true
     }
 }
 
@@ -213,9 +168,9 @@ private extension ComposerGeometryProbe {
     }
 
     func scanWebAreaPortalNodes(webArea: AXUIElement, query: OverlapQuery) -> Bool {
-        let topChildren = WindowGeometryProbe.readAXChildrenAttribute(webArea)
+        let topChildren = roundNodes.read(webArea).children
         let rootList = topChildren.count == 1
-            ? WindowGeometryProbe.readAXChildrenAttribute(topChildren[0])
+            ? roundNodes.read(topChildren[0]).children
             : topChildren
         guard !rootList.isEmpty else { return false }
 
@@ -227,14 +182,15 @@ private extension ComposerGeometryProbe {
         while !Task.isCancelled && cursor < frontier.count && cursor < maxVisited {
             let current = frontier[cursor]
             cursor += 1
-            switch evaluatePortalNode(current.element, allowUnmarkedOverlay: skippedAppRoot, query: query) {
+            let info = roundNodes.read(current.element)
+            switch evaluatePortalNode(info, allowUnmarkedOverlay: skippedAppRoot, query: query) {
             case .ignore:
                 continue
             case .matched:
                 return true
             case .continueScan:
                 guard current.depth < 5 else { continue }
-                for child in WindowGeometryProbe.readAXChildrenAttribute(current.element).suffix(10).reversed() {
+                for child in info.children.suffix(10).reversed() {
                     if frontier.count >= maxVisited { break }
                     frontier.append((child, current.depth + 1))
                 }
@@ -250,12 +206,10 @@ private extension ComposerGeometryProbe {
         var candidates: [AXUIElement] = []
         var skippedAppRoot = false
         for (index, element) in rootList.enumerated() {
-            let info = AXNodeSnapshot(element)
+            let info = roundNodes.read(element)
             let domId = info.domId
             let frame = info.frame
-            let isPopup = hasExplicitPopupSemantics(
-                element, role: info.role, subrole: info.subrole, domId: domId, classes: info.classes
-            )
+            let isPopup = hasExplicitPopupSemantics(info)
             if ComposerPopupOverlapGeometry.isPrimaryAppRootContainer(
                 domId: domId, frameQuartz: frame, composerQuartz: query.composerQuartz,
                 hostQuartz: query.hostQuartz, isFirstChild: index == 0, hasExplicitPopupSemantics: isPopup
@@ -278,11 +232,11 @@ private extension ComposerGeometryProbe {
     }
 
     func evaluatePortalNode(
-        _ element: AXUIElement,
+        _ info: AXNodeSnapshot,
         allowUnmarkedOverlay: Bool,
         query: OverlapQuery
     ) -> PortalNodeOutcome {
-        let info = AXNodeSnapshot(element)
+        let element = info.element
         let role = info.role
         let subrole = info.subrole
         let domId = info.domId
@@ -303,33 +257,32 @@ private extension ComposerGeometryProbe {
         ) {
             return .ignore
         }
-        let isSemantic = hasExplicitPopupSemantics(element, role: role, subrole: subrole, domId: domId, classes: classes)
+        let isSemantic = hasExplicitPopupSemantics(info)
         if (isSemantic || allowUnmarkedOverlay) && overlapsStandard {
             let hasInteractive = Self.popupRoles.contains(role) || hasInteractiveOrPopupDescendant(element)
             if ComposerPopupOverlapGeometry.shouldTreatPortalNodeAsPopup(role: role, hasInteractiveDescendant: hasInteractive) {
                 return .matched
             }
         }
-        let roleDesc = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXRoleDescriptionAttribute) ?? ""
+        let roleDesc = info.roleDescription
         let metadata = PortalNodeMetadata(
             role: role, subrole: subrole, roleDescription: roleDesc, domId: domId, classes: classes, frame: frame
         )
         if evaluateReadOnlyHoverPortalNode(element, metadata: metadata, allowUnmarkedOverlay: allowUnmarkedOverlay, query: query) {
             return .matched
         }
-        return WindowGeometryProbe.readAXChildrenAttribute(element).isEmpty ? .ignore : .continueScan
+        return info.children.isEmpty ? .ignore : .continueScan
     }
 
     func scanWrapperSiblingPopups(wrapper: AXUIElement, query: OverlapQuery) -> Bool {
-        guard let parent = WindowGeometryProbe.readAXElementAttribute(wrapper, attribute: kAXParentAttribute) else {
+        guard let parent = roundNodes.read(wrapper).parent else {
             return false
         }
-        for sibling in WindowGeometryProbe.readAXChildrenAttribute(parent) {
+        for sibling in roundNodes.read(parent).children {
             if CFEqual(sibling, wrapper) { continue }
             if let composer = cachedComposerElement, CFEqual(sibling, composer) { continue }
-            let role = WindowGeometryProbe.readAXStringAttribute(sibling, attribute: kAXRoleAttribute) ?? ""
-            guard hasExplicitPopupSemantics(sibling, role: role),
-                  let frame = WindowGeometryProbe.readAXFrameQuartz(sibling) else {
+            let info = roundNodes.read(sibling, includeChildren: false)
+            guard hasExplicitPopupSemantics(info), let frame = info.frame else {
                 continue
             }
             let isFloatingBall = ComposerPopupOverlapGeometry.isFloatingBottomScrollButtonRect(
@@ -349,18 +302,19 @@ extension ComposerGeometryProbe {
         while !Task.isCancelled && cursor < queue.count && cursor < maxVisited {
             let current = queue[cursor]
             cursor += 1
+            let info = roundNodes.read(current.element)
             if current.depth > 0 {
-                let role = WindowGeometryProbe.readAXStringAttribute(current.element, attribute: kAXRoleAttribute) ?? ""
+                let role = info.role
                 if Self.interactiveOrPopupDescendantRoles.contains(role) {
                     return true
                 }
-                let subrole = WindowGeometryProbe.readAXStringAttribute(current.element, attribute: kAXSubroleAttribute) ?? ""
+                let subrole = info.subrole
                 if subrole == "AXDialog" || subrole == "AXFloatingWindow" || subrole == "AXPopover" {
                     return true
                 }
             }
             guard current.depth < 8 else { continue }
-            for child in WindowGeometryProbe.readAXChildrenAttribute(current.element) {
+            for child in info.children {
                 if queue.count >= maxVisited { break }
                 queue.append((child, current.depth + 1))
             }

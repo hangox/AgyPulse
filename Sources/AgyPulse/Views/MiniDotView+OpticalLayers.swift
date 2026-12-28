@@ -53,14 +53,9 @@ private struct DropletAnimatedDiffusionRingView: View {
         motionEnabled && !reduceMotion && (isCompacting || (display.isAnimatedPulse && display.contextRatio <= 0.005))
     }
 
-    private var arcTransitionAnimation: Animation? {
-        reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.86)
-    }
-
     var body: some View {
         let span = RingMotionMath.staticSpan(for: display)
-        let trimTo = span?.trimTo ?? 0
-        let arcColor = arcColorSpec.color
+        let target = DropletArc(trim: span?.trimTo, color: arcColorSpec)
 
         TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: !needsContinuousSpin)) { context in
             let frame = RingMotionMath.motionFrame(
@@ -71,29 +66,27 @@ private struct DropletAnimatedDiffusionRingView: View {
             )
             let angleDeg = RingMotionMath.resolvedAngleDeg(for: display, spinDeg: frame.rotationDeg)
 
-            Circle()
-                .trim(from: 0, to: trimTo)
-                .stroke(
-                    arcColor,
-                    style: StrokeStyle(lineWidth: params.wideLineWidth, lineCap: .round)
-                )
-                .opacity((span != nil ? params.overallOpacity : 0) * frame.breathAlphaMultiplier)
-                // 仅针对弧长、显隐与语义色做温和弹性插值；绝不包裹外层 TimelineView 每帧驱动的 rotationEffect
-                .animation(arcTransitionAnimation, value: trimTo)
-                .animation(arcTransitionAnimation, value: arcColorSpec)
-                .animation(arcTransitionAnimation, value: span != nil)
-                .blur(radius: params.wideBlur)
-                .frame(width: orbDiameter, height: orbDiameter)
-                .mask {
-                    RadialGradient(
-                        stops: params.maskStops,
-                        center: .center,
-                        startRadius: 0,
-                        endRadius: orbDiameter / 2.0
+            DropletRingTransition(target: target, reduceMotion: reduceMotion) { arc in
+                Circle()
+                    .trim(from: 0, to: arc.trim)
+                    .stroke(
+                        arc.color.color,
+                        style: StrokeStyle(lineWidth: params.wideLineWidth, lineCap: .round)
                     )
-                }
-                .rotationEffect(.degrees(angleDeg))
-                .allowsHitTesting(false)
+                    .opacity(arc.alpha * params.overallOpacity * frame.breathAlphaMultiplier)
+                    .blur(radius: params.wideBlur)
+                    .frame(width: orbDiameter, height: orbDiameter)
+                    .mask {
+                        RadialGradient(
+                            stops: params.maskStops,
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: orbDiameter / 2.0
+                        )
+                    }
+                    .rotationEffect(.degrees(angleDeg))
+            }
+            .allowsHitTesting(false)
         }
         .onChange(of: needsContinuousSpin) { _, active in
             if active {
@@ -127,10 +120,6 @@ private struct DropletAnimatedHairlineRingView: View {
         motionEnabled && !reduceMotion && (isCompacting || (display.isAnimatedPulse && display.contextRatio <= 0.005))
     }
 
-    private var arcTransitionAnimation: Animation? {
-        reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.86)
-    }
-
     var body: some View {
         let trackAlphaLight = hairlineWidth >= 0.75 ? 0.10 : 0.06
         let trackAlphaDark = hairlineWidth >= 0.75 ? 0.14 : 0.12
@@ -138,8 +127,7 @@ private struct DropletAnimatedHairlineRingView: View {
             ? SemanticTokens.darkCoolEdgeBase.color.opacity(trackAlphaDark)
             : Color(red: 0.059, green: 0.090, blue: 0.165).opacity(trackAlphaLight)
         let span = RingMotionMath.staticSpan(for: display)
-        let trimTo = span?.trimTo ?? 0
-        let arcColor = arcColorSpec.color
+        let target = DropletArc(trim: span?.trimTo, color: arcColorSpec)
         let glowRadius = max(1.4, hairlineWidth * 1.6)
 
         TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: !needsContinuousSpin)) { context in
@@ -155,21 +143,19 @@ private struct DropletAnimatedHairlineRingView: View {
                 Circle()
                     .stroke(trackColor, lineWidth: hairlineWidth)
 
-                Circle()
-                    .trim(from: 0, to: trimTo)
-                    .stroke(arcColor, style: StrokeStyle(lineWidth: hairlineWidth, lineCap: .round))
-                    .shadow(
-                        color: arcColor.opacity(isDarkBackdrop ? 0.42 : 0.34),
-                        radius: glowRadius,
-                        x: 0,
-                        y: 0
-                    )
-                    .opacity((span != nil ? 1.0 : 0.0) * frame.breathAlphaMultiplier)
-                    // 仅针对弧长、显隐与语义色做温和弹性插值；绝不包裹外层 TimelineView 每帧驱动的 rotationEffect
-                    .animation(arcTransitionAnimation, value: trimTo)
-                    .animation(arcTransitionAnimation, value: arcColorSpec)
-                    .animation(arcTransitionAnimation, value: span != nil)
-                    .rotationEffect(.degrees(angleDeg))
+                DropletRingTransition(target: target, reduceMotion: reduceMotion) { arc in
+                    Circle()
+                        .trim(from: 0, to: arc.trim)
+                        .stroke(arc.color.color, style: StrokeStyle(lineWidth: hairlineWidth, lineCap: .round))
+                        .shadow(
+                            color: arc.color.color.opacity(isDarkBackdrop ? 0.42 : 0.34),
+                            radius: glowRadius,
+                            x: 0,
+                            y: 0
+                        )
+                        .opacity(arc.alpha * frame.breathAlphaMultiplier)
+                        .rotationEffect(.degrees(angleDeg))
+                }
             }
             .frame(width: orbDiameter + hairlineWidth, height: orbDiameter + hairlineWidth)
         }

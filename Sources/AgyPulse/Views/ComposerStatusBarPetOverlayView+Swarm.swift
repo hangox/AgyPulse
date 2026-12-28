@@ -7,15 +7,15 @@ import QuartzCore
 final class SwarmGuestLayerPair {
     let groundShadowLayer = CALayer()
     let bodyLayer = CALayer()
-    var lastBodyKey: PetBodySpriteCacheKey?
+    let presentation = PetBodyPresentation()
 
     init() {
         groundShadowLayer.bounds = CGRect(origin: .zero, size: ComposerStatusBarPetBodyCanvas.groundShadowSize)
         groundShadowLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        groundShadowLayer.isHidden = true
+        groundShadowLayer.applyHidden(true)
         bodyLayer.bounds = CGRect(origin: .zero, size: ComposerStatusBarPetBodyCanvas.size)
         bodyLayer.anchorPoint = ComposerStatusBarPetBodyCanvas.anchorPoint
-        bodyLayer.isHidden = true
+        bodyLayer.applyHidden(true)
     }
 
     func removeFromSuperlayers() {
@@ -173,8 +173,8 @@ extension PetRoofCALayerView {
     func renderSwarmGuestLayers(config: PetOverlayConfig, scale: CGFloat, colorSpace: CGColorSpace) {
         if swarmState.boat.isVisible {
             for pair in swarmGuestLayers.values {
-                pair.groundShadowLayer.isHidden = true
-                pair.bodyLayer.isHidden = true
+                pair.groundShadowLayer.applyHidden(true)
+                pair.bodyLayer.applyHidden(true)
             }
             return
         }
@@ -186,12 +186,12 @@ extension PetRoofCALayerView {
         }
         guard !swarmState.guests.isEmpty else { return }
 
-        backEffectsLayer.zPosition = 2
-        bodyLayer.zPosition = 20
-        frontEffectsLayer.zPosition = 50
+        backEffectsLayer.applyDepth(2)
+        bodyLayer.applyDepth(20)
+        frontEffectsLayer.applyDepth(50)
         for (index, guest) in swarmState.guests.enumerated() {
             let pair = ensureGuestLayerPair(for: guest.memberName)
-            pair.bodyLayer.zPosition = Double(index) * 0.1
+            pair.bodyLayer.applyDepth(Double(index) * 0.1)
             updateGuestShadowLayer(pair.groundShadowLayer, guest: guest, config: config, scale: scale, colorSpace: colorSpace)
             updateGuestBodyLayer(pair, guest: guest, config: config, scale: scale, colorSpace: colorSpace)
         }
@@ -220,13 +220,13 @@ extension PetRoofCALayerView {
         } ?? false
         let emergeVisibility = guest.roofEmergenceVisibility
         if isOverSplitGap || guest.alpha <= 0.01 || emergeVisibility <= 0.02 {
-            shadowLayer.isHidden = true
+            shadowLayer.applyHidden(true)
             return
         }
         let ps = max(0.5, config.petScale)
         let airFactor = CGFloat(max(0.35, 1.0 - max(0.0, guest.totalElevationY) / 26.0))
-        shadowLayer.isHidden = false
-        shadowLayer.opacity = Float(guest.alpha * emergeVisibility)
+        shadowLayer.applyHidden(false)
+        shadowLayer.applyOpacity(Float(guest.alpha * emergeVisibility))
         shadowLayer.applyImageIfChanged(groundShadowCache.image(
             isDark: config.isDarkBackdrop, scale: scale * ps, colorSpace: colorSpace, isWideSleigh: false
         ))
@@ -253,32 +253,16 @@ extension PetRoofCALayerView {
             pair.bodyLayer.anchorPoint = canvas.anchorPoint
         }
         let elevation = guest.state.y + guest.spawnDropOffsetY
-        pair.bodyLayer.isHidden = guest.alpha <= 0.01
-        pair.bodyLayer.opacity = Float(guest.alpha)
+        pair.bodyLayer.applyHidden(guest.alpha <= 0.01)
+        pair.bodyLayer.applyOpacity(Float(guest.alpha))
         let transform = ComposerStatusBarPetBodyTransform.affineTransform(for: guest.state, petScale: ps)
         pair.bodyLayer.applyGeometry(
             position: CGPoint(x: guest.state.x, y: config.roofHeight - elevation * Double(ps)),
             transform: CATransform3DMakeAffineTransform(transform), scale: scale * ps
         )
 
-        let key = PetBodySpriteCacheKey(
-            companion: guest.companion,
-            customPetFingerprint: "",
-            renderStyle: config.petRenderStyle,
-            isDark: config.isDarkBackdrop,
-            isCritical: false,
-            scaleQuarter: Int((scale * ps * 4.0).rounded()),
-            colorSpaceName: (colorSpace.name as String?) ?? "sRGB",
-            poseKey: ComposerStatusBarPetBodyPoseKey.make(from: guest.state)
-        )
-        if key == pair.lastBodyKey, pair.bodyLayer.contents != nil {
-            return
-        }
-        let guestReq = makeGuestRenderRequest(guest: guest, config: config, scale: scale, colorSpace: colorSpace)
-        pair.bodyLayer.contents = bodyCache.image(for: key) {
-            ComposerStatusBarPetRenderer.renderBodySprite(guestReq)
-        }
-        pair.lastBodyKey = key
+        let request = makeGuestRenderRequest(guest: guest, config: config, scale: scale, colorSpace: colorSpace)
+        pair.presentation.apply(to: pair.bodyLayer, request: request, cache: bodyCache)
     }
 
     private func makeGuestRenderRequest(

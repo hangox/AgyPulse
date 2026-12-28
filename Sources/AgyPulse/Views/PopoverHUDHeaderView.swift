@@ -65,14 +65,17 @@ struct PopoverHUDHeaderView: View {
                 "常驻盯屏（点亮后移开与点击外部不自动收起）",
                 en: "Pin Panel (stay open when moving away or clicking outside)"
             )
-        return HUDHeaderCircleButton(
-            symbolName: isPinned ? "pin.fill" : "pin",
-            iconColor: isPinned ? SemanticTokens.accent : SemanticTokens.textSecondary,
-            isDarkBackdrop: isDark,
-            tint: isPinned ? SemanticTokens.accent : nil,
-            helpText: pinHelp
-        ) {
-            viewModel.togglePinned()
+        return HStack(spacing: 6) {
+            CompanionAppearanceButton(controls: CompanionAppearanceControls(viewModel: viewModel), isDark: isDark)
+            HUDHeaderCircleButton(
+                symbolName: isPinned ? "pin.fill" : "pin",
+                iconColor: isPinned ? SemanticTokens.accent : SemanticTokens.textSecondary,
+                isDarkBackdrop: isDark,
+                tint: isPinned ? SemanticTokens.accent : nil,
+                helpText: pinHelp
+            ) {
+                viewModel.togglePinned()
+            }
         }
     }
 
@@ -243,7 +246,7 @@ struct PopoverHUDHeaderView: View {
 }
 
 /// 顶栏 26×26 圆形光学玻璃按钮（全圆热区 + 悬停微高光，消除透明点击死区）
-private struct HUDHeaderCircleButton: View {
+struct HUDHeaderCircleButton: View {
     let symbolName: String
     let iconColor: Color
     let isDarkBackdrop: Bool

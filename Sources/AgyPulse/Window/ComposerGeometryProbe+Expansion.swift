@@ -12,7 +12,7 @@ extension ComposerGeometryProbe {
         forceRebind: Bool
     ) -> CGRect {
         let validWrapperRect: CGRect? = cachedStackWrapperElement.flatMap { wrapper in
-            guard let rect = WindowGeometryProbe.readAXFrameQuartz(wrapper),
+            guard let rect = roundNodes.read(wrapper).frame,
                   isValidStackWrapperFrame(rect, composerRect: composerRect, hostFrameQuartz: hostFrameQuartz) else {
                 return nil
             }
@@ -71,17 +71,15 @@ extension ComposerGeometryProbe {
         hostFrameQuartz: CGRect
     ) -> CGRect {
         var effective = initialEffective
-        var cursor: AXUIElement? = startElement
+        var cursor = roundNodes.read(startElement).parent
         for _ in 0 ..< 3 {
-            guard let node = cursor,
-                  let parent = WindowGeometryProbe.readAXElementAttribute(node, attribute: kAXParentAttribute) else {
-                break
-            }
-            let role = WindowGeometryProbe.readAXStringAttribute(parent, attribute: kAXRoleAttribute) ?? ""
+            guard let parent = cursor else { break }
+            let info = roundNodes.read(parent, includeChildren: false)
+            let role = info.role
             if role == "AXWebArea" || role == "AXWindow" || role == "AXScrollArea" {
                 break
             }
-            guard let parentRect = WindowGeometryProbe.readAXFrameQuartz(parent),
+            guard let parentRect = info.frame,
                   ComposerPopupOverlapGeometry.isEnclosingComposerShellRect(
                       parentRect,
                       enclosing: effective,
@@ -90,7 +88,7 @@ extension ComposerGeometryProbe {
                 break
             }
             effective = effective.union(parentRect)
-            cursor = parent
+            cursor = info.parent
         }
         return effective
     }
@@ -101,18 +99,16 @@ extension ComposerGeometryProbe {
         initialEffective: CGRect,
         hostFrameQuartz: CGRect
     ) -> CGRect {
-        guard let parent = WindowGeometryProbe.readAXElementAttribute(wrapper, attribute: kAXParentAttribute) else {
+        guard let parent = roundNodes.read(wrapper).parent else {
             return initialEffective
         }
         var candidates: [(rect: CGRect, classes: [String])] = []
-        for sibling in WindowGeometryProbe.readAXChildrenAttribute(parent) {
+        for sibling in roundNodes.read(parent).children {
             if CFEqual(sibling, wrapper) { continue }
             if let composer = cachedComposerElement, CFEqual(sibling, composer) { continue }
-            let role = WindowGeometryProbe.readAXStringAttribute(sibling, attribute: kAXRoleAttribute) ?? ""
-            let classes = WindowGeometryProbe.readAXStringArrayAttribute(sibling, attribute: "AXDOMClassList")
-            if hasExplicitPopupSemantics(sibling, role: role, classes: classes) { continue }
-            if let rect = WindowGeometryProbe.readAXFrameQuartz(sibling) {
-                candidates.append((rect, classes))
+            let info = roundNodes.read(sibling, includeChildren: false)
+            if !hasExplicitPopupSemantics(info), let rect = info.frame {
+                candidates.append((rect, info.classes))
             }
         }
         candidates.sort { $0.rect.maxY > $1.rect.maxY }

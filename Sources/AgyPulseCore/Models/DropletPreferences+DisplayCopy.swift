@@ -5,11 +5,19 @@ public extension DropletContrastMode {
     var displayTitle: String {
         switch self {
         case .auto:
-            return L10n.tr("自动反色", en: "Auto Contrast")
+            return L10n.tr("自动（跟随宿主）", en: "Auto (Follow Host)")
         case .darkBackdrop:
-            return L10n.tr("强制暗底白字", en: "Force Dark Backdrop")
+            return L10n.tr("深色（暗底亮字）", en: "Dark (Light Text)")
         case .lightBackdrop:
-            return L10n.tr("强制亮底黑字", en: "Force Light Backdrop")
+            return L10n.tr("浅色（亮底深字）", en: "Light (Dark Text)")
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .auto: "circle.lefthalf.filled"
+        case .lightBackdrop: "sun.max.fill"
+        case .darkBackdrop: "moon.fill"
         }
     }
 
@@ -29,7 +37,7 @@ public extension DropletContrastMode {
     var contextMenuItemTitle: String {
         switch self {
         case .auto:
-            return L10n.tr("自动跟随背景", en: "Auto Follow Backdrop")
+            return L10n.tr("自动跟随宿主", en: "Follow Host")
         case .lightBackdrop:
             return L10n.tr("浅色外观", en: "Light Appearance")
         case .darkBackdrop:

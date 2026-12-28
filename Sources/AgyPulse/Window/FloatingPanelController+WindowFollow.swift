@@ -22,7 +22,6 @@ extension FloatingPanelController {
                 }
             }
             self.syncMousePassthrough(at: NSEvent.mouseLocation)
-            self.onFollowAnimationSettled?()
         }
     }
 
@@ -96,6 +95,7 @@ extension FloatingPanelController {
     }
 
     func resetTrackingStateAndHidePanel(reason: String = "unknown") {
+        envelopeCollapse.cancel()
         AgyPulseLog.logPanelHidden(reason: reason, wasVisible: panel.isVisible, hostWindowID: trackedHostWindowID)
         isFadingOutForCollapsedDroplet = false
         followAnimator.stop()
@@ -138,7 +138,7 @@ extension FloatingPanelController {
         let solved = DockAnchorCalculator.solvePanelAndAnchorLayout(
             hostFrame: hostFrame,
             anchorSize: currentAnchorElementSize(),
-            panelSize: currentEnvelopeSize,
+            panelSize: activeEnvelopeSize,
             anchor: anchorPosition,
             visibleScreenFrame: targetScreen?.visibleFrame
         )
@@ -146,6 +146,7 @@ extension FloatingPanelController {
     }
 
     func applySolvedDockLayout(_ solved: SolvedDockLayout) {
+        if currentLayout?.anchorFrameInPanel != solved.anchorFrameInPanel { customInteractiveRects = nil }
         if currentLayout != solved { currentLayout = solved }
         if let customRects = customInteractiveRects {
             containerView.interactiveRects = customRects
@@ -256,6 +257,7 @@ private extension FloatingPanelController {
 
     func beginHostTransitionFadeOutIfNeeded() {
         guard !isHostWindowTransitioning else { return }
+        envelopeCollapse.cancel()
         capturePreTransitionSnapshot()
         followAnimator.stop()
         hoverDelayTask?.cancel()
@@ -353,7 +355,7 @@ private extension FloatingPanelController {
         }
 
         let revealGeneration = hostTransitionGeneration
-        let startFrame = CGRect(origin: plan.startEnvelopeOrigin, size: currentEnvelopeSize)
+        let startFrame = CGRect(origin: plan.startEnvelopeOrigin, size: solved.panelEnvelopeFrame.size)
         if panel.isVisible { panel.orderOut(nil) }
         panel.alphaValue = 0
         panel.applyManagedFrame(startFrame, display: true)

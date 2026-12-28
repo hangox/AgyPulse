@@ -43,6 +43,7 @@ struct ComposerStatusBarView: View {
             dropHoverState: viewModel.statusBarDropHoverState(forHostWindowID: hostWindowID),
             totalBarWidth: viewModel.statusBarAvailableWidth(forHostWindowID: hostWindowID),
             petInteractionBridge: viewModel.statusBarPetBridge(forHostWindowID: hostWindowID),
+            appearanceControls: CompanionAppearanceControls(viewModel: viewModel, host: .antigravity),
             drawerModel: drawerModel,
             isDrawerExpanded: isDrawerExpanded,
             expandedDrawerHeight: drawerMetrics.expandedHeight,
@@ -95,6 +96,7 @@ struct ComposerStatusBarContentView: View {
     var totalBarWidth: CGFloat?
     var petInteractionBridge: ComposerStatusBarPetInteractionBridge?
     var onPetInteractionEvent: ((ComposerStatusBarPetInteractionEvent) -> Void)?
+    var appearanceControls: CompanionAppearanceControls?
     var drawerModel: ComposerStatusBarDrawerModel?
     var isDrawerExpanded: Bool = false
     var expandedDrawerHeight: CGFloat?
@@ -141,10 +143,13 @@ struct ComposerStatusBarContentView: View {
             targetProgress: targetProgress
         )
         .background {
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { updateMeasuredWidth(geo.size.width) }
-                    .onChange(of: geo.size.width) { _, nextWidth in updateMeasuredWidth(nextWidth) }
+            // 运行时优先使用求解器给出的宽度，只有没有显式宽度的预览才需要反向测量。
+            if resolvedExplicitBarWidth() == nil {
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { updateMeasuredWidth(geo.size.width) }
+                        .onChange(of: geo.size.width) { _, nextWidth in updateMeasuredWidth(nextWidth) }
+                }
             }
         }
         .onAppear {
@@ -190,6 +195,7 @@ struct ComposerStatusBarContentView: View {
             reduceMotion: reduceMotion,
             renderDrawerShell: renderDrawerShell,
             drawerContentPresented: drawerContentPresented,
+            appearanceControls: appearanceControls,
             drawerModel: drawerModel,
             displayModel: displayModel,
             activePlan: activePlan,

@@ -41,8 +41,9 @@ extension PetRoofCALayerView {
         let local = convert(event.locationInWindow, from: nil)
         let hitRect = activeRoofHitRect(config: config)
         let inside = hitRect.contains(local)
+        let crossed = isPointerInsidePet != inside
         isPointerInsidePet = inside
-        updateCursorForCurrentState()
+        if crossed { updateCursorForCurrentState() }
 
         let now = ProcessInfo.processInfo.systemUptime
         let dt = min(0.1, max(0.005, now - lastHoverCheckUptime))
@@ -57,6 +58,8 @@ extension PetRoofCALayerView {
         }
         let nearPet = abs(Double(local.x) - petState.x) <= 56.0 && Double(local.y) <= Double(config.roofHeight) + 6.0
         if nearPet || inside {
+            let direction = petState.direction
+            let looking = petState.hoverLookTimer > 0
             let didStroke = petState.updateHoverStroke(
                 localX: Double(local.x),
                 isInsidePet: inside,
@@ -66,7 +69,11 @@ extension PetRoofCALayerView {
             if didStroke {
                 emitInteraction(.strokePet)
             }
-            updateTimerAndRenderIfNeeded()
+            // 每个事件仍积分抚摸距离。相同方向的连续移动只续期，下一帧由已有时钟绘制。
+            if crossed || didStroke || swarmHoverChanged || direction != petState.direction
+                || looking != (petState.hoverLookTimer > 0) || (ambientTimer == nil && displayLink == nil) {
+                updateTimerAndRenderIfNeeded()
+            }
         } else if swarmHoverChanged {
             renderCurrentFrame()
         }

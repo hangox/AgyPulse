@@ -96,6 +96,20 @@ final class AppLocalizationTests: XCTestCase {
         assertNoCJK(enDecl.tooltipText)
     }
 
+    func testAppearanceAndAccessibilityLabelsInEnglish() {
+        L10n.withLanguage(.english) {
+            assertNoCJK(AccessibilityGrantEvaluator.staleEntryRecoveryHint)
+            assertNoCJK(AccessibilityGrantEvaluator.grantedSubtitle)
+            for mode in DropletContrastMode.allCases {
+                assertNoCJK(mode.displayTitle)
+                assertNoCJK(mode.contextMenuItemTitle)
+            }
+            for intensity in LiquidGlassIntensity.allCases {
+                assertNoCJK(intensity.displayTitle)
+            }
+        }
+    }
+
     func testCoreFormattersModelsAndPromptContainNoCJKInEnglish() {
         L10n.withLanguage(.english) {
             var step = makeSampleSnapshot().stats.steps[0]
@@ -134,7 +148,6 @@ final class AppLocalizationTests: XCTestCase {
             assertNoCJK(AppUpdateStatus.upToDate(checkedAt: fixedNow).bannerTitle ?? "")
             assertNoCJK(LaunchAtLoginEvaluator.menuTitle(for: .enabled))
             assertNoCJK(LaunchAtLoginEvaluator.statusDetail(for: .requiresApproval))
-            assertNoCJK(AccessibilityGrantEvaluator.recoveryHint(for: .accessibility))
             for section in SettingsNavigationSection.allCases {
                 assertNoCJK(section.displayTitle)
             }

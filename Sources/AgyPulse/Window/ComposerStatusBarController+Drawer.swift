@@ -52,12 +52,18 @@ extension ComposerStatusBarController {
         }
     }
 
-    /// 同步抽屉展开态（严禁修改 NSWindow 宽高，仅扩大/收窄 NSPanel 交互命中区与穿透状态）
+    /// 展开前切换画布，收起先还原穿透，动画结束后再缩窗。
     public func setDrawerExpanded(_ expanded: Bool) {
         guard drawerState.isExpanded != expanded else { return }
         drawerState.isExpanded = expanded
-        if let layout = currentLayout {
-            recomputeDrawerHeightAndSyncSurface(for: layout)
+        if expanded {
+            drawerCollapse.cancel()
+            resizeDrawerEnvelope()
+        } else {
+            if let layout = currentLayout {
+                containerView.interactiveRects = combinedInteractiveRects(for: layout)
+            }
+            scheduleDrawerContraction()
         }
         syncMousePassthrough(at: NSEvent.mouseLocation)
         if expanded {
@@ -68,11 +74,7 @@ extension ComposerStatusBarController {
     /// 内部检测到外部点击、Esc、宿主失活/移动/弹窗遮挡时立即回收交互区并通知 ViewModel 收起
     func dismissDrawerIfExpanded(reason: ComposerStatusBarDrawerDismissReason) {
         guard drawerState.isExpanded else { return }
-        drawerState.isExpanded = false
-        if let layout = currentLayout {
-            containerView.interactiveRects = combinedInteractiveRects(for: layout)
-        }
-        syncMousePassthrough(at: NSEvent.mouseLocation)
+        setDrawerExpanded(false)
         onDrawerDismissRequested?(reason)
     }
 
@@ -207,6 +209,16 @@ extension ComposerStatusBarController {
     func handleGlobalKeyInput(keyCode: UInt16, modifierFlags: NSEvent.ModifierFlags) {
         if keyCode == Self.drawerEscapeKeyCode {
             handleEscapeKeyForDrawer()
+            if isHiddenByPopup { schedulePopupRecheck(intent: .menu) }
+            return
+        }
+        if ComposerPopupIntent.isMenuKey(keyCode, flags: modifierFlags),
+           lastTrackedState.isAntigravityActive, !isHostWindowTransitioning,
+           NSWorkspace.shared.frontmostApplication?.bundleIdentifier == targetBundleIdentifier {
+            typingProbe.cancel()
+            requestPopupCheck(.menu)
+            scheduleCoalescedReprobe(forceRebind: false)
+            schedulePopupRecheck(delayNs: 180_000_000, intent: .menu)
             return
         }
         if Self.shouldIgnoreKeyModifiersForComposerHotTracking(modifierFlags) {
@@ -222,13 +234,22 @@ extension ComposerStatusBarController {
         if isPlainSubmitKey && lastTrackedState.hostRouteSignal == .blankNewConversation {
             onHostInteractionDetected?()
         }
-        boostHotTracking(duration: Self.hotWindowDurationSec)
-        let now = ProcessInfo.processInfo.systemUptime
-        guard (now - lastKeyboardReprobeUptime) >= 0.35 else { return }
-        lastKeyboardReprobeUptime = now
-        pendingForcePopupCheck = true
-        if !isHostWindowTransitioning {
+        guard !isHostWindowTransitioning else { return }
+        let stable = currentLayout != nil && !isHiddenByPopup && !isRelocatingForComposerJump
+            && !pendingForceRebind && !isPlainSubmitKey
+        if !stable {
+            typingProbe.cancel()
+            boostHotTracking(duration: Self.hotWindowDurationSec)
+            pendingForcePopupCheck = true
             schedulePopupRecheck(delayNs: 180_000_000)
+            return
+        }
+        // 键入不触发滚动按钮强查。换行、焦点及几何变化仍由独立 AX 通知及时唤醒。
+        typingProbe.submit { [weak self] phase in
+            guard let self, self.isEnabled, !self.isManuallyHidden, self.lastTrackedState.isAntigravityActive,
+                  !self.isHostWindowTransitioning, self.lastTrackedState.shouldShowOverlay else { return }
+            if phase == .followUp { self.requestPopupCheck(.typing) }
+            self.scheduleCoalescedReprobe(forceRebind: false)
         }
     }
 }

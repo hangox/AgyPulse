@@ -3,12 +3,11 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// 伴随卡实时停靠方位与目标权限状态（供 SwiftUI 随系统设置左右空间变化及权限类型切换实时刷新）
+/// 伴随卡实时停靠方位
 @MainActor
 @Observable
 final class AccessibilityGuideDockState {
     var dockSide: SystemSettingsDockSide = .floatingFallback
-    var permissionKind: SystemPermissionKind = .accessibility
 }
 
 /// 辅助功能「系统设置」窗口几何与 ID 快照
@@ -90,29 +89,13 @@ final class AccessibilityGuideWindowController: NSObject, NSWindowDelegate {
         super.init()
     }
 
-    /// 兼容旧调用入口：触发一次系统授权请求后打开系统设置并贴靠引导伴随卡
+    /// 触发一次系统授权请求后打开系统设置并贴靠引导伴随卡
     func showWindow() {
-        showCompanion(for: .accessibility, openSystemSettings: true)
-    }
-
-    /// 打开指定权限的系统设置（可选）并在其侧边弹出实时追踪的无焦点授权辅助卡
-    func showCompanion(
-        for kind: SystemPermissionKind = .accessibility,
-        openSystemSettings: Bool
-    ) {
-        dockState.permissionKind = kind
-        if permissionManager.refreshStatus(for: kind) {
+        if permissionManager.requestAccessibilityPromptOnceIfNeeded() {
             closeWindow()
             return
         }
-
-        if openSystemSettings {
-            if permissionManager.requestPromptOnceIfNeeded(for: kind) {
-                closeWindow()
-                return
-            }
-            _ = permissionManager.openSettings(for: kind)
-        }
+        _ = permissionManager.openAccessibilitySettings()
 
         resetRuntimeTrackingState()
         isSessionActive = true
@@ -218,7 +201,7 @@ final class AccessibilityGuideWindowController: NSObject, NSWindowDelegate {
                 guard let self, self.isSessionActive, self.panel != nil else { break }
 
                 if !self.isHiddenForSystemOverview
-                    && self.permissionManager.isGranted(for: self.dockState.permissionKind) {
+                    && self.permissionManager.isAccessibilityTrusted {
                     self.scheduleAutoDismissAfterGranted()
                     break
                 }
@@ -258,7 +241,7 @@ final class AccessibilityGuideWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-/// SwiftUI 根包装：自动响应 `dockState` 变更驱动伴随卡方向箭头与目标权限类型实时更新
+/// SwiftUI 根包装：自动响应 `dockState` 变更驱动伴随卡方向箭头实时更新
 private struct AccessibilityGuideCompanionRootView: View {
     let permissionManager: AccessibilityPermissionManager
     let dockState: AccessibilityGuideDockState
@@ -268,7 +251,6 @@ private struct AccessibilityGuideCompanionRootView: View {
     var body: some View {
         AccessibilityDragGrantCardView(
             permissionManager: permissionManager,
-            permissionKind: dockState.permissionKind,
             dockSide: dockState.dockSide,
             onDragStateChanged: onDragStateChanged,
             onDismiss: onDismiss

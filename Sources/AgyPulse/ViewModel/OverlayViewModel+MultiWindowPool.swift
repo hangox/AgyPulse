@@ -350,9 +350,6 @@ extension OverlayViewModel {
         controller.onHostWindowRefreshRequested = { [weak self] in
             self?.windowTracker.refreshWindowStateFromActiveChannel()
         }
-        controller.onFollowAnimationSettled = { [weak self] in
-            self?.scheduleBackdropLuminanceSample(force: true)
-        }
         controller.onHoveredResizeZoneChanged = { [weak self] zone in
             self?.hoveredResizeZone = zone
         }

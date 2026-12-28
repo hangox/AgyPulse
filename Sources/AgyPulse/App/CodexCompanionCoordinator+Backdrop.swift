@@ -2,7 +2,7 @@ import AgyPulseCore
 import AppKit
 import SwiftUI
 
-/// CodexCompanionCoordinator 的独立外观明暗反色与局部亮度采样扩展
+/// CodexCompanionCoordinator 的本地主题与外观扩展
 extension CodexCompanionCoordinator {
     func installThemeObserver() {
         guard themeObserver == nil else { return }
@@ -25,20 +25,16 @@ extension CodexCompanionCoordinator {
             guard nextTheme != self.latestHostTheme else { return }
             self.latestHostTheme = nextTheme
             self.recomputeResolvedBackdrop()
-            self.scheduleBackdropLuminanceSample(force: true)
         }
     }
 
     func recomputeResolvedBackdrop() {
         let mode = viewModel?.resolvedStatusBarPreferences(for: .codex).contrastMode ?? .auto
-        let hasPerm = BackdropLuminanceSampler.hasScreenCapturePermission
         let sysDark = OverlayViewModel.currentSystemIsDark()
         let nextDark = BackdropContrastEvaluator.resolveDarkBackdrop(
             mode: mode,
-            sampledLuminance: hasPerm ? sampledBarLuminance : nil,
             hostTheme: latestHostTheme,
-            systemIsDark: sysDark,
-            previousIsDark: resolvedDarkBackdrop
+            systemIsDark: sysDark
         )
         for controller in statusBarControllers.values {
             controller.setBackdropAppearance(isDark: nextDark)
@@ -48,49 +44,6 @@ extension CodexCompanionCoordinator {
                 resolvedDarkBackdrop = nextDark
             }
             refreshAllDisplayModels()
-        }
-    }
-
-    func scheduleBackdropLuminanceSample(force: Bool) {
-        let mode = viewModel?.resolvedStatusBarPreferences(for: .codex).contrastMode ?? .auto
-        guard shouldRunTelemetry,
-              mode == .auto,
-              BackdropLuminanceSampler.hasScreenCapturePermission,
-              let hostWindowID = trackedWindow.hostWindowID, hostWindowID > 0,
-              let barFrame = statusBarControllers[hostWindowID]?.currentBarScreenFrameCocoa else {
-            return
-        }
-
-        let signature = BackdropSampleSignature(
-            hostWindowID: hostWindowID,
-            dropletFrame: nil,
-            barFrame: barFrame,
-            theme: latestHostTheme
-        )
-        let nowNs = DispatchTime.now().uptimeNanoseconds
-        if !force, sampledBarLuminance != nil, signature == lastSampleSignature {
-            if OverlayRestPolicy.isQuiet { return }
-            let steadyIntervalNs: UInt64 = 180_000_000_000
-            if lastSampleNs > 0, nowNs >= lastSampleNs, (nowNs - lastSampleNs) < steadyIntervalNs {
-                return
-            }
-        }
-        sampleTask?.cancel()
-        sampleTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled, let self else { return }
-            let sample = await BackdropLuminanceSampler.sampleLuminances(
-                dropletAnchorCocoaFrame: nil,
-                composerBarCocoaFrame: barFrame,
-                hostWindowID: hostWindowID
-            )
-            guard !Task.isCancelled, self.trackedWindow.hostWindowID == hostWindowID else { return }
-            self.lastSampleSignature = signature
-            self.lastSampleNs = DispatchTime.now().uptimeNanoseconds
-            if let lum = sample.composerBarLuminance {
-                self.sampledBarLuminance = lum
-                self.recomputeResolvedBackdrop()
-            }
         }
     }
 

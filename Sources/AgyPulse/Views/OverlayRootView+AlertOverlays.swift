@@ -3,6 +3,16 @@ import SwiftUI
 
 /// OverlayRootView 的水滴头顶任务微条与高耗警示浮层扩展（控制整体文件与主结构体行数符合 SwiftLint 规范）
 extension OverlayRootView {
+    /// 短任务卡与单行提示使用紧凑包络，复盘和告警需完整画布。
+    var floatingCardKind: FloatingCardKind {
+        guard viewModel.isInteractiveHost(forHostWindowID: hostWindowID),
+              panelController.stateMachine.toastMessage == nil else { return .none }
+        if viewModel.shouldShowDropletDiskWritePopup || viewModel.shouldShowDropletAuditPopup { return .detail }
+        guard !panelController.stateMachine.isExpanded, let hint = viewModel.displayedTaskHint else { return .none }
+        if hint.recapPayload != nil { return .detail }
+        return hint.isTimelineCard ? .timeline : .none
+    }
+
     func growsUpward(_ direction: HUDExpandDirection) -> Bool {
         direction == .topLeft || direction == .topRight
     }
@@ -37,25 +47,36 @@ extension OverlayRootView {
            !viewModel.shouldShowDropletDiskWritePopup,
            !viewModel.shouldShowDropletAuditPopup,
            panelController.stateMachine.toastMessage == nil,
-           let hint = viewModel.displayedTaskHint {
+           viewModel.displayedTaskHint != nil || panelController.currentLayout?.panelEnvelopeFrame.size
+               == DockAnchorCalculator.timelinePanelEnvelopeSize {
+            let hint = viewModel.displayedTaskHint
             let upward = growsUpward(direction)
             let anchorTrailing = horizontalAlignment(for: direction) == .trailing
             let bleed = DockAnchorCalculator.panelShadowBleed
             let verticalOffset = bleed + DockAnchorCalculator.miniDotSize.height + 6
-            let hasRecapPayload = hint.recapPayload != nil
+            let hasRecapPayload = hint?.recapPayload != nil
 
-            DropletTaskHintPillView(
-                hint: hint,
-                isDarkBackdrop: viewModel.resolvedDarkBackdrop,
-                layoutSpec: viewModel.taskHintLayoutSpec,
-                isGhosted: viewModel.shouldGhostTaskHint,
-                onDismissRecap: hasRecapPayload ? { viewModel.dismissDisplayedRecapHint() } : nil
-            )
+            Group {
+                if let hint, !hint.isTimelineCard {
+                    DropletTaskHintPillView(
+                        hint: hint, isDarkBackdrop: viewModel.resolvedDarkBackdrop,
+                        layoutSpec: viewModel.taskHintLayoutSpec, isGhosted: viewModel.shouldGhostTaskHint,
+                        onDismissRecap: hasRecapPayload ? { viewModel.dismissDisplayedRecapHint() } : nil
+                    )
+                    .transition(.opacity.combined(with: .offset(y: upward ? 3 : -3)))
+                } else {
+                    TaskHintTimelineSurface(
+                        hint: hint, spec: viewModel.taskHintLayoutSpec,
+                        dark: viewModel.resolvedDarkBackdrop, ghosted: viewModel.shouldGhostTaskHint
+                    )
+                    .transition(.identity)
+                }
+            }
             .background(
                 GeometryReader { proxy in
                     Color.clear.preference(
                         key: TaskHintFramePreferenceKey.self,
-                        value: proxy.frame(in: .named(OverlayRootView.coordinateSpaceName))
+                        value: hint == nil ? nil : proxy.frame(in: .named(OverlayRootView.coordinateSpaceName))
                     )
                 }
             )
@@ -63,7 +84,6 @@ extension OverlayRootView {
             .padding(.trailing, anchorTrailing ? bleed : 0)
             .padding(.top, upward ? 0 : verticalOffset)
             .padding(.bottom, upward ? verticalOffset : 0)
-            .transition(.opacity.combined(with: .offset(y: upward ? 3 : -3)))
             .allowsHitTesting(hasRecapPayload)
         }
     }

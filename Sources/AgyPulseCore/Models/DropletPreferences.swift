@@ -2,12 +2,20 @@ import Foundation
 
 /// 3D 透明水滴的背景明暗反色策略
 public enum DropletContrastMode: String, Codable, Equatable, Sendable, CaseIterable {
-    /// 自动反色：有屏幕采样权限时按水滴底层局部亮度反色，否则跟随系统外观
+    /// 按宿主本地主题显示，无法识别时跟随系统。
     case auto
-    /// 强制暗底白字反色模式
-    case darkBackdrop
-    /// 强制亮底黑字模式
+    /// 亮底深字
     case lightBackdrop
+    /// 暗底亮字
+    case darkBackdrop
+
+    public var nextCycledMode: Self {
+        switch self {
+        case .auto: .lightBackdrop
+        case .lightBackdrop: .darkBackdrop
+        case .darkBackdrop: .auto
+        }
+    }
 }
 
 /// 外圈上下文进度弧的上限分母模式

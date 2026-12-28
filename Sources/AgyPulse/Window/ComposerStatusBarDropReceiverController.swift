@@ -35,10 +35,10 @@ final class ComposerStatusBarDropReceiverController {
     }
 
     func sync(frame: CGRect, below main: NSPanel, reorder: Bool) {
-        let changed = panel.frame != frame || panel.level != main.level
-        if panel.level != main.level { panel.level = main.level }
-        if panel.frame != frame { panel.setFrame(frame, display: true) }
-        if changed || reorder || !panel.isVisible {
+        let levelChanged = panel.level != main.level
+        if levelChanged { panel.level = main.level }
+        if panel.frame != frame { panel.setFrame(frame, display: false) }
+        if levelChanged || reorder || !panel.isVisible {
             panel.ignoresMouseEvents = false
             panel.order(.below, relativeTo: main.windowNumber)
         }

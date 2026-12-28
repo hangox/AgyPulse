@@ -51,7 +51,7 @@ extension AccessibilityGuideWindowController {
             return
         }
 
-        if permissionManager.refreshStatus(for: dockState.permissionKind) {
+        if permissionManager.refreshTrustStatus() {
             scheduleAutoDismissAfterGranted()
             return
         }

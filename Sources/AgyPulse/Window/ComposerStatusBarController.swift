@@ -70,7 +70,6 @@ public final class ComposerStatusBarController {
     public var splitWingWidthsProvider: ((CGFloat, ComposerStatusBarSplitGap) -> (left: CGFloat, right: CGFloat))?
     public var onHostWindowRefreshRequested: (() -> Void)?
     public var onHostInteractionDetected: (() -> Void)?
-    public var onBarScreenFrameChanged: (() -> Void)?
     public var isPointOccludedProvider: ((CGPoint) -> Bool)?
     public var isRectOccludedBeforeHostProvider: ((CGRect, Double, CGFloat) -> Bool)?
 
@@ -104,7 +103,6 @@ public final class ComposerStatusBarController {
     var currentLayout: ComposerStatusBarLayout?
     var lastComposerFrameCocoa: CGRect?
     var lastReportedComposerFrameCocoa: CGRect?
-    var lastSampledBarScreenFrame: CGRect?
     var stableHostFrameCocoa: CGRect?
     var lastReportedAvailableWidth: CGFloat = 0
     var lastReportedSplitGap: ComposerStatusBarSplitGap?
@@ -113,6 +111,7 @@ public final class ComposerStatusBarController {
     var preferredBarHeight: CGFloat = ComposerStatusBarLayoutCalculator.barHeight
     var preferredMaxBarWidth: CGFloat = ComposerStatusBarLayoutCalculator.maxBarWidth
     var preferredExtraTopBleed: CGFloat = 0
+    let drawerCollapse = EnvelopeCollapse()
     var drawerState = ComposerStatusBarControllerDrawerState()
 
     var isHostWindowTransitioning = false
@@ -137,17 +136,20 @@ public final class ComposerStatusBarController {
     var reprobeQueued = false
     var pendingForceRebind = false
     var pendingForcePopupCheck = false
+    var pendingPopupIntent = ComposerPopupIntent.routine
     var pendingForceFloatingControlCheck = false
     var occludedLayout: ComposerStatusBarLayout?
     var lastLayoutRequestUptime: TimeInterval = 0
+    var lastGeometryReadUptime: TimeInterval = 0
     var lastLayoutEventReprobeUptime: TimeInterval = 0
     var lastScrollBoostUptime: TimeInterval = 0
-    var lastKeyboardReprobeUptime: TimeInterval = 0
+    var typingProbe = ComposerTypingProbe()
     var lastMousePassthroughPoint: CGPoint?
     var lastMousePassthroughUptime: TimeInterval = 0
     var hoverAvoidanceState = ComposerHoverAvoidanceState()
     var dropFeedbackTask: Task<Void, Never>?
 
+    let geometryBurst = AXGeometryBurst()
     var axObserver: AXObserver?
     var observedPID: pid_t = 0
     var globalMouseMoveMonitor: Any?
@@ -182,6 +184,7 @@ public final class ComposerStatusBarController {
         let initialEnvelope = CGRect(origin: .zero, size: initialSize)
         let container = PassthroughHostingContainerView(frameRect: initialEnvelope, rootView: rootContent())
         let companionPanel = FloatingCompanionPanel(contentRect: initialEnvelope)
+        container.useManagedSizing()
         companionPanel.contentView = container
         self.containerView = container
         self.panel = companionPanel
@@ -295,8 +298,12 @@ extension ComposerStatusBarController {
 
     /// 供 ViewModel 在指标文本变化后刷新当前裂开态双翼的精准交互命中矩形
     public func refreshSplitInteractiveRectsIfNeeded() {
-        guard currentLayout?.splitGap != nil, !isHostWindowTransitioning else { return }
-        scheduleCoalescedReprobe(forceRebind: false)
+        guard let layout = currentLayout, layout.splitGap != nil, !isHostWindowTransitioning else { return }
+        let updated = ComposerStatusBarLayoutCalculator.updatingSplitHitRects(layout, widths: splitWingWidthsProvider)
+        guard updated != layout else { return }
+        currentLayout = updated
+        containerView.interactiveRects = combinedInteractiveRects(for: updated)
+        syncMousePassthrough(at: NSEvent.mouseLocation)
     }
 
     var currentPetHitRectInPanel: CGRect? {

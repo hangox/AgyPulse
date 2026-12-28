@@ -67,11 +67,21 @@ public final class FloatingCompanionPanel: NSPanel {
         isApplyingManagedGeometry = true
         defer { isApplyingManagedGeometry = false }
         managedEnvelopeFrame = frame
-        minSize = .zero
-        maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        super.setFrame(frame, display: display, animate: false)
-        minSize = frame.size
-        maxSize = frame.size
+        // 只放开发生变化的轴，避免同尺寸位移反复解除约束并重新测量 SwiftUI。
+        let target = frame.size
+        let lower = CGSize(width: min(minSize.width, target.width), height: min(minSize.height, target.height))
+        let upper = CGSize(width: max(maxSize.width, target.width), height: max(maxSize.height, target.height))
+        if minSize != lower { minSize = lower }
+        if maxSize != upper { maxSize = upper }
+        if self.frame != frame {
+            if self.frame.size == target {
+                super.setFrameOrigin(frame.origin)
+            } else {
+                super.setFrame(frame, display: display, animate: false)
+            }
+        }
+        if minSize != target { minSize = target }
+        if maxSize != target { maxSize = target }
     }
 
     /// 唯一受控的面板原点平移入口（供 120Hz CADisplayLink 弹簧动画使用）
@@ -80,27 +90,6 @@ public final class FloatingCompanionPanel: NSPanel {
         defer { isApplyingManagedGeometry = false }
         managedEnvelopeFrame.origin = origin
         super.setFrameOrigin(origin)
-    }
-
-    /// 映射伴随窗动态层级模式到对应 AppKit 窗口层级（前台活跃或裸露悬停抬升 1 级防止点击压底）
-    public static func windowLevel(for mode: CompanionWindowElevationMode) -> NSWindow.Level {
-        switch mode {
-        case .elevatedAboveActiveHost:
-            return NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue + 1)
-        case .attachedNormal:
-            return .normal
-        }
-    }
-
-    /// 按当前伴随层级模式将面板排序上屏（置前抬升或同层紧贴宿主窗口正上方）
-    public func orderForCompanionMode(_ mode: CompanionWindowElevationMode, hostWindowID: Int?) {
-        switch mode {
-        case .elevatedAboveActiveHost:
-            orderFrontRegardless()
-        case .attachedNormal:
-            guard let hostID = hostWindowID, hostID > 0 else { return }
-            order(.above, relativeTo: hostID)
-        }
     }
 
     /// 允许固定透明阴影出血区自然跨越菜单栏或屏幕边缘，防止 AppKit 自动推挤导致锚点偏移
@@ -206,14 +195,12 @@ public final class FloatingCompanionPanel: NSPanel {
     @objc private func handleExternalGeometryChange(_ notification: Notification) {
         _ = notification
         guard hasFinishedInit, !isApplyingManagedGeometry, isVisible else { return }
-        if onBeforeExternalGeometryCorrection?() == false {
-            return
-        }
-        // 若被外部强制变更了位置或尺寸，立即纠偏回 AgyPulse 受控包络坐标
+        // AppKit 也会延迟送达自身移动、缩放通知。先排除已处于目标包络的回声，再读窗口栈。
         if abs(frame.minX - managedEnvelopeFrame.minX) > 0.5
             || abs(frame.minY - managedEnvelopeFrame.minY) > 0.5
             || abs(frame.width - managedEnvelopeFrame.width) > 0.5
             || abs(frame.height - managedEnvelopeFrame.height) > 0.5 {
+            guard onBeforeExternalGeometryCorrection?() != false else { return }
             applyManagedFrame(managedEnvelopeFrame, display: true)
         }
     }
@@ -229,6 +216,7 @@ public final class PassthroughHostingContainerView: NSView {
     public var activeResizeCursorZone: HudResizeZone? {
         didSet {
             guard activeResizeCursorZone != oldValue else { return }
+            syncResizeTracking()
             applyCurrentResizeCursorIfNeeded(forceResetToArrow: true)
             window?.invalidateCursorRects(for: self)
         }
@@ -256,8 +244,14 @@ public final class PassthroughHostingContainerView: NSView {
         addSubview(host)
     }
 
+    /// 状态条外框由宿主输入框求解，内部内容只跟随外框，不向窗口反向请求尺寸。
+    func useManagedSizing() {
+        hostingView?.sizingOptions = []
+    }
+
     /// 释放内部 SwiftUI 视图树强引用及回调闭包，彻底打断控制器与 NSPanel 之间的循环引用
     public func tearDown() {
+        activeResizeCursorZone = nil
         interactiveRects = []
         anchorHitRect = .zero
         onContextMenuRequested = nil
@@ -275,9 +269,17 @@ public final class PassthroughHostingContainerView: NSView {
 
     override public func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let oldArea = hoverCursorTrackingArea {
-            removeTrackingArea(oldArea)
+        syncResizeTracking()
+    }
+
+    // 缩放热区由面板的全局命中测试计算。仅命中时才订阅本地光标更新，避免整个透明包络接收移动事件。
+    private func syncResizeTracking() {
+        guard activeResizeCursorZone != nil else {
+            if let area = hoverCursorTrackingArea { removeTrackingArea(area) }
+            hoverCursorTrackingArea = nil
+            return
         }
+        guard hoverCursorTrackingArea == nil else { return }
         let options: NSTrackingArea.Options = [
             .mouseEnteredAndExited,
             .mouseMoved,

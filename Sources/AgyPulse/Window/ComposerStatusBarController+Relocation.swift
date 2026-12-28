@@ -34,15 +34,12 @@ extension ComposerStatusBarController {
         dismissDrawerIfExpanded(reason: .hostMovedOrResized)
         floatingControlClearDebounceTask?.cancel()
         floatingControlClearDebounceTask = nil
-        activeFloatingControlFrameCocoa = nil
-        pendingForceFloatingControlCheck = true
-        pendingForcePopupCheck = true
-        boostHotTracking(duration: Self.composerChangeBoostSec)
+        // 新列的浮控、弹窗已由同一份几何快照复核，避免换宽时再次启动快速轮询。
         unavailableRecoveryUntilUptime = 0
         lastComposerFrameCocoa = composerFrame
         reportComposerFrameIfChanged(composerFrame)
         isRelocatingForComposerJump = true
-        pendingRelocationLayout = layout
+        pendingRelocationLayout = layout.replacingDrawerReserve(0)
         // 严禁在此更新 currentLayout/panel.frame，保持旧位置与旧宽度完成向下沉降淡出
         let wasVisible = panel.isVisible
         fadeOutPanel(reason: .composerRelocation)
@@ -81,6 +78,8 @@ extension ComposerStatusBarController {
             return
         }
 
+        // 层级切换可能同步接收窗。先标记入场，避免接收窗在旧位提前上屏再被弹簧收回。
+        isAnimatingRevealFadeIn = true
         syncLayoutHitSurface(targetLayout)
         syncPanelPresentationMode(
             hostWindowID: hostWindowID,
@@ -91,7 +90,6 @@ extension ComposerStatusBarController {
             reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         )
         startRelocationRevealAnimation(plan: revealPlan, layout: targetLayout)
-        notifyBarScreenFrameChangedIfNeeded(wasVisible: false)
     }
 
     private func startRelocationRevealAnimation(
@@ -105,25 +103,18 @@ extension ComposerStatusBarController {
         isAnimatingRevealFadeIn = true
         revealTargetFrame = layout.panelEnvelopeFrame
 
-        if panel.isVisible {
-            panel.orderOut(nil)
+        // 原窗已经完成内容淡出。只改一次包络，避免反复切换窗口可见性。
+        if panel.isVisible, panel.alphaValue == 1, containerView.layer != nil {
+            let frame = CGRect(origin: plan.startOrigin, size: layout.panelEnvelopeFrame.size)
+            if panel.frame != frame { panel.applyManagedFrame(frame, display: false) }
+        } else {
+            prepareRevealFrame(origin: plan.startOrigin, size: layout.panelEnvelopeFrame.size)
         }
-        panel.alphaValue = 0
-        let startFrame = CGRect(origin: plan.startOrigin, size: layout.panelEnvelopeFrame.size)
-        panel.applyManagedFrame(startFrame, display: true)
-        if !panel.ignoresMouseEvents {
-            panel.ignoresMouseEvents = true
-        }
-        orderPanelForCurrentMode()
 
         if plan.shouldSlide {
             revealAnimator.animate(from: plan.startOrigin, to: plan.targetOrigin)
         }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = plan.fadeDuration
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().alphaValue = 1.0
-        } completionHandler: { [weak self] in
+        animateCompanionFade(showing: true, duration: plan.fadeDuration, relocation: panel.alphaValue == 1) { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.fadeTransitionGeneration == generation else { return }
                 self.isAnimatingRevealFadeIn = false
@@ -134,5 +125,41 @@ extension ComposerStatusBarController {
                 }
             }
         }
+    }
+
+    /// 跨列只让内容图层做透明度插值，窗口原点仍由原来的显示时钟与弹簧驱动。
+    func animateCompanionFade(
+        showing: Bool, duration: TimeInterval, relocation: Bool, completion: @escaping @Sendable () -> Void
+    ) {
+        let curve = CAMediaTimingFunction(name: showing ? .easeOut : .easeIn)
+        guard relocation, let layer = containerView.layer else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = duration
+                context.timingFunction = curve
+                panel.animator().alphaValue = showing ? 1 : 0
+            } completionHandler: { completion() }
+            return
+        }
+        let animation = CABasicAnimation(keyPath: "opacity")
+        animation.fromValue = showing ? 0.0 : (layer.presentation()?.opacity ?? layer.opacity)
+        animation.toValue = showing ? 1.0 : 0.0
+        animation.duration = duration
+        animation.timingFunction = curve
+        CATransaction.begin()
+        CATransaction.setCompletionBlock(completion)
+        CATransaction.setDisableActions(true)
+        layer.applyOpacity(showing ? 1 : 0)
+        layer.add(animation, forKey: Self.relocationFadeKey)
+        CATransaction.commit()
+    }
+
+    static let relocationFadeKey = "agypulse.composer.relocation.fade"
+
+    func resetRelocationFade() {
+        guard let layer = containerView.layer, layer.opacity != 1 || layer.animation(forKey: Self.relocationFadeKey) != nil else {
+            return
+        }
+        layer.removeAnimation(forKey: Self.relocationFadeKey)
+        OverlayLayerUpdates.withoutActions { layer.applyOpacity(1) }
     }
 }

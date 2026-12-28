@@ -15,11 +15,14 @@ struct ComposerProbeRequest: Sendable {
     var barHeight = ComposerStatusBarLayoutCalculator.barHeight
     var pointer: CGPoint?
     var onBar = false
+    var needsWindowList = false
+    var popupIntent = ComposerPopupIntent.routine
 
     func merging(_ old: Self?) -> Self {
         guard let old, pid == old.pid, windowID == old.windowID else { return self }
         var next = self
         next.rebind = rebind || old.rebind
+        next.popupIntent = popupIntent.merging(old.popupIntent)
         next.popup = popup || old.popup
         next.floating = floating || old.floating
         next.reveal = reveal || old.reveal
@@ -44,12 +47,17 @@ actor ComposerProbeWorker {
         guard !Task.isCancelled, request.pid > 0, request.pid != ProcessInfo.processInfo.processIdentifier else { return nil }
         probe.screenHeight = height
         let frame = ScreenCoordinateConverter.cocoaToQuartz(rect: request.frame, primaryScreenHeight: height)
-        return probe.probe(
+        let snapshot = probe.probe(
             pid: request.pid, hostWindowID: request.windowID, hostFrameQuartz: frame,
             forceRebind: request.rebind, forcePopupCheck: request.popup, forceFloatingControlCheck: request.floating,
             isHostActive: request.active, expectedBarHeight: request.barHeight, pointerQuartz: request.pointer,
-            isPointerOnStatusBar: request.onBar
+            isPointerOnStatusBar: request.onBar, popupIntent: request.popupIntent
         )
+        // 遮挡判断仍以回到主线程时的最新窗口栈为准。只为需要遮挡判断的可见候选预读共享快照。
+        if request.needsWindowList, snapshot?.isObscuredByPopup == false, !Task.isCancelled {
+            _ = WindowGeometryProbe.readOnScreenWindowsFrontToBack()
+        }
+        return snapshot
     }
 }
 

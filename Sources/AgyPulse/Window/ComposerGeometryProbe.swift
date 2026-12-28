@@ -37,6 +37,9 @@ public final class ComposerGeometryProbe {
 
     let hostProvider: any HostWindowProvider
     var screenHeight: CGFloat = 0
+    // 每次同步解算单独持有，重绑、取消和提前返回都不能复用上一轮的可见性。
+    var roundNodes = AXProbeNodes()
+    var lastFloatingComposerRect: CGRect?
     var cachedScrollButton: AXUIElement?
     var cachedScrollButtonSince: TimeInterval?
     var cachedPID: pid_t = 0
@@ -50,10 +53,8 @@ public final class ComposerGeometryProbe {
     var lastExposureProbeUptimeNs: UInt64 = 0
     var cachedComposerExposed = true
     var cachedComposerExclusionVerified = false
-    var lastPopupTreeScan: CGRect?
-    var lastPopupTreeScanTime: TimeInterval = 0
-    var lastFloatingTreeScan: CGRect?
-    var lastFloatingTreeScanTime: TimeInterval = 0
+    var popupScan = ComposerPopupGate()
+    var floatingScan = ComposerTreeScanGate()
     var lastPopupProbeUptimeNs: UInt64 = 0
     var cachedPopupObscured = false
     var lastFloatingControlProbeUptimeNs: UInt64 = 0
@@ -78,6 +79,7 @@ public final class ComposerGeometryProbe {
         let expectedBarHeight: CGFloat
         let pointerQuartz: CGPoint?
         let isPointerOnStatusBar: Bool
+        let popupIntent: ComposerPopupIntent
     }
 
     /// 探测指定宿主窗口内当前活跃聊天输入框在全局 Cocoa 坐标系下的真实矩形（默认 350ms 节流弹窗扫描，热路径零 Portal 遍历）
@@ -91,7 +93,8 @@ public final class ComposerGeometryProbe {
         isHostActive: Bool = true,
         expectedBarHeight: CGFloat = ComposerStatusBarLayoutCalculator.barHeight,
         pointerQuartz: CGPoint? = nil,
-        isPointerOnStatusBar: Bool = false
+        isPointerOnStatusBar: Bool = false,
+        popupIntent: ComposerPopupIntent = .routine
     ) -> ComposerAnchorSnapshot? {
         guard pid > 0, hostWindowID > 0 else {
             resetCache()
@@ -113,7 +116,7 @@ public final class ComposerGeometryProbe {
             isHostActive: isHostActive,
             expectedBarHeight: expectedBarHeight,
             pointerQuartz: pointerQuartz,
-            isPointerOnStatusBar: isPointerOnStatusBar
+            isPointerOnStatusBar: isPointerOnStatusBar, popupIntent: popupIntent
         )
         if !forceRebind,
            cachedComposerElement != nil,
@@ -131,6 +134,7 @@ public final class ComposerGeometryProbe {
 
     /// 清空全部缓存的 AX 句柄（隐藏、失焦或宿主切换时调用）
     func resetCache() {
+        roundNodes = AXProbeNodes()
         cachedPID = 0
         cachedHostWindowID = nil
         lastFailedColdProbeNs = 0
@@ -156,11 +160,12 @@ private extension ComposerGeometryProbe {
         lastExposureProbeUptimeNs = 0
         cachedComposerExposed = true
         cachedComposerExclusionVerified = false
-        lastPopupTreeScan = nil
-        lastFloatingTreeScan = nil
+        popupScan = ComposerPopupGate()
+        floatingScan = ComposerTreeScanGate()
         lastPopupProbeUptimeNs = 0
         cachedPopupObscured = false
         lastFloatingControlProbeUptimeNs = 0
+        lastFloatingComposerRect = nil
         cachedFloatingControlQuartz = nil
         cachedScrollButton = nil
         lastComposerRectQuartz = nil
@@ -236,6 +241,7 @@ private extension ComposerGeometryProbe {
         hostFrameQuartz: CGRect,
         options: ProbeOptions
     ) -> ComposerAnchorSnapshot? {
+        defer { roundNodes = AXProbeNodes() }
         guard let valid = resolveValidExposedComposer(
             pid: pid, hostFrameQuartz: hostFrameQuartz, options: options
         ) else {

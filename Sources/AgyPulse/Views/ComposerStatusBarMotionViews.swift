@@ -168,11 +168,10 @@ private final class OpticalBeamCALayerView: OverlayMotionView {
             return
         }
         // 跟随帧已经做过插值，避免每次位移再叠加隐式动画。
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        beamLayer.position.x = targetX
-        beamLayer.opacity = alpha
-        CATransaction.commit()
+        OverlayLayerUpdates.withoutActions {
+            if beamLayer.position.x != targetX { beamLayer.position.x = targetX }
+            beamLayer.applyOpacity(alpha)
+        }
     }
 
     private func refreshIfNeeded(_ config: OpticalOverlayConfig) {
@@ -187,11 +186,10 @@ private final class OpticalBeamCALayerView: OverlayMotionView {
         guard sig != lastSignature else { return }
         lastSignature = sig
 
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer?.cornerRadius = config.cornerRadius
-        updateBeamLayer(config: config, size: size, scale: scale)
-        CATransaction.commit()
+        OverlayLayerUpdates.withoutActions {
+            layer?.cornerRadius = config.cornerRadius
+            updateBeamLayer(config: config, size: size, scale: scale)
+        }
     }
 
     private func updateBeamLayer(config: OpticalOverlayConfig, size: CGSize, scale: CGFloat) {

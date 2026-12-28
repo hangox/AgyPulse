@@ -114,7 +114,8 @@ extension PetRoofCALayerView {
         lastTickUptime = now
 
         let steps = max(1, Int(ceil(dt / 0.05)))
-        for _ in 0..<steps { stepSimulation(dt: dt / Double(steps)) }
+        // 物理模拟保留所有子步。光束只同步最终落点，与屋顶图层一起提交到同一个画面。
+        for index in 1...steps { stepSimulation(dt: dt / Double(steps), syncBeam: index == steps) }
         renderCurrentFrame()
 
         if holdQuietLoopIfNeeded(config) || parkIdlePoseIfNeeded(config) { return }
@@ -184,7 +185,7 @@ extension PetRoofCALayerView {
                 view.stepRoofFrame(fallbackDt: OverlayRestPolicy.ambientInterval)
             }
         } else {
-            let timer = Timer(timeInterval: targetInterval, repeats: true) { [weak self] timer in
+            let timer = OverlayRestPolicy.frameTimer(interval: targetInterval) { [weak self] timer in
                 guard let self else { timer.invalidate(); return }
                 MainActor.assumeIsolated { self.stepRoofFrame(fallbackDt: targetInterval) }
             }

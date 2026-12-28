@@ -163,26 +163,22 @@ extension FloatingPanelController {
         syncPointerActiveState()
     }
 
+    /// 前台宿主无需预抬升，先判断宿主状态和热区再查询系统按键。
+    private func handlePointerMotion(at point: CGPoint) {
+        syncMousePassthrough(at: point)
+        guard !lastTrackedState.isAntigravityActive,
+              lastTrackedState.isPointerHoveringExposedHost
+                || latestHostFrame?.insetBy(dx: -8, dy: -8).contains(point) == true else { return }
+        onPointerHoverElevationCheck?(point, NSEvent.pressedMouseButtons, false)
+    }
+
     func installEventMonitors() {
         let moveMask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
         globalMouseMoveMonitor = OverlayPointerMonitor.shared.observe(includingDrags: true) { [weak self] point in
-            guard let self else { return }
-            self.syncMousePassthrough(at: point)
-            if self.lastTrackedState.isPointerHoveringExposedHost
-                || self.latestHostFrame?.insetBy(dx: -8, dy: -8).contains(point) == true {
-                self.onPointerHoverElevationCheck?(point, NSEvent.pressedMouseButtons, false)
-            }
+            self?.handlePointerMotion(at: point)
         }
         localMouseMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: moveMask) { [weak self] event in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let point = NSEvent.mouseLocation
-                self.syncMousePassthrough(at: point)
-                if self.lastTrackedState.isPointerHoveringExposedHost
-                    || self.latestHostFrame?.insetBy(dx: -8, dy: -8).contains(point) == true {
-                    self.onPointerHoverElevationCheck?(point, NSEvent.pressedMouseButtons, false)
-                }
-            }
+            MainActor.assumeIsolated { self?.handlePointerMotion(at: NSEvent.mouseLocation) }
             return event
         }
         globalMouseMonitor = OverlayPointerMonitor.shared.observeMouseDown { [weak self] eventType in
@@ -208,7 +204,10 @@ extension FloatingPanelController {
 
     /// 当前包络窗口总体尺寸（综合大浮窗缩放倍率与基准逻辑高度）
     var currentEnvelopeSize: CGSize {
-        DockAnchorCalculator.panelEnvelopeSize(forHudScale: hudScale, hudHeight: hudHeight)
+        var size = DockAnchorCalculator.panelEnvelopeSize(forHudScale: hudScale, hudHeight: hudHeight)
+        // 小倍率 HUD 也要能接住退出中的任务卡和未随 HUD 缩放的浮卡。
+        size.width = max(size.width, DockAnchorCalculator.timelinePanelEnvelopeSize.width)
+        return size
     }
 
     /// 当前停靠位置及屏幕可见区域下，大浮窗允许拖拽到的最大缩放后高度（扣除 8pt 桥接与 12pt 屏幕留白）

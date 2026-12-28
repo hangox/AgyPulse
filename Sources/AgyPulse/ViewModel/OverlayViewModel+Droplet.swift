@@ -2,42 +2,6 @@ import AgyPulseCore
 import AppKit
 import SwiftUI
 
-/// 屏幕背景亮度采样去重签名（坐标按 4pt 量化以吸收微小抖动）
-struct BackdropSampleSignature: Equatable {
-    let hostWindowID: Int
-    let dropletX: Int?
-    let dropletY: Int?
-    let barX: Int?
-    let barY: Int?
-    let barW: Int?
-    let theme: AntigravityThemeSnapshot
-
-    init(
-        hostWindowID: Int,
-        dropletFrame: CGRect?,
-        barFrame: CGRect?,
-        theme: AntigravityThemeSnapshot
-    ) {
-        self.hostWindowID = hostWindowID
-        self.dropletX = dropletFrame.map { Int(($0.minX / 4.0).rounded()) }
-        self.dropletY = dropletFrame.map { Int(($0.minY / 4.0).rounded()) }
-        self.barX = barFrame.map { Int(($0.minX / 4.0).rounded()) }
-        self.barY = barFrame.map { Int(($0.minY / 4.0).rounded()) }
-        self.barW = barFrame.map { Int(($0.width / 4.0).rounded()) }
-        self.theme = theme
-    }
-}
-
-/// 水滴与状态条各自的底层画面采样缓存状态
-struct BackdropSamplingState {
-    var sampleTask: Task<Void, Never>?
-    var dropletLuminance: Double?
-    var composerBarLuminance: Double?
-    var lastSampleNs: UInt64 = 0
-    var lastSignature: BackdropSampleSignature?
-}
-
-/// OverlayViewModel 的 3D 水滴反色偏好、系统主题监听与局部屏幕采样调度扩展
 public extension OverlayViewModel {
     /// 展开大面板当前最终生效的不透明度（鼠标进入交互区/打开菜单/拖拽时强制 100%，离开按设置淡化）
     var resolvedExpandedPanelOpacity: Double {
@@ -53,9 +17,6 @@ public extension OverlayViewModel {
             refreshHostThemeIfNeeded()
         }
         recomputeResolvedBackdrop()
-        if mode == .auto {
-            scheduleBackdropLuminanceSample(force: true)
-        }
     }
 
     /// 切换外环上下文进度上限（500k 实用阈值 / 模型原生窗口）
@@ -203,23 +164,6 @@ public extension OverlayViewModel {
     func endDrag(screenDelta: CGPoint, clickCount: Int? = nil, forHostWindowID hostWindowID: Int? = nil) {
         let target = hostWindowID.flatMap { panelControllers[$0] } ?? panelController
         target?.endAnchorDrag(screenDeltaX: screenDelta.x, screenDeltaY: screenDelta.y, clickCount: clickCount)
-        scheduleBackdropLuminanceSample(force: true)
-    }
-
-    /// 屏幕录制授权刚生效时立即重算背景反色并采样水滴下方画面亮度
-    func handleScreenCapturePermissionGranted() {
-        recomputeResolvedBackdrop()
-        scheduleBackdropLuminanceSample(force: true)
-    }
-
-    /// 仅由用户手动点击发起屏幕采样权限授权：首次走系统原生申请，已申请过未授权则直达「录屏与系统录音」设置页
-    func requestScreenSamplingPermission() {
-        let manager = AccessibilityPermissionManager.shared
-        if manager.requestScreenCapturePromptOnceIfNeeded() {
-            handleScreenCapturePermissionGranted()
-            return
-        }
-        _ = manager.openScreenCaptureSettings()
     }
 
     /// 本机是否存在 Antigravity 会话数据目录（仅只读探测存在性）
@@ -279,23 +223,18 @@ extension OverlayViewModel {
     }
 
     func recomputeResolvedBackdrop() {
-        let hasPerm = BackdropLuminanceSampler.hasScreenCapturePermission
         let sysDark = Self.currentSystemIsDark()
         let barContrastMode = resolvedStatusBarPreferences(for: .antigravity).contrastMode
 
         let nextDroplet = BackdropContrastEvaluator.resolveDarkBackdrop(
             mode: dropletPreferences.contrastMode,
-            sampledLuminance: hasPerm ? backdropSampling.dropletLuminance : nil,
             hostTheme: latestHostTheme,
-            systemIsDark: sysDark,
-            previousIsDark: resolvedDarkBackdrop
+            systemIsDark: sysDark
         )
         let nextBar = BackdropContrastEvaluator.resolveDarkBackdrop(
             mode: barContrastMode,
-            sampledLuminance: hasPerm ? backdropSampling.composerBarLuminance : nil,
             hostTheme: latestHostTheme,
-            systemIsDark: sysDark,
-            previousIsDark: resolvedComposerStatusBarDarkBackdrop
+            systemIsDark: sysDark
         )
 
         for controller in panelControllers.values {
@@ -322,62 +261,6 @@ extension OverlayViewModel {
         guard snapshot != latestHostTheme else { return }
         latestHostTheme = snapshot
         recomputeResolvedBackdrop()
-        scheduleBackdropLuminanceSample(force: true)
-    }
-
-    func scheduleBackdropLuminanceSample(force: Bool) {
-        let barPrefs = resolvedStatusBarPreferences(for: .antigravity)
-        guard shouldRunTelemetry,
-              dropletPreferences.contrastMode == .auto || barPrefs.contrastMode == .auto,
-              BackdropLuminanceSampler.hasScreenCapturePermission,
-              let hostWindowID = trackedWindow.hostWindowID, hostWindowID > 0 else {
-            return
-        }
-
-        let canSampleDroplet = shouldShowFloatingPanel
-            && !stateMachine.isDragging
-            && !(panelController?.isFollowAnimating ?? false)
-        let dropletFrame = canSampleDroplet ? panelController?.currentLayout?.anchorFrame : nil
-        let composerBarFrame = barPrefs.showComposerStatusBar
-            ? composerStatusBarController?.currentBarScreenFrameCocoa
-            : nil
-        guard dropletFrame != nil || composerBarFrame != nil else { return }
-
-        let signature = BackdropSampleSignature(
-            hostWindowID: hostWindowID,
-            dropletFrame: dropletFrame,
-            barFrame: composerBarFrame,
-            theme: latestHostTheme ?? .unavailable
-        )
-        let hasCachedValue = (dropletFrame == nil || backdropSampling.dropletLuminance != nil)
-            && (composerBarFrame == nil || backdropSampling.composerBarLuminance != nil)
-        let nowNs = DispatchTime.now().uptimeNanoseconds
-        if !force, hasCachedValue, signature == backdropSampling.lastSignature {
-            if OverlayRestPolicy.isQuiet { return }
-            let steadyIntervalNs: UInt64 = 180_000_000_000
-            if backdropSampling.lastSampleNs > 0,
-               nowNs >= backdropSampling.lastSampleNs,
-               (nowNs - backdropSampling.lastSampleNs) < steadyIntervalNs {
-                return
-            }
-        }
-
-        backdropSampling.sampleTask?.cancel()
-        backdropSampling.sampleTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled, let self else { return }
-            let sample = await BackdropLuminanceSampler.sampleLuminances(
-                dropletAnchorCocoaFrame: dropletFrame,
-                composerBarCocoaFrame: composerBarFrame,
-                hostWindowID: hostWindowID
-            )
-            guard !Task.isCancelled, self.trackedWindow.hostWindowID == hostWindowID else { return }
-            self.backdropSampling.lastSignature = signature
-            self.backdropSampling.lastSampleNs = DispatchTime.now().uptimeNanoseconds
-            if let dropletLum = sample.dropletLuminance { self.backdropSampling.dropletLuminance = dropletLum }
-            if let barLum = sample.composerBarLuminance { self.backdropSampling.composerBarLuminance = barLum }
-            self.recomputeResolvedBackdrop()
-        }
     }
 
     static func currentSystemIsDark() -> Bool {

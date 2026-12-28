@@ -42,10 +42,6 @@ public final class CodexCompanionCoordinator {
     @ObservationIgnored var pendingForceDailyRefresh = false
     @ObservationIgnored var themeObserver: NSObjectProtocol?
     @ObservationIgnored var latestHostTheme: AntigravityThemeSnapshot = .unavailable
-    @ObservationIgnored var sampledBarLuminance: Double?
-    @ObservationIgnored var lastSampleNs: UInt64 = 0
-    @ObservationIgnored var lastSampleSignature: BackdropSampleSignature?
-    @ObservationIgnored var sampleTask: Task<Void, Never>?
     @ObservationIgnored var lastDisplayRefreshUptime: TimeInterval = 0
     @ObservationIgnored var isObservingViewModel = false
     @ObservationIgnored private var isStarted = false
@@ -80,13 +76,11 @@ public final class CodexCompanionCoordinator {
         syncFeatureActivationFromViewModel()
     }
 
-    /// 彻底停止追踪、监听、采样与全部状态条窗口实例
+    /// 彻底停止追踪、监听与全部状态条窗口实例
     public func stop() {
         isStarted = false
         isObservingViewModel = false
         stopTelemetryRuntime()
-        sampleTask?.cancel()
-        sampleTask = nil
         if let themeObserver {
             DistributedNotificationCenter.default().removeObserver(themeObserver)
             self.themeObserver = nil
@@ -100,13 +94,6 @@ public final class CodexCompanionCoordinator {
     public func handleAccessibilityTrustGranted() {
         guard isTrackingActive else { return }
         windowTracker.refreshWindowStateFromActiveChannel()
-    }
-
-    /// 屏幕录制权限刚授予时即时重新采样 ChatGPT 状态条底板亮度
-    public func handleScreenCapturePermissionGranted() {
-        guard isTrackingActive else { return }
-        recomputeResolvedBackdrop()
-        scheduleBackdropLuminanceSample(force: true)
     }
 
     var isStatusBarActive: Bool {
@@ -215,9 +202,9 @@ public final class CodexCompanionCoordinator {
             return
         }
         dismissAllDrawers()
+        statusBarControllers[targetID]?.setDrawerExpanded(true)
         expandedDrawerHostWindowID = targetID
         refreshDisplayModel(forHostWindowID: targetID)
-        statusBarControllers[targetID]?.setDrawerExpanded(true)
         Task { await self.refreshTelemetry(force: true, forceDailyUsage: true) }
     }
 
@@ -348,7 +335,6 @@ extension CodexCompanionCoordinator {
                 Task { await self.refreshTelemetry(force: true) }
             }
             refreshHostThemeAsync()
-            scheduleBackdropLuminanceSample(force: !wasRunning || windowChanged)
         }
     }
 

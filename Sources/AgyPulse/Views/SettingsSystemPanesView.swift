@@ -302,32 +302,11 @@ struct SettingsPermissionsPaneView: View {
         Form {
             Section {
                 LabeledContent {
-                    if permissionManager.isScreenCaptureTrusted {
-                        SettingsStatusBadgeView(title: L10n.tr("已授权", en: "Granted"), isGranted: true)
-                    } else {
-                        Button(L10n.tr("前往授权…", en: "Grant…")) {
-                            AppCoordinator.shared.openPermissionGuide(for: .screenCapture)
-                        }
-                        .controlSize(.small)
-                    }
-                } label: {
-                    Text(L10n.tr("水滴背景自动反色", en: "Auto Adaptive Droplet Contrast"))
-                    Text(
-                        L10n.tr(
-                            "根据悬浮球下方画面明暗自动调整对比度",
-                            en: "Adapts contrast based on background brightness beneath the droplet"
-                        )
-                    )
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                LabeledContent {
                     if permissionManager.isAccessibilityTrusted {
                         SettingsStatusBadgeView(title: L10n.tr("已授权", en: "Granted"), isGranted: true)
                     } else {
                         Button(L10n.tr("前往授权…", en: "Grant…")) {
-                            AppCoordinator.shared.openPermissionGuide(for: .accessibility)
+                            AppCoordinator.shared.openAccessibilityGuide()
                         }
                         .controlSize(.small)
                     }
@@ -343,12 +322,12 @@ struct SettingsPermissionsPaneView: View {
                         .foregroundStyle(.secondary)
                 }
             } header: {
-                Text(L10n.tr("系统权限", en: "System Permissions"))
+                Text(L10n.tr("辅助功能", en: "Accessibility"))
             } footer: {
                 Text(
                     L10n.tr(
-                        "所有权限仅用于本机窗口跟随与界面显示，不上传任何数据。",
-                        en: "All permissions are used strictly for local tracking and UI; no data is uploaded."
+                        "辅助功能用于在本机跟随窗口、同步会话并定位输入框。",
+                        en: "Accessibility is used locally for window tracking, session sync, and composer positioning."
                     )
                 )
             }
@@ -373,7 +352,7 @@ struct SettingsPermissionsPaneView: View {
         .formStyle(.grouped)
         .onAppear {
             permissionManager.beginMonitoring()
-            refreshPermissions()
+            launchAtLoginManager.refreshStatus()
         }
         .onDisappear {
             permissionManager.endMonitoring()
@@ -384,7 +363,7 @@ struct SettingsPermissionsPaneView: View {
     }
 
     private func refreshPermissions() {
-        permissionManager.refreshAllStatuses()
+        permissionManager.refreshTrustStatus()
         launchAtLoginManager.refreshStatus()
     }
 }

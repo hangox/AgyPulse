@@ -129,8 +129,9 @@ final class PetRoofCALayerView: NSView {
     let bodyCache = PetBodySpriteCache()
     let groundShadowCache = PetGroundShadowCache()
     let speechBubbleCache = PetSpeechBubbleCache()
-    var lastRenderedBodyKey: PetBodySpriteCacheKey?
+    let bodyPresentation = PetBodyPresentation()
     var windowObservers: [NSObjectProtocol] = []
+    var lastWindowVisibility: Bool?
 
     var config: PetOverlayConfig?
     var petState = ComposerStatusBarPetState(initialX: 120)
@@ -379,9 +380,10 @@ final class PetRoofCALayerView: NSView {
 }
 
 extension PetRoofCALayerView {
-    func stepSimulation(dt: Double) {
+    func stepSimulation(dt: Double, syncBeam: Bool = true) {
         guard let config, bounds.width > 40 else { return }
         stepSwarmOrSingleSimulation(dt: dt, config: config)
+        guard syncBeam else { return }
 
         let beamX = swarmState.boat.isVisible
             ? CGFloat(swarmState.boat.centerX)

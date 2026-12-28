@@ -19,9 +19,7 @@ extension ComposerStatusBarController {
         isEnabled: Bool,
         isManuallyHidden: Bool
     ) {
-        let prevFocused = lastTrackedState.isAntigravityActive
-        let prevOccluded = lastTrackedState.isOccludedByFrontWindow
-        let prevWindowID = lastTrackedState.hostWindowID
+        let previous = lastTrackedState
         lastTrackedState = tracked
         panel.isPassiveComposer = !tracked.isAntigravityActive
         requestedHostPID = hostPID
@@ -35,9 +33,10 @@ extension ComposerStatusBarController {
             return
         }
 
-        let hostChanged = trackedHostPID != hostPID || prevWindowID != hostWindowID
-        let focusChanged = prevFocused != tracked.isAntigravityActive
-        let occludedChanged = prevOccluded != tracked.isOccludedByFrontWindow
+        let hostChanged = trackedHostPID != hostPID || previous.hostWindowID != hostWindowID
+        let focusChanged = previous.isAntigravityActive != tracked.isAntigravityActive
+        let occludedChanged = previous.isOccludedByFrontWindow != tracked.isOccludedByFrontWindow
+        if hostChanged || focusChanged { typingProbe.cancel() }
         if drawerState.isExpanded && (hostChanged || !tracked.isAntigravityActive) {
             dismissDrawerIfExpanded(reason: .hostDeactivated)
         }
@@ -67,7 +66,11 @@ extension ComposerStatusBarController {
         let shouldSkipSteady = !tracked.isAntigravityActive
             && !focusChanged && !occludedChanged && !hostFrameChanged
             && !isHostWindowTransitioning && currentLayout != nil
-        if !shouldSkipSteady {
+        // 统计快照发布时同一宿主可能被重复投递。稳定布局已有独立轮询和 AX 事件兜底。
+        let alreadyRequested = previous == tracked && !hostFrameChanged && !isHostWindowTransitioning && currentLayout != nil
+            && panel.isVisible && !pendingForceRebind && !pendingForcePopupCheck && !pendingForceFloatingControlCheck
+            && !isHiddenByPopup && ProcessInfo.processInfo.systemUptime - lastLayoutRequestUptime < stableLayoutPollInterval
+        if !shouldSkipSteady && !alreadyRequested {
             applyHostMotionDecision(hostFrameCocoa: hostFrameCocoa, hostFrameChanged: hostFrameChanged)
         }
         ensurePollTimerRunning()
@@ -213,7 +216,6 @@ extension ComposerStatusBarController {
         splitWingWidthsProvider = nil
         onHostWindowRefreshRequested = nil
         onHostInteractionDetected = nil
-        onBarScreenFrameChanged = nil
         isPointOccludedProvider = nil
         isRectOccludedBeforeHostProvider = nil
         onCodexLiveHintsChanged = nil
@@ -222,6 +224,7 @@ extension ComposerStatusBarController {
 
     func tearDownActiveTrackingAndHide() {
         dismissDrawerIfExpanded(reason: .featureDisabled)
+        drawerCollapse.cancel()
         scalePreviewController.dismiss()
         cancelAllTrackingTasksAndTimers()
         resetTrackingStateOnTearDown()
@@ -235,6 +238,7 @@ extension ComposerStatusBarController {
     }
 
     func cancelAllTrackingTasksAndTimers() {
+        typingProbe.cancel()
         hostSettleTask?.cancel()
         hostSettleTask = nil
         unfocusedPostResizeRecheckTask?.cancel()
@@ -260,6 +264,7 @@ extension ComposerStatusBarController {
         reprobeQueued = false
         pendingForceRebind = false
         pendingForcePopupCheck = false
+        pendingPopupIntent = .routine
         pendingForceFloatingControlCheck = false
         lastLayoutEventReprobeUptime = 0
         lastScrollBoostUptime = 0

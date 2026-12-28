@@ -134,6 +134,7 @@ struct ComposerStatusBarSurfaceStageView<PetOverlay: View>: View, @MainActor Ani
     let reduceMotion: Bool
     let renderDrawerShell: Bool
     let drawerContentPresented: Bool
+    var appearanceControls: CompanionAppearanceControls?
     let drawerModel: ComposerStatusBarDrawerModel?
     let displayModel: ComposerStatusBarDisplayModel
     let activePlan: ComposerStatusBarSplitPlan?
@@ -252,6 +253,7 @@ struct ComposerStatusBarSurfaceStageView<PetOverlay: View>: View, @MainActor Ani
                     stageOpacities: opacities,
                     kineticMetrics: kineticMetrics,
                     hiddenMorphSlots: activeHiddenSlots,
+                    appearanceControls: appearanceControls,
                     inlineUpdatePrompt: inlineUpdatePrompt,
                     onInstallInlineUpdate: onInstallInlineUpdate,
                     onDismissInlineUpdate: onDismissInlineUpdate,

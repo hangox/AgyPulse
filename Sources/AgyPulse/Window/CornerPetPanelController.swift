@@ -126,7 +126,12 @@ public final class CornerPetPanelController {
     }
 
     /// 同步宿主追踪快照并驱动显隐、层级、遮挡停表与 120Hz 物理弹簧跟随
-    public func applyTrackedWindowState(_ tracked: TrackedWindowState) {
+    public func applyTrackedWindowState(_ tracked: TrackedWindowState, observationOnly: Bool = false) {
+        // 仅跳过遥测通知中的重复几何解算。真实窗口栈通知、左下角输入框避让与转场必须重算。
+        if observationOnly, tracked == lastTrackedState, panel.isVisible, !isHostWindowTransitioning,
+           !commitNextTrackedUpdateImmediately, currentLayout != nil, stageView.resolvedDockEdge != .bottomLeft {
+            return
+        }
         lastTrackedState = tracked
         latestHostFrame = tracked.hostFrameCocoa
         guard shouldShowPetPanel, let hostFrame = tracked.hostFrameCocoa else {

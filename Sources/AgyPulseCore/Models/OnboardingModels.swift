@@ -4,7 +4,7 @@ import Foundation
 public enum OnboardingStep: Int, CaseIterable, Codable, Equatable, Sendable, Identifiable {
     /// 第 1 步：欢迎与本地只读环境自检
     case welcome = 0
-    /// 第 2 步：辅助功能与录屏反色权限引导
+    /// 第 2 步：辅助功能权限引导
     case permissions = 1
     /// 第 3 步：高频形态、停靠位置与液态玻璃质感选配
     case customize = 2
@@ -19,7 +19,7 @@ public enum OnboardingStep: Int, CaseIterable, Codable, Equatable, Sendable, Ide
         case .welcome:
             return L10n.tr("欢迎与自检", en: "Welcome & Check")
         case .permissions:
-            return L10n.tr("系统权限", en: "Permissions")
+            return L10n.tr("辅助功能", en: "Accessibility")
         case .customize:
             return L10n.tr("形态与质感", en: "Style & Glass")
         case .ready:
@@ -168,7 +168,7 @@ public enum OnboardingPolicyEvaluator {
         )
     }
 
-    /// 计算引导进行中切步时的实时持久化状态（支持录屏权限触发重启后原位续接）
+    /// 计算引导进行中切步时的实时持久化状态（支持应用重启后原位续接）
     public static func makeInProgressState(step: OnboardingStep) -> OnboardingState {
         OnboardingState(
             completedVersion: 0,

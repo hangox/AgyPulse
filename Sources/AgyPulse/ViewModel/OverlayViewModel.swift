@@ -157,7 +157,6 @@ public final class OverlayViewModel {
     @ObservationIgnored var recapIdlePregenTask: Task<Void, Never>?
     @ObservationIgnored var recapRuntimeState = RecapRuntimeState()
     @ObservationIgnored var recapModelFetchTasks = RecapModelFetchTasks()
-    @ObservationIgnored var backdropSampling = BackdropSamplingState()
     @ObservationIgnored let hostThemeReader: AntigravityThemeReader
     @ObservationIgnored var latestHostTheme: AntigravityThemeSnapshot?
     @ObservationIgnored var themeObserver: NSObjectProtocol?
@@ -230,11 +229,14 @@ public final class OverlayViewModel {
         self.recapCachedCount = recapCacheStore.entryCount()
         self.recapModelCatalog = RecapModelCatalogState(agyModels: recapModelCacheStore.loadAgyModels())
         let initialDark = BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: initialPreferences.contrastMode, sampledLuminance: nil,
-            hostTheme: initialHostTheme, systemIsDark: sysDark, previousIsDark: sysDark
+            mode: initialPreferences.contrastMode,
+            hostTheme: initialHostTheme, systemIsDark: sysDark
         )
         self.resolvedDarkBackdrop = initialDark
-        self.resolvedComposerStatusBarDarkBackdrop = initialDark
+        self.resolvedComposerStatusBarDarkBackdrop = BackdropContrastEvaluator.resolveDarkBackdrop(
+            mode: initialPreferences.resolvedStatusBarHostPreferences(for: .antigravity).contrastMode,
+            hostTheme: initialHostTheme, systemIsDark: sysDark
+        )
         let initialDaily = telemetryService.dailyUsageTracker.currentSnapshot()
         self.snapshot = Self.makeInitialLoadingSnapshot(
             dailyUsage: initialDaily, cacheTTLProfile: telemetryService.cacheTTLTracker.currentProfile()
@@ -247,7 +249,6 @@ public final class OverlayViewModel {
         return applyingDiskWriteSeverityIfNeeded(to: applyingAuditSeverityIfNeeded(to: base))
     }
 
-    public var hasScreenSamplingPermission: Bool { BackdropLuminanceSampler.hasScreenCapturePermission }
     public var shouldShowPanel: Bool { shouldRunTelemetry }
     public var expandDirection: HUDExpandDirection { anchorPosition.preferredExpandDirection }
 
@@ -321,7 +322,6 @@ private extension OverlayViewModel {
         recapGenerationTask?.cancel()
         recapIdlePregenTask?.cancel()
         recapModelFetchTasks.cancelAll()
-        backdropSampling.sampleTask?.cancel()
         auditRead?.cancel()
         auditRead = nil
         diskWritePollRuntime.reset()

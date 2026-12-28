@@ -35,14 +35,6 @@ public enum SystemSettingsDockSide: Equatable, Sendable {
     case floatingFallback
 }
 
-/// 需要通过「系统设置 -> 隐私与安全性」引导开启的系统权限类型
-public enum SystemPermissionKind: Equatable, Sendable {
-    /// 窗口跟随与会话同步（macOS 27 起称「设备控制和数据访问」，旧版称「辅助功能」）
-    case accessibility
-    /// 水滴背景自动反色（macOS 14+ 称「录屏与系统录音」）
-    case screenCapture
-}
-
 /// 引导伴随卡的目标位置与停靠方位
 public struct GuideWindowDockPlacement: Equatable, Sendable {
     public let origin: CGPoint
@@ -54,7 +46,7 @@ public struct GuideWindowDockPlacement: Equatable, Sendable {
     }
 }
 
-/// 辅助功能与录屏权限拖拽授权所需的纯函数评估与置顶向导定位计算器（无 UI 依赖，100% 可单测）
+/// 辅助功能权限拖拽授权所需的纯函数评估与置顶向导定位计算器（无 UI 依赖，100% 可单测）
 public enum AccessibilityGrantEvaluator {
     /// 调试模式提示文案
     public static var devModeUnavailableReason: String {
@@ -72,49 +64,16 @@ public enum AccessibilityGrantEvaluator {
         )
     }
 
-    /// 录屏与系统录音权限异常自救提示文案
-    public static var screenCaptureRecoveryHint: String {
-        L10n.tr(
-            "开启后如仍未生效，请点“−”移除重拖或重启应用",
-            en: "If it still doesn't take effect, click “−” to remove and re-add or restart the app."
-        )
-    }
-
-    /// 根据权限类型与 macOS 主版本号返回对应系统隐私面板标题
     public static func systemPrivacyPaneTitle(
-        for kind: SystemPermissionKind = .accessibility,
         macOSMajorVersion: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
     ) -> String {
-        switch kind {
-        case .accessibility:
-            return macOSMajorVersion >= 27
-                ? L10n.tr("设备控制和数据访问", en: "Device Control & Data Access")
-                : L10n.tr("辅助功能", en: "Accessibility")
-        case .screenCapture:
-            return macOSMajorVersion >= 14
-                ? L10n.tr("录屏与系统录音", en: "Screen & System Audio Recording")
-                : L10n.tr("屏幕录制", en: "Screen Recording")
-        }
+        macOSMajorVersion >= 27
+            ? L10n.tr("设备控制和数据访问", en: "Device Control & Data Access")
+            : L10n.tr("辅助功能", en: "Accessibility")
     }
 
-    /// 根据权限类型返回伴随卡底部异常自救提示
-    public static func recoveryHint(for kind: SystemPermissionKind) -> String {
-        switch kind {
-        case .accessibility:
-            return staleEntryRecoveryHint
-        case .screenCapture:
-            return screenCaptureRecoveryHint
-        }
-    }
-
-    /// 根据权限类型返回伴随卡授权生效后的完成态说明
-    public static func grantedSubtitle(for kind: SystemPermissionKind) -> String {
-        switch kind {
-        case .accessibility:
-            return L10n.tr("窗口跟随与会话同步已就绪", en: "Window tracking and session sync ready")
-        case .screenCapture:
-            return L10n.tr("水滴背景自动反色已就绪", en: "Auto backdrop contrast ready")
-        }
+    public static var grantedSubtitle: String {
+        L10n.tr("窗口跟随与会话同步已就绪", en: "Window tracking and session sync ready")
     }
 
     /// 根据伴随卡相对系统设置的停靠方位生成主引导文案

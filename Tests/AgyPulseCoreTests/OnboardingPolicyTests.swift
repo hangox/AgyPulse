@@ -112,50 +112,33 @@ final class OnboardingPolicyTests: XCTestCase {
         XCTAssertEqual(OnboardingStep.ready.primaryButtonTitle, "完成并启动")
     }
 
-    func testSkipWarningEvaluatorWhenBothPermissionsMissing() {
+    func testSkipWarningEvaluatorWhenAccessibilityMissing() {
         let plan = OnboardingSkipWarningEvaluator.evaluate(
             trigger: .skipWizard,
-            isAccessibilityTrusted: false,
-            isScreenCaptureTrusted: false
+            isAccessibilityTrusted: false
         )
         XCTAssertTrue(plan.shouldPresent)
         XCTAssertTrue(plan.isAccessibilityMissing)
-        XCTAssertTrue(plan.isScreenCaptureMissing)
         XCTAssertEqual(plan.primaryActionTitle, "去开启权限")
         XCTAssertEqual(plan.secondaryActionTitle, "仍要跳过")
         XCTAssertEqual(
             plan.items.map(\.id),
-            ["composer-status-bar", "window-follow", "backdrop-contrast", "droplet-and-hud"]
+            ["composer-status-bar", "window-follow", "droplet-and-hud"]
         )
         XCTAssertEqual(plan.items.first?.impactLevel, .blocked)
         XCTAssertEqual(plan.items.last?.impactLevel, .available)
     }
 
-    func testSkipWarningEvaluatorWhenOnlyScreenCaptureMissing() {
-        let plan = OnboardingSkipWarningEvaluator.evaluate(
-            trigger: .skipWizard,
-            isAccessibilityTrusted: true,
-            isScreenCaptureTrusted: false
-        )
-        XCTAssertTrue(plan.shouldPresent)
-        XCTAssertFalse(plan.isAccessibilityMissing)
-        XCTAssertTrue(plan.isScreenCaptureMissing)
-        XCTAssertEqual(plan.items.map(\.id), ["backdrop-contrast", "droplet-and-hud"])
-        XCTAssertFalse(plan.items.contains { $0.id == "composer-status-bar" })
-    }
-
-    func testSkipWarningEvaluatorWhenAllPermissionsTrusted() {
+    func testSkipWarningEvaluatorWhenAccessibilityTrusted() {
         let skipPlan = OnboardingSkipWarningEvaluator.evaluate(
             trigger: .skipWizard,
-            isAccessibilityTrusted: true,
-            isScreenCaptureTrusted: true
+            isAccessibilityTrusted: true
         )
         XCTAssertFalse(skipPlan.shouldPresent)
 
         let continuePlan = OnboardingSkipWarningEvaluator.evaluate(
             trigger: .continueWithoutPermission,
-            isAccessibilityTrusted: true,
-            isScreenCaptureTrusted: false
+            isAccessibilityTrusted: true
         )
         XCTAssertFalse(continuePlan.shouldPresent)
     }
@@ -164,7 +147,6 @@ final class OnboardingPolicyTests: XCTestCase {
         let plan = OnboardingSkipWarningEvaluator.evaluate(
             trigger: .continueWithoutPermission,
             isAccessibilityTrusted: false,
-            isScreenCaptureTrusted: true,
             hasAcknowledgedMissingAccessibility: false
         )
         XCTAssertTrue(plan.shouldPresent)
@@ -175,7 +157,6 @@ final class OnboardingPolicyTests: XCTestCase {
         let acknowledgedPlan = OnboardingSkipWarningEvaluator.evaluate(
             trigger: .continueWithoutPermission,
             isAccessibilityTrusted: false,
-            isScreenCaptureTrusted: true,
             hasAcknowledgedMissingAccessibility: true
         )
         XCTAssertFalse(acknowledgedPlan.shouldPresent)

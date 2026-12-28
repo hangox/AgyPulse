@@ -21,7 +21,7 @@ final class OnboardingFlowState {
         self.onboardingStore = onboardingStore
     }
 
-    /// 切换并持久化当前进度，确保录屏权限引发重启后回到原步骤
+    /// 切换并持久化当前进度，确保重新启动后回到原步骤
     func move(to step: OnboardingStep) {
         currentStep = step
         onboardingStore.save(OnboardingPolicyEvaluator.makeInProgressState(step: step))
@@ -147,7 +147,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         _ = notification
         launchAtLoginManager.refreshStatus()
-        AccessibilityPermissionManager.shared.refreshAllStatuses()
+        AccessibilityPermissionManager.shared.refreshTrustStatus()
     }
 
     func windowWillClose(_ notification: Notification) {

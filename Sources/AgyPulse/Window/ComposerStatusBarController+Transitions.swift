@@ -5,7 +5,7 @@ import QuartzCore
 
 /// ComposerStatusBarController 宿主迁移过渡、弹窗遮挡淡出及即时落位动画扩展
 extension ComposerStatusBarController {
-    /// 状态条本体在全局 Cocoa 屏幕坐标系下的当前可见矩形（剔除阴影出血边，供独立背景明暗采样使用）
+    /// 状态条本体在全局 Cocoa 屏幕坐标系下的当前可见矩形（剔除阴影出血边）
     public var currentBarScreenFrameCocoa: CGRect? {
         guard panel.isVisible, !isHostWindowTransitioning, !isHiddenByPopup,
               !isRelocatingForComposerJump, let layout = currentLayout else {
@@ -22,7 +22,8 @@ extension ComposerStatusBarController {
         revealAnimator.onSettled = { [weak self] _ in
             guard let self else { return }
             self.revealTargetFrame = nil
-            guard !self.isHostWindowTransitioning, !self.isHiddenByPopup, self.panel.isVisible else {
+            guard !self.isHostWindowTransitioning, !self.isHiddenByPopup, !self.isFadingOutForTransition,
+                  !self.isRelocatingForComposerJump, self.panel.isVisible else {
                 return
             }
             if let layout = self.currentLayout, self.panel.frame != layout.panelEnvelopeFrame {
@@ -34,12 +35,14 @@ extension ComposerStatusBarController {
     }
 
     func stopRevealAnimator() {
+        resetRelocationFade()
         revealAnimator.stop()
         revealTargetFrame = nil
         isAnimatingRevealFadeIn = false
     }
 
     func resetTransitionForNewHost(hostFrameCocoa: CGRect) {
+        drawerCollapse.cancel()
         stopRevealAnimator()
         cancelRelocationTransition()
         boostHotTracking(duration: Self.hotWindowDurationSec)
@@ -57,21 +60,21 @@ extension ComposerStatusBarController {
         floatingControlClearDebounceTask = nil
         resetHoverAvoidanceState()
         activeFloatingControlFrameCocoa = nil
+        pendingPopupIntent = .routine
         pendingForcePopupCheck = true
         pendingForceFloatingControlCheck = true
         updateReportedSplitGap(nil)
         stableHostFrameCocoa = hostFrameCocoa
         lastComposerFrameCocoa = nil
-        lastSampledBarScreenFrame = nil
     }
 
     func hidePanelKeepingState() {
+        drawerCollapse.cancel()
         resetPathDropState()
         stopRevealAnimator()
         cancelRelocationTransition()
         fadeTransitionGeneration &+= 1
         isFadingOutForTransition = false
-        lastSampledBarScreenFrame = nil
         if panel.isVisible { panel.orderOut(nil) }
         if panel.alphaValue != 1 { panel.alphaValue = 1 }
         if !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
@@ -173,6 +176,7 @@ extension ComposerStatusBarController {
     }
 
     func fadeOutPanel(reason: ComposerStatusBarDismissReason) {
+        drawerCollapse.cancel()
         resetPathDropState()
         if !panel.ignoresMouseEvents {
             panel.ignoresMouseEvents = true
@@ -200,11 +204,9 @@ extension ComposerStatusBarController {
             revealAnimator.animate(from: dismissPlan.startOrigin, to: dismissPlan.targetOrigin)
         }
 
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = dismissPlan.fadeDuration
-            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            panel.animator().alphaValue = 0
-        } completionHandler: { [weak self] in
+        animateCompanionFade(
+            showing: false, duration: dismissPlan.fadeDuration, relocation: reason == .composerRelocation
+        ) { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.fadeTransitionGeneration == generation else { return }
                 if self.isHostWindowTransitioning || self.isHiddenByPopup {
@@ -289,6 +291,9 @@ extension ComposerStatusBarController {
         to layout: ComposerStatusBarLayout,
         isPopupRestore: Bool = false
     ) {
+        let revealing = isAnimatingRevealFadeIn || revealAnimator.isAnimating
+        if revealing, !isFadingOutForTransition, !isPopupRestore, panel.isVisible,
+           currentLayout == layout, revealTargetFrame == layout.panelEnvelopeFrame { return }
         let wasVisible = panel.isVisible
         let isRecoveringOpacity = isFadingOutForTransition || (!isAnimatingRevealFadeIn && panel.alphaValue < 0.99)
         if wasVisible, !isRecoveringOpacity, !isPopupRestore, !isAnimatingRevealFadeIn, !revealAnimator.isAnimating,
@@ -314,7 +319,15 @@ extension ComposerStatusBarController {
 
         syncDropReceiver()
         syncMousePassthrough(at: NSEvent.mouseLocation)
-        notifyBarScreenFrameChangedIfNeeded(wasVisible: wasVisible)
+    }
+
+    /// 旧位置已经淡出，直接原窗换宽，避免先退场再上屏导致可见性回调重建动画与宿主探测。
+    func prepareRevealFrame(origin: CGPoint, size: CGSize) {
+        let wasVisible = panel.isVisible
+        if !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
+        if panel.alphaValue != 0 { panel.alphaValue = 0 }
+        panel.applyManagedFrame(CGRect(origin: origin, size: size), display: false)
+        if !wasVisible { orderPanelForCurrentMode() }
     }
 
     private func startBottomUpRevealAnimation(
@@ -328,16 +341,7 @@ extension ComposerStatusBarController {
         isAnimatingRevealFadeIn = true
         revealTargetFrame = layout.panelEnvelopeFrame
 
-        if panel.isVisible {
-            panel.orderOut(nil)
-        }
-        panel.alphaValue = 0
-        let startFrame = CGRect(origin: plan.startOrigin, size: layout.panelEnvelopeFrame.size)
-        panel.applyManagedFrame(startFrame, display: true)
-        if !panel.ignoresMouseEvents {
-            panel.ignoresMouseEvents = true
-        }
-        orderPanelForCurrentMode()
+        prepareRevealFrame(origin: plan.startOrigin, size: layout.panelEnvelopeFrame.size)
 
         revealAnimator.animate(from: plan.startOrigin, to: plan.targetOrigin)
         NSAnimationContext.runAnimationGroup { context in

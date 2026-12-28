@@ -21,7 +21,7 @@ extension ComposerGeometryProbe {
         let dueByThrottle = lastExposureProbeUptimeNs == 0
             || nowNs < lastExposureProbeUptimeNs
             || (nowNs - lastExposureProbeUptimeNs) >= Self.exposureProbeThrottleNs
-        let forcedPopupAllowed = options.forcePopupCheck && (
+        let forcedPopupAllowed = options.forcePopupCheck && options.popupIntent != .typing && (
             lastExposureProbeUptimeNs == 0
                 || nowNs < lastExposureProbeUptimeNs
                 || (nowNs - lastExposureProbeUptimeNs) >= Self.minForcedExposureIntervalNs
@@ -133,7 +133,7 @@ private extension ComposerGeometryProbe {
         composer: AXUIElement,
         stackWrapper: AXUIElement?
     ) -> ComposerPointHitOutcome {
-        let start = AXNodeSnapshot(hitElement)
+        let start = roundNodes.read(hitElement, includeChildren: false)
         let startRole = start.role
         if startRole == "AXWindow" || startRole == "AXApplication" {
             return .inconclusive
@@ -151,7 +151,7 @@ private extension ComposerGeometryProbe {
             if CFEqual(node, composer) || (stackWrapper != nil && CFEqual(node, stackWrapper!)) {
                 return .exposedOrSelfCompanion
             }
-            let info = depth == 0 ? start : AXNodeSnapshot(node)
+            let info = depth == 0 ? start : roundNodes.read(node, includeChildren: false)
             if hostProvider.isComposerExposureElement(node, domId: info.domId, classList: info.classes) {
                 return .exposedOrSelfCompanion
             }

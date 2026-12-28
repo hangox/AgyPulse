@@ -36,16 +36,16 @@ extension CornerPetEyeLayerSet {
 
         let outerBounds = eyelidOuterLayer.bounds
         guard outerBounds.width > 1, outerBounds.height > 1, clamped > 0.02 else {
-            eyelidOuterLayer.opacity = 0
-            outerUpperGradientLayer.isHidden = true
-            outerLowerGradientLayer.isHidden = true
-            lashArcLayer.isHidden = true
+            eyelidOuterLayer.applyOpacity(0)
+            outerUpperGradientLayer.applyHidden(true)
+            outerLowerGradientLayer.applyHidden(true)
+            lashArcLayer.applyHidden(true)
             return
         }
 
-        eyelidOuterLayer.opacity = 1.0
-        outerUpperGradientLayer.isHidden = false
-        outerLowerGradientLayer.isHidden = false
+        eyelidOuterLayer.applyOpacity(1.0)
+        outerUpperGradientLayer.applyHidden(false)
+        outerLowerGradientLayer.applyHidden(false)
 
         let innerRect = (outerInnerEyeRect.width > 1 && outerInnerEyeRect.height > 1)
             ? outerInnerEyeRect
@@ -94,8 +94,8 @@ extension CornerPetEyeLayerSet {
             ctrlY: upperCtrlY - overlap
         )
         lashArcLayer.lineWidth = max(1.15, innerRect.width * (0.062 + 0.032 * t))
-        lashArcLayer.opacity = Float(min(1.0, t * 1.35))
-        lashArcLayer.isHidden = t <= 0.05
+        lashArcLayer.applyOpacity(Float(min(1.0, t * 1.35)))
+        lashArcLayer.applyHidden(t <= 0.05)
     }
 
     private func applyHappySquintLids(closure: CGFloat, outerSize: CGSize, innerRect: CGRect) {
@@ -133,8 +133,8 @@ extension CornerPetEyeLayerSet {
             ctrlY: upperCtrlY - overlap
         )
         lashArcLayer.lineWidth = max(1.6, innerRect.width * 0.125)
-        lashArcLayer.opacity = Float(min(1.0, t * 1.35))
-        lashArcLayer.isHidden = t <= 0.05
+        lashArcLayer.applyOpacity(Float(min(1.0, t * 1.35)))
+        lashArcLayer.applyHidden(t <= 0.05)
     }
 
     private func applyFlatDeadpanLids(closure: CGFloat, outerSize: CGSize, innerRect: CGRect) {
@@ -152,7 +152,7 @@ extension CornerPetEyeLayerSet {
                 ctrlY: upperEdgeY,
                 isUpper: true
             )
-            outerLowerGradientLayer.isHidden = true
+            outerLowerGradientLayer.applyHidden(true)
             lashArcLayer.path = makeLashArcPath(
                 innerRect: innerRect,
                 endY: upperEdgeY,
@@ -182,8 +182,8 @@ extension CornerPetEyeLayerSet {
             )
         }
         lashArcLayer.lineWidth = max(1.4, innerRect.width * 0.105)
-        lashArcLayer.opacity = Float(min(1.0, t * 1.4))
-        lashArcLayer.isHidden = t <= 0.05
+        lashArcLayer.applyOpacity(Float(min(1.0, t * 1.4)))
+        lashArcLayer.applyHidden(t <= 0.05)
     }
 
     private func makeLidShapePath(

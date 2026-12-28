@@ -300,7 +300,7 @@ private extension OnboardingCustomizeStepView {
             }
             .padding(.vertical, 3)
         }
-        .onAppear { permissionManager.refreshAllStatuses() }
+        .onAppear { permissionManager.refreshTrustStatus() }
     }
 
     func toggleRow(title: String, subtitle: String? = nil, isOn: Binding<Bool>) -> some View {

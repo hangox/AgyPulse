@@ -26,7 +26,11 @@ extension ComposerStatusBarController {
         let isHostMoveOrResize = notifName == (kAXMovedNotification as String)
             || notifName == (kAXResizedNotification as String)
         if isHostMoveOrResize && !isHostWindowTransitioning {
-            handleHostMoveOrResizeAXNotification()
+            guard let hostID = lastTrackedState.hostWindowID else { return }
+            geometryBurst.submit(windowID: hostID, dragging: Self.isLeftMouseButtonCurrentlyPressed) { [weak self] in
+                guard let self, !self.isHostWindowTransitioning, self.lastTrackedState.hostWindowID == hostID else { return }
+                self.handleHostMoveOrResizeAXNotification()
+            }
             return
         }
         let focusChanged = notifName == (kAXFocusedUIElementChangedNotification as String)
@@ -41,8 +45,9 @@ extension ComposerStatusBarController {
             return
         }
         if focusChanged {
+            typingProbe.cancel()
             // 焦点在输入框子节点之间切换时优先校验现有节点，失效再扫描整棵树。
-            pendingForcePopupCheck = true
+            requestPopupCheck(.focus)
             pendingForceFloatingControlCheck = true
             if currentLayout == nil { boostUnavailableRecovery() }
         } else if notifName == "AXLayoutChanged" || notifName == (kAXUIElementDestroyedNotification as String) {
@@ -69,16 +74,20 @@ extension ComposerStatusBarController {
               lastTrackedState.isAntigravityActive, !isHostWindowTransitioning else {
             return
         }
+        typingProbe.cancel()
         onHostInteractionDetected?()
         // 消息区的普通点击只在松手时复测一次，输入框热区与已遮挡的弹窗仍在按下时立即探测。
         guard isHiddenByPopup || currentLayout == nil || hoverAvoidanceState.isPointerInHotZone else { return }
-        pendingForcePopupCheck = true
+        requestPopupCheck(.focus)
         pendingForceFloatingControlCheck = true
         boostHotTracking(duration: Self.composerChangeBoostSec)
         scheduleCoalescedReprobe(forceRebind: false)
     }
 
     func handleGlobalLeftMouseUp() {
+        let ordinaryClick = hostPressStarted && !ownsLeftPress && !isHostWindowTransitioning
+            && lastTrackedState.isAntigravityActive && currentLayout != nil && !isHiddenByPopup
+            && !hoverAvoidanceState.isPointerInHotZone && !pendingForceRebind
         let mustFinish = ownsLeftPress || hostPressStarted || isHostWindowTransitioning
         hostPressStarted = false
         ownsLeftPress = false
@@ -89,6 +98,11 @@ extension ComposerStatusBarController {
             return
         }
         guard isEnabled, !isManuallyHidden, lastTrackedState.shouldShowOverlay else { return }
+        // 普通消息区松手保留 60ms 弹窗与浮控复测。焦点和布局变化由 AX 独立触发，避免再启动一轮快轮询。
+        if ordinaryClick {
+            schedulePopupRecheck()
+            return
+        }
         pendingForcePopupCheck = true
         pendingForceFloatingControlCheck = true
         boostHotTracking(duration: Self.composerChangeBoostSec)
@@ -102,16 +116,16 @@ extension ComposerStatusBarController {
             return
         }
 
-        schedulePopupRecheck()
+        schedulePopupRecheck(intent: hoverAvoidanceState.isPointerInHotZone ? .menu : .focus)
     }
 
-    func schedulePopupRecheck(delayNs: UInt64 = 60_000_000) {
+    func schedulePopupRecheck(delayNs: UInt64 = 60_000_000, intent: ComposerPopupIntent = .focus) {
         popupRecheckTask?.cancel()
         popupRecheckTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: delayNs)
             guard !Task.isCancelled, let self, !self.isHostWindowTransitioning else { return }
-            self.pendingForcePopupCheck = true
-            self.pendingForceFloatingControlCheck = true
+            self.requestPopupCheck(intent)
+            if intent != .menu { self.pendingForceFloatingControlCheck = true }
             self.refreshComposerPlacement(forceRebind: false)
         }
     }
@@ -131,7 +145,7 @@ extension ComposerStatusBarController {
                 primaryScreenHeight: WindowGeometryProbe.primaryScreenHeight()
             )
         }
-        return WindowGeometryProbe.liveFrame(windowID: windowID)
+        return WindowGeometryProbe.liveFrame(windowID: windowID, coalescing: !bypassCache && !isHostWindowTransitioning)
     }
 
     func syncLayoutHitSurface(_ layout: ComposerStatusBarLayout) {
@@ -193,11 +207,11 @@ extension ComposerStatusBarController {
             }
             return
         }
+        if panel.ignoresMouseEvents && !panel.frame.contains(screenPoint) { return }
         if supportsComposerPathDrop && !ownsLeftPress && Self.isLeftMouseButtonCurrentlyPressed {
             if !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
             return
         }
-        if panel.ignoresMouseEvents && !panel.frame.contains(screenPoint) { return }
         let now = ProcessInfo.processInfo.systemUptime
         if !panel.ignoresMouseEvents,
            let lastPt = lastMousePassthroughPoint,
@@ -249,6 +263,7 @@ extension ComposerStatusBarController {
     }
 
     func detachAXObserver() {
+        geometryBurst.cancel()
         if let observer = axObserver {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         }
@@ -276,6 +291,8 @@ extension ComposerStatusBarController {
             if eventType == .leftMouseDown {
                 self?.recordLeftPress(inside: false)
                 self?.handleGlobalLeftMouseDown()
+            } else if eventType == .rightMouseDown {
+                self?.handleContextMenuPress()
             }
         }
         globalMouseDraggedMonitor = OverlayPointerMonitor.shared.observeLeftMouseDragged { [weak self] in

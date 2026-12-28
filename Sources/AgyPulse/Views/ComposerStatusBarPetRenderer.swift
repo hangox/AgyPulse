@@ -8,6 +8,7 @@ enum ComposerStatusBarPetRenderer {
     static let rgbSpace = NativeBitmapContextFactory.sRGBSpace
 
     struct RenderRequest {
+        var drawsBallSeparately = false
         let size: CGSize
         let roofY: CGFloat
         let scale: CGFloat

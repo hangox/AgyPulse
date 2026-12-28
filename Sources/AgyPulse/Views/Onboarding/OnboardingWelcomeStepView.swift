@@ -44,15 +44,14 @@ struct OnboardingWelcomeStepView: View {
                     tintColor: hasAgyCLI ? SemanticTokens.success : SemanticTokens.warning
                 )
 
-                let missingCount = missingPermissionCount
                 WelcomeCheckRowView(
                     symbolName: "checkmark.shield.fill",
-                    title: L10n.tr("系统隐私权限", en: "System Privacy Permissions"),
-                    subtitle: L10n.tr("窗口精准跟随与水滴背景自动反色", en: "Precise window tracking & adaptive droplet contrast"),
-                    statusText: missingCount == 0
-                        ? L10n.tr("全部就绪", en: "All Ready")
-                        : L10n.tr("待开启 \(missingCount) 项", en: "\(missingCount) Needed"),
-                    tintColor: missingCount == 0 ? SemanticTokens.success : SemanticTokens.warning
+                    title: L10n.tr("辅助功能", en: "Accessibility"),
+                    subtitle: L10n.tr("窗口精准跟随与输入框状态条", en: "Precise window tracking and composer status bar"),
+                    statusText: permissionManager.isAccessibilityTrusted
+                        ? L10n.tr("已开启", en: "Enabled")
+                        : L10n.tr("待开启", en: "Not enabled"),
+                    tintColor: permissionManager.isAccessibilityTrusted ? SemanticTokens.success : SemanticTokens.warning
                 )
             }
 
@@ -69,17 +68,12 @@ struct OnboardingWelcomeStepView: View {
         }
         .padding(.horizontal, 32)
         .onAppear {
-            permissionManager.refreshAllStatuses()
+            permissionManager.refreshTrustStatus()
         }
     }
 }
 
 private extension OnboardingWelcomeStepView {
-    var missingPermissionCount: Int {
-        (permissionManager.isAccessibilityTrusted ? 0 : 1)
-            + (permissionManager.isScreenCaptureTrusted ? 0 : 1)
-    }
-
     var heroHeader: some View {
         VStack(spacing: 8) {
             Image(nsImage: NSApp.applicationIconImage)

@@ -11,19 +11,19 @@ struct OnboardingPermissionsStepView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.tr("开启系统权限", en: "Enable System Permissions"))
+                Text(L10n.tr("开启辅助功能", en: "Enable Accessibility"))
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.primary)
 
                 Text(
                     isResumedFromRelaunch
                         ? L10n.tr(
-                            "已从系统权限重启后自动回到本步，确认状态后点击「继续」即可。",
+                            "已恢复上次的引导进度，确认状态后点击「继续」即可。",
                             en: "Returned here after relaunch. Verify status and click Continue."
                         )
                         : L10n.tr(
-                            "按需开启以解锁完整伴随精度；未授权也可直接跳过并安全降级使用。",
-                            en: "Grant for full precision, or skip and continue with safe fallback."
+                            "开启后可精准跟随窗口并显示输入框状态条。也可以跳过，稍后再开启。",
+                            en: "Enable precise window tracking and the composer status bar, or skip this step for now."
                         )
                 )
                 .font(.system(size: 12))
@@ -40,26 +40,10 @@ struct OnboardingPermissionsStepView: View {
                         tagText: L10n.tr("推荐", en: "Recommended"),
                         tagColor: SemanticTokens.accent,
                         description: accessibilityDescription,
-                        isGranted: permissionManager.isAccessibilityTrusted,
-                        isProminentButton: true
+                        isGranted: permissionManager.isAccessibilityTrusted
                     )
                 ) {
-                    AppCoordinator.shared.openPermissionGuide(for: .accessibility)
-                }
-
-                OnboardingPermissionRowView(
-                    spec: OnboardingPermissionRowSpec(
-                        symbolName: "rectangle.dashed.badge.record",
-                        badgeBackground: Color(red: 0.03, green: 0.57, blue: 0.70),
-                        title: L10n.tr("水滴背景自动反色", en: "Auto Adaptive Droplet Contrast"),
-                        tagText: L10n.tr("可选", en: "Optional"),
-                        tagColor: .secondary,
-                        description: screenCaptureDescription,
-                        isGranted: permissionManager.isScreenCaptureTrusted,
-                        isProminentButton: false
-                    )
-                ) {
-                    AppCoordinator.shared.openPermissionGuide(for: .screenCapture)
+                    AppCoordinator.shared.openAccessibilityGuide()
                 }
             }
 
@@ -81,30 +65,21 @@ struct OnboardingPermissionsStepView: View {
         .padding(.bottom, 12)
         .onAppear {
             permissionManager.beginMonitoring()
-            permissionManager.refreshAllStatuses()
         }
         .onDisappear {
             permissionManager.endMonitoring()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            permissionManager.refreshAllStatuses()
+            permissionManager.refreshTrustStatus()
         }
     }
 
     private var accessibilityDescription: String {
-        let pane = AccessibilityGrantEvaluator.systemPrivacyPaneTitle(for: .accessibility)
+        let pane = AccessibilityGrantEvaluator.systemPrivacyPaneTitle()
         return L10n.tr(
             "\(pane) · 60fps 贴边跟随、0.1s 切会话同步与输入框顶部状态条。未开启时输入框状态条将无法显示，窗口跟随降级为 250ms 轮询。",
             en: "\(pane) · 60fps edge tracking, 0.1s session sync, and composer status bar. "
                 + "Without it, the status bar stays hidden and tracking falls back to 250ms polling."
-        )
-    }
-
-    private var screenCaptureDescription: String {
-        let pane = AccessibilityGrantEvaluator.systemPrivacyPaneTitle(for: .screenCapture)
-        return L10n.tr(
-            "\(pane) · 仅采样水滴下方局部亮度以自动反色，不录屏不存图；若提示重启，重开自动续接。",
-            en: "\(pane) · Samples only local brightness beneath the droplet—no recording or saving. Relaunch resumes here."
         )
     }
 }
@@ -117,7 +92,6 @@ private struct OnboardingPermissionRowSpec {
     let tagColor: Color
     let description: String
     let isGranted: Bool
-    let isProminentButton: Bool
 }
 
 private struct OnboardingPermissionRowView: View {
@@ -164,13 +138,9 @@ private struct OnboardingPermissionRowView: View {
                         .foregroundStyle(SemanticTokens.success)
                 }
                 .fixedSize()
-            } else if spec.isProminentButton {
-                Button(L10n.tr("授权…", en: "Grant…"), action: onGrant)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
             } else {
                 Button(L10n.tr("授权…", en: "Grant…"), action: onGrant)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.borderedProminent)
                     .controlSize(.regular)
             }
         }

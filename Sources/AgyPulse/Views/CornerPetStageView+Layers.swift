@@ -215,6 +215,11 @@ extension CornerPetStageView {
         let size = unrotatedStageSize
         guard size.width > 1, size.height > 1 else { return }
 
+        // 写入当前主循环的事务，和同一拍的其他视图一起提交。出作用域时恢复调用者的动画选项。
+        let previous = CATransaction.disableActions()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.setDisableActions(previous) }
+
         if isUsingDedicatedSidePeek {
             updateDedicatedSidePeekRig(with: snapshot, size: size)
             return
@@ -227,12 +232,10 @@ extension CornerPetStageView {
             applySpriteImageTransition(from: previousKey, to: snapshot.activeSpriteKey, patrolPhase: snapshot.patrolPhase)
         }
 
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
+        let opacity = Float(edgeTransitionOpacity)
+        if layerRig.clipStageLayer.opacity != opacity { layerRig.clipStageLayer.opacity = opacity }
 
-        layerRig.clipStageLayer.opacity = Float(edgeTransitionOpacity)
-
+        let position: CGPoint
         if isMultiState {
             let ledgeY = currentLedgeLineY > 1 ? currentLedgeLineY : size.height * 0.85
             layoutMultiStateSpriteFrame(for: snapshot, spec: spec, envelopeSize: size, ledgeY: ledgeY)
@@ -240,7 +243,7 @@ extension CornerPetStageView {
             let lookX = CGFloat(snapshot.headLookOffsetNormalized.x) * size.width
             let lookY = CGFloat(snapshot.headLookOffsetNormalized.y) * size.height
             let deltaY = multiStateVerticalShiftY(for: snapshot, spec: spec, envelopeSize: size)
-            layerRig.bodyTransformLayer.position = CGPoint(
+            position = CGPoint(
                 x: size.width * 0.5 + lookX,
                 y: size.height * pivotNormY + lookY + deltaY
             )
@@ -249,7 +252,7 @@ extension CornerPetStageView {
             let transitionShift = edgeTransitionRetractProgress * size.height * 0.78
             let shiftY = CGFloat(snapshot.peekSinkNormalizedY + snapshot.bounceOffsetNormalizedY) * size.height
                 + transitionShift
-            layerRig.bodyTransformLayer.position = CGPoint(x: size.width * 0.5, y: size.height * pivotY + shiftY)
+            position = CGPoint(x: size.width * 0.5, y: size.height * pivotY + shiftY)
         }
 
         var transform = CATransform3DIdentity
@@ -260,7 +263,8 @@ extension CornerPetStageView {
             CGFloat(snapshot.breathingScaleY) * dragLiftScale,
             1.0
         )
-        layerRig.bodyTransformLayer.transform = transform
+        let body = layerRig.bodyTransformLayer
+        body.applyGeometry(position: position, transform: transform, scale: body.contentsScale)
 
         updateStageClipMask(forPeekSink: snapshot.peekSinkNormalizedY, spec: spec, size: size)
         updateEyesPresentation(with: snapshot, spec: spec, envelopeSize: size, isMultiState: isMultiState)
@@ -286,10 +290,7 @@ private extension CornerPetStageView {
             layerRig.bodyImageLayer.removeAnimation(forKey: "cornerPetSpriteFade")
         }
 
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layerRig.bodyImageLayer.contents = nextCGImage
-        CATransaction.commit()
+        layerRig.bodyImageLayer.applyImageIfChanged(nextCGImage)
     }
 
     func isTrotSprite(_ key: CornerPetSpriteKey) -> Bool {
@@ -348,14 +349,14 @@ private extension CornerPetStageView {
             return
         }
 
-        layerRig.bodyImageLayer.isHidden = false
+        layerRig.bodyImageLayer.applyHidden(false)
         layerRig.alphaVideoPlayer.update(clip: .none, token: snapshot.videoPlaybackToken, suspended: isRenderingSuspended)
         let isCorgi = spec.usesCanineEyeStyle
         if isMultiState {
             // v2 电影级多动作模式：100% 展示原画自带绿金圆眼；仅 peekIdle 在眨眼或轻抚时落羽化眼睑
             let allowEyelid = snapshot.activeSpriteKey == .peekIdle && snapshot.eyelidClosure > 0.02
-            layerRig.leftEye.containerLayer.isHidden = true
-            layerRig.rightEye.containerLayer.isHidden = true
+            layerRig.leftEye.containerLayer.applyHidden(true)
+            layerRig.rightEye.containerLayer.applyHidden(true)
             if allowEyelid {
                 layerRig.leftEye.updateEyelidOnly(snapshot: snapshot)
                 layerRig.rightEye.updateEyelidOnly(snapshot: snapshot)
@@ -363,8 +364,8 @@ private extension CornerPetStageView {
                 layerRig.leftEye.updateEyelidOnly(closure: 0, isHappySquint: false)
                 layerRig.rightEye.updateEyelidOnly(closure: 0, isHappySquint: false)
             }
-            layerRig.happyOverlayLayer.opacity = 0
-            layerRig.sleepOverlayLayer.opacity = 0
+            layerRig.happyOverlayLayer.applyOpacity(0)
+            layerRig.sleepOverlayLayer.applyOpacity(0)
             return
         }
 
@@ -373,8 +374,8 @@ private extension CornerPetStageView {
             return
         }
 
-        layerRig.leftEye.containerLayer.isHidden = false
-        layerRig.rightEye.containerLayer.isHidden = false
+        layerRig.leftEye.containerLayer.applyHidden(false)
+        layerRig.rightEye.containerLayer.applyHidden(false)
         layerRig.leftEye.updateFrame(
             offsetNormalized: snapshot.leftPupilOffsetNormalized,
             snapshot: snapshot,
@@ -387,7 +388,7 @@ private extension CornerPetStageView {
             stageSize: envelopeSize,
             isCorgi: isCorgi
         )
-        layerRig.happyOverlayLayer.opacity = (snapshot.showHappyOverlay && visual.happyOverlayImage != nil) ? 1 : 0
-        layerRig.sleepOverlayLayer.opacity = (snapshot.showSleepOverlay && visual.sleepOverlayImage != nil) ? 1 : 0
+        layerRig.happyOverlayLayer.applyOpacity((snapshot.showHappyOverlay && visual.happyOverlayImage != nil) ? 1 : 0)
+        layerRig.sleepOverlayLayer.applyOpacity((snapshot.showSleepOverlay && visual.sleepOverlayImage != nil) ? 1 : 0)
     }
 }

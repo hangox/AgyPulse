@@ -165,8 +165,14 @@ public enum DockAnchorCalculator {
             in: hostFrame
         )
         let anchorFrame = CGRect(origin: clampedAnchorOrigin, size: anchorSize)
-        let expandDirection = anchor.preferredExpandDirection
+        return envelope(around: anchorFrame, direction: anchor.preferredExpandDirection, size: panelSize)
+    }
 
+    /// 切档只改变画布，不重新夹紧或吸附锚点。
+    public static func envelope(
+        around anchorFrame: CGRect, direction expandDirection: HUDExpandDirection, size panelSize: CGSize
+    ) -> SolvedDockLayout {
+        let anchorSize = anchorFrame.size
         let panelOrigin = alignedPanelOrigin(
             for: anchorFrame,
             panelSize: panelSize,

@@ -137,7 +137,6 @@ extension OverlayViewModel {
             }
             refreshUnfocusedHostSnapshotsIfNeeded(for: nextTracked)
             refreshHostThemeIfNeeded()
-            scheduleBackdropLuminanceSample(force: !wasRunningTelemetry || prevWindowID != nextTracked.hostWindowID)
         }
     }
 
@@ -273,7 +272,6 @@ extension OverlayViewModel {
             self?.syncTaskHintDisplay()
         }
         refreshHostThemeIfNeeded()
-        scheduleBackdropLuminanceSample(force: false)
     }
 
     /// 结合时间轴新增动作队列、实时运行活动与开关状态更新头顶微条，并按需调度下一条推进唤醒
@@ -289,13 +287,15 @@ extension OverlayViewModel {
         let previousHint = displayedTaskHint
         let nextHint = resolution.hint
         if previousHint != nextHint {
-            if previousHint == nil || nextHint == nil {
+            if previousHint?.isTimelineCard == true || nextHint?.isTimelineCard == true
+                || (previousHint?.recapPayload != nil && nextHint?.recapPayload != nil)
+                || previousHint?.semanticKey == nextHint?.semanticKey {
+                // 数值原位刷新，步骤推入和显隐由卡片图层各自独立提交一次。
+                displayedTaskHint = nextHint
+            } else if previousHint == nil || nextHint == nil {
                 withAnimation(.easeInOut(duration: 0.22)) {
                     displayedTaskHint = nextHint
                 }
-            } else if previousHint?.semanticKey == nextHint?.semanticKey {
-                // 同一运行中工具仅刷新运行耗时数字，无动画静默更新避免原地抖动
-                displayedTaskHint = nextHint
             } else {
                 withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
                     displayedTaskHint = nextHint

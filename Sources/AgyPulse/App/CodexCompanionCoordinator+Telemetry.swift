@@ -2,7 +2,7 @@ import AgyPulseCore
 import AppKit
 import SwiftUI
 
-/// CodexCompanionCoordinator 的控制器装配、FSEvents/轮询遥测、显示模型刷新与独立亮度反色扩展
+/// CodexCompanionCoordinator 的控制器装配、FSEvents/轮询遥测、显示模型刷新与独立外观扩展
 extension CodexCompanionCoordinator {
     func ensureStatusBarController(for hostWindowID: Int) -> ComposerStatusBarController {
         if let existing = statusBarControllers[hostWindowID] {
@@ -114,9 +114,6 @@ extension CodexCompanionCoordinator {
         }
         controller.onHostWindowRefreshRequested = { [weak self] in
             self?.windowTracker.refreshGeometryFromWindowStack()
-        }
-        controller.onBarScreenFrameChanged = { [weak self] in
-            self?.scheduleBackdropLuminanceSample(force: true)
         }
         bindLiveHintsAndOcclusionCallbacks(controller, hostWindowID: hostWindowID)
     }

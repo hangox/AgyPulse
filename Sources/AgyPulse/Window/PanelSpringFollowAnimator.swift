@@ -46,6 +46,10 @@ final class PanelSpringFollowAnimator {
         self.engine = Spring2DAnimator(response: response, dampingRatio: dampingRatio)
     }
 
+    func translate(dx: CGFloat, dy: CGFloat) {
+        engine.translate(dx: dx, dy: dy)
+    }
+
     /// 立即停止物理动画并贴合至指定坐标
     func snap(to origin: CGPoint) {
         stopDisplayLink()
@@ -75,6 +79,17 @@ final class PanelSpringFollowAnimator {
         engine.snap(to: engine.position)
     }
 
+    static func occupiesSamePixel(_ lhs: CGPoint, _ rhs: CGPoint, scale: CGFloat) -> Bool {
+        guard scale > 0 else { return false }
+        return (lhs.x * scale).rounded() == (rhs.x * scale).rounded()
+            && (lhs.y * scale).rounded() == (rhs.y * scale).rounded()
+    }
+
+    private func isSameWindowPixel(_ origin: CGPoint) -> Bool {
+        guard let panel else { return false }
+        return Self.occupiesSamePixel(panel.frame.origin, origin, scale: panel.backingScaleFactor)
+    }
+
     func handleTick(_ link: CADisplayLink) {
         guard engine.isAnimating else {
             stopDisplayLink()
@@ -88,7 +103,10 @@ final class PanelSpringFollowAnimator {
         lastTimestamp = now
 
         let nextOrigin = engine.step(dt: dt)
-        onFrameOrigin?(nextOrigin)
+        // 每个显示帧照常求解，只有同一物理像素内的中间帧无需再次移动窗口。收敛帧始终提交精确坐标。
+        if !engine.isAnimating || !isSameWindowPixel(nextOrigin) {
+            onFrameOrigin?(nextOrigin)
+        }
 
         if !engine.isAnimating {
             let finalTarget = engine.target

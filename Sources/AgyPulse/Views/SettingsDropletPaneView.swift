@@ -4,7 +4,6 @@ import SwiftUI
 /// 「水滴悬浮球」设置分栏：顶部双底预览舞台 + 可视化外环样式选择 + 渐进式粗细调节
 struct SettingsDropletPaneView: View {
     let viewModel: OverlayViewModel
-    @State private var permissionManager = AccessibilityPermissionManager.shared
     @State private var previewSwitchToken = 0
 
     var body: some View {
@@ -56,12 +55,6 @@ struct SettingsDropletPaneView: View {
             displayAndContrastSection
         }
         .formStyle(.grouped)
-        .onAppear {
-            _ = permissionManager.refreshScreenCaptureStatus()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            _ = permissionManager.refreshScreenCaptureStatus()
-        }
     }
 }
 
@@ -105,7 +98,7 @@ private extension SettingsDropletPaneView {
     }
 
     var displayAndContrastSection: some View {
-        Section(L10n.tr("显示与反色", en: "Display & Contrast")) {
+        Section(L10n.tr("显示与外观", en: "Display & Appearance")) {
             Picker(L10n.tr("上下文进度上限", en: "Context Ring Cap"), selection: contextCapBinding) {
                 ForEach(ContextRingCapMode.allCases, id: \.self) { cap in
                     Text(cap.displayTitle).tag(cap)
@@ -113,12 +106,16 @@ private extension SettingsDropletPaneView {
             }
             .pickerStyle(.menu)
 
-            Picker(L10n.tr("背景明暗适配", en: "Backdrop Contrast"), selection: contrastModeBinding) {
+            Picker(L10n.tr("外观", en: "Appearance"), selection: contrastModeBinding) {
                 ForEach(DropletContrastMode.allCases, id: \.self) { mode in
                     Text(mode.displayTitle).tag(mode)
                 }
             }
             .pickerStyle(.menu)
+            .help(L10n.tr(
+                "自动模式跟随宿主本地主题，无法识别时使用 macOS 外观。",
+                en: "Auto uses the host’s local theme and falls back to the macOS appearance."
+            ))
 
             Toggle(isOn: showSpeedUnitBinding) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -133,25 +130,6 @@ private extension SettingsDropletPaneView {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.tr("显示任务微条", en: "Show Task Hint Pill"))
                     Text(L10n.tr("工作时在水滴上方浮现极简步骤提示", en: "Show a compact step pill above the droplet while working"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if !permissionManager.isScreenCaptureTrusted {
-                LabeledContent {
-                    Button(L10n.tr("前往授权…", en: "Grant…")) {
-                        AppCoordinator.shared.openPermissionGuide(for: .screenCapture)
-                    }
-                    .controlSize(.small)
-                } label: {
-                    Text(L10n.tr("水滴背景自动反色", en: "Auto Adaptive Droplet Contrast"))
-                    Text(
-                        L10n.tr(
-                            "需「屏幕录制」权限，按悬浮球下方画面明暗自动切换对比度",
-                            en: "Requires Screen Recording permission to adapt contrast to the background beneath"
-                        )
-                    )
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

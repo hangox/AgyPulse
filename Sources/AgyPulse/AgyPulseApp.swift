@@ -85,10 +85,6 @@ final class AppCoordinator {
             self?.viewModel.windowTracker.refreshWindowStateFromActiveChannel()
             CodexCompanionCoordinator.shared.handleAccessibilityTrustGranted()
         }
-        AccessibilityPermissionManager.shared.onScreenCaptureGranted = { [weak self] in
-            self?.viewModel.handleScreenCapturePermissionGranted()
-            CodexCompanionCoordinator.shared.handleScreenCapturePermissionGranted()
-        }
 
         let arguments = CommandLine.arguments
         if arguments.contains(OnboardingPolicyEvaluator.resetAndShowFlag) {
@@ -150,12 +146,8 @@ final class AppCoordinator {
         settingsWindowController.bringForwardIfOpen(includeMinimized: true)
     }
 
-    func openPermissionGuide(for kind: SystemPermissionKind) {
-        accessibilityGuideWindowController.showCompanion(for: kind, openSystemSettings: true)
-    }
-
     func openAccessibilityGuide() {
-        openPermissionGuide(for: .accessibility)
+        accessibilityGuideWindowController.showWindow()
     }
 
     func stop() {

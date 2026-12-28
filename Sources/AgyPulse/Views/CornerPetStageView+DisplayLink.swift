@@ -64,7 +64,7 @@ extension CornerPetStageView {
         lastFrameTimestamp = now
 
         if let nextSnapshot = onStepFrame?(dt) {
-            if nextSnapshot != lastSnapshot || nextSnapshot.activeVideoClip != .none {
+            if needsLayerUpdate(nextSnapshot) {
                 applyRenderSnapshot(nextSnapshot)
             }
             if canHoldSleepPose(nextSnapshot) || beginQuietHold(nextSnapshot) {
@@ -74,6 +74,32 @@ extension CornerPetStageView {
                 syncAmbientTimer(nextSnapshot)
             }
         }
+    }
+
+    private func needsLayerUpdate(_ next: CornerPetRenderSnapshot) -> Bool {
+        if next.activeVideoClip != .none { return true }
+        if next == lastSnapshot { return false }
+        guard !isEdgeTransitionActive, !isSideDragging, next.patrolPhase == .none,
+              next.behaviorState == .idle || next.behaviorState == .tracking else { return true }
+        let pixels = max(bounds.width, bounds.height) * (window?.backingScaleFactor ?? 2)
+        return !Self.matchesRenderedPose(next, previous: lastSnapshot, pixels: pixels)
+    }
+
+    /// 每拍照常解算。仅合并微小的呼吸与视线变化，始终与最后上屏帧比较，避免慢动作被累计吞掉。
+    static func matchesRenderedPose(_ next: CornerPetRenderSnapshot, previous: CornerPetRenderSnapshot, pixels: CGFloat) -> Bool {
+        guard pixels > 0 else { return false }
+        let delta = abs(next.breathingScaleX - previous.breathingScaleX)
+            + abs(next.breathingScaleY - previous.breathingScaleY)
+            + abs(next.headTiltRadians - previous.headTiltRadians)
+            + hypot(next.headLookOffsetNormalized.x - previous.headLookOffsetNormalized.x,
+                    next.headLookOffsetNormalized.y - previous.headLookOffsetNormalized.y)
+        guard delta * pixels < 0.25 else { return false }
+        var pose = next
+        pose.breathingScaleX = previous.breathingScaleX
+        pose.breathingScaleY = previous.breathingScaleY
+        pose.headTiltRadians = previous.headTiltRadians
+        pose.headLookOffsetNormalized = previous.headLookOffsetNormalized
+        return pose == previous
     }
 
     /// 仅在非焦点窗口闭眼安睡后停表，保留当前图层。转场、巡游和视频仍由显示时钟推进。
@@ -119,7 +145,7 @@ extension CornerPetStageView {
                 view.advanceFrame(fallbackDt: OverlayRestPolicy.ambientInterval)
             }
         } else {
-            let timer = Timer(timeInterval: targetInterval, repeats: true) { [weak self] timer in
+            let timer = OverlayRestPolicy.frameTimer(interval: targetInterval) { [weak self] timer in
                 guard let self else { timer.invalidate(); return }
                 MainActor.assumeIsolated { self.advanceFrame(fallbackDt: targetInterval) }
             }

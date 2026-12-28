@@ -148,9 +148,6 @@ extension OverlayViewModel {
                 refreshHostThemeIfNeeded()
             }
             recomputeResolvedBackdrop()
-            if resolvedStatusBarPreferences(for: .antigravity).contrastMode == .auto {
-                scheduleBackdropLuminanceSample(force: true)
-            }
         }
     }
 

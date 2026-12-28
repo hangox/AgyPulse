@@ -1,10 +1,9 @@
 import AgyPulseCore
 import SwiftUI
 
-/// 紧贴「系统设置」侧边的无焦点权限辅助伴随浮窗视图（统一支持辅助功能与录屏与系统录音）
+/// 紧贴「系统设置」侧边的无焦点权限辅助伴随浮窗视图
 struct AccessibilityDragGrantCardView: View {
     let permissionManager: AccessibilityPermissionManager
-    var permissionKind: SystemPermissionKind = .accessibility
     var dockSide: SystemSettingsDockSide = .right
     var onDragStateChanged: ((Bool) -> Void)?
     var onDismiss: (() -> Void)?
@@ -13,7 +12,7 @@ struct AccessibilityDragGrantCardView: View {
     @State private var postDragRefreshTask: Task<Void, Never>?
 
     private var isPermissionGranted: Bool {
-        permissionManager.isGranted(for: permissionKind)
+        permissionManager.isAccessibilityTrusted
     }
 
     var body: some View {
@@ -25,7 +24,7 @@ struct AccessibilityDragGrantCardView: View {
             Spacer(minLength: 4)
             if isPermissionGranted {
                 DockedGrantedContentView(
-                    subtitle: AccessibilityGrantEvaluator.grantedSubtitle(for: permissionKind),
+                    subtitle: AccessibilityGrantEvaluator.grantedSubtitle,
                     onDismiss: onDismiss
                 )
             } else {
@@ -58,7 +57,7 @@ struct AccessibilityDragGrantCardView: View {
                         : SemanticTokens.accentSpec.color
                 )
                 .frame(width: 7, height: 7)
-            Text(AccessibilityGrantEvaluator.systemPrivacyPaneTitle(for: permissionKind))
+            Text(AccessibilityGrantEvaluator.systemPrivacyPaneTitle())
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
@@ -106,7 +105,7 @@ struct AccessibilityDragGrantCardView: View {
             }
 
             if permissionManager.dragTarget.bundleURL != nil {
-                Text(AccessibilityGrantEvaluator.recoveryHint(for: permissionKind))
+                Text(AccessibilityGrantEvaluator.staleEntryRecoveryHint)
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -135,7 +134,7 @@ struct AccessibilityDragGrantCardView: View {
         if !isPermissionGranted {
             if dockSide == .floatingFallback {
                 Button(L10n.tr("打开系统设置", en: "Open System Settings")) {
-                    _ = permissionManager.openSettings(for: permissionKind)
+                    _ = permissionManager.openAccessibilitySettings()
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
@@ -151,12 +150,12 @@ struct AccessibilityDragGrantCardView: View {
     }
 
     private func schedulePostDragRefresh() {
-        _ = permissionManager.refreshStatus(for: permissionKind)
+        _ = permissionManager.refreshTrustStatus()
         postDragRefreshTask?.cancel()
         postDragRefreshTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled else { return }
-            _ = permissionManager.refreshStatus(for: permissionKind)
+            _ = permissionManager.refreshTrustStatus()
         }
     }
 }
@@ -253,30 +252,12 @@ private struct DockedGrantedContentView: View {
 #Preview("设备控制 · 贴靠右侧") {
     let previewManager = AccessibilityPermissionManager(
         trustChecker: { false },
-        screenCaptureChecker: { false },
         bundleURL: URL(fileURLWithPath: "/Applications/Safari.app"),
         bundleIdentifier: "com.apple.Safari"
     )
     AccessibilityDragGrantCardView(
         permissionManager: previewManager,
-        permissionKind: .accessibility,
         dockSide: .right,
-        onDismiss: {}
-    )
-    .padding(20)
-}
-
-#Preview("录屏与系统录音 · 贴靠左侧") {
-    let previewManager = AccessibilityPermissionManager(
-        trustChecker: { false },
-        screenCaptureChecker: { false },
-        bundleURL: URL(fileURLWithPath: "/Applications/Safari.app"),
-        bundleIdentifier: "com.apple.Safari"
-    )
-    AccessibilityDragGrantCardView(
-        permissionManager: previewManager,
-        permissionKind: .screenCapture,
-        dockSide: .left,
         onDismiss: {}
     )
     .padding(20)
@@ -285,13 +266,11 @@ private struct DockedGrantedContentView: View {
 #Preview("伴随卡 · 已授权") {
     let grantedManager = AccessibilityPermissionManager(
         trustChecker: { true },
-        screenCaptureChecker: { true },
         bundleURL: URL(fileURLWithPath: "/Applications/Safari.app"),
         bundleIdentifier: "com.apple.Safari"
     )
     AccessibilityDragGrantCardView(
         permissionManager: grantedManager,
-        permissionKind: .screenCapture,
         dockSide: .right,
         onDismiss: {}
     )

@@ -64,7 +64,7 @@ private extension View {
     }
 }
 
-/// 固定 `440×600` 包络内的纯水滴直达大块根视图（负责象限翻转对齐、120Hz 物理弹簧与原生 Liquid Glass 同容器形变）
+/// 静态两档包络内的纯水滴直达大块根视图（负责象限翻转对齐、120Hz 物理弹簧与原生 Liquid Glass 同容器形变）
 public struct OverlayRootView: View {
     public static let coordinateSpaceName = "OverlayRoot"
     private static let hoverBridgeHeight: CGFloat = 8
@@ -93,24 +93,31 @@ public struct OverlayRootView: View {
     }
 
     public var body: some View {
-        let hudScale = viewModel.hudScale
-        let hudHeight = viewModel.hudHeight
-        let envelopeSize = DockAnchorCalculator.panelEnvelopeSize(forHudScale: hudScale, hudHeight: hudHeight)
-        let direction = viewModel.expandDirection
+        let envelopeSize = panelController.currentLayout?.panelEnvelopeFrame.size ?? panelController.activeEnvelopeSize
+        let direction = panelController.anchorPosition.preferredExpandDirection
+        let card = floatingCardKind
+        let required = card == .detail ? panelController.currentEnvelopeSize : card.requiredSize
+        let ready = envelopeSize.width >= required.width && envelopeSize.height >= required.height
 
         ZStack(alignment: stackAlignment(for: direction)) {
             Color.clear
             morphingContainerContent(direction: direction)
-            taskHintOverlay(direction: direction)
-            auditAlertOverlay(direction: direction)
-            diskWriteAlertOverlay(direction: direction)
+            if ready {
+                taskHintOverlay(direction: direction)
+                auditAlertOverlay(direction: direction)
+                diskWriteAlertOverlay(direction: direction)
+            }
         }
         .environment(\.liquidGlassIntensity, viewModel.dropletPreferences.glassIntensity)
         .environment(\.colorScheme, viewModel.resolvedDarkBackdrop ? .dark : .light)
         .focusEffectDisabled(true)
         .frame(width: envelopeSize.width, height: envelopeSize.height)
         .coordinateSpace(name: Self.coordinateSpaceName)
+        .onChange(of: card, initial: true) { _, kind in
+            panelController.setFloatingCard(kind)
+        }
         .onPreferenceChange(InteractiveHitZonesPreferenceKey.self) { zones in
+            guard panelController.panel.frame.size == envelopeSize else { return }
             let allSwiftUIRects = zones.map(\.swiftUIRect)
             let anchorRect = zones.first { $0.role == .anchor }?.swiftUIRect
             viewModel.updateMeasuredSwiftUIHitRects(

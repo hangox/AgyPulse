@@ -207,7 +207,7 @@ final class CornerPetEyeLayerSet {
 
         let closure = min(max(snapshot.eyelidClosure, 0.0), 1.0)
         let scleraFade: Double = closure <= 0.72 ? 1.0 : max(0.0, 1.0 - (closure - 0.72) / 0.14)
-        containerLayer.opacity = Float(scleraFade)
+        containerLayer.applyOpacity(Float(scleraFade))
         updateOuterEyelid(closure: closure, style: snapshot.eyelidStyle)
     }
 

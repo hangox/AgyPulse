@@ -57,7 +57,7 @@ extension CornerPetStageView {
             layerRig.headClipLayer.mask = nil
         }
         lastStageClipMaskFrame = nil
-        layerRig.headClipLayer.masksToBounds = true
+        if !layerRig.headClipLayer.masksToBounds { layerRig.headClipLayer.masksToBounds = true }
         layerRig.alphaVideoPlayer.update(clip: .none, token: lastSnapshot.videoPlaybackToken, suspended: true)
 
         layerRig.sidePeekImageLayer.contents = activeBaseImage
@@ -112,28 +112,27 @@ extension CornerPetStageView {
     func updateDedicatedSidePeekRig(with snapshot: CornerPetRenderSnapshot, size: CGSize) {
         guard let sideSpec = visual.spec.sidePeek else { return }
 
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
-
-        layerRig.clipStageLayer.opacity = Float(edgeTransitionOpacity)
+        let opacity = Float(edgeTransitionOpacity)
+        if layerRig.clipStageLayer.opacity != opacity { layerRig.clipStageLayer.opacity = opacity }
         hideTopEdgeArtworkLayers()
-        layerRig.foregroundPawsLayer.isHidden = true
+        layerRig.foregroundPawsLayer.applyHidden(true)
         if layerRig.headClipLayer.mask != nil {
             layerRig.headClipLayer.mask = nil
         }
         lastStageClipMaskFrame = nil
-        layerRig.headClipLayer.masksToBounds = true
+        if !layerRig.headClipLayer.masksToBounds { layerRig.headClipLayer.masksToBounds = true }
         layerRig.alphaVideoPlayer.update(clip: .none, token: snapshot.videoPlaybackToken, suspended: true)
-        layerRig.sidePeekImageLayer.isHidden = false
+        layerRig.sidePeekImageLayer.applyHidden(false)
 
         let wallR = CGFloat(min(max(sideSpec.wallAnchorNormalizedX, 0.5), 0.98))
         let baseSlideX = size.width * (1.0 - wallR)
         let slideX = dedicatedSidePeekSlideX(for: snapshot, width: size.width)
         let wallPushX = slideX - baseSlideX
         let lookY = CGFloat(snapshot.headLookOffsetNormalized.y) * size.height * 0.45
-        layerRig.bodyTransformLayer.anchorPoint = CGPoint(x: wallR, y: 0.5)
-        layerRig.bodyTransformLayer.position = CGPoint(
+        let anchor = CGPoint(x: wallR, y: 0.5)
+        let body = layerRig.bodyTransformLayer
+        if body.anchorPoint != anchor { body.anchorPoint = anchor }
+        let position = CGPoint(
             x: size.width + wallPushX,
             y: size.height * 0.5 + lookY
         )
@@ -146,36 +145,37 @@ extension CornerPetStageView {
             1.08,
             1.0 + CGFloat(engageRatio) * 0.22 + CGFloat(pawPulse) * 0.45 + (snapshot.behaviorState == .petted ? 0.035 : 0.0)
         )
-        layerRig.bodyTransformLayer.transform = CATransform3DMakeScale(
+        if body.position != position { body.position = position }
+        body.applyTransform(CATransform3DMakeScale(
             CGFloat(snapshot.breathingScaleX) * forwardStretchX * dragLiftScale,
             CGFloat(snapshot.breathingScaleY) * dragLiftScale,
             1.0
-        )
+        ))
 
         updateDedicatedSidePeekPaws(with: snapshot, size: size)
         updateDedicatedSidePeekEyes(with: snapshot, sideSpec: sideSpec, size: size, bodyTiltAngle: 0.0)
     }
 
     func resetSidePeekLayerForTopEdge() {
-        layerRig.sidePeekImageLayer.isHidden = true
+        layerRig.sidePeekImageLayer.applyHidden(true)
         layerRig.sidePeekImageLayer.shadowOpacity = 0
-        layerRig.sidePeekPawUpperLayer.isHidden = true
-        layerRig.sidePeekPawLowerLayer.isHidden = true
-        layerRig.sidePeekPawUpperLayer.transform = CATransform3DIdentity
-        layerRig.sidePeekPawLowerLayer.transform = CATransform3DIdentity
+        layerRig.sidePeekPawUpperLayer.applyHidden(true)
+        layerRig.sidePeekPawLowerLayer.applyHidden(true)
+        layerRig.sidePeekPawUpperLayer.applyTransform(CATransform3DIdentity)
+        layerRig.sidePeekPawLowerLayer.applyTransform(CATransform3DIdentity)
         layerRig.headClipLayer.masksToBounds = false
-        layerRig.leftEye.containerLayer.transform = CATransform3DIdentity
-        layerRig.rightEye.containerLayer.transform = CATransform3DIdentity
-        layerRig.leftEye.eyelidOuterLayer.transform = CATransform3DIdentity
-        layerRig.rightEye.eyelidOuterLayer.transform = CATransform3DIdentity
-        layerRig.bodyImageLayer.isHidden = false
+        layerRig.leftEye.containerLayer.applyTransform(CATransform3DIdentity)
+        layerRig.rightEye.containerLayer.applyTransform(CATransform3DIdentity)
+        layerRig.leftEye.eyelidOuterLayer.applyTransform(CATransform3DIdentity)
+        layerRig.rightEye.eyelidOuterLayer.applyTransform(CATransform3DIdentity)
+        layerRig.bodyImageLayer.applyHidden(false)
     }
 
     private func layoutDedicatedSidePeekPaws(sideSpec: CornerPetSidePeekSpec, stageBounds: CGRect) {
         let hasLayeredPaws = visual.sidePeekPawUpperImage != nil && visual.sidePeekPawLowerImage != nil
         guard hasLayeredPaws else {
-            layerRig.sidePeekPawUpperLayer.isHidden = true
-            layerRig.sidePeekPawLowerLayer.isHidden = true
+            layerRig.sidePeekPawUpperLayer.applyHidden(true)
+            layerRig.sidePeekPawLowerLayer.applyHidden(true)
             return
         }
         let upperPivot = sideSpec.pawUpperPivot ?? CornerPetNormalizedPoint(x: 0.8975, y: 0.4414)
@@ -183,12 +183,12 @@ extension CornerPetStageView {
         layerRig.sidePeekPawUpperLayer.shadowOpacity = sideSpec.isPawUpperMouthAction ? 0.12 : 0.22
         layoutSidePeekPawLayer(layerRig.sidePeekPawUpperLayer, pivot: upperPivot, bounds: stageBounds)
         layoutSidePeekPawLayer(layerRig.sidePeekPawLowerLayer, pivot: lowerPivot, bounds: stageBounds)
-        layerRig.sidePeekPawUpperLayer.isHidden = false
-        layerRig.sidePeekPawLowerLayer.isHidden = false
+        layerRig.sidePeekPawUpperLayer.applyHidden(false)
+        layerRig.sidePeekPawLowerLayer.applyHidden(false)
     }
 
     private func layoutSidePeekPawLayer(_ layer: CALayer, pivot: CornerPetNormalizedPoint, bounds: CGRect) {
-        layer.transform = CATransform3DIdentity
+        layer.applyTransform(CATransform3DIdentity)
         layer.anchorPoint = CGPoint(x: pivot.x, y: pivot.y)
         layer.bounds = bounds
         layer.position = CGPoint(
@@ -200,35 +200,35 @@ extension CornerPetStageView {
     private func updateDedicatedSidePeekPaws(with snapshot: CornerPetRenderSnapshot, size: CGSize) {
         let hasLayeredPaws = visual.sidePeekPawUpperImage != nil && visual.sidePeekPawLowerImage != nil
         guard hasLayeredPaws else {
-            layerRig.sidePeekPawUpperLayer.isHidden = true
-            layerRig.sidePeekPawLowerLayer.isHidden = true
+            layerRig.sidePeekPawUpperLayer.applyHidden(true)
+            layerRig.sidePeekPawLowerLayer.applyHidden(true)
             return
         }
         let isShyHidden = snapshot.behaviorState == .peeking || snapshot.wallRetractProgress > 0.62
-        layerRig.sidePeekPawUpperLayer.isHidden = false
-        layerRig.sidePeekPawLowerLayer.isHidden = false
+        layerRig.sidePeekPawUpperLayer.applyHidden(false)
+        layerRig.sidePeekPawLowerLayer.applyHidden(false)
         let pawOpacity: Float = isShyHidden ? 0.15 : 1.0
-        layerRig.sidePeekPawUpperLayer.opacity = pawOpacity
-        layerRig.sidePeekPawLowerLayer.opacity = pawOpacity
+        layerRig.sidePeekPawUpperLayer.applyOpacity(pawOpacity)
+        layerRig.sidePeekPawLowerLayer.applyOpacity(pawOpacity)
 
         // 原地庆祝轻拍与打字/编码时的交替斜向拍打动效
         let upperLift = -snapshot.pawLeftLiftNormalizedY
         let lowerLift = -snapshot.pawRightLiftNormalizedY
 
         if visual.spec.sidePeek?.isPawUpperMouthAction == true {
-            layerRig.sidePeekPawUpperLayer.transform = makeSidePeekMouthSuckTransform(lift: CGFloat(upperLift))
+            layerRig.sidePeekPawUpperLayer.applyTransform(makeSidePeekMouthSuckTransform(lift: CGFloat(upperLift)))
         } else {
-            layerRig.sidePeekPawUpperLayer.transform = makeSidePeekPawTapTransform(
+            layerRig.sidePeekPawUpperLayer.applyTransform(makeSidePeekPawTapTransform(
                 lift: CGFloat(upperLift),
                 stageSize: size,
                 tiltSign: -1.0
-            )
+            ))
         }
-        layerRig.sidePeekPawLowerLayer.transform = makeSidePeekPawTapTransform(
+        layerRig.sidePeekPawLowerLayer.applyTransform(makeSidePeekPawTapTransform(
             lift: CGFloat(lowerLift),
             stageSize: size,
             tiltSign: 1.0
-        )
+        ))
     }
 
     private func makeSidePeekPawTapTransform(
@@ -267,8 +267,8 @@ extension CornerPetStageView {
     ) {
         let allowLiveSideEyes = visual.spec.isLiveEyesEnabled && sideSpec.isLiveEyesEnabled
         guard allowLiveSideEyes else {
-            layerRig.leftEye.containerLayer.isHidden = true
-            layerRig.rightEye.containerLayer.isHidden = true
+            layerRig.leftEye.containerLayer.applyHidden(true)
+            layerRig.rightEye.containerLayer.applyHidden(true)
             layerRig.leftEye.updateEyelidOnly(closure: 0, isHappySquint: false)
             layerRig.rightEye.updateEyelidOnly(closure: 0, isHappySquint: false)
             return
@@ -276,8 +276,8 @@ extension CornerPetStageView {
         let hasCutoutBase = visual.sidePeekBaseImage != nil
         let isCorgi = visual.spec.usesCanineEyeStyle
         guard hasCutoutBase else {
-            layerRig.leftEye.containerLayer.isHidden = true
-            layerRig.rightEye.containerLayer.isHidden = true
+            layerRig.leftEye.containerLayer.applyHidden(true)
+            layerRig.rightEye.containerLayer.applyHidden(true)
             layerRig.leftEye.updateEyelidOnly(
                 closure: snapshot.eyelidClosure,
                 isHappySquint: snapshot.isHappySquint,
@@ -291,8 +291,8 @@ extension CornerPetStageView {
             return
         }
 
-        layerRig.leftEye.containerLayer.isHidden = false
-        layerRig.rightEye.containerLayer.isHidden = false
+        layerRig.leftEye.containerLayer.applyHidden(false)
+        layerRig.rightEye.containerLayer.applyHidden(false)
         let totalEyeTilt = sideSpec.headBaseTiltRadians + bodyTiltAngle
         let compensatedLeft = CornerPetRigEngine.compensateTiltedGazeOffset(
             snapshot.leftPupilOffsetNormalized,
@@ -317,17 +317,17 @@ extension CornerPetStageView {
     }
 
     private func hideTopEdgeArtworkLayers() {
-        layerRig.bodyImageLayer.isHidden = true
-        layerRig.happyOverlayLayer.opacity = 0
-        layerRig.sleepOverlayLayer.opacity = 0
-        layerRig.earLeftLayer.isHidden = true
-        layerRig.earRightLayer.isHidden = true
-        layerRig.baseHeadBodyLayer.isHidden = true
-        layerRig.pawLeftLayer.isHidden = true
-        layerRig.pawRightLayer.isHidden = true
-        layerRig.eyeSparkleLayer.isHidden = true
-        layerRig.eyeDrowsyLayer.isHidden = true
-        layerRig.mouthFocusLayer.isHidden = true
-        layerRig.mouthYawnLayer.isHidden = true
+        layerRig.bodyImageLayer.applyHidden(true)
+        layerRig.happyOverlayLayer.applyOpacity(0)
+        layerRig.sleepOverlayLayer.applyOpacity(0)
+        layerRig.earLeftLayer.applyHidden(true)
+        layerRig.earRightLayer.applyHidden(true)
+        layerRig.baseHeadBodyLayer.applyHidden(true)
+        layerRig.pawLeftLayer.applyHidden(true)
+        layerRig.pawRightLayer.applyHidden(true)
+        layerRig.eyeSparkleLayer.applyHidden(true)
+        layerRig.eyeDrowsyLayer.applyHidden(true)
+        layerRig.mouthFocusLayer.applyHidden(true)
+        layerRig.mouthYawnLayer.applyHidden(true)
     }
 }

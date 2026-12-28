@@ -132,7 +132,7 @@ extension SettingsStatusBarPaneView {
 
     @ViewBuilder
     private var hostAppearanceOverrideRows: some View {
-        Picker(L10n.tr("背景明暗适配", en: "Backdrop Contrast"), selection: statusBarContrastModeBinding) {
+        Picker(L10n.tr("外观", en: "Appearance"), selection: statusBarContrastModeBinding) {
             ForEach(DropletContrastMode.allCases, id: \.self) { mode in
                 Text(mode.displayTitle).tag(mode)
             }
@@ -213,7 +213,7 @@ extension SettingsStatusBarPaneView {
     private var accessibilityWarningRow: some View {
         LabeledContent {
             Button(L10n.tr("前往授权…", en: "Grant…")) {
-                AppCoordinator.shared.openPermissionGuide(for: .accessibility)
+                AppCoordinator.shared.openAccessibilityGuide()
             }
             .controlSize(.small)
         } label: {

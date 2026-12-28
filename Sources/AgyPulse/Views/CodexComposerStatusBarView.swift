@@ -43,6 +43,7 @@ struct CodexComposerStatusBarView: View {
             splitGap: coordinator.splitGap(forHostWindowID: hostWindowID),
             totalBarWidth: coordinator.availableWidth(forHostWindowID: hostWindowID),
             petInteractionBridge: coordinator.petBridge(forHostWindowID: hostWindowID),
+            appearanceControls: CompanionAppearanceControls(viewModel: viewModel, host: .codex),
             drawerModel: drawerModel,
             isDrawerExpanded: isDrawerExpanded,
             expandedDrawerHeight: drawerMetrics.expandedHeight,

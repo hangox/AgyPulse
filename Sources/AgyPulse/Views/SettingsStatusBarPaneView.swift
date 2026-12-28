@@ -72,7 +72,6 @@ struct SettingsStatusBarPaneView: View {
         }
         .onAppear {
             permissionManager.beginMonitoring()
-            permissionManager.refreshAllStatuses()
             viewModel.reloadComposerStatusBarConfig()
             viewModel.reloadCustomPets()
         }
@@ -84,7 +83,7 @@ struct SettingsStatusBarPaneView: View {
             petCopyFeedbackTask = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            permissionManager.refreshAllStatuses()
+            permissionManager.refreshTrustStatus()
         }
         .task(id: refreshKey) {
             await runPreviewRefresh()

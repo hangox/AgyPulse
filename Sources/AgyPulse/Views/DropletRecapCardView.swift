@@ -11,13 +11,24 @@ struct DropletRecapCardView: View {
     var qaLineLimit: Int = 1
     var headerAndFooterLineLimit: Int = 1
     var onDismiss: (() -> Void)?
+    var transitionHint: DropletTaskHint?
+    var transitionSpec: DropletTaskHintLayoutSpec = .defaultFull
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var isHoveringDismiss = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4.5) {
             headerRow
-            bodyContent
+            // 仅切换正文，保持关闭按钮、命中区和玻璃层连续。
+            if let transitionHint {
+                TaskHintTimelineContent(
+                    hint: transitionHint, spec: transitionSpec, dark: isDarkBackdrop,
+                    reduceMotion: reduceMotion, content: bodyContent
+                )
+            } else {
+                bodyContent
+            }
             footerRow
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -291,21 +302,57 @@ private extension DropletRecapCardView {
     }
 }
 
+/// 回顾生成时只合成圆点图层，不让整张卡片反复参与 SwiftUI 布局。
 private struct RecapSyncPulseDot: View {
     let color: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var enabled = false
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.1, paused: !enabled)) { context in
-            let phase = context.date.timeIntervalSinceReferenceDate * .pi / 0.7
-            let amount = enabled ? 0.5 + 0.5 * cos(phase) : 0
-            Circle()
-                .fill(color)
-                .frame(width: 5.5, height: 5.5)
-                .opacity(1 - 0.65 * amount)
-                .scaleEffect(1 - 0.28 * amount)
+        RecapPulseLayer(color: color, enabled: !reduceMotion)
+            .frame(width: 5.5, height: 5.5)
+            .allowsHitTesting(false)
+    }
+}
+
+private struct RecapPulseLayer: NSViewRepresentable {
+    let color: Color
+    let enabled: Bool
+
+    func makeNSView(context: Context) -> RecapPulseView { RecapPulseView() }
+
+    func updateNSView(_ view: RecapPulseView, context: Context) {
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor(color).cgColor
+        view.layer?.cornerRadius = 2.75
+        view.requestsMotion = enabled
+    }
+}
+
+final class RecapPulseView: OverlayMotionView {
+    override func motionChanged() {
+        setPulseEnabled(motionEnabled)
+    }
+
+    func setPulseEnabled(_ enabled: Bool) {
+        guard let layer else { return }
+        let key = "recapPulse"
+        guard enabled else {
+            layer.removeAnimation(forKey: key)
+            return
         }
-        .background { OverlayMotionReader(enabled: $enabled, requested: !reduceMotion).allowsHitTesting(false) }
+        guard layer.animation(forKey: key) == nil else { return }
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 1
+        opacity.toValue = 0.35
+        let scale = CABasicAnimation(keyPath: "transform.scale")
+        scale.fromValue = 1
+        scale.toValue = 0.72
+        let pulse = CAAnimationGroup()
+        pulse.animations = [opacity, scale]
+        pulse.duration = 0.7
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(pulse, forKey: key)
     }
 }

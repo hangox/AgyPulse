@@ -12,8 +12,7 @@ struct OnboardingSkipConsequenceSheet: View {
             headerSection
 
             OnboardingSkipComparisonIllustrationView(
-                isAccessibilityMissing: plan.isAccessibilityMissing,
-                isScreenCaptureMissing: plan.isScreenCaptureMissing
+                isAccessibilityMissing: plan.isAccessibilityMissing
             )
 
             OnboardingGroupedSection {

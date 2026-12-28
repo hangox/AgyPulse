@@ -43,6 +43,9 @@ extension FloatingPanelController {
             if stateMachine.phase == .expandedTransient {
                 mutateState { $0.collapseTransientIfNeeded() }
             }
+            if envelopeCollapse.pending {
+                envelopeCollapse.cancel()
+            }
         }
         isFadingOutForCollapsedDroplet = false
         syncPanelPresentationMode(
@@ -80,7 +83,6 @@ extension FloatingPanelController {
         onSelectContrastMode = nil
         onOpenSettings = nil
         onHostWindowRefreshRequested = nil
-        onFollowAnimationSettled = nil
         onPointerActiveChanged = nil
         onPointerNearTaskHintChanged = nil
         onHoveredResizeZoneChanged = nil
