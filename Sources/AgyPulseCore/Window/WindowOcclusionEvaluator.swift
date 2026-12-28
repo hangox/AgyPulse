@@ -6,6 +6,7 @@ public struct ScreenWindowEntry: Equatable, Sendable {
     public let windowID: Int
     public let ownerPID: Int32
     public let ownerName: String
+    public let windowName: String?
     public let layer: Int
     public let alpha: Double
     public let boundsQuartz: CGRect
@@ -16,11 +17,13 @@ public struct ScreenWindowEntry: Equatable, Sendable {
         ownerName: String,
         layer: Int,
         alpha: Double,
-        boundsQuartz: CGRect
+        boundsQuartz: CGRect,
+        windowName: String? = nil
     ) {
         self.windowID = windowID
         self.ownerPID = ownerPID
         self.ownerName = ownerName
+        self.windowName = windowName
         self.layer = layer
         self.alpha = alpha
         self.boundsQuartz = boundsQuartz
@@ -178,17 +181,16 @@ public enum WindowOcclusionEvaluator {
         pid: Int32,
         minWidth: CGFloat,
         minHeight: CGFloat,
-        windowsFrontToBack: [ScreenWindowEntry]
+        windowsFrontToBack: [ScreenWindowEntry],
+        windowManagerPIDs: Set<Int32> = []
     ) -> ScreenWindowEntry? {
+        let stack = HostWindowStack(
+            pid: pid, windows: windowsFrontToBack, minWidth: minWidth, minHeight: minHeight,
+            windowManagerPIDs: windowManagerPIDs
+        )
         var best: ScreenWindowEntry?
         var bestArea: CGFloat = 0
-        for entry in windowsFrontToBack {
-            guard entry.ownerPID == pid,
-                  entry.layer == 0,
-                  entry.boundsQuartz.width >= minWidth,
-                  entry.boundsQuartz.height >= minHeight else {
-                continue
-            }
+        for (_, entry) in stack.candidates {
             let area = entry.boundsQuartz.width * entry.boundsQuartz.height
             if best == nil || area > bestArea {
                 best = entry

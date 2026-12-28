@@ -23,7 +23,7 @@ extension AntigravityWindowTracker {
             onScreenWindows: onScreenWindows,
             trusted: trusted
         )
-        lastFullProbeCGWindowIDs = Set(filterLiveCGMainHostEntries(pid: pid, in: onScreenWindows).map(\.entry.windowID))
+        lastFullProbeCGWindowIDs = Set(WindowGeometryProbe.hostStack(pid: pid, windows: onScreenWindows).candidates.map(\.entry.windowID))
         let selectionCandidates = candidates.map { item in
             HostWindowSelectionCandidate(
                 windowID: item.windowID,
@@ -69,12 +69,11 @@ extension AntigravityWindowTracker {
 
     /// 500ms 轻量遮挡轮询时验证所有可见宿主窗口是否保持位置稳定（无增删且位移 <= 1pt）
     func resolveCachedHostBatchIfSteady(
-        pid: pid_t,
-        onScreenWindows: [ScreenWindowEntry],
+        stack: HostWindowStack,
         isFrontAntigravity: Bool
     ) -> HostWindowProbeBatch? {
         guard canEvaluateSteadyHostBatch else { return nil }
-        let liveHostEntries = filterLiveCGMainHostEntries(pid: pid, in: onScreenWindows)
+        let liveHostEntries = stack.candidates
         let liveIDs = Set(liveHostEntries.map(\.entry.windowID))
         let matchesCount = liveHostEntries.count == state.visibleHostWindows.count
         let matchesFullSnapshot = !lastFullProbeCGWindowIDs.isEmpty && liveIDs == lastFullProbeCGWindowIDs
@@ -222,22 +221,6 @@ extension AntigravityWindowTracker {
             windowTitle: primary.title
         )
         return applyStabilizedRouteSignal(probed: probed, nowNs: nowNs)
-    }
-
-    private func filterLiveCGMainHostEntries(
-        pid: pid_t,
-        in onScreenWindows: [ScreenWindowEntry]
-    ) -> [(zIdx: Int, entry: ScreenWindowEntry)] {
-        onScreenWindows.enumerated().compactMap { zIdx, entry in
-            guard entry.ownerPID == Int32(pid),
-                  entry.layer == 0,
-                  entry.alpha > WindowOcclusionEvaluator.minVisibleAlpha,
-                  entry.boundsQuartz.width >= WindowGeometryProbe.minMainWindowWidth,
-                  entry.boundsQuartz.height >= WindowGeometryProbe.minMainWindowHeight else {
-                return nil
-            }
-            return (zIdx, entry)
-        }
     }
 
     private func buildSteadyHostCandidates(

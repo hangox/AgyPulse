@@ -63,19 +63,20 @@ extension WindowGeometryProbe {
         let maxDepth = 12
         let maxVisitedNodes = 150
         var queue: [(element: AXUIElement, depth: Int)] = [(windowElement, 0)]
+        var visited: Set<AXUIElement> = [windowElement]
         var cursor = 0
         var primaryEntries: [(element: AXUIElement, urlText: String)] = []
         var secondaryEntries: [(element: AXUIElement, urlText: String)] = []
         var fallbackEntries: [FallbackWebAreaEntry] = []
 
-        while cursor < queue.count && cursor < maxVisitedNodes {
+        while !Task.isCancelled && cursor < queue.count && cursor < maxVisitedNodes {
             let current = queue[cursor]
             cursor += 1
-            let fields = AXNodeSnapshot.attributes(current.element, keys: [kAXRoleAttribute, kAXChildrenAttribute])
+            let fields = AXNodeSnapshot.attributes(current.element, keys: [kAXRoleAttribute, kAXChildrenAttribute, kAXURLAttribute])
             let role = fields[0] as? String
             let children = fields[1] as? [AXUIElement] ?? []
             if role == "AXWebArea" {
-                let urlText = readAXURLStringAttribute(current.element) ?? ""
+                let urlText = urlString(fields[2]) ?? readAXURLStringAttribute(current.element) ?? ""
                 if descriptor.isPrimaryHostWebAreaURL(urlText) {
                     primaryEntries.append((current.element, urlText))
                 } else if descriptor.isEmbeddedPreviewWebAreaURL(urlText) {
@@ -88,7 +89,9 @@ extension WindowGeometryProbe {
             }
             if let role, ignoredSubtreeRoles.contains(role) { continue }
             guard current.depth < maxDepth else { continue }
-            for child in children where queue.count < maxVisitedNodes {
+            for child in children {
+                if queue.count >= maxVisitedNodes { break }
+                guard visited.insert(child).inserted else { continue }
                 queue.append((child, current.depth + 1))
             }
         }
@@ -157,7 +160,8 @@ extension WindowGeometryProbe {
     static func readAXWebAreaRouteSignal(
         from windowElement: AXUIElement,
         windowFrameQuartz: CGRect? = nil,
-        windowTitle: String? = nil
+        windowTitle: String? = nil,
+        onSingleArea: ((AXUIElement, HostWebAreaRouteCandidate) -> Void)? = nil
     ) -> HostRouteSignal? {
         let resolvedWindowFrame = windowFrameQuartz ?? readAXFrameQuartz(windowElement)
         let resolvedWindowTitle = windowTitle ?? readAXWindowTitle(windowElement)
@@ -183,6 +187,9 @@ extension WindowGeometryProbe {
             }
         }
         guard !candidates.isEmpty else { return nil }
+        if classification.primaryHostAreas.count == 1, let area = classification.primaryHostAreas.first {
+            onSingleArea?(area, candidates[0])
+        }
         return HostWebAreaRouteSelector.selectBestRouteSignal(
             from: candidates,
             windowFrameQuartz: resolvedWindowFrame,
@@ -190,16 +197,20 @@ extension WindowGeometryProbe {
         )
     }
 
-    private static func makeRouteCandidate(
+    static func makeRouteCandidate(
         from webArea: AXUIElement,
         knownURL: String? = nil,
         knownHasChildren: Bool? = nil
     ) -> HostWebAreaRouteCandidate {
-        HostWebAreaRouteCandidate(
-            url: knownURL ?? readAXURLStringAttribute(webArea) ?? "",
-            title: readAXStringAttribute(webArea, attribute: kAXTitleAttribute),
-            frameQuartz: readAXFrameQuartz(webArea),
-            hasChildren: knownHasChildren ?? !readAXChildrenAttribute(webArea).isEmpty
+        var keys = [kAXTitleAttribute, "AXFrame", kAXChildrenAttribute]
+        if knownURL == nil { keys.append(kAXURLAttribute) }
+        let fields = AXNodeSnapshot.attributes(webArea, keys: keys)
+        let url = knownURL ?? urlString(fields[3]) ?? readAXURLStringAttribute(webArea) ?? ""
+        return HostWebAreaRouteCandidate(
+            url: url,
+            title: fields[0] as? String,
+            frameQuartz: AXNodeSnapshot.rectValue(fields[1]) ?? readAXFrameQuartz(webArea),
+            hasChildren: knownHasChildren ?? ((fields[2] as? [AXUIElement])?.isEmpty == false)
         )
     }
 }

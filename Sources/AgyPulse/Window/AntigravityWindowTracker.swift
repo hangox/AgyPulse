@@ -61,6 +61,7 @@ public final class AntigravityWindowTracker: ObservableObject {
     private var occlusionPollTimer: Timer?
     var occlusionRead: Task<Void, Never>?
     var needsFreshStack = false
+    let geometryBurst = AXGeometryBurst()
     private var axObserver: AXObserver?
     var observedPID: pid_t = 0
     var trackedHostPID: pid_t = 0
@@ -239,12 +240,9 @@ extension AntigravityWindowTracker {
     }
 
     func detachAXObserver() {
+        geometryBurst.cancel()
         if let observer = axObserver {
-            CFRunLoopRemoveSource(
-                CFRunLoopGetMain(),
-                AXObserverGetRunLoopSource(observer),
-                .commonModes
-            )
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         }
         axObserver = nil
         observedPID = 0

@@ -1,4 +1,5 @@
 import AgyPulseCore
+import ApplicationServices
 import CoreGraphics
 import Dispatch
 import Foundation
@@ -21,6 +22,7 @@ struct HostWindowAsyncProbeResult: @unchecked Sendable {
     let onScreenWindows: [ScreenWindowEntry]
     let candidates: [HostWindowCandidateSnapshot]
     let cgMainHostWindowIDs: Set<Int>
+    let onlyThumbnails: Bool
     let selectedWindowID: Int?
     let nextLastFocusedHostWindowID: Int?
     let didProbeRoute: Bool
@@ -41,6 +43,15 @@ actor HostWindowProbeWorker {
 
     private nonisolated let queue: DispatchSerialQueue
     private let hostProvider: any HostWindowProvider
+    private struct RecentArea {
+        let window: AXUIElement
+        let area: AXUIElement
+        let id: Int
+        let pid: pid_t
+        let expires: TimeInterval
+        let identity: AreaIdentity
+    }
+    private var recentArea: RecentArea?
 
     nonisolated var unownedExecutor: UnownedSerialExecutor {
         queue.asUnownedSerialExecutor()
@@ -59,7 +70,8 @@ actor HostWindowProbeWorker {
             maxAgeNs: request.windowListMaxAgeNs
         )
         guard !Task.isCancelled else { return nil }
-        let candidates = enumerateCandidates(request: request, onScreenWindows: onScreenWindows)
+        let stack = WindowGeometryProbe.hostStack(pid: request.pid, windows: onScreenWindows)
+        let candidates = stack.onlyThumbnails ? [] : enumerateCandidates(request: request, onScreenWindows: onScreenWindows)
         guard !Task.isCancelled else { return nil }
         let selection = HostWindowSelectionPolicy.selectTargetHostWindow(
             candidates: candidates.map {
@@ -78,7 +90,8 @@ actor HostWindowProbeWorker {
         return HostWindowAsyncProbeResult(
             onScreenWindows: onScreenWindows,
             candidates: candidates,
-            cgMainHostWindowIDs: collectCGMainHostWindowIDs(pid: request.pid, in: onScreenWindows),
+            cgMainHostWindowIDs: Set(stack.candidates.map(\.entry.windowID)),
+            onlyThumbnails: stack.onlyThumbnails,
             selectedWindowID: selection.selectedWindowID,
             nextLastFocusedHostWindowID: selection.nextLastFocusedHostWindowID,
             didProbeRoute: routeOutcome.didProbe,
@@ -107,19 +120,6 @@ actor HostWindowProbeWorker {
         )
     }
 
-    private func collectCGMainHostWindowIDs(pid: pid_t, in windows: [ScreenWindowEntry]) -> Set<Int> {
-        Set(windows.compactMap { entry -> Int? in
-            guard entry.ownerPID == Int32(pid),
-                  entry.layer == 0,
-                  entry.alpha > WindowOcclusionEvaluator.minVisibleAlpha,
-                  entry.boundsQuartz.width >= WindowGeometryProbe.minMainWindowWidth,
-                  entry.boundsQuartz.height >= WindowGeometryProbe.minMainWindowHeight else {
-                return nil
-            }
-            return entry.windowID
-        })
-    }
-
     private func probeRouteIfNeeded(
         request: HostWindowAsyncProbeRequest,
         candidates: [HostWindowCandidateSnapshot],
@@ -131,10 +131,46 @@ actor HostWindowProbeWorker {
               request.shouldProbeRoute || request.knownHostWindowID != selectedID else {
             return (false, nil)
         }
-        guard let axElement = primary.axElement else { return (true, nil) }
+        guard let axElement = primary.axElement else { recentArea = nil; return (true, nil) }
+        // 连续点击复用短期主页面句柄，绝不缓存会话结果。标题、网址、可见范围和子节点每次都重读。
+        let now = ProcessInfo.processInfo.systemUptime
+        if let recentArea, recentArea.pid == request.pid, recentArea.id == selectedID,
+           now < recentArea.expires, CFEqual(recentArea.window, axElement) {
+            let candidate = WindowGeometryProbe.makeRouteCandidate(from: recentArea.area)
+            if recentArea.identity.matches(candidate, window: primary.frameQuartz, title: primary.title),
+               hostProvider.core.descriptor.isPrimaryHostWebAreaURL(candidate.url),
+               let signal = HostWebAreaRouteSelector.selectBestRouteSignal(
+                   from: [candidate], windowFrameQuartz: primary.frameQuartz, windowTitle: primary.title
+               ) { return (true, signal) }
+        }
+        recentArea = nil
         let signal = WindowGeometryProbe.readAXWebAreaRouteSignal(
             from: axElement, windowFrameQuartz: primary.frameQuartz, windowTitle: primary.title
-        )
+        ) { area, candidate in
+            let identity = AreaIdentity(window: primary.frameQuartz, title: primary.title, pageTitle: candidate.title)
+            self.recentArea = RecentArea(
+                window: axElement, area: area, id: selectedID, pid: request.pid, expires: now + 2, identity: identity
+            )
+        }
         return (true, signal)
+    }
+
+    /// 单一主页面的原生窗口标题与网页标题可能不同。仅在两端标题和窗口几何均未改变时复用已验证的页面。
+    struct AreaIdentity {
+        let window: CGRect
+        let title: String?
+        let pageTitle: String?
+
+        func matches(_ candidate: HostWebAreaRouteCandidate, window frame: CGRect, title current: String?) -> Bool {
+            guard frame == window, let title, !title.isEmpty, title == current, pageTitle == candidate.title else { return false }
+            return HostWindowProbeWorker.matchesMainArea(candidate, window: frame, title: pageTitle)
+        }
+    }
+
+    static func matchesMainArea(_ candidate: HostWebAreaRouteCandidate, window: CGRect, title: String?) -> Bool {
+        guard let title, !title.isEmpty, candidate.title == title, candidate.hasChildren,
+              let frame = candidate.frameQuartz, !window.isEmpty else { return false }
+        let visible = window.intersection(frame)
+        return visible.width >= 0.88 * window.width && visible.height >= 0.88 * window.height
     }
 }

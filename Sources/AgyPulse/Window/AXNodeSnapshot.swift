@@ -5,9 +5,10 @@ import Foundation
 struct AXNodeSnapshot {
     private static let keys = [
         kAXRoleAttribute, "AXDOMClassList", "AXDOMIdentifier", kAXParentAttribute, "AXFrame",
-        kAXSubroleAttribute, kAXModalAttribute, kAXFocusedAttribute, "AXHidden", kAXEnabledAttribute
+        kAXSubroleAttribute, kAXModalAttribute, kAXFocusedAttribute, "AXHidden", kAXEnabledAttribute, kAXRoleDescriptionAttribute
     ]
     private static let treeKeys = keys + [kAXChildrenAttribute, kAXExpandedAttribute, "AXHasPopup"]
+    let roleDescription: String
     let children: [AXUIElement]
     let expandedPopup: Bool
     let subrole: String
@@ -31,15 +32,29 @@ struct AXNodeSnapshot {
 
     static func attributes(_ element: AXUIElement, keys: [String]) -> [AnyObject?] {
         var result: CFArray?
-        if AXUIElementCopyMultipleAttributeValues(element, keys as CFArray, [], &result) == .success,
+        let status = AXUIElementCopyMultipleAttributeValues(element, keys as CFArray, [], &result)
+        if status == .success,
            let values = result as? [AnyObject], values.count == keys.count {
             return values
+        }
+        // 宿主超时、权限丢失或节点已销毁时，逐项重试只会重复同一个失败。
+        guard permitsSingleReads(after: status), !Task.isCancelled else {
+            return Array(repeating: nil, count: keys.count)
         }
         return keys.map { key in
             var value: CFTypeRef?
             guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
             return value
         }
+    }
+
+    static func permitsSingleReads(after status: AXError) -> Bool {
+        status == .success || status == .notImplemented || status == .attributeUnsupported || status == .illegalArgument
+    }
+
+    static func elementValue(_ value: AnyObject?) -> AXUIElement? {
+        guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return unsafeDowncast(value, to: AXUIElement.self)
     }
 
     init(_ element: AXUIElement, includeChildren: Bool = false) {
@@ -52,24 +67,44 @@ struct AXNodeSnapshot {
         isModal = (values[6] as? NSNumber)?.boolValue == true
         isFocused = (values[7] as? NSNumber)?.boolValue == true
         role = values[0] as? String ?? ""
-        children = includeChildren ? (values[10] as? [AXUIElement] ?? []) : []
-        expandedPopup = includeChildren && (values[11] as? NSNumber)?.boolValue == true
-            && (role == "AXPopUpButton" || role == "AXMenuButton" || (values[12] as? NSNumber)?.boolValue == true)
+        roleDescription = values[10] as? String ?? ""
+        children = includeChildren ? (values[11] as? [AXUIElement] ?? []) : []
+        expandedPopup = includeChildren && (values[12] as? NSNumber)?.boolValue == true
+            && (role == "AXPopUpButton" || role == "AXMenuButton" || (values[13] as? NSNumber)?.boolValue == true)
         if let single = values[1] as? String, !single.isEmpty {
             classes = [single]
         } else {
             classes = values[1] as? [String] ?? []
         }
         domId = values[2] as? String ?? ""
-        parent = values[3].flatMap { value in
-            CFGetTypeID(value) == AXUIElementGetTypeID() ? unsafeDowncast(value, to: AXUIElement.self) : nil
-        }
+        parent = Self.elementValue(values[3])
+        bounds = Self.rectValue(values[4])
+    }
+
+    static func rectValue(_ value: AnyObject?) -> CGRect? {
         var rect = CGRect.zero
-        if let value = values[4], CFGetTypeID(value) == AXValueGetTypeID(),
-           AXValueGetValue(unsafeDowncast(value, to: AXValue.self), .cgRect, &rect) {
-            bounds = rect
-        } else {
-            bounds = nil
+        guard let value, CFGetTypeID(value) == AXValueGetTypeID(),
+              AXValueGetValue(unsafeDowncast(value, to: AXValue.self), .cgRect, &rect) else { return nil }
+        return rect
+    }
+}
+
+/// 仅在同一轮同步探测内复用属性，不跨队列或跨交互缓存节点的可见状态。
+final class AXProbeNodes {
+    private var entries: [AXUIElement: AXNodeSnapshot] = [:]
+
+    func cached(_ element: AXUIElement) -> AXNodeSnapshot? { entries[element] }
+
+    private var shallow: Set<AXUIElement> = []
+
+    /// 祖先和兄弟只需语义与位置，避免顺带传回整棵消息列表。下探时才补齐子节点。
+    func read(_ element: AXUIElement, includeChildren: Bool = true) -> AXNodeSnapshot {
+        if let value = entries[element], !includeChildren || !shallow.contains(element) { return value }
+        let value = AXNodeSnapshot(element, includeChildren: includeChildren)
+        if entries.count < 192 || entries[element] != nil {
+            entries[element] = value
+            if includeChildren { shallow.remove(element) } else { shallow.insert(element) }
         }
+        return value
     }
 }

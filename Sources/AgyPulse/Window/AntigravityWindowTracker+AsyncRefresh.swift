@@ -145,30 +145,14 @@ extension AntigravityWindowTracker {
             return
         }
 
+        if result.onlyThumbnails {
+            hideStageManagerHosts(trusted: trusted, active: isFrontAntigravity, preview: isSettingsPreviewActive)
+            return
+        }
         lastFullProbeCGWindowIDs = result.cgMainHostWindowIDs
         lastFocusedHostWindowID = result.nextLastFocusedHostWindowID
 
-        let batch: HostWindowProbeBatch
-        if let selectedID = result.selectedWindowID,
-           let primary = result.candidates.first(where: { $0.windowID == selectedID }) {
-            let routeSignal = resolveAsyncRouteSignal(result, selectedID: selectedID, trusted: trusted)
-            let snapshot = WindowGeometrySnapshot(
-                windowID: primary.windowID,
-                frameCocoa: primary.frameCocoa,
-                frameQuartz: primary.frameQuartz,
-                title: primary.title,
-                routeSignal: routeSignal
-            )
-            batch = HostWindowProbeBatch(
-                primarySnapshot: snapshot,
-                candidates: result.candidates,
-                selectedWindowID: selectedID
-            )
-        } else {
-            if trusted { resetRouteStabilizerAndRecheck() }
-            batch = HostWindowProbeBatch(primarySnapshot: nil, candidates: [], selectedWindowID: nil)
-        }
-
+        let batch = resolveAsyncBatch(result, trusted: trusted)
         if applySpaceTransitionGuardIfNeeded(
             snapshot: batch.primarySnapshot,
             isAntigravityActive: isFrontAntigravity,
@@ -189,6 +173,43 @@ extension AntigravityWindowTracker {
             isFrontAntigravity: isFrontAntigravity,
             isSettingsPreviewActive: isSettingsPreviewActive
         )
+    }
+
+    private func resolveAsyncBatch(_ result: HostWindowAsyncProbeResult, trusted: Bool) -> HostWindowProbeBatch {
+        if let selectedID = result.selectedWindowID,
+           let primary = result.candidates.first(where: { $0.windowID == selectedID }) {
+            let routeSignal = resolveAsyncRouteSignal(result, selectedID: selectedID, trusted: trusted)
+            let snapshot = WindowGeometrySnapshot(
+                windowID: primary.windowID,
+                frameCocoa: primary.frameCocoa,
+                frameQuartz: primary.frameQuartz,
+                title: primary.title,
+                routeSignal: routeSignal
+            )
+            return HostWindowProbeBatch(
+                primarySnapshot: snapshot,
+                candidates: result.candidates,
+                selectedWindowID: selectedID
+            )
+        } else {
+            if trusted { resetRouteStabilizerAndRecheck() }
+            return HostWindowProbeBatch(primarySnapshot: nil, candidates: [], selectedWindowID: nil)
+        }
+    }
+
+    /// 卡片仍在当前桌面，保留宿主观察器，避免把缩略图误当成跨空间切换反复重试。
+    func hideStageManagerHosts(trusted: Bool, active: Bool, preview: Bool) {
+        if state.isHostWindowOnScreen || !state.visibleHostWindows.isEmpty {
+            activeAsyncProbeTask?.cancel()
+            resetRouteStabilizerAndRecheck()
+            internalModalProbe.reset()
+            lastFullProbeCGWindowIDs = []
+        }
+        resetSpaceTransitionGuard()
+        publishIfChanged(TrackedWindowState(
+            isAntigravityActive: active, hostFrameCocoa: nil, windowTitle: nil,
+            isAccessibilityTrusted: trusted, isSettingsPreviewActive: preview
+        ))
     }
 
     private func resolveAsyncRouteSignal(

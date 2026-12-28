@@ -31,17 +31,27 @@ extension AntigravityWindowTracker {
     /// AXTitleChanged 标题连发合并窗口（120ms，吸收流式输出时的标题高频抖动）
     static let axTitleCoalesceDelayNs: UInt64 = 120_000_000
 
+    static func axRefreshDelay(titleOnly: Bool, now: UInt64, lastProbe: UInt64) -> UInt64 {
+        guard titleOnly else { return axCoalesceDelayNs }
+        guard lastProbe > 0, now >= lastProbe else { return axTitleCoalesceDelayNs }
+        let elapsed = now - lastProbe
+        let interval: UInt64 = 600_000_000
+        return max(axTitleCoalesceDelayNs, interval - min(interval, elapsed))
+    }
+
     /// AXObserver 通知回调触发：焦点/主窗/窗口生命周期事件 32ms 合并并重探模态；标题事件 120ms 合并且不打穿模态节流
     func handleAXObserverNotification(name notifName: String) {
         if notifName == (kAXMovedNotification as String)
             || notifName == (kAXResizedNotification as String),
            let hostID = state.hostWindowID {
-            // Electron 也会报告子元素位移。单窗外框未变时无需再枚举 AX 窗口和整个屏幕栈。
-            if state.visibleHostWindows.count == 1, !state.isSpaceTransitionActive,
-               let frame = WindowGeometryProbe.liveFrame(windowID: hostID, coalescing: true),
-               frame == state.hostFrameCocoa { return }
-            onHostGeometryChangeDetected?(hostID)
-            refreshGeometryFromWindowStack()
+            geometryBurst.submit(windowID: hostID, dragging: OverlayPointerMonitor.isLeftPressed()) { [weak self] in
+                guard let self, self.isRunning, self.state.hostWindowID == hostID else { return }
+                if self.state.visibleHostWindows.count == 1, !self.state.isSpaceTransitionActive,
+                   let frame = WindowGeometryProbe.liveFrame(windowID: hostID, coalescing: true),
+                   frame == self.state.hostFrameCocoa { return }
+                self.onHostGeometryChangeDetected?(hostID)
+                self.refreshGeometryFromWindowStack()
+            }
             return
         }
         let isTitleChanged = notifName == (kAXTitleChangedNotification as String)
@@ -50,6 +60,11 @@ extension AntigravityWindowTracker {
             || notifName == (kAXWindowCreatedNotification as String)
             || notifName == (kAXWindowMiniaturizedNotification as String)
             || notifName == (kAXWindowDeminiaturizedNotification as String)
+        // 仅抢占已经排队的标题事件，连续的焦点事件共用第一个 32ms 截止时间。
+        if isFocusOrWindowChanged, !pendingAXBypassWindowCache {
+            axCoalesceTask?.cancel()
+            axCoalesceTask = nil
+        }
         if isFocusOrWindowChanged {
             pendingAXForceRouteProbe = true
             pendingAXBypassWindowCache = true
@@ -60,9 +75,9 @@ extension AntigravityWindowTracker {
             pendingAXBypassWindowCache = true
         }
         guard axCoalesceTask == nil else { return }
-        let coalesceDelayNs = isTitleChanged && !isFocusOrWindowChanged
-            ? Self.axTitleCoalesceDelayNs
-            : Self.axCoalesceDelayNs
+        let coalesceDelayNs = Self.axRefreshDelay(
+            titleOnly: isTitleChanged, now: DispatchTime.now().uptimeNanoseconds, lastProbe: lastRouteProbeUptimeNs
+        )
         axCoalesceTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: coalesceDelayNs)
             guard !Task.isCancelled, let self, self.isRunning else { return }
@@ -115,6 +130,18 @@ extension AntigravityWindowTracker {
         occlusionRead = nil
     }
 
+    private func detachParkedWindows(in stack: HostWindowStack) {
+        guard !stack.thumbnailIDs.isEmpty,
+              state.visibleHostWindows.contains(where: { stack.thumbnailIDs.contains($0.windowID) }) else { return }
+        activeAsyncProbeTask?.cancel()
+        if let id = state.hostWindowID, stack.thumbnailIDs.contains(id) {
+            resetRouteStabilizerAndRecheck()
+            internalModalProbe.reset()
+            forceNextRouteProbe = true
+        }
+        publishIfChanged(state.removingThumbnails(stack.thumbnailIDs))
+    }
+
     private func applyOcclusionTick(_ onScreenWindows: [ScreenWindowEntry]) {
         let trusted = permissionManager.isTrusted()
         let frontApp = NSWorkspace.shared.frontmostApplication
@@ -138,13 +165,18 @@ extension AntigravityWindowTracker {
             return
         }
 
+        let stack = WindowGeometryProbe.hostStack(pid: pid, windows: onScreenWindows)
+        if stack.onlyThumbnails {
+            hideStageManagerHosts(trusted: trusted, active: isFrontAntigravity, preview: isSettingsPreviewActive)
+            return
+        }
+        detachParkedWindows(in: stack)
         guard !spaceTransitionGuard.isSuppressing, !state.isSpaceTransitionActive else {
             scheduleAsyncWindowStateRefresh(bypassWindowListCache: true)
             return
         }
         guard let steadyBatch = resolveCachedHostBatchIfSteady(
-            pid: pid,
-            onScreenWindows: onScreenWindows,
+            stack: stack,
             isFrontAntigravity: isFrontAntigravity
         ) else {
             scheduleAsyncWindowStateRefresh(bypassWindowListCache: false)

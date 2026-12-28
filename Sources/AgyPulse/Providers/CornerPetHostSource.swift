@@ -10,6 +10,7 @@ protocol CornerPetHostSource: AnyObject {
     var hostProvider: any HostWindowProvider { get }
     var windowTracker: AntigravityWindowTracker { get }
     var trackedWindowState: TrackedWindowState { get }
+    var acceptsWindowUpdates: Bool { get }
     var isManuallyHidden: Bool { get }
     var resolvedDarkBackdrop: Bool { get }
     var glassIntensity: LiquidGlassIntensity { get }
@@ -25,6 +26,7 @@ protocol CornerPetHostSource: AnyObject {
 @MainActor
 final class AntigravityCornerPetHostSource: CornerPetHostSource {
     let id: ComposerHostProfile = .antigravity
+    let acceptsWindowUpdates = true
     let hostProvider: any HostWindowProvider = AntigravityWindowProvider.shared
     private weak var viewModel: OverlayViewModel?
 
@@ -103,9 +105,10 @@ final class CodexCornerPetHostSource: CornerPetHostSource {
         coordinator?.windowTracker ?? AntigravityWindowTracker(hostProvider: hostProvider)
     }
 
+    var acceptsWindowUpdates: Bool { viewModel?.dropletPreferences.enableCodexStatusBar ?? true }
+
     var trackedWindowState: TrackedWindowState {
-        let isCodexEnabled = viewModel?.dropletPreferences.enableCodexStatusBar ?? true
-        guard isCodexEnabled, let tracked = coordinator?.trackedWindow else {
+        guard acceptsWindowUpdates, let tracked = coordinator?.trackedWindow else {
             return .initial
         }
         return tracked

@@ -56,19 +56,30 @@ final class CodexWindowProvider: HostWindowProvider {
         var cursor = 0
         let maxVisited = 28
 
-        while cursor < queue.count && cursor < maxVisited {
+        // 只读取控件元数据，不查询输入框内容。叶层无需取子节点。
+        let labels = [kAXRoleAttribute, kAXTitleAttribute, kAXDescriptionAttribute]
+        let branch = labels + [kAXChildrenAttribute]
+        while !Task.isCancelled && cursor < queue.count && cursor < maxVisited {
             let current = queue[cursor]
             cursor += 1
-            let role = WindowGeometryProbe.readAXStringAttribute(current.element, attribute: kAXRoleAttribute) ?? ""
-            if role == "AXTextArea" { continue }
-            accumulateCodexLiveHint(from: current.element, role: role, into: &hints)
-            guard current.depth < 3 else { continue }
-            for child in WindowGeometryProbe.readAXChildrenAttribute(current.element) {
+            let fields = AXNodeSnapshot.attributes(current.element, keys: current.depth < 3 ? branch : labels)
+            for child in Self.consumeHintFields(fields, into: &hints) {
                 if queue.count >= maxVisited { break }
                 queue.append((child, current.depth + 1))
             }
         }
         return hints
+    }
+
+    static func consumeHintFields(_ fields: [AnyObject?], into hints: inout CodexComposerLiveHints) -> [AXUIElement] {
+        guard fields.count >= 3 else { return [] }
+        let role = fields[0] as? String ?? ""
+        guard role != "AXTextArea" else { return [] }
+        accumulateCodexLiveHint(
+            title: fields[1] as? String ?? "", desc: fields[2] as? String ?? "", role: role, into: &hints
+        )
+        guard fields.count > 3 else { return [] }
+        return fields[3] as? [AXUIElement] ?? []
     }
 
     func isComposerExposureElement(_ node: AXUIElement, domId: String, classList: [String]) -> Bool {
@@ -267,13 +278,12 @@ private extension CodexWindowProvider {
         }
     }
 
-    func accumulateCodexLiveHint(
-        from element: AXUIElement,
+    static func accumulateCodexLiveHint(
+        title: String,
+        desc: String,
         role: String,
         into hints: inout CodexComposerLiveHints
     ) {
-        let title = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXTitleAttribute) ?? ""
-        let desc = WindowGeometryProbe.readAXStringAttribute(element, attribute: kAXDescriptionAttribute) ?? ""
         let combined = "\(title) \(desc)".trimmingCharacters(in: .whitespacesAndNewlines)
 
         if role == "AXButton" {

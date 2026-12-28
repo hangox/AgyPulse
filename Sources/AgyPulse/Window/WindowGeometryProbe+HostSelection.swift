@@ -52,9 +52,10 @@ extension WindowGeometryProbe {
         requireOnScreenMatch: Bool,
         descriptor: any HostPlatformDescriptor = AntigravityPlatformDescriptor.shared
     ) -> [ResolvedHostAXWindow] {
-        let focusedWin = readAXElementAttribute(appElement, attribute: kAXFocusedWindowAttribute)
-        let mainWin = readAXElementAttribute(appElement, attribute: kAXMainWindowAttribute)
-        let rawWindows = collectUniqueAXWindows(from: appElement, focused: focusedWin, mainWin: mainWin)
+        let fields = AXNodeSnapshot.attributes(appElement, keys: [kAXFocusedWindowAttribute, kAXMainWindowAttribute, kAXWindowsAttribute])
+        let focusedWin = AXNodeSnapshot.elementValue(fields[0])
+        let mainWin = AXNodeSnapshot.elementValue(fields[1])
+        let rawWindows = collectUniqueAXWindows(windows: fields[2] as? [AXUIElement] ?? [], focused: focusedWin, mainWin: mainWin)
         guard !rawWindows.isEmpty else { return [] }
 
         let basePairs = buildBaseWindowPairs(
@@ -152,12 +153,11 @@ extension WindowGeometryProbe {
         probeWebArea: Bool,
         excludingWindowIDs: Set<Int> = []
     ) -> HostAXWindowDescriptor? {
-        guard let bounds = readAXFrameQuartz(element) else {
-            return nil
-        }
         let fields = AXNodeSnapshot.attributes(element, keys: [
-            kAXRoleAttribute, kAXSubroleAttribute, kAXIdentifierAttribute, kAXTitleAttribute, kAXMinimizedAttribute, kAXModalAttribute
+            kAXRoleAttribute, kAXSubroleAttribute, kAXIdentifierAttribute, kAXTitleAttribute,
+            kAXMinimizedAttribute, kAXModalAttribute, "AXFrame"
         ])
+        guard let bounds = AXNodeSnapshot.rectValue(fields[6]) ?? readAXFrameQuartz(element) else { return nil }
         let trimmed = (fields[3] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = trimmed?.isEmpty == true ? nil : trimmed
         let isFocused = context.focusedElement.map { CFEqual($0, element) } ?? false
@@ -230,7 +230,7 @@ private extension WindowGeometryProbe {
     }
 
     static func collectUniqueAXWindows(
-        from appElement: AXUIElement,
+        windows: [AXUIElement],
         focused: AXUIElement?,
         mainWin: AXUIElement?
     ) -> [AXUIElement] {
@@ -243,11 +243,7 @@ private extension WindowGeometryProbe {
         }
         appendIfUnique(focused)
         appendIfUnique(mainWin)
-        var listRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &listRef) == .success,
-           let windows = listRef as? [AXUIElement] {
-            windows.forEach { appendIfUnique($0) }
-        }
+        windows.forEach { appendIfUnique($0) }
         return result
     }
 }

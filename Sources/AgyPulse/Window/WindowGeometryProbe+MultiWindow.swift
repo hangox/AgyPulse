@@ -103,15 +103,8 @@ extension WindowGeometryProbe {
         primaryScreenHeight screenHeight: CGFloat
     ) -> [HostWindowCandidateSnapshot] {
         var result: [HostWindowCandidateSnapshot] = []
-        for (zIdx, entry) in windows.enumerated() {
-            guard entry.ownerPID == Int32(pid),
-                  entry.layer == 0,
-                  entry.alpha > WindowOcclusionEvaluator.minVisibleAlpha,
-                  entry.boundsQuartz.width >= minMainWindowWidth,
-                  entry.boundsQuartz.height >= minMainWindowHeight else {
-                continue
-            }
-            let title = readCGWindowTitle(windowID: entry.windowID)
+        for (zIdx, entry) in hostStack(pid: pid, windows: windows).candidates {
+            let title = cleanTitle(of: entry)
             if HostWindowCandidateEvaluator.isExternalBrowserPopupTitle(title) {
                 continue
             }

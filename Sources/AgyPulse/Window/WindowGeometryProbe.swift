@@ -27,7 +27,8 @@ public enum WindowGeometryProbe {
     }
 
     private static let windowList = OSAllocatedUnfairLock(initialState: WindowList())
-    @MainActor private static var cachedWindowManagerPIDs: Set<Int32> = []
+    private static let managerPIDs = OSAllocatedUnfairLock(initialState: Set<Int32>())
+    static var cachedWindowManagerPIDs: Set<Int32> { managerPIDs.withLock { $0 } }
     @MainActor private static var cachedDockPIDs: Set<Int32> = []
     @MainActor private static var lastOverviewPIDsRefreshNs: UInt64 = 0
 
@@ -41,10 +42,11 @@ public enum WindowGeometryProbe {
         if lastOverviewPIDsRefreshNs == 0
             || nowNs < lastOverviewPIDsRefreshNs
             || (nowNs - lastOverviewPIDsRefreshNs) >= overviewPIDsCacheTtlNs {
-            cachedWindowManagerPIDs = Set(
+            let managers = Set(
                 NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.WindowManager")
                     .map { Int32($0.processIdentifier) }
             )
+            managerPIDs.withLock { $0 = managers }
             cachedDockPIDs = Set(
                 NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock")
                     .map { Int32($0.processIdentifier) }
@@ -135,7 +137,8 @@ public enum WindowGeometryProbe {
                     ownerName: ownerName,
                     layer: layer,
                     alpha: alpha,
-                    boundsQuartz: quartzRect
+                    boundsQuartz: quartzRect,
+                    windowName: entry[kCGWindowName as String] as? String
                 )
             )
         }
@@ -152,12 +155,8 @@ public enum WindowGeometryProbe {
         in windows: [ScreenWindowEntry],
         excludingWindowIDs: Set<Int> = []
     ) -> Int? {
-        let candidates = windows.filter { entry in
-            entry.ownerPID == Int32(pid)
-                && entry.layer == 0
-                && entry.boundsQuartz.width >= minMainWindowWidth
-                && entry.boundsQuartz.height >= minMainWindowHeight
-                && !excludingWindowIDs.contains(entry.windowID)
+        let candidates = hostStack(pid: pid, windows: windows).candidates.compactMap { item in
+            excludingWindowIDs.contains(item.entry.windowID) ? nil : item.entry
         }
         guard let preferred = preferredQuartzRect else {
             return candidates.first?.windowID
@@ -228,7 +227,8 @@ public enum WindowGeometryProbe {
             pid: Int32(pid),
             minWidth: minMainWindowWidth,
             minHeight: minMainWindowHeight,
-            windowsFrontToBack: windows
+            windowsFrontToBack: windows,
+            windowManagerPIDs: cachedWindowManagerPIDs
         ) else {
             return nil
         }
@@ -236,7 +236,7 @@ public enum WindowGeometryProbe {
             rect: entry.boundsQuartz,
             primaryScreenHeight: primaryScreenHeight()
         )
-        let rawTitle = readCGWindowTitle(windowID: entry.windowID)
+        let rawTitle = cleanTitle(of: entry)
         return WindowGeometrySnapshot(
             windowID: entry.windowID,
             frameCocoa: cocoaRect,
@@ -246,14 +246,15 @@ public enum WindowGeometryProbe {
         )
     }
 
-    static func readCGWindowTitle(windowID: Int) -> String? {
-        guard let list = CGWindowListCopyWindowInfo(
-            [.optionIncludingWindow],
-            CGWindowID(windowID)
-        ) as? [[String: Any]],
-        let rawName = list.first?[kCGWindowName as String] as? String else {
-            return nil
-        }
+    static func hostStack(pid: pid_t, windows: [ScreenWindowEntry]) -> HostWindowStack {
+        HostWindowStack(
+            pid: pid, windows: windows, minWidth: minMainWindowWidth, minHeight: minMainWindowHeight,
+            windowManagerPIDs: cachedWindowManagerPIDs
+        )
+    }
+
+    static func cleanTitle(of entry: ScreenWindowEntry) -> String? {
+        guard let rawName = entry.windowName else { return nil }
         let cleanTitle = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         return cleanTitle.isEmpty ? nil : cleanTitle
     }
@@ -323,6 +324,10 @@ extension WindowGeometryProbe {
               let valueRef else {
             return nil
         }
+        return urlString(valueRef)
+    }
+
+    static func urlString(_ valueRef: AnyObject?) -> String? {
         if let url = valueRef as? URL { return url.absoluteString }
         if let nsURL = valueRef as? NSURL { return nsURL.absoluteString }
         return valueRef as? String
