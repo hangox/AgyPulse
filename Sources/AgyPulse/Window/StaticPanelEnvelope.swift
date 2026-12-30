@@ -32,13 +32,13 @@ extension ComposerStatusBarController {
         return .init(uiScale: drawerState.uiScale, petRoofHeight: drawerState.petRoofHeight)
     }
 
-    func scheduleDrawerContraction() {
+    func scheduleDrawerContraction(after delay: Double = AgyMotion.statusBarDrawerCollapseDuration + 0.10) {
         // 壳层在 0.21s 动画后还保留 0.03s，另留主循环提交余量。
-        drawerCollapse.schedule(after: AgyMotion.statusBarDrawerCollapseDuration + 0.10) { [weak self] in
+        drawerCollapse.schedule(after: delay) { [weak self] in
             guard let self, !drawerState.isExpanded, !isHostWindowTransitioning,
                   !isFadingOutForTransition, !isHiddenByPopup, !isRelocatingForComposerJump else { return }
             if revealAnimator.isAnimating || isAnimatingRevealFadeIn {
-                scheduleDrawerContraction()
+                scheduleDrawerContraction(after: delay)
                 return
             }
             resizeDrawerEnvelope()
@@ -47,6 +47,7 @@ extension ComposerStatusBarController {
     }
 
     func resizeDrawerEnvelope() {
+        if surface.enabled { updateUnifiedSurface(); return }
         guard let layout = currentLayout else { return }
         let host = stableHostFrameCocoa ?? lastTrackedState.hostFrameCocoa ?? layout.barFrameCocoa
         let reserve = drawerEnvelopeConfig.map {

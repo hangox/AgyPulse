@@ -108,6 +108,7 @@ public extension OverlayViewModel {
 
     /// 将水滴与液态玻璃视觉偏好一键恢复为默认设置
     func resetDropletPreferencesToDefault() {
+        if isUnified { setUnifiedStatusBarEnabled(false) }
         dropletPreferences = preferencesStore.resetToDefault()
         applyActiveLanguageRefresh()
         recomputeResolvedBackdrop()
@@ -194,7 +195,7 @@ public extension OverlayViewModel {
 extension OverlayViewModel {
     func bindDropletMenuCallbacks(to controller: FloatingPanelController, hostWindowID: Int) {
         bindDropletPanelCallbacks(to: controller, hostWindowID: hostWindowID)
-        controller.setDropletEnabled(dropletPreferences.showDroplet, tracked: trackedWindow)
+        if !isUnified { controller.setDropletEnabled(modePolicy.effectiveShowDroplet, tracked: trackedWindow) }
         controller.setInactivePanelOpacity(dropletPreferences.inactivePanelOpacity, animated: false)
         controller.setHudScale(dropletPreferences.hudScale)
         controller.setHudHeight(dropletPreferences.hudHeight)
@@ -227,7 +228,7 @@ extension OverlayViewModel {
         let barContrastMode = resolvedStatusBarPreferences(for: .antigravity).contrastMode
 
         let nextDroplet = BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: dropletPreferences.contrastMode,
+            mode: isUnified ? barContrastMode : dropletPreferences.contrastMode,
             hostTheme: latestHostTheme,
             systemIsDark: sysDark
         )

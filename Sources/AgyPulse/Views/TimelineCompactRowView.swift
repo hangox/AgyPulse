@@ -39,10 +39,15 @@ public struct TimelineCompactRowView: View, Equatable {
             : tintColor.opacity(isDarkBackdrop ? 0.42 : 0.52)
         let borderColor = accentColor.opacity(isDarkBackdrop ? 0.22 : 0.16)
 
+        let showsSub = display?.showsSubMetadataRow ?? false
+        let collapsedHeight = showsSub
+            ? TimelineVirtualLayout.modelStepCardHeight
+            : TimelineVirtualLayout.singleLineCardHeight
+
         VStack(alignment: .leading, spacing: SemanticTokens.space4) {
             topMainRow(display: display, accentColor: accentColor, tintColor: tintColor)
 
-            if let display, shouldShowSubRow(display) {
+            if let display, showsSub {
                 subMetadataRow(display: display, accentColor: accentColor, tintColor: tintColor)
             }
 
@@ -52,6 +57,7 @@ public struct TimelineCompactRowView: View, Equatable {
         }
         .padding(.horizontal, SemanticTokens.space8)
         .padding(.vertical, SemanticTokens.space6)
+        .frame(height: isExpanded ? nil : collapsedHeight, alignment: .center)
         .background(
             RoundedRectangle(cornerRadius: SemanticTokens.radiusSm, style: .continuous)
                 .fill(cardFill)
@@ -95,10 +101,6 @@ public struct TimelineCompactRowView: View, Equatable {
             }
             scrollHoverCoordinator?.unregisterRow(rowId: item.id)
         }
-    }
-
-    private func shouldShowSubRow(_ display: TimelineCompactDisplay) -> Bool {
-        display.modelTag != nil || !display.metricsText.isEmpty || display.cacheDisplay != nil
     }
 
     private func topMainRow(

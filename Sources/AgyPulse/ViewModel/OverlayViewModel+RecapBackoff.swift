@@ -28,6 +28,7 @@ extension OverlayViewModel {
             guard !Task.isCancelled, let self, self.sessionSwitchToken == token else { return }
             self.recapExtractionTask = nil
             guard let context else {
+                self.unified.recap.manual = false
                 self.taskHintFeed.triggerSessionSwitchHint(
                     sessionKey: sessionKey,
                     title: blankCompactTitle,

@@ -3,6 +3,56 @@ import SwiftUI
 
 /// LiquidBridgeAnimatedBarView 子层（折痕高光、单行/迁移文字排版、背景与边框色计算）
 extension LiquidBridgeAnimatedBarView {
+    func standardBackdropLayer(shape: LiquidBridgeSplitBarShape, style: ComposerStatusBarStyleSpec) -> some View {
+        ZStack {
+            shape.fill(resolvedFillColor(style: style))
+            if let tintFill = resolvedTintOverlay(style: style) {
+                shape.fill(tintFill)
+            }
+            if let dropTint = ComposerStatusBarDropVisualStyle.tintFillColor(
+                for: dropHoverState,
+                isDarkBackdrop: isDarkBackdrop
+            ) {
+                shape.fill(dropTint)
+            }
+
+            ComposerStatusBarGlowOverlayView(
+                activityState: displayModel.activityState,
+                motionStyle: motionStyle,
+                isDarkBackdrop: isDarkBackdrop,
+                cornerRadius: style.cornerRadius,
+                petBeamSync: petBeamSync
+            )
+
+            pinchHighlightLayer(in: shape)
+        }
+        .frame(width: constrainedWidth)
+        .frame(minWidth: 0, maxWidth: constrainedWidth ?? .infinity)
+        .frame(height: displayModel.computedBarHeight)
+        // 文字层通过 overlay 叠加并用受限容器裁剪，彻底避免内部 fixedSize 把外层形状撑破面板边界切平圆角
+        .overlay {
+            textOverlayLayer(effectiveProgress: splitPlan != nil ? progress : 0)
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+        }
+        .clipShape(shape)
+        .applyLiquidBridgeGlassEffect(shape: shape, useRegular: intensity == .regular)
+        .overlay {
+            shape
+                .stroke(
+                    resolvedBorderGradient(style: style),
+                    lineWidth: (isHovered || dropHoverState.isActive) ? 0.9 : 0.5
+                )
+                .clipShape(shape)
+        }
+        .background {
+            if showsExternalShadow {
+                LiquidBridgeExternalShadowLayer(shape: shape, isDarkBackdrop: isDarkBackdrop)
+                    .transition(.opacity)
+            }
+        }
+    }
+
     @ViewBuilder
     func pinchHighlightLayer(in shape: LiquidBridgeSplitBarShape) -> some View {
         GeometryReader { geo in

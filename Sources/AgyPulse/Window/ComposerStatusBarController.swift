@@ -97,6 +97,7 @@ public final class ComposerStatusBarController {
     var elevationMode: CompanionWindowElevationMode = .attachedNormal
     var requestedHostPID: pid_t = 0
     var hasDisplayContent = true
+    var surface = UnifiedBarSurface()
     var isEnabled = true
     var isManuallyHidden = false
 
@@ -261,6 +262,8 @@ public final class ComposerStatusBarController {
     public func tearDown(destroyPanel: Bool = false) {
         tearDownActiveTrackingAndHide()
         if destroyPanel {
+            if surface.model?.unified.pinnedSurface === surface { surface.model?.closeUnifiedPanel() }
+            surface.controller = nil
             revealAnimator.stop()
             revealAnimator.onFrameOrigin = nil
             revealAnimator.onSettled = nil
@@ -322,6 +325,7 @@ extension ComposerStatusBarController {
     }
 
     func combinedInteractiveRects(for layout: ComposerStatusBarLayout) -> [CGRect] {
+        if surface.enabled, let extra = surface.overlayRect { return layout.interactiveRectsInPanel + [extra] }
         let rect = petInteractionBridge.petHitRectInBar
         let validPetRect: CGRect? = (rect.width > 1 && rect.height > 1) ? rect : nil
         return ComposerStatusBarDrawerLayoutPlanner.resolveInteractiveRectsInPanel(
@@ -367,6 +371,7 @@ extension ComposerStatusBarController {
         hostFrameOverride: CGRect? = nil,
         forceFadeReveal: Bool = false
     ) {
+        if handleUntrustedHost() { return }
         guard isEnabled, !isManuallyHidden, lastTrackedState.shouldShowOverlay,
               lastTrackedState.isAccessibilityTrusted, trackedHostPID > 0,
               let fallbackHostFrame = hostFrameOverride ?? lastTrackedState.hostFrameCocoa,

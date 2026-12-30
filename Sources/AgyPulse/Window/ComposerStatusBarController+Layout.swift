@@ -9,10 +9,15 @@ extension ComposerStatusBarController {
         hostWindowID: Int,
         forceFadeReveal: Bool
     ) {
+        if case .unavailable = outcome {
+            if handleMissingComposer() { return }
+        } else { surface.cancelFallback() }
         switch outcome {
         case let .resolved(layout, composerFrame):
+            surface.compact = false
+            surface.needsPermission = false
             applyResolvedComposerPlacement(
-                layout: layout,
+                layout: unifiedLayout(layout),
                 composerFrame: composerFrame,
                 hostWindowID: hostWindowID,
                 forceFadeReveal: forceFadeReveal
@@ -129,7 +134,7 @@ extension ComposerStatusBarController {
             visibleScreenFrame: visibleScreen, barHeight: preferredBarHeight, maxBarWidth: preferredMaxBarWidth,
             extraTopBleed: preferredExtraTopBleed,
             floatingControlFrameCocoa: effectiveFloatingControl,
-            drawerEnvelope: drawerEnvelopeConfig,
+            drawerEnvelope: surface.enabled ? nil : drawerEnvelopeConfig,
             splitWingWidthsProvider: splitWingWidthsProvider
         ) else { return .unavailable }
         if isLayoutOccludedByExternalWindow(layout) {

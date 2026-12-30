@@ -163,6 +163,31 @@ final class SessionRecapTests: XCTestCase {
         XCTAssertEqual(narrative.contextSeverity, .elevated)
     }
 
+    func testEmptyPromptFallbackOmitsAskText() {
+        let context = SessionRecapContext(
+            conversationId: "empty-prompt-session",
+            title: "无提问会话",
+            workspaceName: "AgyPulse",
+            lastModifiedEpochSec: 1_000,
+            lastStepIdx: 3,
+            totalSteps: 3,
+            activeModelShort: "2.5 Pro",
+            isPlanExecute: false,
+            contextTokens: 1_000,
+            contextRatio: 0.1,
+            severity: .normal,
+            lastUserPrompt: "",
+            lastActionBadge: "回复",
+            lastActionSummary: "已完成初始化",
+            recentTurns: []
+        )
+        let fallback = SessionRecapContextExtractor.makeLocalFallbackPayload(
+            from: context, nowEpochSec: 1_060, isLoading: false
+        )
+        XCTAssertNil(fallback.askText)
+        XCTAssertEqual(fallback.answerText, "已完成初始化")
+    }
+
     func testSanitizerRelativeAgeAndOpenAIURLNormalization() {
         XCTAssertEqual(
             SessionRecapGenerator.sanitizeRecapOutput("回顾：**已完成修复**\n请测试"),

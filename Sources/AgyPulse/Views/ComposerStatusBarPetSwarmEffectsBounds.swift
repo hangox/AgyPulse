@@ -75,12 +75,14 @@ enum ComposerStatusBarPetSwarmEffectsBounds {
     ) -> CGRect? {
         let boat = context.swarmState.boat
         let isTransitioning = boat.transitionPhase == .entering || boat.transitionPhase == .exiting
-        let extraPad: CGFloat = isTransitioning ? 130.0 : 118.0
-        let halfSpan = CGFloat(boat.hullWidth * 0.5) * ps + extraPad * ps
+        // 巡航只覆盖桨、灯笼、船员和鼓波。接力下船时另留小跑与短气泡的距离。
+        let halfSpan = (CGFloat(boat.hullWidth) * 0.5 + (isTransitioning ? 92 : 18)) * ps
+        let height = (isTransitioning ? 94 : 60 + CGFloat(boat.jumpY)) * ps
+        let top = max(0, floor(context.roofY - height))
         return makeFixedSpanClampedRect(
             centerX: CGFloat(boat.centerX),
             halfSpan: halfSpan,
-            band: VerticalBand(y: 0, height: context.roofY + 6.0),
+            band: VerticalBand(y: top, height: context.roofY + 4 - top),
             containerSize: context.size
         )
     }

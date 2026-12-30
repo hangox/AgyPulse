@@ -9,7 +9,7 @@ import SwiftUI
 public final class CodexCompanionCoordinator {
     public static let shared = CodexCompanionCoordinator()
     public static let idlePollIntervalNs: UInt64 = 3_000_000_000
-    public static let activePollIntervalNs: UInt64 = 750_000_000
+    public static let activePollIntervalNs: UInt64 = 1_500_000_000
 
     public internal(set) var trackedWindow: TrackedWindowState = .initial
     public internal(set) var resolvedDarkBackdrop: Bool
@@ -35,6 +35,7 @@ public final class CodexCompanionCoordinator {
     @ObservationIgnored var fileRefreshTask: Task<Void, Never>?
     @ObservationIgnored var fileWatcher: CodexStateFileWatcher?
     @ObservationIgnored let backgroundReadyAt = ContinuousClock.now + .seconds(2)
+    var minimumFetchInterval: TimeInterval { trackedWindow.isAntigravityActive ? 1.5 : 6 }
     @ObservationIgnored var lastFetchUptime: TimeInterval = 0
     @ObservationIgnored var pollingTask: Task<Void, Never>?
     @ObservationIgnored var activeRefreshTask: Task<Void, Never>?
@@ -100,7 +101,7 @@ public final class CodexCompanionCoordinator {
         guard let vm = viewModel else { return false }
         return !vm.isManuallyHidden
             && vm.dropletPreferences.enableCodexStatusBar
-            && vm.resolvedStatusBarPreferences(for: .codex).showComposerStatusBar
+            && CompanionModePolicy(vm.dropletPreferences, host: .codex).effectiveShowStatusBar
     }
 
     var isCornerPetActive: Bool {
@@ -331,9 +332,10 @@ extension CodexCompanionCoordinator {
             let switchedToFront = !wasActive && nextTracked.isAntigravityActive
             let titleChanged = prevTitle != nextTracked.windowTitle
             let windowChanged = prevWindowID != nextTracked.hostWindowID
-            if !wasRunning || switchedToFront || titleChanged || windowChanged {
+            if !wasRunning || switchedToFront || windowChanged {
                 Task { await self.refreshTelemetry(force: true) }
             }
+            if titleChanged && !windowChanged && wasRunning && !switchedToFront { scheduleFileRefresh() }
             refreshHostThemeAsync()
         }
     }
@@ -382,5 +384,6 @@ extension CodexCompanionCoordinator {
             if unfocusedMoved { controller.notifyUnfocusedHostGeometryChanged() }
             refreshDisplayModel(forHostWindowID: item.hostWindowID)
         }
+        viewModel?.syncUnifiedPin(for: .codex)
     }
 }

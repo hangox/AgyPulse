@@ -76,9 +76,10 @@ extension ComposerStatusBarPetRenderer {
     static func drawFlippedCGImage(in ctx: CGContext, image: CGImage, rect: CGRect) {
         guard rect.width > 0.1, rect.height > 0.1 else { return }
         ctx.saveGState()
-        ctx.translateBy(x: rect.minX, y: rect.maxY)
+        let aligned = alignedBoatImageRect(rect, in: ctx)
+        ctx.translateBy(x: aligned.minX, y: aligned.maxY)
         ctx.scaleBy(x: 1.0, y: -1.0)
-        ctx.draw(image, in: CGRect(origin: .zero, size: rect.size))
+        ctx.draw(image, in: CGRect(origin: .zero, size: aligned.size))
         ctx.restoreGState()
     }
 

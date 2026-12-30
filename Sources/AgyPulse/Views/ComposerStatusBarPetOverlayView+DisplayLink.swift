@@ -23,10 +23,16 @@ private final class PetRoofDisplayLinkProxy: NSObject {
 
 /// 屋顶萌宠与龙舟 CADisplayLink 锁 VSync 调度及动态帧率控制扩展
 extension PetRoofCALayerView {
+    var isUnpressedBoatCruise: Bool {
+        let boat = swarmState.boat
+        return boat.isVisible && boat.transitionPhase == .cruising && !boat.isJumpingGap
+            && !isDraggingPet && mouseDownLocalPoint == nil
+    }
+
     var resolvedSwarmCadence: ComposerStatusBarPetCadence {
         if (window as? FloatingCompanionPanel)?.isPassiveComposer == true,
            !isDraggingPet, !isPointerInsidePet, hoveredSwarmMemberName == nil { return .lowPower }
-        if swarmState.boat.isVisible && isSteadyLoop { return .lowPower }
+        if isUnpressedBoatCruise { return .lowPower }
         if isDraggingPet || isPointerInsidePet || mouseDownLocalPoint != nil || hoveredSwarmMemberName != nil { return .high }
         if swarmState.boat.isVisible {
             let boat = swarmState.boat
@@ -60,7 +66,7 @@ extension PetRoofCALayerView {
     func updateTimerAndRenderIfNeeded() {
         leaveIdleHold()
         guard let config, config.isPetEnabled, isEffectivelyVisible, !OverlayPerformance.shared.roofPaused else {
-            stopTimer()
+            if isEffectivelyVisible { stopTimer() } else { stopHiddenRoof() }
             return
         }
         if config.reduceMotion {
@@ -79,6 +85,11 @@ extension PetRoofCALayerView {
             renderCurrentFrame()
         }
         scheduleFrames(for: resolvedSwarmCadence)
+    }
+
+    func stopHiddenRoof() {
+        stopTimer()
+        OverlayLayerUpdates.withoutActions { boatLayers.clear() }
     }
 
     func stopTimer() {
@@ -122,8 +133,8 @@ extension PetRoofCALayerView {
         scheduleFrames(for: resolvedSwarmCadence)
     }
 
-    private func needsHardwareVSyncLink(for cadence: ComposerStatusBarPetCadence) -> Bool {
-        guard cadence != .lowPower else { return false }
+    func needsHardwareVSyncLink(for cadence: ComposerStatusBarPetCadence) -> Bool {
+        guard cadence != .lowPower, !isUnpressedBoatCruise else { return false }
         if isDraggingPet || isPointerInsidePet || mouseDownLocalPoint != nil || hoveredSwarmMemberName != nil {
             return true
         }

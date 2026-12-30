@@ -7,7 +7,7 @@ import Foundation
 public final class ComposerGeometryProbe {
     static let composerDOMIdentifier = "antigravity.agentSidePanelInputBox"
     static let composerCSSClassHint = "surface-composer"
-    static let codexLiveHintsThrottleNs: UInt64 = 600_000_000
+    static let codexLiveHintsThrottleNs: UInt64 = 1_500_000_000
     static let coldProbeRetryCooldownNs: UInt64 = 320_000_000
     private var failedAttempts = 0
     static let minForcedPopupIntervalNs: UInt64 = 360_000_000
@@ -16,8 +16,7 @@ public final class ComposerGeometryProbe {
     static let minValidWidth: CGFloat = 180
     static let minValidHeight: CGFloat = 40
     static let parentAncestorSearchDepth = 8
-    static let popupProbeThrottleNs: UInt64 = 4_000_000_000
-    static let popupRecoveryThrottleNs: UInt64 = 300_000_000
+    static let popupProbeThrottleNs: UInt64 = 6_000_000_000
     static let floatingControlProbeThrottleNs: UInt64 = 3_500_000_000
     static let floatingControlActiveThrottleNs: UInt64 = 220_000_000
     static let expansionRecheckThrottleNs: UInt64 = 3_000_000_000
@@ -82,7 +81,7 @@ public final class ComposerGeometryProbe {
         let popupIntent: ComposerPopupIntent
     }
 
-    /// 探测指定宿主窗口内当前活跃聊天输入框在全局 Cocoa 坐标系下的真实矩形（默认 350ms 节流弹窗扫描，热路径零 Portal 遍历）
+    /// 探测指定宿主窗口内当前活跃聊天输入框在全局 Cocoa 坐标系下的真实矩形（常规补查退避，菜单与恢复优先）
     func probe(
         pid: pid_t,
         hostWindowID: Int,
@@ -280,7 +279,7 @@ private extension ComposerGeometryProbe {
         let codexHints = resolveLiveHintsWithThrottle(
             composer: valid.composer,
             stackWrapper: cachedStackWrapperElement,
-            force: options.forceRebind
+            force: options.forceRebind, active: options.isHostActive
         )
         return ComposerAnchorSnapshot(
             composerFrameCocoa: cocoaRect,

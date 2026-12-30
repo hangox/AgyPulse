@@ -14,6 +14,7 @@ struct SettingsPanelPaneView: View {
 
     var body: some View {
         Form {
+            UnifiedModeToggle(viewModel: viewModel)
             Section {
                 SettingsPanelLivePreviewStage(
                     preferences: viewModel.dropletPreferences,
@@ -42,7 +43,7 @@ struct SettingsPanelPaneView: View {
     }
 }
 
-private extension SettingsPanelPaneView {
+extension SettingsPanelPaneView {
     var sizeAndOpacitySection: some View {
         Section(L10n.tr("尺寸与闲置透明度", en: "Size & Idle Opacity")) {
             LabeledContent {

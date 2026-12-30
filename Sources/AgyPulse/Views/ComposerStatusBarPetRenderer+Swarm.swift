@@ -63,10 +63,6 @@ extension ComposerStatusBarPetRenderer {
     }
 
     static func drawSwarmFrontWorldEffects(in ctx: CGContext, context: SwarmWorldRenderContext) {
-        if context.swarmState.boat.isVisible {
-            drawSwarmBoatWorld(in: ctx, context: context)
-            return
-        }
         drawSwarmBroadcastWaves(in: ctx, context: context)
         for guest in context.swarmState.guests {
             ctx.saveGState()

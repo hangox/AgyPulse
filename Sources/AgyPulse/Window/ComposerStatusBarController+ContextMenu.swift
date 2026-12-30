@@ -72,6 +72,7 @@ extension ComposerStatusBarController {
             guard !requiresPanel || showsAntigravityPanelActions else { return }
             menu.addItem(makeMenuItem(title: title, symbol: symbol, action: action))
         case .hideAction:
+            guard !surface.enabled else { return }
             let title = hideStatusBarMenuTitle ?? L10n.tr("隐藏输入框状态条", en: "Hide Composer Status Bar")
             menu.addItem(makeMenuItem(title: title, symbol: "eye.slash", action: #selector(handleMenuHideStatusBar)))
         case .separator:
@@ -95,7 +96,7 @@ extension ComposerStatusBarController {
     }
 
     private func appendDropletToggleIfSupported(to menu: NSMenu) {
-        guard showsAntigravityPanelActions else { return }
+        guard !surface.enabled, showsAntigravityPanelActions else { return }
         menu.addItem(buildDropletToggleMenuItem())
     }
 

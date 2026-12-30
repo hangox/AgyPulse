@@ -85,7 +85,7 @@ struct CompanionAppearanceButton: View {
                 L10n.tr("玻璃清晰度", en: "Glass clarity"),
                 selection: Binding(get: { controls.intensity }, set: controls.selectIntensity)
             ) {
-                ForEach(LiquidGlassIntensity.allCases, id: \.self) { item in
+                ForEach(controls.viewModel.availableGlassIntensities, id: \.self) { item in
                     Text(item.displayTitle).tag(item)
                 }
             }

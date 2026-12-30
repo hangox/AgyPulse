@@ -1,12 +1,11 @@
 import AgyPulseCore
 import AppKit
 import SwiftUI
-
 /// OverlayViewModel 的 FSEvents 实时监听、切窗即时刷新、异步配额绑定与保底轮询扩展
 extension OverlayViewModel {
     /// 系统菜单栏当前应展示的 SF Symbol 图标名
     public var menuBarIconName: String {
-        let allWidgetsOff = !dropletPreferences.showDroplet
+        let allWidgetsOff = !isUnified && !dropletPreferences.showDroplet
             && !dropletPreferences.showComposerStatusBar
             && !stateMachine.isExpanded
         if isManuallyHidden || allWidgetsOff {
@@ -121,6 +120,7 @@ extension OverlayViewModel {
         }
         handleHostWindowGeometryChangeForTaskHint(prevWindowID: prevWindowID, prevHostFrame: prevHostFrame)
         syncCompanionPools(with: nextTracked)
+        if prevWindowID != nextTracked.hostWindowID { timelineVisibilityChanged() }
         syncTelemetryRunningState()
 
         let switchedToFront = !wasActive && nextTracked.isAntigravityActive
@@ -146,7 +146,7 @@ extension OverlayViewModel {
             guard let self else { return }
             while !Task.isCancelled && self.shouldRunTelemetry {
                 await self.refreshTelemetry(force: false)
-                let isWorking = self.snapshot.stats.liveActivity.state != .idle || self.taskHintFeed.hasPendingOrActiveFeed
+                let isWorking = self.isTelemetryWorking
                 let intervalNs = OverlayRestPolicy.telemetryInterval(
                     working: isWorking, foreground: self.trackedWindow.isAntigravityActive,
                     active: Self.activePollIntervalNs, idle: Self.pollIntervalNs
@@ -192,7 +192,7 @@ extension OverlayViewModel {
         cancelFileRefresh()
         lastFetchStart = ProcessInfo.processInfo.systemUptime
         let reqConv = selectedConversationId
-        let reqLimit = stepLimit
+        let reqLimit = effectiveStepLimit(for: trackedWindow.hostWindowID)
         let host = trackedWindow
         let forceRecent = pendingForceRecentListRefresh
         let forceQuota = pendingForceQuotaRefresh
@@ -208,7 +208,8 @@ extension OverlayViewModel {
         )
         // 若请求期间用户切换了目标会话，丢弃过期的旧会话响应
         let (latestQuotas, latestRev) = await telemetryService.quotaClient.cachedQuotaSnapshotWithRevision()
-        guard reqConv == selectedConversationId, host.hostWindowID == trackedWindow.hostWindowID,
+        guard reqLimit == effectiveStepLimit(for: host.hostWindowID), reqConv == selectedConversationId,
+              host.hostWindowID == trackedWindow.hostWindowID,
               host.hostRouteSignal == trackedWindow.hostRouteSignal, !Task.isCancelled else { return }
         if latestRev >= lastAppliedQuotaRevision, !latestQuotas.isEmpty {
             fetched.quotas = latestQuotas
@@ -240,19 +241,15 @@ extension OverlayViewModel {
             lastStatusBarDisplayRefreshUptime = nowUptime
             refreshComposerStatusBarDisplayModel()
         }
-        taskHintFeed.ingest(stats: fetched.stats)
+        if !isUnified { taskHintFeed.ingest(stats: fetched.stats) }
 
         let nextSessionKey = fetched.conversationId.isEmpty ? "__blank__" : fetched.conversationId
         if TimelinePaginationPlanner.shouldResetStepLimit(
             previousSessionKey: lastObservedSessionKey,
             nextSessionKey: nextSessionKey
         ) {
-            stepLimit = ConversationSQLiteReader.defaultStepLimit
+            stepLimit = ConversationSQLiteReader.maxStepLimit
             lastLoadMoreFailureUptime = nil
-            if requestedLimit > ConversationSQLiteReader.defaultStepLimit,
-               fetched.stats.steps.count > ConversationSQLiteReader.defaultStepLimit {
-                pendingForceRefresh = true
-            }
             sessionSwitchToken += 1
             handleSessionSwitchedForRecap(
                 snapshot: fetched,
@@ -276,6 +273,7 @@ extension OverlayViewModel {
 
     /// 结合时间轴新增动作队列、实时运行活动与开关状态更新头顶微条，并按需调度下一条推进唤醒
     func syncTaskHintDisplay() {
+        if isUnified { return syncUnifiedActivity() }
         let resolution = taskHintFeed.resolve(
             activity: snapshot.stats.liveActivity,
             nowSec: ProcessInfo.processInfo.systemUptime,
@@ -355,46 +353,20 @@ public extension OverlayViewModel {
     /// 将高频跳变的 liveActivity.elapsedSec 与各卡片切片隔离，仅在实质内容变更时刷新对应可观测属性
     func syncDerivedHudSlices(forceTimelineRebuild: Bool = false) {
         let stats = snapshot.stats
-        let needsTimelineRebuild = forceTimelineRebuild || (lastTimelineSyncStats.map { prev in
-            prev.steps != stats.steps
-                || prev.userInputs != stats.userInputs
-                || prev.compactSteps != stats.compactSteps
-                || prev.modelsUsed != stats.modelsUsed
-                || prev.orchestrator != stats.orchestrator
-                || prev.hasMoreSteps != stats.hasMoreSteps
-                || prev.cappedByMaxLimit != stats.cappedByMaxLimit
-                || prev.totalSteps != stats.totalSteps
-        } ?? true)
-
-        if needsTimelineRebuild {
-            lastTimelineSyncStats = stats
-            let nextTimeline = TimelineRenderState.build(from: stats)
-            if timelineRenderState != nextTimeline {
-                timelineRenderState = nextTimeline
-            }
-        }
-
+        syncTimelineIfNeeded(force: forceTimelineRebuild)
         let ring = MiniDotRingEvaluator.evaluate(stats: stats, preferences: dropletPreferences)
         if ringDisplay != ring { ringDisplay = ring }
-
-        let cap = MiniDotRingEvaluator.contextCapTokens(
-            for: stats.activeModel,
-            mode: dropletPreferences.contextCapMode
-        )
-        let rawRatio: Double = (stats.totalSteps > 0 && cap > 0)
-            ? Double(stats.summary.latestContextTokens) / Double(cap)
-            : 0.0
+        let cap = MiniDotRingEvaluator.contextCapTokens(for: stats.activeModel, mode: dropletPreferences.contextCapMode)
+        let rawRatio: Double = (stats.totalSteps > 0 && cap > 0) ? Double(stats.summary.latestContextTokens) / Double(cap) : 0.0
         let contextRatio = min(max(rawRatio, 0.0), 1.0)
-        let contextSeverity: ContextRingSeverity = contextRatio >= 0.85
-            ? .critical
-            : (contextRatio >= 0.70 ? .elevated : .normal)
-
+        let contextSeverity: ContextRingSeverity = contextRatio >= 0.85 ? .critical : (contextRatio >= 0.70 ? .elevated : .normal)
         let nextHero = HUDHeroRenderSlice.build(from: stats, contextRatio: contextRatio, contextSeverity: contextSeverity)
         if hudHeroSlice != nextHero { hudHeroSlice = nextHero }
-
         let nextTrend = HUDTrendRenderSlice.build(from: stats)
         if hudTrendSlice != nextTrend { hudTrendSlice = nextTrend }
-
         if hudQuotas != snapshot.quotas { hudQuotas = snapshot.quotas }
+        if activeConversationId != snapshot.conversationId { activeConversationId = snapshot.conversationId }
+        let idle = stats.liveActivity.state == .idle
+        if isLiveActivityIdle != idle { isLiveActivityIdle = idle }
     }
 }

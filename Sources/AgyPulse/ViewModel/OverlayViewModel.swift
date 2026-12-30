@@ -7,6 +7,7 @@ import SwiftUI
 @MainActor
 @Observable
 public final class OverlayViewModel {
+    let unified = UnifiedCompanionState()
     public static let pollIntervalNs: UInt64 = 3_000_000_000
     /// 活跃工作态或时间轴微条队列播报中的高频轮询间隔（0.7s）
     public static let activePollIntervalNs: UInt64 = 700_000_000
@@ -23,11 +24,16 @@ public final class OverlayViewModel {
     public internal(set) var hudHeroSlice: HUDHeroRenderSlice = .empty
     public internal(set) var hudTrendSlice: HUDTrendRenderSlice = .empty
     public internal(set) var hudQuotas: [QuotaBucket] = []
-    public internal(set) var stateMachine: OverlayStateMachine
+    /// 供「回顾记录」页隔离订阅的当前会话 ID 与空闲状态（避免读取高频跳变的 snapshot 全量字段）
+    public internal(set) var activeConversationId: String = ""
+    public internal(set) var isLiveActivityIdle: Bool = true
+    public internal(set) var stateMachine: OverlayStateMachine {
+        didSet { if oldValue.isExpanded != stateMachine.isExpanded { timelineVisibilityChanged() } }
+    }
     public internal(set) var anchorPosition: DockAnchorPosition
     public internal(set) var trackedWindow: TrackedWindowState = .initial
     public private(set) var selectedConversationId: String = "auto"
-    public internal(set) var stepLimit: Int = ConversationSQLiteReader.defaultStepLimit
+    public internal(set) var stepLimit: Int = ConversationSQLiteReader.maxStepLimit
     public internal(set) var isLoadingMoreSteps: Bool = false
     public private(set) var isManuallyHidden: Bool = false
     public internal(set) var dropletPreferences: DropletDisplayPreferences {
@@ -125,19 +131,6 @@ public final class OverlayViewModel {
     @ObservationIgnored var lastUnfocusedSnapshotRefreshNs: UInt64 = 0
     @ObservationIgnored var lastStatusBarHostFramesByHost: [Int: CGRect] = [:]
 
-    /// 兼容属性：返回当前交互或主目标宿主窗口对应的水滴悬浮面板控制器
-    public var panelController: FloatingPanelController? {
-        (activeInteractiveHostWindowID ?? trackedWindow.hostWindowID).flatMap { panelControllers[$0] }
-            ?? trackedWindow.hostWindowID.flatMap { panelControllers[$0] }
-            ?? panelControllers.keys.sorted().first.flatMap { panelControllers[$0] }
-    }
-
-    /// 兼容属性：返回当前主目标宿主窗口对应的输入框状态条控制器
-    public var composerStatusBarController: ComposerStatusBarController? {
-        trackedWindow.hostWindowID.flatMap { composerStatusBarControllers[$0] }
-            ?? composerStatusBarControllers.keys.sorted().first.flatMap { composerStatusBarControllers[$0] }
-    }
-
     @ObservationIgnored var fileRefreshTask: Task<Void, Never>?
     @ObservationIgnored var lastFetchStart = 0.0
     @ObservationIgnored var pollingTask: Task<Void, Never>?
@@ -168,7 +161,7 @@ public final class OverlayViewModel {
     @ObservationIgnored public var onAppLanguageChanged: (() -> Void)?
     @ObservationIgnored var lastNotifiedMenuBarIconName: String?
     @ObservationIgnored var lastStatusBarDisplayRefreshUptime: TimeInterval = 0
-    @ObservationIgnored var lastTimelineSyncStats: ConversationStatsSnapshot?
+    let timelineCache = TimelineDisplayCache()
     @ObservationIgnored let auditReadyAt = ContinuousClock.now + .seconds(4)
     @ObservationIgnored var auditRead: Task<Void, Never>?
     @ObservationIgnored var auditLogMonitor = BackgroundAuditLogMonitor(startupCutoffDate: nil)
@@ -229,7 +222,8 @@ public final class OverlayViewModel {
         self.recapCachedCount = recapCacheStore.entryCount()
         self.recapModelCatalog = RecapModelCatalogState(agyModels: recapModelCacheStore.loadAgyModels())
         let initialDark = BackdropContrastEvaluator.resolveDarkBackdrop(
-            mode: initialPreferences.contrastMode,
+            mode: initialPreferences.unifiedStatusBarEnabled
+                ? initialPreferences.resolvedStatusBarHostPreferences(for: .antigravity).contrastMode : initialPreferences.contrastMode,
             hostTheme: initialHostTheme, systemIsDark: sysDark
         )
         self.resolvedDarkBackdrop = initialDark
@@ -249,9 +243,6 @@ public final class OverlayViewModel {
         return applyingDiskWriteSeverityIfNeeded(to: applyingAuditSeverityIfNeeded(to: base))
     }
 
-    public var shouldShowPanel: Bool { shouldRunTelemetry }
-    public var expandDirection: HUDExpandDirection { anchorPosition.preferredExpandDirection }
-
     public func start() {
         guard !hasStarted else { return }
         hasStarted = true
@@ -270,6 +261,8 @@ public final class OverlayViewModel {
     }
 
     public func stop() {
+        timelineCache.cancelAll()
+        if isUnified { closeUnifiedPanel(); unified.recap.clear() }
         hasStarted = false
         stopPollingLoop()
         stopStateFileWatcher()
@@ -338,24 +331,27 @@ public extension OverlayViewModel {
     func selectConversation(_ id: String) {
         guard !id.isEmpty else { return }
         selectedConversationId = id
-        stepLimit = ConversationSQLiteReader.defaultStepLimit
+        stepLimit = ConversationSQLiteReader.maxStepLimit
         lastLoadMoreFailureUptime = nil
         Task { await refreshTelemetry(force: true) }
     }
 
     /// 点击预览卡「展开详情」按钮，或从状态条按需临时呼出详情大面板
     func expandDetails(collapseOnHoverExit: Bool = false) {
+        if isUnified { toggleUnifiedDetails(); return }
         applyStateMutation { $0.expandDetails(collapseOnHoverExit: collapseOnHoverExit) }
     }
 
     /// 点击右上角收起按钮 `⌄` 或底部折叠手柄
     func collapsePanel() {
+        if isUnified { closeUnifiedPanel(); return }
         applyStateMutation { $0.collapse() }
     }
 
     /// 切换常驻盯屏开关 `📌`
     func togglePinned() {
         isTempPinnedForSettingsPreview = false
+        if isUnified { toggleUnifiedPin(); return }
         applyStateMutation { $0.togglePinned() }
     }
 
@@ -375,6 +371,7 @@ public extension OverlayViewModel {
     /// 手动显示或隐藏伴随浮窗（隐藏时同步暂停 1.5s 轮询）
     func setManuallyHidden(_ hidden: Bool) {
         guard isManuallyHidden != hidden else { return }
+        if hidden && isUnified { closeUnifiedPanel() }
         isManuallyHidden = hidden
         notifyMenuBarIconIfNeeded()
         syncCompanionPools(with: trackedWindow)

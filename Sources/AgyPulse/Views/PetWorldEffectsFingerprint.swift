@@ -134,16 +134,13 @@ enum PetWorldEffectsFingerprint {
         h.combine(boat.direction >= 0)
         h.combine(boat.isJumpingGap)
         h.combine(Int((boat.visibility * 50.0).rounded()))
-        h.combine(Int(((boat.centerX - Double(rect.minX)) * 4.0).rounded()))
+        h.combine(Int((boat.centerX - Double(rect.midX)).rounded()))
         h.combine(Int((boat.hullWidth * 2.0).rounded()))
         h.combine(Int((boat.jumpY * 2.0).rounded()))
-        let hasAnimatedWake = boat.transitionPhase == .entering
-            || (boat.transitionPhase == .cruising && boat.seats.contains { $0.activity == .working })
-        if boat.transitionPhase == .entering || boat.transitionPhase == .exiting {
-            h.combine(Int((boat.transitionElapsed * 60.0).rounded()))
-        }
-        if hasAnimatedWake {
-            h.combine(Int((boat.clockSec * 30.0).rounded()))
+        let isTransitioning = boat.transitionPhase == .entering || boat.transitionPhase == .exiting
+        let clockHz = isTransitioning ? 24.0 : 10.0
+        if isTransitioning || boat.seats.contains(where: { $0.activity == .working }) {
+            h.combine(Int(boat.clockSec * clockHz))
         }
     }
 
@@ -158,14 +155,13 @@ enum PetWorldEffectsFingerprint {
         h.combine(boat.isVisible)
         h.combine(boat.transitionPhase)
         h.combine(Int((boat.visibility * 50.0).rounded()))
-        if isTransitioning { h.combine(Int((boat.transitionElapsed * 60.0).rounded())) }
-        h.combine(Int(((boat.centerX - Double(rect.minX)) * 4.0).rounded()))
+        h.combine(Int((boat.centerX - Double(rect.midX)).rounded()))
         h.combine(boat.direction >= 0)
         h.combine(Int((boat.jumpY * 2.0).rounded()))
         h.combine(Int((boat.shakeTimer * 40.0).rounded()))
         h.combine(Int((boat.hullWidth * 2.0).rounded()))
-        let clockHz = (isTransitioning || isCruisingActive) ? 60.0 : 12.0
-        h.combine(Int((boat.clockSec * clockHz).rounded()))
+        let clockHz = isTransitioning ? 30.0 : (isCruisingActive ? 12.0 : 6.0)
+        h.combine(Int(boat.clockSec * clockHz))
         h.combine(swarmContext.hoveredMemberName)
         h.combine(swarmContext.renderStyle)
         h.combine(swarmContext.customPet?.contentFingerprint)

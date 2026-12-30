@@ -101,8 +101,10 @@ public struct OverlayRootView: View {
 
         ZStack(alignment: stackAlignment(for: direction)) {
             Color.clear
-            morphingContainerContent(direction: direction)
-            if ready {
+            if viewModel.isUnified {
+                floatingCardSlot(direction: direction).padding(DockAnchorCalculator.panelShadowBleed)
+            } else { morphingContainerContent(direction: direction) }
+            if ready && !viewModel.isUnified {
                 taskHintOverlay(direction: direction)
                 auditAlertOverlay(direction: direction)
                 diskWriteAlertOverlay(direction: direction)
@@ -186,7 +188,14 @@ public struct OverlayRootView: View {
         case .miniDot:
             EmptyView()
         case .expandedTransient, .expandedPinned:
-            PopoverHUDView(viewModel: viewModel)
+            Group {
+                if viewModel.isUnified, let surface = viewModel.unified.pinnedSurface {
+                    UnifiedPanel(viewModel: viewModel, surface: surface, pinned: true)
+                        .frame(width: DockAnchorCalculator.expandedHudSize.width, height: hudHeight)
+                        .scaleEffect(hudScale, anchor: .topLeading)
+                        .frame(width: scaledHud.width, height: scaledHud.height, alignment: .topLeading)
+                } else { PopoverHUDView(viewModel: viewModel) }
+            }
                 .frame(width: scaledHud.width, height: scaledHud.height)
                 .overlay {
                     hudResizeOverlays(direction: direction, hudScale: hudScale, hudHeight: hudHeight)

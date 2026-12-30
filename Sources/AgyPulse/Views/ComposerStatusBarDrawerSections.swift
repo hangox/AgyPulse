@@ -86,13 +86,26 @@ struct ComposerStatusBarDrawerSummaryColumns: View {
     @Binding var isSessionHovered: Bool
     @Binding var isTodayHovered: Bool
     @Binding var isWeeklyHovered: Bool
+    var adaptiveGrid = false
 
     var body: some View {
         let dividerColor = ComposerStatusBarSharedStyle.dividerColor(isDarkBackdrop: isDarkBackdrop)
         let visibleCount = summaryColumns.visibleColumnCount
         let columnSpacing: CGFloat = visibleCount >= 5 ? 9 : (visibleCount == 4 ? 12 : 14)
 
-        HStack(alignment: .top, spacing: columnSpacing) {
+        if adaptiveGrid {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), spacing: 10, alignment: .topLeading)], spacing: 12) {
+                if summaryColumns.shows5hColumn { quotaColumnView(quota5h, morphSlot: .quota5h, barFill: 1) }
+                weeklyQuotaColumnView
+                speedColumnView
+                sessionColumnView
+                todayColumnView
+            }
+        } else { classicColumns(spacing: columnSpacing, dividerColor: dividerColor) }
+    }
+
+    private func classicColumns(spacing: CGFloat, dividerColor: Color) -> some View {
+        HStack(alignment: .top, spacing: spacing) {
             if summaryColumns.shows5hColumn {
                 quotaColumnView(quota5h, morphSlot: .quota5h, barFill: kineticMetrics.quota5hBarFill)
                     .frame(maxWidth: .infinity, alignment: .leading)

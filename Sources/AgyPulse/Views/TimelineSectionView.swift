@@ -43,20 +43,19 @@ public struct TimelineSectionView: View {
     }
 
     public var body: some View {
-        LazyVStack(spacing: 0) {
+        VStack(spacing: 0) {
             TimelineWellHeaderSlice(state: state, isDarkBackdrop: isDarkBackdrop)
+                .equatable()
 
             if !state.items.isEmpty {
-                ForEach(state.items) { item in
-                    TimelineWellRowSlice(
-                        item: item,
-                        showModelTag: state.showModelTag,
-                        isDarkBackdrop: isDarkBackdrop,
-                        scrollHoverCoordinator: scrollHoverCoordinator,
-                        onCopyPayload: onCopyPayload,
-                        onLoadMore: onLoadMore
-                    )
-                }
+                TimelineVirtualRowsView(
+                    items: state.items,
+                    showModelTag: state.showModelTag,
+                    isDarkBackdrop: isDarkBackdrop,
+                    scrollHoverCoordinator: scrollHoverCoordinator,
+                    onCopyPayload: onCopyPayload,
+                    onLoadMore: onLoadMore
+                )
 
                 TimelineWellFooterSlice(
                     pagination: state.pagination,
@@ -64,6 +63,7 @@ public struct TimelineSectionView: View {
                     isDarkBackdrop: isDarkBackdrop,
                     onLoadMore: onLoadMore
                 )
+                .equatable()
             }
         }
     }

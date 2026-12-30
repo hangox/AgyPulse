@@ -96,6 +96,18 @@ public extension DropletDisplayPreferences {
         return "\(roundedPt) pt"
     }
 
+    /// 将统一状态条抽屉高度安全夹紧在 360 ... 820 pt 区间内
+    static func clampUnifiedDrawerHeight(_ height: Double) -> Double {
+        guard height.isFinite else { return defaultUnifiedDrawerHeight }
+        return min(max(height, minUnifiedDrawerHeight), maxUnifiedDrawerHeight)
+    }
+
+    /// 将统一状态条抽屉高度格式化为整数点单位（如 "560 pt"）
+    static func formatUnifiedDrawerHeight(_ height: Double) -> String {
+        let roundedPt = Int(clampUnifiedDrawerHeight(height).rounded())
+        return "\(roundedPt) pt"
+    }
+
     /// 将状态条整体缩放倍率安全夹紧在 0.85 ... 1.50 区间内
     static func clampStatusBarScale(_ scale: Double) -> Double {
         guard scale.isFinite else { return defaultStatusBarScale }

@@ -46,11 +46,9 @@ extension ComposerStatusBarPetRenderer {
         )
     }
 
-    /// 绘制完整龙舟舞台：后层龙舟 → 舱位光效 → 原生小人 → 红鼓与双鼓槌 → 前船帮 → 木桨水花 → 龙头灯笼 → 船外接力小人 → 标牌
-    static func drawSwarmBoatWorld(in ctx: CGContext, context: SwarmWorldRenderContext) {
-        let boat = context.swarmState.boat
-        guard boat.isVisible else { return }
-        let layout = buildDragonBoatStageLayout(boat: boat, context: context)
+    /// 船帮之前的动态前景与船外转场共用一块透明画布。
+    static func drawSwarmBoatWorld(in ctx: CGContext, context: SwarmWorldRenderContext, layout: DragonBoatStageLayout) {
+        let boat = layout.boat
         let shakeX = layout.cx - CGFloat(boat.centerX)
 
         ctx.saveGState()
@@ -58,7 +56,10 @@ extension ComposerStatusBarPetRenderer {
         ctx.interpolationQuality = .low
 
         if layout.parade.boatAlpha > 0.01 {
-            drawMirroredBoatAssembly(in: ctx, layout: layout, context: context)
+            drawMirroredBoatAssembly(in: ctx, layout: layout) {
+                drawPaddlerOarsAndSplashes(in: ctx, layout: layout, isDark: context.isDark)
+                drawBowLantern(in: ctx, layout: layout)
+            }
         }
         for (idx, seat) in boat.seats.enumerated() where idx < layout.parade.members.count {
             let member = layout.parade.members[idx]
@@ -84,17 +85,26 @@ extension ComposerStatusBarPetRenderer {
         let effectLayout = BoatEffectLayout(baseY: layout.baseY, shakeX: shakeX, ps: layout.ps, isDark: context.isDark)
         drawSwarmBoatSweepsAndRipples(in: ctx, boat: boat, layout: effectLayout)
         ctx.restoreGState()
+    }
 
-        if layout.parade.calloutAlpha > 0.05 && layout.parade.boatAlpha > 0.25 {
-            ctx.saveGState()
-            ctx.setAlpha(CGFloat(layout.parade.calloutAlpha))
-            drawSwarmBoatCallouts(in: ctx, context: context, boat: boat, baseY: layout.y0 + layout.rimOffset)
-            ctx.restoreGState()
+    static func drawBoatCrew(in ctx: CGContext, context: SwarmWorldRenderContext, layout: DragonBoatStageLayout) {
+        guard layout.parade.boatAlpha > 0.01 else { return }
+        drawMirroredBoatAssembly(in: ctx, layout: layout) {
+            if layout.scaledBundle == nil {
+                ctx.saveGState()
+                ctx.setAlpha(CGFloat(layout.parade.boatAlpha * 0.97))
+                ctx.setFillColor(PetEmoji3DPalette.cgColor(0x94A3B8))
+                ctx.fill(CGRect(
+                    x: -layout.totalW * 0.5 + 6 * layout.ps, y: layout.y0 + layout.rimOffset - 4 * layout.ps,
+                    width: layout.totalW - 12 * layout.ps, height: 14 * layout.ps
+                ))
+                ctx.restoreGState()
+            }
+            drawSeatedCrewWithSpotlights(in: ctx, layout: layout, context: context)
+            drawLeaderDrumAndSticks(in: ctx, layout: layout, isDark: context.isDark)
         }
     }
-}
 
-private extension ComposerStatusBarPetRenderer {
     static func buildDragonBoatStageLayout(
         boat: SwarmBoatState, context: SwarmWorldRenderContext
     ) -> DragonBoatStageLayout {
@@ -127,59 +137,18 @@ private extension ComposerStatusBarPetRenderer {
         )
     }
 
-    static func drawMirroredBoatAssembly(
-        in ctx: CGContext, layout: DragonBoatStageLayout, context: SwarmWorldRenderContext
+    private static func drawMirroredBoatAssembly(
+        in ctx: CGContext, layout: DragonBoatStageLayout, draw: () -> Void
     ) {
         ctx.saveGState()
+        ctx.interpolationQuality = .low
         ctx.translateBy(x: layout.cx, y: 0)
-        if layout.boat.direction < 0 {
-            ctx.scaleBy(x: -1.0, y: 1.0)
-        }
-        drawDragonBoatBackHull(in: ctx, layout: layout)
-        drawSeatedCrewWithSpotlights(in: ctx, layout: layout, context: context)
-        drawLeaderDrumAndSticks(in: ctx, layout: layout, isDark: context.isDark)
-        drawDragonBoatFrontRim(in: ctx, layout: layout)
-        drawPaddlerOarsAndSplashes(in: ctx, layout: layout, isDark: context.isDark)
-        drawBowLantern(in: ctx, layout: layout)
+        if layout.boat.direction < 0 { ctx.scaleBy(x: -1, y: 1) }
+        draw()
         ctx.restoreGState()
     }
 
-    static func drawDragonBoatBackHull(in ctx: CGContext, layout: DragonBoatStageLayout) {
-        let ps = layout.ps
-        let x0 = -layout.totalW * 0.5
-        ctx.saveGState()
-        ctx.setAlpha(CGFloat(layout.parade.boatAlpha * 0.97))
-        if let bundle = layout.scaledBundle {
-            let m = bundle.hullMargin
-            drawFlippedCGImage(
-                in: ctx, image: bundle.backHullImage,
-                rect: CGRect(x: x0 - m, y: layout.y0 - m, width: bundle.hullSize.width, height: bundle.hullSize.height)
-            )
-        } else {
-            let fallbackRect = CGRect(
-                x: x0 + 6.0 * ps, y: layout.y0 + layout.rimOffset - 4.0 * ps,
-                width: layout.totalW - 12.0 * ps, height: 14.0 * ps
-            )
-            ctx.setFillColor(PetEmoji3DPalette.cgColor(0x94A3B8))
-            ctx.fill(fallbackRect)
-        }
-        ctx.restoreGState()
-    }
-
-    static func drawDragonBoatFrontRim(in ctx: CGContext, layout: DragonBoatStageLayout) {
-        guard let bundle = layout.scaledBundle else { return }
-        let m = bundle.hullMargin
-        let x0 = -layout.totalW * 0.5
-        ctx.saveGState()
-        ctx.setAlpha(CGFloat(layout.parade.boatAlpha))
-        drawFlippedCGImage(
-            in: ctx, image: bundle.frontRimImage,
-            rect: CGRect(x: x0 - m, y: layout.y0 - m, width: bundle.hullSize.width, height: bundle.hullSize.height)
-        )
-        ctx.restoreGState()
-    }
-
-    static func drawSeatedCrewWithSpotlights(in ctx: CGContext, layout: DragonBoatStageLayout, context: SwarmWorldRenderContext) {
+    private static func drawSeatedCrewWithSpotlights(in ctx: CGContext, layout: DragonBoatStageLayout, context: SwarmWorldRenderContext) {
         let ps = layout.ps
         let slotW = CGFloat(layout.metrics.seatSpacing * 0.92) * ps
         for (idx, seat) in layout.boat.seats.enumerated() where idx < layout.parade.members.count {

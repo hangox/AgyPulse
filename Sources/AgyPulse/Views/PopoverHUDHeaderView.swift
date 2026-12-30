@@ -6,14 +6,17 @@ struct PopoverHUDHeaderView: View {
     let viewModel: OverlayViewModel
     let isDark: Bool
 
+    var hostID: Int?
+    private var current: TelemetrySnapshot { viewModel.snapshot(forHostWindowID: hostID) }
+
     @State private var isSessionMenuHovered = false
 
     var body: some View {
-        let stats = viewModel.snapshot.stats
+        let stats = current.stats
         let isPinned = viewModel.stateMachine.isPinned
 
         VStack(spacing: 8) {
-            headerTopBar(stats: stats, isPinned: isPinned)
+            if hostID == nil { headerTopBar(stats: stats, isPinned: isPinned) }
             sessionSelectorRow(stats: stats)
         }
     }
@@ -80,7 +83,7 @@ struct PopoverHUDHeaderView: View {
     }
 
     private func sessionSelectorRow(stats: ConversationStatsSnapshot) -> some View {
-        let fallback = viewModel.snapshot.preselectedModelLabel
+        let fallback = current.preselectedModelLabel
         let badge = TelemetryCopyFormatter.headerModelBadge(
             stats: stats,
             fallbackModelLabel: fallback
@@ -133,7 +136,7 @@ struct PopoverHUDHeaderView: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .frame(minWidth: 140, maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: hostID == nil ? 140 : 65, maxWidth: .infinity, alignment: .leading)
         .help(L10n.tr("切换监控会话", en: "Switch Monitored Session"))
     }
 
@@ -153,6 +156,70 @@ struct PopoverHUDHeaderView: View {
     }
 
     private func sessionModelTag(_ badge: HeaderModelBadgeDisplay, tooltip: String) -> some View {
+        HUDModelBadgePill(badge: badge, tooltip: tooltip, isDark: isDark)
+    }
+
+    @ViewBuilder
+    private var sessionMenuContent: some View {
+        Button {
+            viewModel.selectConversation("auto")
+        } label: {
+            let autoTitle = L10n.tr("自动跟随最新活跃会话", en: "Auto-follow Latest Active Session")
+            if viewModel.selectedConversationId == "auto" {
+                Label(autoTitle, systemImage: "checkmark")
+            } else {
+                Text(autoTitle)
+            }
+        }
+
+        if !current.recentConversations.isEmpty {
+            Divider()
+            ForEach(current.recentConversations) { conv in
+                Button {
+                    viewModel.selectConversation(conv.id)
+                } label: {
+                    let itemLabel = "\(conv.title) (\(conv.id.prefix(6)))"
+                    if viewModel.selectedConversationId == conv.id {
+                        Label(itemLabel, systemImage: "checkmark")
+                    } else {
+                        Text(itemLabel)
+                    }
+                }
+            }
+        }
+    }
+
+    private var currentDropdownTitle: String {
+        if viewModel.selectedConversationId == "auto" {
+            let activeTitle = current.conversationTitle
+            return activeTitle.isEmpty
+                ? L10n.tr("自动跟随最新活跃会话", en: "Auto-follow Latest Active Session")
+                : L10n.tr("自动 · \(activeTitle)", en: "Auto · \(activeTitle)")
+        }
+        return current.conversationTitle
+    }
+
+    private func activityDotColor(for state: LiveActivityState) -> Color {
+        switch state {
+        case .idle:
+            return SemanticTokens.success
+        case .thinking, .streaming:
+            return SemanticTokens.accent
+        case .tool:
+            return SemanticTokens.warning
+        case .compacting:
+            return SemanticTokens.compacting
+        }
+    }
+}
+
+/// 活跃模型标签胶囊（经典展开大面板与统一状态条面板共用）
+struct HUDModelBadgePill: View {
+    let badge: HeaderModelBadgeDisplay
+    let tooltip: String
+    let isDark: Bool
+
+    var body: some View {
         let tagShape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         let accentColor = SemanticTokens.accentSpec.color(isDark: isDark)
         let execColor = StepModelBadgeStyle.foreground(for: .executing, isDarkBackdrop: isDark)
@@ -189,59 +256,6 @@ struct PopoverHUDHeaderView: View {
         .background(tagShape.fill(tagFill))
         .layoutPriority(1)
         .help(tooltip)
-    }
-
-    @ViewBuilder
-    private var sessionMenuContent: some View {
-        Button {
-            viewModel.selectConversation("auto")
-        } label: {
-            let autoTitle = L10n.tr("自动跟随最新活跃会话", en: "Auto-follow Latest Active Session")
-            if viewModel.selectedConversationId == "auto" {
-                Label(autoTitle, systemImage: "checkmark")
-            } else {
-                Text(autoTitle)
-            }
-        }
-
-        if !viewModel.snapshot.recentConversations.isEmpty {
-            Divider()
-            ForEach(viewModel.snapshot.recentConversations) { conv in
-                Button {
-                    viewModel.selectConversation(conv.id)
-                } label: {
-                    let itemLabel = "\(conv.title) (\(conv.id.prefix(6)))"
-                    if viewModel.selectedConversationId == conv.id {
-                        Label(itemLabel, systemImage: "checkmark")
-                    } else {
-                        Text(itemLabel)
-                    }
-                }
-            }
-        }
-    }
-
-    private var currentDropdownTitle: String {
-        if viewModel.selectedConversationId == "auto" {
-            let activeTitle = viewModel.snapshot.conversationTitle
-            return activeTitle.isEmpty
-                ? L10n.tr("自动跟随最新活跃会话", en: "Auto-follow Latest Active Session")
-                : L10n.tr("自动 · \(activeTitle)", en: "Auto · \(activeTitle)")
-        }
-        return viewModel.snapshot.conversationTitle
-    }
-
-    private func activityDotColor(for state: LiveActivityState) -> Color {
-        switch state {
-        case .idle:
-            return SemanticTokens.success
-        case .thinking, .streaming:
-            return SemanticTokens.accent
-        case .tool:
-            return SemanticTokens.warning
-        case .compacting:
-            return SemanticTokens.compacting
-        }
     }
 }
 

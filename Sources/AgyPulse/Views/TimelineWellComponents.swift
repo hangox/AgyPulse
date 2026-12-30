@@ -191,6 +191,7 @@ struct TimelineTransitionDivider: View {
         }
         .padding(.horizontal, SemanticTokens.space8)
         .padding(.vertical, 3)
+        .frame(height: TimelineVirtualLayout.transitionDividerHeight)
         .help(transition.tooltip)
     }
 

@@ -19,24 +19,28 @@ struct MenuBarControlCenterView: View {
             snapshot: viewModel.snapshot,
             isManuallyHidden: viewModel.isManuallyHidden,
             hasHostWindow: viewModel.trackedWindow.hostFrameCocoa != nil,
-            isDropletEnabled: viewModel.dropletPreferences.showDroplet,
-            isStatusBarEnabled: viewModel.dropletPreferences.showComposerStatusBar
+            isDropletEnabled: viewModel.modePolicy.effectiveShowDroplet,
+            isStatusBarEnabled: viewModel.isUnified || viewModel.dropletPreferences.showComposerStatusBar
         )
 
         VStack(alignment: .leading, spacing: 8) {
             headerSection(summary: consoleSummary)
             telemetryCard(summary: consoleSummary)
-            if updateManager.status.hasPendingUpdate {
-                updateAvailableBanner
-            } else if starPromptManager.shouldShowMenuBarBanner(
-                hasPendingUpdate: updateManager.status.hasPendingUpdate,
-                isAccessibilityTrusted: permissionManager.isAccessibilityTrusted
-            ) {
-                starPromptBanner
-            }
-            quickTogglesSection
-            if !permissionManager.isAccessibilityTrusted {
-                accessibilityWarningBanner
+            if viewModel.isUnified {
+                unifiedToggles
+            } else {
+                if updateManager.status.hasPendingUpdate {
+                    updateAvailableBanner
+                } else if starPromptManager.shouldShowMenuBarBanner(
+                    hasPendingUpdate: updateManager.status.hasPendingUpdate,
+                    isAccessibilityTrusted: permissionManager.isAccessibilityTrusted
+                ) {
+                    starPromptBanner
+                }
+                quickTogglesSection
+                if !permissionManager.isAccessibilityTrusted {
+                    accessibilityWarningBanner
+                }
             }
             Divider()
                 .padding(.horizontal, 2)
@@ -118,6 +122,33 @@ private extension MenuBarControlCenterView {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(cardStroke, lineWidth: 1)
         )
+    }
+
+    var unifiedToggles: some View {
+        let pinned = viewModel.unified.pinnedID != nil
+        let expanded = pinned || viewModel.expandedDrawerHostWindowID != nil
+            || CodexCompanionCoordinator.shared.expandedDrawerHostWindowID != nil
+        return VStack(spacing: 2) {
+            ControlCenterToggleRow(
+                title: expanded ? L10n.tr("收起详情面板", en: "Close Details") : L10n.tr("展开详情面板", en: "Open Details"),
+                stateText: expanded ? L10n.tr("已展开", en: "Open") : L10n.tr("收起", en: "Closed"),
+                symbolName: "rectangle.expand.vertical", isActive: expanded
+            ) {
+                dismissPopover()
+                viewModel.toggleUnifiedDetails()
+            }
+            ControlCenterToggleRow(
+                title: L10n.tr("常驻盯屏模式", en: "Pin Panel"),
+                stateText: pinned ? L10n.tr("开启", en: "On") : L10n.tr("关闭", en: "Off"),
+                symbolName: pinned ? "pin.fill" : "pin", isActive: pinned
+            ) {
+                viewModel.toggleUnifiedPin()
+            }
+            cornerPetToggleRow
+            Label(L10n.tr("悬浮球已合并到状态条", en: "Droplet merged into status bar"), systemImage: "checkmark.circle")
+                .font(.caption).foregroundStyle(SemanticTokens.accent)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(7)
+        }
     }
 
     var quickTogglesSection: some View {

@@ -15,7 +15,6 @@ public extension OverlayViewModel {
     func applyActiveLanguageRefresh() {
         L10n.setPreferredLanguage(dropletPreferences.appLanguage)
         languageRevision &+= 1
-        lastTimelineSyncStats = nil
         if snapshot.conversationId.isEmpty {
             snapshot.conversationTitle = L10n.tr("自动跟随活跃会话", en: "Following active session")
         }

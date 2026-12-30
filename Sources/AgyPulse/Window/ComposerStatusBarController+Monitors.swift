@@ -45,6 +45,7 @@ extension ComposerStatusBarController {
             return
         }
         if focusChanged {
+            surface.dismissRecapOnInput()
             typingProbe.cancel()
             // 焦点在输入框子节点之间切换时优先校验现有节点，失效再扫描整棵树。
             requestPopupCheck(.focus)
@@ -67,6 +68,9 @@ extension ComposerStatusBarController {
     }
 
     func handleGlobalLeftMouseDown() {
+        if surface.popup == .recap, lastComposerFrameCocoa?.contains(NSEvent.mouseLocation) == true {
+            surface.model?.dismissUnifiedRecap()
+        }
         hostPressStarted = isEnabled && !isManuallyHidden && lastTrackedState.shouldShowOverlay
             && acceptsHostPointer(at: NSEvent.mouseLocation)
         guard hostPressStarted else { return }
@@ -364,6 +368,7 @@ extension ComposerStatusBarController {
     /// AX 和用户事件已经触发探测时，轮询只补漏。真实拖动仍走独立的跟随路径。
     var stableLayoutPollInterval: TimeInterval {
         if currentPollCadence == .fast { return 0.24 }
+        if hostProvider.core.descriptor.id == .codex && !lastTrackedState.isAntigravityActive { return 10 }
         return OverlayRestPolicy.isQuiet ? 8 : 2
     }
 

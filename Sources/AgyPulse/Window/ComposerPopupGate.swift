@@ -43,20 +43,24 @@ struct ComposerPopupGate {
         let intent = options.popupIntent
         let elapsed = now >= previous ? now - previous : UInt64.max
         let moved = zone != lastZone
-        let immediate = options.forceRebind || intent == .menu || intent == .hover || intent == .focus
-        let forced = options.forcePopupCheck && elapsed >= ComposerGeometryProbe.minForcedPopupIntervalNs
-        let interval = obscured ? ComposerGeometryProbe.popupRecoveryThrottleNs : ComposerGeometryProbe.popupProbeThrottleNs
-        guard previous == 0 || immediate || forced || ((moved || elapsed >= interval) && (options.isHostActive || obscured))
-        else { return nil }
+        let immediate = options.forceRebind || intent == .menu || obscured
+        let interactive = intent == .hover || intent == .focus
+        if previous != 0 && !immediate {
+            let minimum: UInt64 = intent == .hover ? 180_000_000 : 120_000_000
+            if interactive && elapsed < minimum { return nil }
+            let forced = options.forcePopupCheck && elapsed >= ComposerGeometryProbe.minForcedPopupIntervalNs
+            let routine = options.isHostActive && (moved || elapsed >= ComposerGeometryProbe.popupProbeThrottleNs)
+            guard interactive || forced || routine else { return nil }
+        }
 
         lastZone = zone
         let full = deepScan.shouldScan(
             zone: zone, now: Double(now) / 1e9,
-            recovering: obscured || options.forceRebind || intent == .menu || intent == .hover
+            recovering: immediate, routine: intent == .routine
         )
         // 首轮、位置变化、直接交互和恢复均保留五点。相同区域连续阴性时轮转补查，
         // 另一输入法或无焦点菜单仍由周期全查兜底。阳性不会进入阴性复用路径。
-        if full || immediate || moved || obscured {
+        if full || immediate || moved || interactive {
             nextIndex = 2
             return Plan(zone: zone, scanTree: full, singleIndex: nil)
         }

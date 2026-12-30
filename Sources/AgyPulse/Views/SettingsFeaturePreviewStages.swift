@@ -45,13 +45,7 @@ struct SettingsRecapPreviewStageView: View {
                     )
                     .allowsHitTesting(false)
 
-                    MiniDotView(
-                        display: display,
-                        isDarkBackdrop: resolvedDark,
-                        hairlineWidth: CGFloat(preferences.outerHairlineWidth),
-                        ringGlowStyle: preferences.ringGlowStyle
-                    )
-                    .allowsHitTesting(false)
+                    SettingsFeatureAnchor(preferences: preferences, display: display, dark: resolvedDark)
                 }
             }
         )
@@ -125,13 +119,7 @@ struct SettingsAuditAlertPreviewStageView: View {
                     )
                     .allowsHitTesting(false)
 
-                    MiniDotView(
-                        display: display,
-                        isDarkBackdrop: resolvedDark,
-                        hairlineWidth: CGFloat(preferences.outerHairlineWidth),
-                        ringGlowStyle: preferences.ringGlowStyle
-                    )
-                    .allowsHitTesting(false)
+                    SettingsFeatureAnchor(preferences: preferences, display: display, dark: resolvedDark)
                 }
             }
         )
@@ -223,13 +211,7 @@ struct SettingsDiskWriteAlertPreviewStageView: View {
                     )
                     .allowsHitTesting(false)
 
-                    MiniDotView(
-                        display: display,
-                        isDarkBackdrop: resolvedDark,
-                        hairlineWidth: CGFloat(preferences.outerHairlineWidth),
-                        ringGlowStyle: preferences.ringGlowStyle
-                    )
-                    .allowsHitTesting(false)
+                    SettingsFeatureAnchor(preferences: preferences, display: display, dark: resolvedDark)
                 }
             }
         )
@@ -370,5 +352,30 @@ private func resolveBackdropIsDark(
         return true
     case .lightBackdrop:
         return false
+    }
+}
+
+private struct SettingsFeatureAnchor: View {
+    let preferences: DropletDisplayPreferences
+    let display: MiniDotRingDisplay
+    let dark: Bool
+
+    var body: some View {
+        Group {
+            if preferences.unifiedStatusBarEnabled {
+                ComposerStatusBarContentView(
+                    displayModel: ComposerStatusBarEvaluator.evaluate(
+                        snapshot: ComposerStatusBarPreviewFixtures.makeSampleSnapshot(), preferences: preferences, availableWidth: 320
+                    ),
+                    isDarkBackdrop: dark, totalBarWidth: 320
+                )
+            } else {
+                MiniDotView(
+                    display: display, isDarkBackdrop: dark,
+                    hairlineWidth: CGFloat(preferences.outerHairlineWidth), ringGlowStyle: preferences.ringGlowStyle
+                )
+            }
+        }
+        .allowsHitTesting(false)
     }
 }

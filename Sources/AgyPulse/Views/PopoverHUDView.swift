@@ -55,10 +55,18 @@ private struct PopoverHUDScrollBodyView: View {
     let scrollHoverCoordinator: TimelineScrollHoverCoordinator
 
     var body: some View {
+        if viewModel.timelineCache.loading {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            scrollContent
+        }
+    }
+
+    private var scrollContent: some View {
         let timeline = viewModel.timelineRenderState
 
-        ScrollView(.vertical, showsIndicators: false) {
-            LazyVStack(spacing: 0) {
+        return ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 0) {
                 HUDHeroSliceContainer(viewModel: viewModel, isDark: isDark)
                     .padding(.bottom, 10)
 
@@ -84,21 +92,18 @@ private struct PopoverHUDScrollBodyView: View {
                     .equatable()
 
                 if !timeline.items.isEmpty {
-                    ForEach(timeline.items) { item in
-                        TimelineWellRowSlice(
-                            item: item,
-                            showModelTag: timeline.showModelTag,
-                            isDarkBackdrop: isDark,
-                            scrollHoverCoordinator: scrollHoverCoordinator,
-                            onCopyPayload: { payload in
-                                viewModel.copyStringToPasteboard(payload, toastLabel: "Toast · Copied")
-                            },
-                            onLoadMore: { userInitiated in
-                                viewModel.loadMoreStepsIfNeeded(userInitiated: userInitiated)
-                            }
-                        )
-                        .equatable()
-                    }
+                    TimelineVirtualRowsView(
+                        items: timeline.items,
+                        showModelTag: timeline.showModelTag,
+                        isDarkBackdrop: isDark,
+                        scrollHoverCoordinator: scrollHoverCoordinator,
+                        onCopyPayload: { payload in
+                            viewModel.copyStringToPasteboard(payload, toastLabel: "Toast · Copied")
+                        },
+                        onLoadMore: { userInitiated in
+                            viewModel.loadMoreStepsIfNeeded(userInitiated: userInitiated)
+                        }
+                    )
 
                     TimelinePaginationFooterContainer(
                         viewModel: viewModel,
@@ -109,6 +114,9 @@ private struct PopoverHUDScrollBodyView: View {
             }
             .padding(.top, 4)
             .padding(.bottom, 16)
+            .enableSmoothWheelScroll { scrolling in
+                scrollHoverCoordinator.setScrolling(scrolling)
+            }
         }
         // 方案 A：使用纯硬件裁剪代替整块渐变 .mask，彻底消除滚动期间每帧全视口离屏合成
         .clipped()
@@ -147,7 +155,7 @@ private struct HUDUpdatePromptSliceContainer: View {
     }
 }
 
-private struct HUDAuditAlertSliceContainer: View {
+struct HUDAuditAlertSliceContainer: View {
     let viewModel: OverlayViewModel
     let isDark: Bool
 
@@ -163,7 +171,7 @@ private struct HUDAuditAlertSliceContainer: View {
     }
 }
 
-private struct HUDDiskWriteAlertSliceContainer: View {
+struct HUDDiskWriteAlertSliceContainer: View {
     let viewModel: OverlayViewModel
     let isDark: Bool
 
@@ -180,7 +188,7 @@ private struct HUDDiskWriteAlertSliceContainer: View {
     }
 }
 
-private struct SpeedTrendSliceContainer: View {
+struct SpeedTrendSliceContainer: View {
     let viewModel: OverlayViewModel
     let isDark: Bool
 

@@ -137,7 +137,7 @@ final class MultiWindowPanelRootViewTests: XCTestCase {
         )
     }
 
-    private func makeIsolatedViewModel(antigravityDir: URL) -> OverlayViewModel {
+    func makeIsolatedViewModel(antigravityDir: URL) -> OverlayViewModel {
         OverlayViewModel(
             telemetryService: TelemetryService(
                 sqliteReader: ConversationSQLiteReader(antigravityDir: antigravityDir)
@@ -234,5 +234,142 @@ extension MultiWindowPanelRootViewTests {
         viewModel.toggleStatusBarDrawer(forHostWindowID: hostID)
         XCTAssertEqual(viewModel.statusBarDrawerModel(forHostWindowID: hostID).header.conversationTitle, "已更新的会话")
         XCTAssertFalse(controller.drawerState.hasDiagnostics)
+    }
+}
+
+extension MultiWindowPanelRootViewTests {
+    func testUnifiedDrawerAndPinUseOneHostAndReleaseTheWindow() throws {
+        let model = makeIsolatedViewModel(antigravityDir: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { model.stop() }
+        model.setShowDroplet(false)
+        model.setShowComposerStatusBar(false)
+        let original = model.dropletPreferences
+        model.setUnifiedStatusBarEnabled(true)
+        let id = 42701
+        let frame = CGRect(x: 80, y: 80, width: 1100, height: 780)
+        var tracked = makeTrackedState(hostID: id, frame: frame)
+        tracked.isAccessibilityTrusted = false
+        model.trackedWindow = tracked
+        // 合成窗口不在系统窗口栈内，显式模拟无遮挡的前台宿主。
+        let target = model.ensureComposerStatusBarController(for: id)
+        target.isRectOccludedBeforeHostProvider = { _, _, _ in false }
+        target.isPointOccludedProvider = { _ in false }
+        model.syncCompanionPools(with: tracked)
+        let bar = try XCTUnwrap(model.composerStatusBarControllers[id])
+        XCTAssertTrue(model.panelControllers.isEmpty)
+        XCTAssertTrue(bar.surface.compact)
+        XCTAssertTrue(bar.surface.needsPermission)
+        XCTAssertNil(bar.pollTimer)
+        XCTAssertEqual(bar.currentLayout?.barFrameCocoa.size, CGSize(width: 166, height: 30))
+        model.tapUnifiedZone(bar.surface, tab: .overview)
+        XCTAssertTrue(bar.surface.expanded)
+        model.tapUnifiedZone(bar.surface, tab: .steps)
+        XCTAssertEqual(bar.surface.tab, .steps)
+        XCTAssertTrue(bar.surface.expanded)
+        model.tapUnifiedZone(bar.surface, tab: .steps)
+        XCTAssertFalse(bar.surface.expanded)
+        model.openUnified(bar.surface, tab: .steps)
+        model.toggleUnifiedPin(bar.surface)
+        let pin = try XCTUnwrap(model.panelControllers[id])
+        XCTAssertTrue(pin.stateMachine.isPinned)
+        XCTAssertFalse(pin.isDropletEnabled)
+        XCTAssertFalse(bar.surface.expanded)
+        XCTAssertEqual(model.unified.pinnedSurface?.tab, .steps)
+        model.tapUnifiedZone(bar.surface, tab: .steps)
+        XCTAssertFalse(bar.surface.expanded)
+        XCTAssertEqual(model.unified.pinnedSurface?.tab, .steps)
+        model.toggleUnifiedPin(bar.surface)
+        XCTAssertFalse(pin.panel.isVisible)
+        XCTAssertNil(pin.panel.contentView)
+        XCTAssertTrue(model.panelControllers.isEmpty)
+        model.setUnifiedStatusBarEnabled(false)
+        XCTAssertEqual(model.preferencesStore.load(), original)
+        XCTAssertFalse(bar.panel.isVisible)
+        XCTAssertNil(bar.panel.contentView)
+    }
+
+    func testUnifiedAlertPriorityAndRecapHover() async throws {
+        let model = makeIsolatedViewModel(antigravityDir: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { model.stop() }
+        model.setUnifiedStatusBarEnabled(true)
+        model.trackedWindow = makeTrackedState(hostID: 1000, frame: CGRect(x: 0, y: 0, width: 1000, height: 900))
+        var snap = model.snapshot
+        snap.conversationId = "example"; snap.stats.exists = true; snap.stats.conversationId = "example"
+        model.applyFetchedTelemetrySnapshot(snap, requestedLimit: ConversationSQLiteReader.defaultStepLimit)
+        let surface = UnifiedBarSurface(model: model, id: 1000)
+        let recap = model.unified.recap
+        let payload = DropletRecapPayload(title: "示例", rightMeta: "", narrativeText: "已完成", footerPrefix: "", contextText: "")
+        let entry = recap.record(payload, conversation: "example")
+        recap.present(entry, hold: 0.1)
+        recap.hover(true)
+        try await Task.sleep(for: .milliseconds(160))
+        XCTAssertEqual(model.unifiedPopup(for: surface), .recap)
+        recap.hover(false)
+        try await Task.sleep(for: .milliseconds(180))
+        XCTAssertNil(recap.visible)
+        XCTAssertEqual(recap.latestByConversation.count, 1)
+        XCTAssertEqual(recap.latest(for: "example")?.id, entry.id)
+        let updatedPayload = DropletRecapPayload(title: "示例更新", rightMeta: "", narrativeText: "最新一条", footerPrefix: "", contextText: "")
+        let latest = recap.record(updatedPayload, conversation: "example")
+        XCTAssertEqual(recap.latestByConversation.count, 1)
+        XCTAssertEqual(recap.latest(for: "example")?.id, latest.id)
+        model.replayLastUnifiedRecap(for: surface)
+        XCTAssertEqual(recap.visible?.id, latest.id)
+        model.presentAuditAlertPreview(level: .critical)
+        XCTAssertEqual(model.unifiedPopup(for: surface), .audit)
+        model.presentDiskWriteAlertPreview(level: .critical)
+        XCTAssertEqual(model.unifiedPopup(for: surface), .disk)
+        XCTAssertNil(model.unifiedPopup(for: UnifiedBarSurface(model: model, host: .codex, id: 1000)))
+        XCTAssertNil(model.unifiedPopup(for: UnifiedBarSurface(model: model, id: 2000)))
+        model.dismissUnifiedPopup()
+        XCTAssertNil(model.unifiedPopup(for: surface))
+    }
+
+    func testUnifiedRecapLoadingDoesNotCountdownAndBlocksCrossSessionLeak() {
+        let model = makeIsolatedViewModel(antigravityDir: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { model.stop() }
+        let defaults = UserDefaults.standard
+        let previousAutoDismiss = defaults.object(forKey: UnifiedRecapState.autoDismissKey)
+        defaults.set(true, forKey: UnifiedRecapState.autoDismissKey)
+        defer { defaults.set(previousAutoDismiss, forKey: UnifiedRecapState.autoDismissKey) }
+
+        model.setUnifiedStatusBarEnabled(true)
+        model.trackedWindow = makeTrackedState(hostID: 1001, frame: CGRect(x: 0, y: 0, width: 1000, height: 900))
+        var snap = model.snapshot
+        snap.conversationId = "session-a"; snap.stats.exists = true; snap.stats.conversationId = "session-a"
+        model.applyFetchedTelemetrySnapshot(snap, requestedLimit: ConversationSQLiteReader.defaultStepLimit)
+        let surface = UnifiedBarSurface(model: model, id: 1001)
+
+        let loadingPayload = DropletRecapPayload(
+            title: "会话 A", rightMeta: "整理回顾中…", isLoading: true,
+            narrativeText: nil, askText: nil, answerText: "执行中",
+            footerPrefix: "2.5 Pro · 10步", contextText: "上下文 10k (2%)"
+        )
+        model.receiveUnifiedRecap(loadingPayload, conversationId: "session-a")
+        XCTAssertNotNil(model.unified.recap.visible)
+        XCTAssertNil(model.unified.recap.duration)
+        XCTAssertNil(model.unified.recap.remaining)
+        XCTAssertEqual(model.unifiedPopup(for: surface), .recap)
+
+        let readyPayload = DropletRecapPayload(
+            title: "会话 A", rightMeta: "1m前", isLoading: false,
+            narrativeText: "已完成修复并等待确认。", footerPrefix: "2.5 Pro · 10步", contextText: "上下文 10k (2%)"
+        )
+        model.receiveUnifiedRecap(readyPayload, conversationId: "session-a")
+        XCTAssertEqual(model.unified.recap.duration, 10)
+        XCTAssertNotNil(model.unified.recap.remaining)
+        XCTAssertEqual(model.unified.recap.visible?.payload.narrativeText, "已完成修复并等待确认。")
+
+        let leaked = DropletRecapPayload(
+            title: "会话 B", rightMeta: "刚刚", isLoading: false,
+            narrativeText: "不应串台到 A", footerPrefix: "", contextText: ""
+        )
+        model.receiveUnifiedRecap(leaked, conversationId: "session-b")
+        XCTAssertEqual(model.unified.recap.visible?.conversation, "session-a")
+        XCTAssertEqual(model.unified.recap.visible?.payload.title, "会话 A")
+
+        snap.conversationId = "session-b"; snap.stats.conversationId = "session-b"
+        model.applyFetchedTelemetrySnapshot(snap, requestedLimit: ConversationSQLiteReader.defaultStepLimit)
+        XCTAssertNil(model.unifiedPopup(for: surface))
     }
 }

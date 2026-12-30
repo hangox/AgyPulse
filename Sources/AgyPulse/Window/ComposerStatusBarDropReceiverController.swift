@@ -66,7 +66,7 @@ private final class PathDropSurface: NSView {
         if event.modifierFlags.contains(.control) {
             rightMouseDown(with: event)
         } else {
-            owner?.onToggleDrawer?()
+            owner?.surface.tapThroughReceiver(at: NSEvent.mouseLocation)
         }
     }
 

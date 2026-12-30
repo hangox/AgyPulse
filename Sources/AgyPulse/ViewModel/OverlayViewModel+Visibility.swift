@@ -6,20 +6,20 @@ import SwiftUI
 public extension OverlayViewModel {
     /// 水滴悬浮球或详情大面板当前是否应上屏显示
     var shouldShowFloatingPanel: Bool {
-        !isManuallyHidden && trackedWindow.shouldShowOverlay && (dropletPreferences.showDroplet || stateMachine.isExpanded)
+        !isManuallyHidden && trackedWindow.shouldShowOverlay && (modePolicy.effectiveShowDroplet || stateMachine.isExpanded)
     }
 
     /// 是否应运行遥测轮询、文件监听与配额刷新（水滴或 Antigravity 状态条任一启用，或临时展开面板时激活）
     var shouldRunTelemetry: Bool {
         !isManuallyHidden && trackedWindow.shouldShowOverlay
-            && (dropletPreferences.showDroplet
+            && (isUnified || dropletPreferences.showDroplet
                 || resolvedStatusBarPreferences(for: .antigravity).showComposerStatusBar
                 || stateMachine.isExpanded)
     }
 
     /// 切换是否常驻显示右侧 3D 水滴悬浮球（关闭后仅保留状态条，展开详情面板时临时出现）
     func setShowDroplet(_ enabled: Bool) {
-        guard dropletPreferences.showDroplet != enabled else { return }
+        guard !isUnified, dropletPreferences.showDroplet != enabled else { return }
         dropletPreferences.showDroplet = enabled
         preferencesStore.save(dropletPreferences)
         if !enabled, stateMachine.isExpanded, !isTempPinnedForSettingsPreview {
@@ -38,7 +38,7 @@ public extension OverlayViewModel {
 
     /// 切换是否在输入框正上方显示动态统计状态条（支持全部默认或单宿主独立开关）
     func setShowComposerStatusBar(_ enabled: Bool, for scope: HostPreferenceScope = .globalDefault) {
-        guard resolvedStatusBarPreferences(for: scope).showComposerStatusBar != enabled else { return }
+        guard !isUnified, resolvedStatusBarPreferences(for: scope).showComposerStatusBar != enabled else { return }
         if !enabled && scope != .host(.codex) {
             dismissAllStatusBarDrawers()
         }

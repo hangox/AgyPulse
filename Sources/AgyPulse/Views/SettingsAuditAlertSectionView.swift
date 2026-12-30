@@ -11,7 +11,10 @@ struct SettingsAuditAlertSectionView: View {
         Section {
             SettingsAuditAlertPreviewStageView(preferences: prefs)
 
-            Toggle(L10n.tr("小球上方高耗提醒", en: "Droplet High-Usage Alert"), isOn: enabledBinding)
+            Toggle(
+                viewModel.isUnified ? L10n.tr("状态条上方高耗提醒", en: "High-Usage Alert")
+                    : L10n.tr("小球上方高耗提醒", en: "Droplet High-Usage Alert"), isOn: enabledBinding
+            )
 
             if prefs.backgroundAuditAlertEnabled {
                 Picker(L10n.tr("占比红线", en: "Share Threshold"), selection: shareThresholdBinding) {
@@ -56,7 +59,8 @@ struct SettingsAuditAlertSectionView: View {
         } footer: {
             Text(
                 L10n.tr(
-                    "发生时在大面板详情折叠记录；仅当本会话复审 ≥ 2 次且同时达到占比与绝对量红线时弹出小球提醒。",
+                    viewModel.isUnified ? "当本会话复审 ≥ 2 次且同时达到占比与绝对量红线时，在状态条上方提醒。"
+                        : "发生时在大面板详情折叠记录；仅当本会话复审 ≥ 2 次且同时达到占比与绝对量红线时弹出小球提醒。",
                     en: "Recorded collapsed in panel when triggered; alerts pop up only when ≥ 2 audits hit both thresholds."
                 )
             )

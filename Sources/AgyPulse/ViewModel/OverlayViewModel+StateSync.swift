@@ -24,7 +24,8 @@ extension OverlayViewModel {
         nextAnchor: DockAnchorPosition
     ) {
         let prevPhase = stateMachine.phase
-        if anchorPosition != nextAnchor {
+        if isUnified && !nextState.isExpanded { closeUnifiedPanel(); return }
+        if !isUnified && anchorPosition != nextAnchor {
             anchorPosition = nextAnchor
             broadcastAnchorPositionToPool(nextAnchor, excludingHostID: hostWindowID)
             scheduleTaskHintLayoutRefresh(immediate: false)

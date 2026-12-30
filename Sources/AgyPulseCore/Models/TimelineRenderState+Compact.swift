@@ -25,6 +25,11 @@ public struct TimelineCompactDisplay: Equatable, Sendable {
     /// 是否存在可点击展开的详情内容
     public let hasExpandableDetail: Bool
 
+    /// 是否需要展示第二行副信息（压缩模型标签、消耗明细或缓存命中微标签）
+    public var showsSubMetadataRow: Bool {
+        modelTag != nil || !metricsText.isEmpty || cacheDisplay != nil
+    }
+
     public init(
         badgeText: String,
         headlineText: String,

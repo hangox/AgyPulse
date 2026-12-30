@@ -5,6 +5,8 @@ import SwiftUI
 struct SettingsRecapSectionView: View {
     let viewModel: OverlayViewModel
 
+    @AppStorage(UnifiedRecapState.autoDismissKey) private var unifiedAutoDismiss = true
+
     var body: some View {
         let prefs = viewModel.recapPreferences
         Section {
@@ -15,7 +17,8 @@ struct SettingsRecapSectionView: View {
                     Text(L10n.tr("切会话静态回顾气泡（Recap）", en: "Session Switch Recap Card"))
                     Text(
                         L10n.tr(
-                            "切到空闲历史会话时，自动归纳进展与下一步行动（360pt 液态卡）",
+                            viewModel.isUnified ? "切回空闲历史会话时，在状态条或胶囊上方自动弹出回顾。"
+                                : "切到空闲历史会话时，自动归纳进展与下一步行动（360pt 液态卡）",
                             en: "Summarizes progress and next steps when switching to an idle session (360pt card)"
                         )
                     )
@@ -25,12 +28,17 @@ struct SettingsRecapSectionView: View {
             }
 
             if prefs.isEnabled {
-                Picker(L10n.tr("气泡停留时长", en: "Card Hold Duration"), selection: holdOptionBinding) {
-                    ForEach(SessionRecapHoldOption.allCases, id: \.self) { option in
-                        Text(option.displayTitle).tag(option)
+                if viewModel.isUnified {
+                    Toggle(L10n.tr("回顾卡自动倒计时收起（10 秒，悬停暂停）", en: "Dismiss after 10s, pause on hover"),
+                           isOn: $unifiedAutoDismiss)
+                } else {
+                    Picker(L10n.tr("气泡停留时长", en: "Card Hold Duration"), selection: holdOptionBinding) {
+                        ForEach(SessionRecapHoldOption.allCases, id: \.self) { option in
+                            Text(option.displayTitle).tag(option)
+                        }
                     }
+                    .pickerStyle(.menu)
                 }
-                .pickerStyle(.menu)
 
                 Picker(L10n.tr("总结引擎", en: "Summary Engine"), selection: engineModeBinding) {
                     ForEach(SessionRecapEngineMode.allCases, id: \.self) { mode in

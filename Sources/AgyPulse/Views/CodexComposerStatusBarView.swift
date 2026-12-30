@@ -7,6 +7,8 @@ struct CodexComposerStatusBarView: View {
     let viewModel: OverlayViewModel
     let hostWindowID: Int
 
+    let surface: UnifiedBarSurface
+
     var body: some View {
         let hostSnapshot = coordinator.snapshot(forHostWindowID: hostWindowID)
         let displayModel = coordinator.statusBarViewState(forHostWindowID: hostWindowID).displayModel
@@ -21,15 +23,16 @@ struct CodexComposerStatusBarView: View {
             uiScale: displayModel.style.uiScale
         )
         let isDark = coordinator.resolvedDarkBackdrop
-        let bleed = ComposerStatusBarLayoutCalculator.panelShadowBleed
+        let retreat = surface.enabled && (surface.expanded || surface.popup != nil || surface.isFusedPopupActive)
+        let suppressShellBackdrop = surface.enabled && !surface.compact && surface.isFusedPopupActive
         let barPrefs = viewModel.resolvedStatusBarPreferences(for: .codex)
 
         ComposerStatusBarContentView(
             displayModel: displayModel,
             isDarkBackdrop: isDark,
             motionStyle: barPrefs.statusBarMotionStyle,
-            petCompanion: barPrefs.statusBarPetCompanion,
-            customPet: viewModel.activeCustomPet(for: .codex),
+            petCompanion: retreat ? .off : barPrefs.statusBarPetCompanion,
+            customPet: retreat ? nil : viewModel.activeCustomPet(for: .codex),
             petRenderStyle: barPrefs.statusBarPetRenderStyle,
             celebrationStyle: barPrefs.statusBarPetCelebrationStyle,
             aobaiPullMode: barPrefs.aobaiSleighPullMode,
@@ -40,12 +43,15 @@ struct CodexComposerStatusBarView: View {
             swarmSession: nil,
             swarmPetsEnabled: false,
             showsExternalShadow: coordinator.showsExternalShadow(forHostWindowID: hostWindowID),
+            suppressShellBackdrop: suppressShellBackdrop,
             splitGap: coordinator.splitGap(forHostWindowID: hostWindowID),
-            totalBarWidth: coordinator.availableWidth(forHostWindowID: hostWindowID),
+            totalBarWidth: (surface.enabled && surface.barRect.width > 40)
+                ? surface.barRect.width
+                : coordinator.availableWidth(forHostWindowID: hostWindowID),
             petInteractionBridge: coordinator.petBridge(forHostWindowID: hostWindowID),
             appearanceControls: CompanionAppearanceControls(viewModel: viewModel, host: .codex),
             drawerModel: drawerModel,
-            isDrawerExpanded: isDrawerExpanded,
+            isDrawerExpanded: !surface.enabled && isDrawerExpanded,
             expandedDrawerHeight: drawerMetrics.expandedHeight,
             needsDrawerScrollFallback: drawerMetrics.needsScrollFallback,
             inlineUpdatePrompt: inlineUpdatePrompt,
@@ -56,16 +62,14 @@ struct CodexComposerStatusBarView: View {
             onDismissInlineUpdate: {
                 AppUpdateManager.shared.dismissInlineUpdatePrompt()
             },
-            onToggleDrawer: {
+            onToggleDrawer: surface.enabled ? nil : {
                 coordinator.toggleDrawer(forHostWindowID: hostWindowID)
             },
             onTogglePanel: nil
         )
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .padding(.top, bleed)
-        .padding(.leading, bleed)
-        .padding(.trailing, bleed)
-        .padding(.bottom, bleed)
+        .modifier(UnifiedBarHost(
+            viewModel: viewModel, surface: surface, model: drawerModel, gap: coordinator.splitGap(forHostWindowID: hostWindowID)
+        ))
         .environment(\.colorScheme, isDark ? .dark : .light)
         .environment(\.liquidGlassIntensity, barPrefs.glassIntensity)
     }

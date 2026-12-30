@@ -114,6 +114,7 @@ struct ComposerStatusBarRowContentView: View {
     let motionStyle: ComposerStatusBarMotionStyle
     let style: ComposerStatusBarStyleSpec
     let isDarkBackdrop: Bool
+    @Environment(\.measuresUnifiedZones) private var measuresZones
     var emitMorphSourceAnchors: Bool = false
     var hiddenMorphSlots: Set<DrawerMorphSlot> = []
     var useLightweightDotPlaceholder: Bool = false
@@ -149,6 +150,13 @@ struct ComposerStatusBarRowContentView: View {
                         .frame(width: 0.5, height: 11.0 * style.uiScale)
                 }
                 segmentItemView(segment, slot: matchedSlots.trailing[index])
+                    .background {
+                        if measuresZones && index == 0 {
+                            GeometryReader { proxy in
+                                Color.clear.preference(key: UnifiedTrailingEdge.self, value: proxy.frame(in: .named("UnifiedBar")).minX)
+                            }
+                        }
+                    }
                     .layoutPriority(2)
             }
         }

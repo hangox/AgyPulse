@@ -32,16 +32,22 @@ public enum ComposerStatusBarEvaluator {
             profile: snapshot.cacheTTLProfile,
             now: now
         )
+        let step = preferences.unifiedStatusBarEnabled && metricsPolicy is AntigravityMetricsPolicy && availableWidth > 330
+            ? stats.liveActivity.stepIdx ?? stats.steps.last?.idx : nil
         let input = AssemblyInput(
             stats: stats, dailyUsage: snapshot.dailyUsage,
             effectiveSessionUsage: snapshot.effectiveSessionUsage,
             miniDisplay: miniDisplay, matchedQuotas: matchedQuotas,
-            availableWidth: availableWidth, style: scaledStyle,
+            availableWidth: availableWidth - (step == nil ? 0 : 64 * uiScale), style: scaledStyle,
             showQuotaDecimals: preferences.showQuotaDecimals,
             isSessionLoading: snapshot.loadingState.isSessionLoading,
             cacheFreshness: cacheFreshness, now: now
         )
-        let segments = assembleSegments(input)
+        var segments = assembleSegments(input)
+        if let step, let i = segments.firstIndex(where: { $0.id == "speed" }) {
+            let item = segments[i]
+            segments[i] = .init(id: item.id, label: item.label, value: item.value, detail: "#\(step)", tone: item.tone)
+        }
         let tooltip = buildTooltipText(
             snapshot: snapshot,
             activeModel: activeModel,
@@ -121,7 +127,6 @@ extension ComposerStatusBarEvaluator {
         let cacheFreshness: CacheFreshnessStatus?
         let now: Date
     }
-
     static func assembleSegments(_ input: AssemblyInput) -> [ComposerStatusBarSegment] {
         let budget = max(0, input.availableWidth)
         for tier in fitTiers {
@@ -132,7 +137,6 @@ extension ComposerStatusBarEvaluator {
         }
         return buildCandidateSegments(input: input, tier: fitTiers[fitTiers.count - 1])
     }
-
     static func estimateSingleRowRequiredWidth(
         segments: [ComposerStatusBarSegment],
         style: ComposerStatusBarStyleSpec
@@ -241,7 +245,6 @@ extension ComposerStatusBarEvaluator {
             tone: hasSteps ? tone : .muted
         )
     }
-
     static func buildQuotaSegment(
         id: String,
         label: String,
@@ -348,7 +351,6 @@ extension ComposerStatusBarEvaluator {
             tone: .neutral
         )
     }
-
     static func buildTodaySegment(dailyUsage: DailyUsageSnapshot) -> ComposerStatusBarSegment {
         let todayLabel = L10n.tr("今日", en: "Today")
         guard dailyUsage.hasData else {
@@ -369,7 +371,6 @@ extension ComposerStatusBarEvaluator {
             tone: .neutral
         )
     }
-
     static func buildSpeedSegment(
         stats: ConversationStatsSnapshot,
         miniDisplay: MiniDotRingDisplay

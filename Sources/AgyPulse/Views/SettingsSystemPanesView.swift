@@ -37,9 +37,10 @@ struct SettingsGeneralPaneView: View {
 
     var body: some View {
         Form {
+            UnifiedModeToggle(viewModel: viewModel)
             languageSection
             windowFollowSection
-            SettingsDailyUsageSyncSectionView(viewModel: viewModel)
+            if !viewModel.isUnified { SettingsDailyUsageSyncSectionView(viewModel: viewModel) }
             SettingsClaudeWeeklyCycleSectionView(viewModel: viewModel)
             launchAtLoginSection
             softwareUpdateSection

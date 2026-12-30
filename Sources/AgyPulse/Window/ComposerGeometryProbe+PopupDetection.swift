@@ -33,6 +33,7 @@ extension ComposerGeometryProbe {
         let zone = ComposerPopupOverlapGeometry.expectedBarZoneQuartz(
             composerQuartz: effectiveQuartz, barHeight: options.expectedBarHeight
         )
+        guard !Task.isCancelled else { return cachedPopupObscured }
         if let plan = popupScan.plan(
             zone: zone, now: nowNs, previous: lastPopupProbeUptimeNs, obscured: cachedPopupObscured, options: options
         ) {
@@ -40,7 +41,9 @@ extension ComposerGeometryProbe {
                 pid: pid, expectedZone: plan.zone, composerQuartz: effectiveQuartz, hostQuartz: hostFrameQuartz,
                 pointerQuartz: options.pointerQuartz, isPointerOnStatusBar: options.isPointerOnStatusBar
             )
-            cachedPopupObscured = detectPopupOverlap(hostWindowID: hostWindowID, query: query, plan: plan)
+            let obscured = detectPopupOverlap(hostWindowID: hostWindowID, query: query, plan: plan)
+            guard !Task.isCancelled else { return cachedPopupObscured }
+            cachedPopupObscured = obscured
             lastPopupProbeUptimeNs = nowNs
         }
         return cachedPopupObscured

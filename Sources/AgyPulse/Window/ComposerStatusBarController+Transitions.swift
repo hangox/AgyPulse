@@ -70,6 +70,7 @@ extension ComposerStatusBarController {
 
     func hidePanelKeepingState() {
         drawerCollapse.cancel()
+        if surface.popup == nil && surface.isFusedPopupActive { surface.resetFusedPopupState() }
         resetPathDropState()
         stopRevealAnimator()
         cancelRelocationTransition()
@@ -86,9 +87,7 @@ extension ComposerStatusBarController {
     /// 将状态条层级复位回同层 `.normal`，避免隐藏或退避期间残留 `normal + 1`
     func resetPresentationToAttachedNormal() {
         elevationMode = .attachedNormal
-        if panel.level != .normal {
-            panel.level = .normal
-        }
+        if panel.level != .normal { panel.level = .normal }
     }
 
     /// 外部窗口在前层遮挡状态条时立即压回正常层级并隐去（保留轮询以便让开后恢复）

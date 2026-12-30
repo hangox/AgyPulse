@@ -4,16 +4,31 @@ import SwiftUI
 
 /// OverlayViewModel 的水滴小球池与输入框状态栏池同步、每窗独立会话路由及交互隔离扩展
 extension OverlayViewModel {
+    /// 兼容属性：返回当前交互或主目标宿主窗口对应的水滴悬浮面板控制器
+    public var panelController: FloatingPanelController? {
+        (activeInteractiveHostWindowID ?? trackedWindow.hostWindowID).flatMap { panelControllers[$0] }
+            ?? trackedWindow.hostWindowID.flatMap { panelControllers[$0] }
+            ?? panelControllers.keys.sorted().first.flatMap { panelControllers[$0] }
+    }
+
+    /// 兼容属性：返回当前主目标宿主窗口对应的输入框状态条控制器
+    public var composerStatusBarController: ComposerStatusBarController? {
+        trackedWindow.hostWindowID.flatMap { composerStatusBarControllers[$0] }
+            ?? composerStatusBarControllers.keys.sorted().first.flatMap { composerStatusBarControllers[$0] }
+    }
+
     private static let unfocusedSnapshotThrottleNs: UInt64 = 3_500_000_000
 
     /// 统一同步多窗水滴池与输入框状态栏池（创建新增可见窗、更新投影状态、即时销毁关闭/离屏窗）
     func syncCompanionPools(with tracked: TrackedWindowState) {
-        syncDropletPanelPool(with: tracked)
+        if !isUnified { syncDropletPanelPool(with: tracked) }
         syncComposerStatusBarPool(with: tracked)
+        if isUnified { syncUnifiedPin(for: .antigravity) }
         pruneStaleHostCaches(for: tracked)
     }
 
     func syncDropletPanelPool(with tracked: TrackedWindowState) {
+        if isUnified { return syncUnifiedPin(for: .antigravity) }
         let plan = CompanionWindowPoolPlanner.planPool(
             tracked: tracked,
             existingPoolHostIDs: Set(panelControllers.keys),
@@ -32,7 +47,7 @@ extension OverlayViewModel {
             controller.applyTrackedWindowState(
                 item.projectedTrackedState,
                 isManuallyHidden: isManuallyHidden,
-                isDropletEnabled: dropletPreferences.showDroplet
+                isDropletEnabled: modePolicy.effectiveShowDroplet
             )
             controller.setBackdropAppearance(isDark: resolvedDarkBackdrop)
             controller.syncAnchorPosition(anchorPosition)
@@ -40,8 +55,8 @@ extension OverlayViewModel {
     }
 
     func syncComposerStatusBarPool(with tracked: TrackedWindowState) {
-        let barPrefs = resolvedStatusBarPreferences(for: .antigravity)
-        let statusBarFeatureActive = barPrefs.showComposerStatusBar && !isManuallyHidden
+        let barEnabled = modePolicy.effectiveShowStatusBar
+        let statusBarFeatureActive = barEnabled && !isManuallyHidden
         let plan = CompanionWindowPoolPlanner.planPool(
             tracked: tracked,
             existingPoolHostIDs: Set(composerStatusBarControllers.keys),
@@ -80,7 +95,7 @@ extension OverlayViewModel {
             controller.applyTrackedWindowState(
                 item.projectedTrackedState,
                 hostPID: hostPID,
-                isEnabled: barPrefs.showComposerStatusBar,
+                isEnabled: barEnabled,
                 isManuallyHidden: isManuallyHidden
             )
             if unfocusedFrameChanged {
@@ -203,34 +218,12 @@ extension OverlayViewModel {
         }
         lastUnfocusedSnapshotRefreshNs = nowNs
 
-        for host in otherHosts {
-            let hostID = host.windowID
-            let title = host.title
-            Task { @MainActor [weak self] in
-                guard let self, self.shouldRunTelemetry else { return }
-                let fetched = await self.telemetryService.fetchSnapshot(
-                    conversationId: "auto",
-                    windowTitle: title,
-                    routeSignal: nil,
-                    stepLimit: ConversationSQLiteReader.defaultStepLimit,
-                    waitForRemoteQuota: false,
-                    forceRefreshRecentList: false,
-                    forceRefreshQuota: false
-                )
-                guard self.trackedWindow.visibleHostWindows.contains(where: { $0.windowID == hostID }) else {
-                    return
-                }
-                if self.snapshotsByHostWindowID[hostID]?.hasSameDisplayContent(as: fetched) == true {
-                    return
-                }
-                self.snapshotsByHostWindowID[hostID] = fetched
-                self.refreshComposerStatusBarDisplayModel(forHostWindowID: hostID)
-            }
-        }
+        for host in otherHosts { refreshSecondarySnapshot(host) }
     }
 
     private func pruneStaleHostCaches(for tracked: TrackedWindowState) {
         let activeIDs = Set(CompanionHostProjection.resolveEffectiveVisibleHosts(from: tracked).map(\.windowID))
+        timelineCache.prune(except: activeIDs.subtracting([tracked.hostWindowID].compactMap { $0 }))
         guard snapshotsByHostWindowID.keys.contains(where: { !activeIDs.contains($0) }) else { return }
         snapshotsByHostWindowID = snapshotsByHostWindowID.filter { activeIDs.contains($0.key) }
     }
@@ -330,7 +323,7 @@ extension OverlayViewModel {
             ? stateMachine
             : OverlayStateMachine()
         let controller = FloatingPanelController(
-            anchorStore: anchorStore,
+            anchorStore: isUnified ? unified.pinStore : anchorStore,
             initialState: initialPanelState,
             fixedHostWindowID: hostWindowID
         ) { [weak self] panelCtrl in
@@ -370,7 +363,7 @@ extension OverlayViewModel {
                 preferences: evalPrefs,
                 availableWidth: targetWidth,
                 isDark: resolvedComposerStatusBarDarkBackdrop,
-                isActiveOnScreen: shouldRunTelemetry && evalPrefs.showComposerStatusBar
+                isActiveOnScreen: shouldRunTelemetry && (isUnified || evalPrefs.showComposerStatusBar)
             )
             let summary = coordinator.activeModeSummary
             return ComposerStatusBarViewState(

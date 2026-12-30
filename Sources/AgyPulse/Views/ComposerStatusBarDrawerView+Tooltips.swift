@@ -1,5 +1,6 @@
 import AgyPulseCore
 import AppKit
+import Observation
 import SwiftUI
 
 struct DrawerTooltipHoverState {
@@ -8,43 +9,125 @@ struct DrawerTooltipHoverState {
     let onCardHover: (DrawerTooltipKind, Bool) -> Void
 }
 
-extension ComposerStatusBarDrawerView {
-    func tooltipTriggerBinding(for kind: DrawerTooltipKind) -> Binding<Bool> {
+/// 抽屉四类悬停明细浮层的安全偏移配置（避让顶栏或底栏）
+struct DrawerTooltipOverlayInsets: Equatable {
+    let contextTop: CGFloat
+    let weeklyBottom: CGFloat
+    let sessionTopCompact: CGFloat
+    let sessionTopWithDerived: CGFloat
+    let todayTop: CGFloat
+
+    static let classicDrawer = DrawerTooltipOverlayInsets(
+        contextTop: 110,
+        weeklyBottom: 34,
+        sessionTopCompact: 12,
+        sessionTopWithDerived: 8,
+        todayTop: 12
+    )
+
+    static func unifiedPanel(pinned: Bool, headerHeight: CGFloat) -> DrawerTooltipOverlayInsets {
+        if pinned {
+            let belowHeader = max(44, headerHeight + 24)
+            return DrawerTooltipOverlayInsets(
+                contextTop: belowHeader + 78,
+                weeklyBottom: 14,
+                sessionTopCompact: belowHeader,
+                sessionTopWithDerived: belowHeader,
+                todayTop: belowHeader
+            )
+        }
+        return DrawerTooltipOverlayInsets(
+            contextTop: 94,
+            weeklyBottom: max(46, headerHeight + 22),
+            sessionTopCompact: 12,
+            sessionTopWithDerived: 8,
+            todayTop: 12
+        )
+    }
+}
+
+/// 抽屉明细浮层共用的悬停状态控制器（供经典抽屉与合一面板复用，零轮询 Timer）
+@MainActor @Observable
+final class DrawerTooltipHoverController {
+    var hoveredContextCategory: ContextCompositionCategory?
+    var isContextTrackHovered = false
+    private(set) var machine = DrawerTooltipHoverStateMachine()
+    @ObservationIgnored private var dismissTask: Task<Void, Never>?
+
+    var activeTooltip: DrawerTooltipKind? { machine.activeTooltip }
+
+    var hoverState: DrawerTooltipHoverState {
+        DrawerTooltipHoverState(
+            activeTooltip: machine.activeTooltip,
+            hoveredContextCategory: hoveredContextCategory,
+            onCardHover: { [weak self] kind, isHovered in
+                self?.handleCardHover(kind, isHovered: isHovered)
+            }
+        )
+    }
+
+    var contextCategoryBinding: Binding<ContextCompositionCategory?> {
         Binding(
-            get: { tooltipHoverMachine.activeTooltip == kind },
-            set: { handleTriggerHover(kind, isHovered: $0) }
+            get: { [weak self] in self?.hoveredContextCategory },
+            set: { [weak self] next in
+                guard let self else { return }
+                self.hoveredContextCategory = next
+                self.syncContextTriggerHover()
+            }
+        )
+    }
+
+    var contextTrackBinding: Binding<Bool> {
+        Binding(
+            get: { [weak self] in self?.isContextTrackHovered ?? false },
+            set: { [weak self] next in
+                guard let self else { return }
+                self.isContextTrackHovered = next
+                self.syncContextTriggerHover()
+            }
+        )
+    }
+
+    func triggerBinding(for kind: DrawerTooltipKind) -> Binding<Bool> {
+        Binding(
+            get: { [weak self] in self?.machine.activeTooltip == kind },
+            set: { [weak self] isHovered in self?.handleTriggerHover(kind, isHovered: isHovered) }
         )
     }
 
     func handleTriggerHover(_ kind: DrawerTooltipKind, isHovered: Bool) {
-        applyTooltipHoverCommand(tooltipHoverMachine.setTriggerHovered(kind, isHovered: isHovered))
+        applyCommand(machine.setTriggerHovered(kind, isHovered: isHovered))
     }
 
     func handleCardHover(_ kind: DrawerTooltipKind, isHovered: Bool) {
-        applyTooltipHoverCommand(tooltipHoverMachine.setCardHovered(kind, isHovered: isHovered))
+        applyCommand(machine.setCardHovered(kind, isHovered: isHovered))
     }
 
-    func resetTooltipHover() {
-        tooltipDismissTask?.cancel()
-        tooltipDismissTask = nil
+    func reset() {
+        dismissTask?.cancel()
+        dismissTask = nil
         isContextTrackHovered = false
         hoveredContextCategory = nil
-        tooltipHoverMachine.reset()
+        machine.reset()
     }
 
-    func applyTooltipHoverCommand(_ command: DrawerTooltipHoverCommand) {
+    private func syncContextTriggerHover() {
+        handleTriggerHover(.context, isHovered: isContextTrackHovered || hoveredContextCategory != nil)
+    }
+
+    private func applyCommand(_ command: DrawerTooltipHoverCommand) {
         switch command {
         case .none:
             break
         case .cancelPendingDismiss:
-            tooltipDismissTask?.cancel()
-            tooltipDismissTask = nil
+            dismissTask?.cancel()
+            dismissTask = nil
         case let .scheduleDismiss(generation, delaySec):
-            tooltipDismissTask?.cancel()
-            tooltipDismissTask = Task { @MainActor in
+            dismissTask?.cancel()
+            dismissTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(delaySec * 1_000_000_000))
-                guard !Task.isCancelled else { return }
-                _ = tooltipHoverMachine.fireScheduledDismiss(generation: generation)
+                guard !Task.isCancelled, let self else { return }
+                _ = self.machine.fireScheduledDismiss(generation: generation)
             }
         }
     }
@@ -56,20 +139,45 @@ extension View {
         drawerModel: ComposerStatusBarDrawerModel,
         isPresented: Bool,
         isDarkBackdrop: Bool,
-        hover: DrawerTooltipHoverState
+        hover: DrawerTooltipHoverState,
+        insets: DrawerTooltipOverlayInsets = .classicDrawer
     ) -> some View {
         self
             .overlay(alignment: .topLeading) {
-                contextTooltipOverlay(drawerModel: drawerModel, isPresented: isPresented, isDarkBackdrop: isDarkBackdrop, hover: hover)
+                contextTooltipOverlay(
+                    drawerModel: drawerModel,
+                    isPresented: isPresented,
+                    isDarkBackdrop: isDarkBackdrop,
+                    hover: hover,
+                    topInset: insets.contextTop
+                )
             }
             .overlay(alignment: .bottomLeading) {
-                weeklyTooltipOverlay(drawerModel: drawerModel, isPresented: isPresented, isDarkBackdrop: isDarkBackdrop, hover: hover)
+                weeklyTooltipOverlay(
+                    drawerModel: drawerModel,
+                    isPresented: isPresented,
+                    isDarkBackdrop: isDarkBackdrop,
+                    hover: hover,
+                    bottomInset: insets.weeklyBottom
+                )
             }
             .overlay(alignment: .topTrailing) {
-                sessionTooltipOverlay(drawerModel: drawerModel, isPresented: isPresented, isDarkBackdrop: isDarkBackdrop, hover: hover)
+                sessionTooltipOverlay(
+                    drawerModel: drawerModel,
+                    isPresented: isPresented,
+                    isDarkBackdrop: isDarkBackdrop,
+                    hover: hover,
+                    insets: insets
+                )
             }
             .overlay(alignment: .topTrailing) {
-                todayTooltipOverlay(drawerModel: drawerModel, isPresented: isPresented, isDarkBackdrop: isDarkBackdrop, hover: hover)
+                todayTooltipOverlay(
+                    drawerModel: drawerModel,
+                    isPresented: isPresented,
+                    isDarkBackdrop: isDarkBackdrop,
+                    hover: hover,
+                    topInset: insets.todayTop
+                )
             }
     }
 
@@ -104,7 +212,8 @@ extension View {
         drawerModel: ComposerStatusBarDrawerModel,
         isPresented: Bool,
         isDarkBackdrop: Bool,
-        hover: DrawerTooltipHoverState
+        hover: DrawerTooltipHoverState,
+        topInset: CGFloat
     ) -> some View {
         if isPresented,
            drawerModel.context.hasComposition,
@@ -116,7 +225,7 @@ extension View {
                     isDarkBackdrop: isDarkBackdrop
                 )
             }
-            .padding(.top, 110)
+            .padding(.top, topInset)
             .padding(.horizontal, 14)
             .transition(.opacity)
         }
@@ -127,7 +236,8 @@ extension View {
         drawerModel: ComposerStatusBarDrawerModel,
         isPresented: Bool,
         isDarkBackdrop: Bool,
-        hover: DrawerTooltipHoverState
+        hover: DrawerTooltipHoverState,
+        bottomInset: CGFloat
     ) -> some View {
         if isPresented,
            let weeklyCycle = drawerModel.quotaWeekly.weeklyCycle,
@@ -140,7 +250,7 @@ extension View {
                     isDarkBackdrop: isDarkBackdrop
                 )
             }
-            .padding(.bottom, 34)
+            .padding(.bottom, bottomInset)
             .padding(.leading, 14)
             .transition(.opacity)
         }
@@ -151,7 +261,8 @@ extension View {
         drawerModel: ComposerStatusBarDrawerModel,
         isPresented: Bool,
         isDarkBackdrop: Bool,
-        hover: DrawerTooltipHoverState
+        hover: DrawerTooltipHoverState,
+        insets: DrawerTooltipOverlayInsets
     ) -> some View {
         if isPresented, drawerModel.session.hasData, hover.activeTooltip == .session {
             let hasDerived = drawerModel.session.hasDerivedChildren
@@ -163,7 +274,7 @@ extension View {
                     maxVisibleDerivedCount: maxVisible
                 )
             }
-            .padding(.top, hasDerived ? 8 : 12)
+            .padding(.top, hasDerived ? insets.sessionTopWithDerived : insets.sessionTopCompact)
             .padding(.trailing, 14)
             .transition(.opacity)
         }
@@ -174,7 +285,8 @@ extension View {
         drawerModel: ComposerStatusBarDrawerModel,
         isPresented: Bool,
         isDarkBackdrop: Bool,
-        hover: DrawerTooltipHoverState
+        hover: DrawerTooltipHoverState,
+        topInset: CGFloat
     ) -> some View {
         if isPresented, drawerModel.today.hasAnyDisplayData, hover.activeTooltip == .today {
             interactiveTooltipCard(kind: .today, onCardHover: hover.onCardHover) {
@@ -183,7 +295,7 @@ extension View {
                     isDarkBackdrop: isDarkBackdrop
                 )
             }
-            .padding(.top, 12)
+            .padding(.top, topInset)
             .padding(.trailing, 14)
             .transition(.opacity)
         }

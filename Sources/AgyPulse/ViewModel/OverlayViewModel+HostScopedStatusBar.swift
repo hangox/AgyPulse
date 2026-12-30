@@ -5,12 +5,14 @@ import Foundation
 extension OverlayViewModel {
     /// 解析指定宿主最终生效的状态条与屋顶萌宠配置
     func resolvedStatusBarPreferences(for host: ComposerHostProfile) -> StatusBarHostPreferences {
-        dropletPreferences.resolvedStatusBarHostPreferences(for: host)
+        resolvedStatusBarPreferences(for: .host(host))
     }
 
     /// 解析设置页当前选中作用域展示的状态条与屋顶萌宠配置
     func resolvedStatusBarPreferences(for scope: HostPreferenceScope) -> StatusBarHostPreferences {
-        dropletPreferences.resolvedStatusBarHostPreferences(for: scope)
+        var result = dropletPreferences.resolvedStatusBarHostPreferences(for: scope)
+        if isUnified && result.glassIntensity == .regular { result.glassIntensity = .frosted }
+        return result
     }
 
     /// 生成应用指定宿主覆写后的完整 `DropletDisplayPreferences`（用于评估引擎与抽屉）

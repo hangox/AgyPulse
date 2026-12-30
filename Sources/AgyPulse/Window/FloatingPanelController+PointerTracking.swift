@@ -199,7 +199,7 @@ extension FloatingPanelController {
     }
 
     func currentAnchorElementSize() -> CGSize {
-        DockAnchorCalculator.miniDotSize
+        isUnifiedPin ? DockAnchorCalculator.scaledHudSize(for: hudScale, baseHeight: hudHeight) : DockAnchorCalculator.miniDotSize
     }
 
     /// 当前包络窗口总体尺寸（综合大浮窗缩放倍率与基准逻辑高度）
@@ -219,7 +219,7 @@ extension FloatingPanelController {
         guard let visibleScreen = screenContaining(hostFrame: hostRef)?.visibleFrame else {
             return nil
         }
-        let bridgeGap: CGFloat = 8
+        let bridgeGap: CGFloat = isUnifiedPin ? -layout.anchorFrame.height : 8
         let screenSafetyPadding: CGFloat = 12
         let available: CGFloat
         switch layout.expandDirection {
@@ -233,6 +233,7 @@ extension FloatingPanelController {
 
     func computeInteractiveHitRects(for solved: SolvedDockLayout) -> [CGRect] {
         let anchorRect = solved.anchorFrameInPanel
+        if isUnifiedPin { return [anchorRect] }
         switch stateMachine.phase {
         case .miniDot:
             return [anchorRect]

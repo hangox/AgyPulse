@@ -26,7 +26,8 @@ extension ComposerStatusBarController {
         self.isEnabled = isEnabled
         self.isManuallyHidden = isManuallyHidden
 
-        guard hasDisplayContent, isEnabled, !isManuallyHidden, tracked.shouldShowOverlay, tracked.isAccessibilityTrusted,
+        if handleUntrustedHost() { return }
+        guard hasDisplayContent || surface.enabled, isEnabled, !isManuallyHidden, tracked.shouldShowOverlay, tracked.isAccessibilityTrusted,
               hostPID > 0, let hostFrameCocoa = tracked.hostFrameCocoa,
               let hostWindowID = tracked.hostWindowID else {
             tearDownActiveTrackingAndHide()
@@ -42,10 +43,7 @@ extension ComposerStatusBarController {
         }
         trackedHostPID = hostPID
         if hostChanged {
-            pipeline.invalidate()
-            hostPressStarted = false
-            resetPathDropState()
-            currentLayout = nil
+            clearPreviousHost()
             trackedHostWindowID = hostWindowID
             elevationMode = resolveTargetElevationMode(for: tracked, ignoreCachedLayout: true)
             syncAXObserverForFocusState(isFocused: tracked.isAntigravityActive, hostPID: hostPID)
@@ -74,6 +72,15 @@ extension ComposerStatusBarController {
             applyHostMotionDecision(hostFrameCocoa: hostFrameCocoa, hostFrameChanged: hostFrameChanged)
         }
         ensurePollTimerRunning()
+    }
+
+    private func clearPreviousHost() {
+        pipeline.invalidate()
+        surface.cancelFallback()
+        surface.needsPermission = false
+        hostPressStarted = false
+        resetPathDropState()
+        currentLayout = nil
     }
 
     /// 过滤带 Control/Command/Option 修饰符的系统快捷键事件，仅判定修饰位绝不读取键码或字符
@@ -223,6 +230,12 @@ extension ComposerStatusBarController {
     }
 
     func tearDownActiveTrackingAndHide() {
+        surface.cancelFallback()
+        surface.base = nil
+        surface.needsPermission = false
+        surface.compact = false
+        surface.resetFusedPopupState()
+        surface.measuredPopupHeight = nil
         dismissDrawerIfExpanded(reason: .featureDisabled)
         drawerCollapse.cancel()
         scalePreviewController.dismiss()
@@ -331,10 +344,10 @@ extension ComposerStatusBarController {
     func handleLayoutChangedAXNotification() -> Bool {
         let now = ProcessInfo.processInfo.systemUptime
         let interval = currentLayout == nil || isHiddenByPopup
-            ? 0.18 : (OverlayRestPolicy.isQuiet ? 1.2 : 0.5)
+            ? 0.18 : (OverlayRestPolicy.isQuiet ? 4.0 : 1.5)
         guard (now - lastLayoutEventReprobeUptime) >= interval else { return false }
         lastLayoutEventReprobeUptime = now
-        if hoverAvoidanceState.isPointerInHotZone || isHiddenByPopup || currentLayout == nil {
+        if isHiddenByPopup || currentLayout == nil {
             pendingForcePopupCheck = true
         }
         if ComposerStatusBarRecoveryPolicy.shouldArmUnavailableRecoveryFromLayoutEvent(

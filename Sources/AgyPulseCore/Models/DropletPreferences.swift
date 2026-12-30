@@ -82,6 +82,12 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public static let maxHudHeight: Double = 960.0
     /// 展开大面板逻辑基准默认高度（pt）
     public static let defaultHudHeight: Double = 492.0
+    /// 统一状态条抽屉最小高度（pt）
+    public static let minUnifiedDrawerHeight: Double = 360.0
+    /// 统一状态条抽屉最大高度（pt）
+    public static let maxUnifiedDrawerHeight: Double = 820.0
+    /// 统一状态条抽屉默认高度（pt，供步骤详情与回顾记录更舒适地展示）
+    public static let defaultUnifiedDrawerHeight: Double = 560.0
     /// 输入框顶部状态条整体缩放最小倍率（85%）
     public static let minStatusBarScale: Double = 0.85
     /// 输入框顶部状态条整体缩放最大倍率（150%）
@@ -120,6 +126,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public var showTaskHintPill: Bool
     /// 是否常驻显示右侧 3D 水滴悬浮球（关闭后仅保留输入框状态条，展开大面板时临时出现）
     public var showDroplet: Bool
+    public var unifiedStatusBarEnabled: Bool = false
     /// 是否在 Antigravity 输入框正上方显示动态统计状态条
     public var showComposerStatusBar: Bool
     /// 是否同时在 ChatGPT (Codex) 桌面版输入框正上方显示动态统计状态条
@@ -152,6 +159,8 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
     public var hudScale: Double
     /// 展开大面板未缩放前的逻辑基准高度（360 ... 960，默认 492pt）
     public var hudHeight: Double
+    /// 统一状态条抽屉用户偏好的高度（360 ... 820，默认 560pt）
+    public var unifiedDrawerHeight: Double
     /// 是否启用小球上方后台安检高耗提醒
     public var backgroundAuditAlertEnabled: Bool
     /// 后台安检占本会话总计费比例红线（10 / 20 / 30）
@@ -198,6 +207,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         inactivePanelOpacity: defaultInactivePanelOpacity,
         hudScale: defaultHudScale,
         hudHeight: defaultHudHeight,
+        unifiedDrawerHeight: defaultUnifiedDrawerHeight,
         backgroundAuditAlertEnabled: true,
         backgroundAuditShareThresholdPercent: defaultAuditShareThresholdPercent,
         backgroundAuditTokenThresholdK: defaultAuditTokenThresholdK,
@@ -219,6 +229,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         ringGlowStyle: RingGlowStyle = .soft,
         showTaskHintPill: Bool = true,
         showDroplet: Bool = true,
+        unifiedStatusBarEnabled: Bool = false,
         showComposerStatusBar: Bool = true,
         enableCodexStatusBar: Bool = true,
         showQuotaDecimals: Bool = true,
@@ -235,6 +246,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         inactivePanelOpacity: Double = DropletDisplayPreferences.defaultInactivePanelOpacity,
         hudScale: Double = DropletDisplayPreferences.defaultHudScale,
         hudHeight: Double = DropletDisplayPreferences.defaultHudHeight,
+        unifiedDrawerHeight: Double = DropletDisplayPreferences.defaultUnifiedDrawerHeight,
         backgroundAuditAlertEnabled: Bool = true,
         backgroundAuditShareThresholdPercent: Int = DropletDisplayPreferences.defaultAuditShareThresholdPercent,
         backgroundAuditTokenThresholdK: Int = DropletDisplayPreferences.defaultAuditTokenThresholdK,
@@ -254,6 +266,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.ringGlowStyle = ringGlowStyle
         self.showTaskHintPill = showTaskHintPill
         self.showDroplet = showDroplet
+        self.unifiedStatusBarEnabled = unifiedStatusBarEnabled
         self.showComposerStatusBar = showComposerStatusBar
         self.enableCodexStatusBar = enableCodexStatusBar
         self.showQuotaDecimals = showQuotaDecimals
@@ -276,6 +289,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
         self.inactivePanelOpacity = Self.clampInactivePanelOpacity(inactivePanelOpacity)
         self.hudScale = Self.clampHudScale(hudScale)
         self.hudHeight = Self.clampHudHeight(hudHeight)
+        self.unifiedDrawerHeight = Self.clampUnifiedDrawerHeight(unifiedDrawerHeight)
         self.backgroundAuditAlertEnabled = backgroundAuditAlertEnabled
         self.backgroundAuditShareThresholdPercent = Self.clampAuditShareThreshold(backgroundAuditShareThresholdPercent)
         self.backgroundAuditTokenThresholdK = Self.clampAuditTokenThresholdK(backgroundAuditTokenThresholdK)
@@ -304,6 +318,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
             ringGlowStyle: try c.val(.ringGlowStyle, .soft),
             showTaskHintPill: try c.val(.showTaskHintPill, true),
             showDroplet: try c.val(.showDroplet, true),
+            unifiedStatusBarEnabled: try c.val(.unifiedStatusBarEnabled, false),
             showComposerStatusBar: try c.val(.showComposerStatusBar, true),
             enableCodexStatusBar: try c.val(.enableCodexStatusBar, true),
             showQuotaDecimals: try c.val(.showQuotaDecimals, true),
@@ -320,6 +335,7 @@ public struct DropletDisplayPreferences: Codable, Equatable, Sendable {
             inactivePanelOpacity: try c.val(.inactivePanelOpacity, Self.defaultInactivePanelOpacity),
             hudScale: try c.val(.hudScale, Self.defaultHudScale),
             hudHeight: try c.val(.hudHeight, Self.defaultHudHeight),
+            unifiedDrawerHeight: try c.val(.unifiedDrawerHeight, Self.defaultUnifiedDrawerHeight),
             backgroundAuditAlertEnabled: try c.val(.backgroundAuditAlertEnabled, true),
             backgroundAuditShareThresholdPercent: try c.val(
                 .backgroundAuditShareThresholdPercent, Self.defaultAuditShareThresholdPercent

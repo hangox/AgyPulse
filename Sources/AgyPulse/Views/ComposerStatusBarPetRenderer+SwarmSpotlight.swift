@@ -20,15 +20,14 @@ extension ComposerStatusBarPetRenderer {
         let visibility: CGFloat
     }
 
-    private struct BoatCalloutCandidate {
+    struct BoatCalloutCandidate {
         let seatX: CGFloat
         let seatTopY: CGFloat
-        let rect: CGRect
+        var rect: CGRect
         let badgeImage: CGImage
         let accentColor: CGColor
         let alpha: CGFloat
         let priority: Double
-        let isActive: Bool
     }
 
     /// 按低眩光设计系统色板解析工作语义颜色
@@ -105,9 +104,9 @@ extension ComposerStatusBarPetRenderer {
     }
 
     /// 绘制受光者及悬停者正上方的 3 层防重叠任务标牌（他是谁 + 正在干什么具体的活）
-    static func drawSwarmBoatCallouts(
-        in ctx: CGContext, context: SwarmWorldRenderContext, boat: SwarmBoatState, baseY: CGFloat
-    ) {
+    static func boatCallouts(
+        context: SwarmWorldRenderContext, boat: SwarmBoatState, baseY: CGFloat
+    ) -> [BoatCalloutCandidate] {
         let ps = max(0.5, context.petScale)
         var candidates: [BoatCalloutCandidate] = []
         candidates.reserveCapacity(boat.seats.count)
@@ -125,7 +124,7 @@ extension ComposerStatusBarPetRenderer {
             }
         }
 
-        drawPlacedBoatCallouts(in: ctx, candidates: candidates, baseY: baseY, context: context, ps: ps)
+        return placedBoatCallouts(candidates: candidates, context: context, ps: ps)
     }
 }
 
@@ -169,27 +168,25 @@ private extension ComposerStatusBarPetRenderer {
             rect: CGRect(x: clampedX, y: clampedY, width: pillW, height: pillH),
             badgeImage: badge.image,
             accentColor: badge.dotColor,
-            alpha: input.visibility * (isWorking || isHovered ? 1.0 : 0.80),
-            priority: priority,
-            isActive: isWorking || isHovered
+            alpha: input.visibility, priority: priority
         )
     }
 
-    private static func drawPlacedBoatCallouts(
-        in ctx: CGContext, candidates: [BoatCalloutCandidate], baseY: CGFloat, context: SwarmWorldRenderContext, ps: CGFloat
-    ) {
-        guard !candidates.isEmpty else { return }
-        let sorted = candidates.sorted {
+    private static func placedBoatCallouts(
+        candidates: [BoatCalloutCandidate], context: SwarmWorldRenderContext, ps: CGFloat
+    ) -> [BoatCalloutCandidate] {
+        var sorted = candidates.sorted {
             abs($0.priority - $1.priority) > 0.05 ? $0.priority > $1.priority : $0.rect.minX < $1.rect.minX
         }
         var placed: [CGRect] = []
         let env = CalloutPlacementEnv(maxX: max(4.0, context.size.width), ps: ps)
 
-        for item in sorted {
-            let resolvedRect = resolveNonOverlappingCalloutRect(item: item, placed: placed, env: env)
-            placed.append(resolvedRect)
-            drawSingleBoatCallout(in: ctx, item: item, rect: resolvedRect, context: context, ps: ps)
+        for index in sorted.indices {
+            let rect = resolveNonOverlappingCalloutRect(item: sorted[index], placed: placed, env: env)
+            placed.append(rect)
+            sorted[index].rect = rect
         }
+        return sorted
     }
 
     struct CalloutPlacementEnv {
@@ -222,25 +219,5 @@ private extension ComposerStatusBarPetRenderer {
             }
         }
         return base
-    }
-
-    private static func drawSingleBoatCallout(
-        in ctx: CGContext, item: BoatCalloutCandidate, rect: CGRect, context: SwarmWorldRenderContext, ps: CGFloat
-    ) {
-        _ = context
-        ctx.saveGState()
-        ctx.setAlpha(item.alpha)
-
-        if item.isActive {
-            ctx.setStrokeColor(item.accentColor.copy(alpha: 0.44) ?? item.accentColor)
-            ctx.setLineWidth(0.85 * ps)
-            ctx.setLineDash(phase: 0, lengths: [2.0 * ps, 2.0 * ps])
-            ctx.move(to: CGPoint(x: rect.midX, y: rect.maxY))
-            ctx.addLine(to: CGPoint(x: item.seatX, y: max(rect.maxY + 2.0, item.seatTopY)))
-            ctx.strokePath()
-            ctx.setLineDash(phase: 0, lengths: [])
-        }
-        drawFlippedCGImage(in: ctx, image: item.badgeImage, rect: rect)
-        ctx.restoreGState()
     }
 }

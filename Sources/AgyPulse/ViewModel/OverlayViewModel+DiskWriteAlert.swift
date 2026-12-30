@@ -37,8 +37,8 @@ public extension OverlayViewModel {
     /// 是否应当在水滴上方弹出磁盘异常写入警示卡（关闭水滴常驻时仅预览态允许；展开大面板、同级已处理或冷却中时不弹）
     var shouldShowDropletDiskWritePopup: Bool {
         let active = effectiveDiskWriteSummary
-        guard dropletPreferences.showDroplet || diskWriteAlertState.previewSummary != nil,
-              !stateMachine.isExpanded,
+        guard isUnified || dropletPreferences.showDroplet || diskWriteAlertState.previewSummary != nil,
+              isUnified || !stateMachine.isExpanded,
               active.shouldShowDropletPopup else {
             return false
         }
@@ -116,6 +116,7 @@ public extension OverlayViewModel {
         diskWriteAlertState.previewSummary = Self.makeDiskWritePreviewSummary(level: targetLevel)
         diskWriteAlertState.isCardExpandedInHUD = true
         setManuallyHidden(false)
+        if isUnified { dismissAllStatusBarDrawers(); return }
         if stateMachine.isExpanded {
             collapsePanel()
         }
@@ -178,9 +179,11 @@ extension OverlayViewModel {
         if diskWriteAlertState.summary != uiSummary {
             diskWriteAlertState.summary = uiSummary
         }
+        if isUnified && diskWritePreviewSummary != nil { return }
         if prevLevel == .none && uiSummary.level >= .warning {
             diskWriteAlertState.isCardExpandedInHUD = true
-        } else if uiSummary.level == .none {
+        } else if uiSummary.level == .none,
+                  diskWriteAlertState.isCardExpandedInHUD || diskWriteAlertState.dismissedPopupLevel != nil {
             diskWriteAlertState.isCardExpandedInHUD = false
             diskWriteAlertState.dismissedPopupLevel = nil
         }

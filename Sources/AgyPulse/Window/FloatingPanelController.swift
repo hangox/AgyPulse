@@ -66,6 +66,7 @@ public final class FloatingPanelController: ObservableObject {
     var lastControlCenterDismissNs: UInt64?
     var isManuallyHidden = false
     var isDropletEnabled = true
+    var isUnifiedPin = false
     var lastTrackedState: TrackedWindowState = .initial
     var dragStartAnchorOrigin: CGPoint?
     var lastDragScreenDelta: CGPoint = .zero

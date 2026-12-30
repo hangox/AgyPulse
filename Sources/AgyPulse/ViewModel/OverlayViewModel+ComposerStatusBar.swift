@@ -113,16 +113,19 @@ extension OverlayViewModel {
         }
         statusBarPetBridgesByHost[hostWindowID] = bridge
 
+        let surface = UnifiedBarSurface(model: self, id: hostWindowID)
         let controller = ComposerStatusBarController(
             petInteractionBridge: bridge,
             fixedHostWindowID: hostWindowID
         ) { [weak self] in
             if let self {
-                ComposerStatusBarView(viewModel: self, hostWindowID: hostWindowID)
+                ComposerStatusBarView(viewModel: self, hostWindowID: hostWindowID, surface: surface)
             } else {
                 EmptyView()
             }
         }
+        surface.controller = controller
+        controller.surface = surface
         bindStatusBarActionCallbacks(to: controller, hostWindowID: hostWindowID)
         bindStatusBarGeometryCallbacks(to: controller, hostWindowID: hostWindowID)
         bindStatusBarPathDropCallbacks(to: controller, hostWindowID: hostWindowID)
@@ -300,6 +303,7 @@ extension OverlayViewModel {
 
     /// 快捷切换对应宿主窗口的详情大面板展开/收起（供水滴及状态条右键菜单使用）
     public func toggleDetailsFromStatusBar(forHostWindowID hostWindowID: Int? = nil) {
+        if isUnified { toggleUnifiedDetails(hostWindowID); return }
         dismissAllStatusBarDrawers()
         setManuallyHidden(false)
         let targetHostID = hostWindowID ?? activeInteractiveHostWindowID ?? trackedWindow.hostWindowID

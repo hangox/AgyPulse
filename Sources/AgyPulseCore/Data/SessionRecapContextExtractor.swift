@@ -136,9 +136,7 @@ public enum SessionRecapContextExtractor {
         isLoading: Bool
     ) -> DropletRecapPayload {
         let footer = buildFooterParts(from: context, nowEpochSec: nowEpochSec)
-        let askText = context.lastUserPrompt.isEmpty
-            ? L10n.tr("（暂无文字提问，查看该会话最近动态）", en: "(No text prompt yet; check recent session activity)")
-            : context.lastUserPrompt
+        let askText: String? = context.lastUserPrompt.isEmpty ? nil : context.lastUserPrompt
         let answerText = context.lastActionSummary.isEmpty
             ? L10n.tr("该会话暂无步骤输出记录", en: "No step output recorded in this session yet")
             : context.lastActionSummary

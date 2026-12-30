@@ -119,6 +119,7 @@ private struct PetRoofHostView: NSViewRepresentable {
 @MainActor
 final class PetRoofCALayerView: NSView {
     let groundShadowLayer = CALayer()
+    let boatLayers = SwarmBoatLayers()
     let stageContainerLayer = CALayer()
     let backEffectsLayer = PetWorldEffectsLayer()
     let swarmGuestClipLayer = CALayer()
@@ -132,7 +133,6 @@ final class PetRoofCALayerView: NSView {
     let bodyPresentation = PetBodyPresentation()
     var windowObservers: [NSObjectProtocol] = []
     var lastWindowVisibility: Bool?
-
     var config: PetOverlayConfig?
     var petState = ComposerStatusBarPetState(initialX: 120)
     private var lastReactionToken = 0
@@ -196,13 +196,13 @@ final class PetRoofCALayerView: NSView {
             lastTickUptime = ProcessInfo.processInfo.systemUptime
             updateTimerAndRenderIfNeeded()
         } else {
-            stopTimer()
+            stopHiddenRoof()
             petBeamSync?.isExternalDriven = false
             interactionBridge?.resetHitSurface()
         }
     }
 
-    override func viewDidHide() { super.viewDidHide(); stopTimer() }
+    override func viewDidHide() { super.viewDidHide(); stopHiddenRoof() }
     override func viewDidUnhide() { super.viewDidUnhide(); updateTimerAndRenderIfNeeded() }
 
     override func layout() {

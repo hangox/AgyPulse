@@ -25,10 +25,7 @@ struct ComposerStatusBarDrawerView: View {
     var onDismissInlineUpdate: (() -> Void)?
     let onDismissByBarTap: () -> Void
 
-    @State var hoveredContextCategory: ContextCompositionCategory?
-    @State var isContextTrackHovered = false
-    @State var tooltipHoverMachine = DrawerTooltipHoverStateMachine()
-    @State var tooltipDismissTask: Task<Void, Never>?
+    @State private var tooltipHover = DrawerTooltipHoverController()
     @State private var measuredBodyHeight: CGFloat = 0
 
     var body: some View {
@@ -108,10 +105,10 @@ struct ComposerStatusBarDrawerView: View {
                 fallbackSessionSegment: fallbackSessionSegment,
                 fallbackTodaySegment: fallbackTodaySegment,
                 onSessionHoverChange: { hovering in
-                    handleTriggerHover(.session, isHovered: hovering)
+                    tooltipHover.handleTriggerHover(.session, isHovered: hovering)
                 },
                 onTodayHoverChange: { hovering in
-                    handleTriggerHover(.today, isHovered: hovering)
+                    tooltipHover.handleTriggerHover(.today, isHovered: hovering)
                 },
                 handleScale: kineticMetrics.footerHandleScale,
                 onTap: onDismissByBarTap
@@ -137,21 +134,14 @@ struct ComposerStatusBarDrawerView: View {
             drawerModel: drawerModel,
             isPresented: isPresented,
             isDarkBackdrop: isDarkBackdrop,
-            hover: DrawerTooltipHoverState(
-                activeTooltip: tooltipHoverMachine.activeTooltip,
-                hoveredContextCategory: hoveredContextCategory,
-                onCardHover: handleCardHover
-            )
+            hover: tooltipHover.hoverState
         )
-        .animation(.easeOut(duration: 0.14), value: tooltipHoverMachine.activeTooltip)
-        .animation(.easeOut(duration: 0.14), value: hoveredContextCategory)
-        .onChange(of: isContextTrackHovered || hoveredContextCategory != nil) { _, hovered in
-            handleTriggerHover(.context, isHovered: hovered)
-        }
+        .animation(.easeOut(duration: 0.14), value: tooltipHover.activeTooltip)
+        .animation(.easeOut(duration: 0.14), value: tooltipHover.hoveredContextCategory)
         .onChange(of: isPresented) { _, presented in
-            if !presented { resetTooltipHover() }
+            if !presented { tooltipHover.reset() }
         }
-        .onDisappear { resetTooltipHover() }
+        .onDisappear { tooltipHover.reset() }
         .overlay {
             shape
                 .strokeBorder(
@@ -180,6 +170,7 @@ struct ComposerStatusBarDrawerView: View {
         if useScrollFallback {
             ScrollView(.vertical) {
                 drawerSections(dividerColor: dividerColor, summaryColumns: summaryColumns)
+                    .enableSmoothWheelScroll()
             }
             .scrollIndicators(.hidden)
         } else {
@@ -202,7 +193,8 @@ struct ComposerStatusBarDrawerView: View {
             ComposerStatusBarDrawerContextBand(
                 context: drawerModel.context, isDarkBackdrop: isDarkBackdrop,
                 kineticMetrics: kineticMetrics, hiddenMorphSlots: hiddenMorphSlots,
-                hoveredCategory: $hoveredContextCategory, isTrackHovered: $isContextTrackHovered
+                hoveredCategory: tooltipHover.contextCategoryBinding,
+                isTrackHovered: tooltipHover.contextTrackBinding
             )
             .opacity(stageOpacities.contextOpacity)
 
@@ -215,9 +207,9 @@ struct ComposerStatusBarDrawerView: View {
                 summaryColumns: summaryColumns,
                 isDarkBackdrop: isDarkBackdrop, kineticMetrics: kineticMetrics,
                 hiddenMorphSlots: hiddenMorphSlots,
-                isSessionHovered: tooltipTriggerBinding(for: .session),
-                isTodayHovered: tooltipTriggerBinding(for: .today),
-                isWeeklyHovered: tooltipTriggerBinding(for: .weekly)
+                isSessionHovered: tooltipHover.triggerBinding(for: .session),
+                isTodayHovered: tooltipHover.triggerBinding(for: .today),
+                isWeeklyHovered: tooltipHover.triggerBinding(for: .weekly)
             )
             .opacity(stageOpacities.summaryOpacity)
 

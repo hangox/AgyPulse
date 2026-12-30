@@ -53,7 +53,7 @@ public extension OverlayViewModel {
         let next = DockAnchorCalculator.hudScaleAfterCornerDrag(
             startScale: startScale,
             screenDelta: screenDelta,
-            expandDirection: expandDirection
+            expandDirection: panelController?.anchorPosition.preferredExpandDirection ?? expandDirection
         )
         setHudScale(next, persist: false)
     }
@@ -64,7 +64,7 @@ public extension OverlayViewModel {
             startHeight: startHeight,
             screenDeltaY: screenDeltaY,
             hudScale: hudScale,
-            expandDirection: expandDirection,
+            expandDirection: panelController?.anchorPosition.preferredExpandDirection ?? expandDirection,
             maxAvailableScaledHeight: panelController?.maxAvailableHudScaledHeight
         )
         setHudHeight(next, persist: false)

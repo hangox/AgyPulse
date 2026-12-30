@@ -47,6 +47,7 @@ public struct TimelineUserInputRowView: View, Equatable {
         }
         .padding(.horizontal, SemanticTokens.space8)
         .padding(.vertical, SemanticTokens.space6)
+        .frame(height: isExpanded ? nil : TimelineVirtualLayout.singleLineCardHeight, alignment: .center)
         .background(
             RoundedRectangle(cornerRadius: SemanticTokens.radiusSm, style: .continuous)
                 .fill(cardFill)

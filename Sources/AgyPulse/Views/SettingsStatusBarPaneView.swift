@@ -56,9 +56,11 @@ struct SettingsStatusBarPaneView: View {
     var body: some View {
         let barPrefs = viewModel.resolvedStatusBarPreferences(for: selectedScope)
         Form {
+            UnifiedModeToggle(viewModel: viewModel)
             hostScopeHeaderSection
             previewControlsSection
             displaySection
+            if viewModel.isUnified { SettingsPanelPaneView(viewModel: viewModel).sizeAndOpacitySection }
             petSection
             customConfigSection
         }
@@ -144,7 +146,7 @@ extension SettingsStatusBarPaneView {
         let previewSwarmEnabled = selectedScope != .host(.codex) && barPrefs.statusBarPetSwarmEnabled
         return SettingsStatusBarPreviewView(
             previewResult: previewResult,
-            isBarEnabled: barPrefs.showComposerStatusBar,
+            isBarEnabled: viewModel.isUnified || barPrefs.showComposerStatusBar,
             selectedWidth: widthPreset,
             glassIntensity: barPrefs.glassIntensity,
             motionStyle: barPrefs.statusBarMotionStyle,

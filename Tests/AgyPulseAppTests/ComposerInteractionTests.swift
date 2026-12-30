@@ -40,26 +40,41 @@ final class ComposerInteractionTests: XCTestCase {
         XCTAssertLessThan(reads, 60)
     }
 
-    func testMenusFocusAndHoverImmediatelyBypassRecentNegative() async throws {
-        for intent in [ComposerPopupIntent.menu, .focus, .hover] {
+    func testHoverAndFocusRespectCooldownWithoutRestartingTreeScan() async throws {
+        let delays: [ComposerPopupIntent: UInt64] = [.hover: 180_000_000, .focus: 120_000_000]
+        for (intent, delay) in delays {
             var gate = ComposerPopupGate()
             _ = gate.plan(zone: zone, now: start, previous: 0, obscured: false, options: options(.typing))
+            XCTAssertNil(gate.plan(zone: zone, now: start + delay - 1, previous: start, obscured: false, options: options(intent)))
             let plan = try XCTUnwrap(gate.plan(
-                zone: zone, now: start + 1, previous: start, obscured: false, options: options(intent)
+                zone: zone, now: start + delay, previous: start, obscured: false, options: options(intent)
             ))
             XCTAssertEqual(plan.sampleXs, [36, 68, 472.5, 877, 909])
-            if intent != .focus { XCTAssertTrue(plan.scanTree) }
+            XCTAssertFalse(plan.scanTree)
         }
     }
 
-    func testRecoveryKeepsOriginalDeadlineAndScansWholeZone() async throws {
+    func testMenuRebindAndObscuredRecoveryAreImmediate() async throws {
         var gate = ComposerPopupGate()
-        _ = gate.plan(zone: zone, now: start, previous: 0, obscured: false, options: options(.menu))
-        let deadline = start + ComposerGeometryProbe.popupRecoveryThrottleNs
-        XCTAssertNil(gate.plan(zone: zone, now: deadline - 1, previous: start, obscured: true, options: options(.routine)))
-        let plan = try XCTUnwrap(gate.plan(zone: zone, now: deadline, previous: start, obscured: true, options: options(.routine)))
-        XCTAssertTrue(plan.scanTree)
-        XCTAssertEqual(plan.sampleXs.count, 5)
+        _ = gate.plan(zone: zone, now: start, previous: 0, obscured: false, options: options(.typing))
+        for option in [options(.menu), options(.focus, rebind: true), options(.routine)] {
+            let plan = try XCTUnwrap(gate.plan(
+                zone: zone, now: start + 1, previous: start, obscured: option.popupIntent == .routine, options: option
+            ))
+            XCTAssertTrue(plan.scanTree)
+            XCTAssertEqual(plan.sampleXs.count, 5)
+        }
+    }
+
+    func testNegativeRoutineProbeUsesOnePointBeforeNextTreeScan() async throws {
+        var gate = ComposerPopupGate()
+        let interval = ComposerGeometryProbe.popupProbeThrottleNs
+        _ = gate.plan(zone: zone, now: start, previous: 0, obscured: false, options: options(.routine))
+        let plan = try XCTUnwrap(gate.plan(
+            zone: zone, now: start + interval, previous: start, obscured: false, options: options(.routine)
+        ))
+        XCTAssertFalse(plan.scanTree)
+        XCTAssertEqual(plan.sampleXs.count, 1)
     }
 
     func testRoutineScrollCannotRepeatHitsButNewGeometryAndRebindCan() async throws {

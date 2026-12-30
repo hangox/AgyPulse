@@ -6,8 +6,9 @@ struct ComposerStatusBarView: View {
     let viewModel: OverlayViewModel
     var hostWindowID: Int?
 
+    let surface: UnifiedBarSurface
+
     var body: some View {
-        let hostSnapshot = viewModel.snapshot(forHostWindowID: hostWindowID)
         let displayModel = viewModel.statusBarViewState(forHostWindowID: hostWindowID).displayModel
         let drawerModel = viewModel.statusBarDrawerModel(forHostWindowID: hostWindowID)
         let inlineUpdatePrompt = AppUpdateManager.shared.inlineUpdatePrompt
@@ -21,31 +22,37 @@ struct ComposerStatusBarView: View {
         )
         let isDark = viewModel.resolvedComposerStatusBarDarkBackdrop
         let barPrefs = viewModel.resolvedStatusBarPreferences(for: .antigravity)
-        let bleed = ComposerStatusBarLayoutCalculator.panelShadowBleed
+        let retreat = surface.enabled && (surface.expanded || surface.popup != nil || surface.isFusedPopupActive)
+        // 抽屉上屏期间屋顶已退场，避免继续订阅每次流式输出的整份会话快照。
+        let hostSnapshot = retreat ? nil : viewModel.snapshot(forHostWindowID: hostWindowID)
+        let suppressShellBackdrop = surface.enabled && !surface.compact && surface.isFusedPopupActive
 
         ComposerStatusBarContentView(
             displayModel: displayModel,
             isDarkBackdrop: isDark,
             motionStyle: barPrefs.statusBarMotionStyle,
-            petCompanion: barPrefs.statusBarPetCompanion,
-            customPet: viewModel.activeCustomPet(for: .antigravity),
+            petCompanion: retreat ? .off : barPrefs.statusBarPetCompanion,
+            customPet: retreat ? nil : viewModel.activeCustomPet(for: .antigravity),
             petRenderStyle: barPrefs.statusBarPetRenderStyle,
             celebrationStyle: barPrefs.statusBarPetCelebrationStyle,
             aobaiPullMode: barPrefs.aobaiSleighPullMode,
             petScaleMultiplier: CGFloat(barPrefs.statusBarPetScale),
             sessionSwitchToken: viewModel.sessionSwitchToken,
-            conversationId: hostSnapshot.conversationId,
-            streamTps: hostSnapshot.stats.summary.latestStreamTps,
-            swarmSession: hostSnapshot.swarmSession,
+            conversationId: hostSnapshot?.conversationId ?? "",
+            streamTps: hostSnapshot?.stats.summary.latestStreamTps ?? 0,
+            swarmSession: hostSnapshot?.swarmSession,
             swarmPetsEnabled: barPrefs.statusBarPetSwarmEnabled,
             showsExternalShadow: viewModel.statusBarExternalShadow(forHostWindowID: hostWindowID),
+            suppressShellBackdrop: suppressShellBackdrop,
             splitGap: viewModel.statusBarSplitGap(forHostWindowID: hostWindowID),
             dropHoverState: viewModel.statusBarDropHoverState(forHostWindowID: hostWindowID),
-            totalBarWidth: viewModel.statusBarAvailableWidth(forHostWindowID: hostWindowID),
+            totalBarWidth: (surface.enabled && surface.barRect.width > 40)
+                ? surface.barRect.width
+                : viewModel.statusBarAvailableWidth(forHostWindowID: hostWindowID),
             petInteractionBridge: viewModel.statusBarPetBridge(forHostWindowID: hostWindowID),
             appearanceControls: CompanionAppearanceControls(viewModel: viewModel, host: .antigravity),
             drawerModel: drawerModel,
-            isDrawerExpanded: isDrawerExpanded,
+            isDrawerExpanded: !surface.enabled && isDrawerExpanded,
             expandedDrawerHeight: drawerMetrics.expandedHeight,
             needsDrawerScrollFallback: drawerMetrics.needsScrollFallback,
             inlineUpdatePrompt: inlineUpdatePrompt,
@@ -56,18 +63,16 @@ struct ComposerStatusBarView: View {
             onDismissInlineUpdate: {
                 AppUpdateManager.shared.dismissInlineUpdatePrompt()
             },
-            onToggleDrawer: {
+            onToggleDrawer: surface.enabled ? nil : {
                 viewModel.toggleStatusBarDrawer(forHostWindowID: hostWindowID)
             },
-            onTogglePanel: {
+            onTogglePanel: surface.enabled ? nil : {
                 viewModel.toggleDetailsFromStatusBar(forHostWindowID: hostWindowID)
             }
         )
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .padding(.top, bleed)
-        .padding(.leading, bleed)
-        .padding(.trailing, bleed)
-        .padding(.bottom, bleed)
+        .modifier(UnifiedBarHost(
+            viewModel: viewModel, surface: surface, model: drawerModel, gap: viewModel.statusBarSplitGap(forHostWindowID: hostWindowID)
+        ))
         .environment(\.colorScheme, isDark ? .dark : .light)
         .environment(\.liquidGlassIntensity, barPrefs.glassIntensity)
     }
@@ -91,6 +96,7 @@ struct ComposerStatusBarContentView: View {
     var swarmPetsEnabled: Bool = false
     var swarmDemoDirectorEnabled: Bool = false
     var showsExternalShadow: Bool = true
+    var suppressShellBackdrop: Bool = false
     var splitGap: ComposerStatusBarSplitGap?
     var dropHoverState: ComposerDropHoverState = .inactive
     var totalBarWidth: CGFloat?
@@ -123,10 +129,11 @@ struct ComposerStatusBarContentView: View {
 
     var body: some View {
         let resolvedWidth = resolveTotalBarWidth()
-        let effectiveSplitGap = isDrawerExpanded ? nil : splitGap
+        let forceMergedBar = isDrawerExpanded || suppressShellBackdrop
+        let effectiveSplitGap = forceMergedBar ? nil : splitGap
         let isSplitActive = effectiveSplitGap != nil
         let targetProgress: CGFloat = isSplitActive ? 1.0 : 0.0
-        let activeGap = effectiveSplitGap ?? (isDrawerExpanded ? nil : retainedSplitGap)
+        let activeGap = effectiveSplitGap ?? (forceMergedBar ? nil : retainedSplitGap)
         let activePlan = activeGap.map {
             ComposerStatusBarSplitPlanner.planSplit(displayModel: displayModel, barWidth: resolvedWidth, gap: $0)
         }
@@ -153,13 +160,16 @@ struct ComposerStatusBarContentView: View {
             }
         }
         .onAppear {
-            if let splitGap, !isDrawerExpanded { retainedSplitGap = splitGap }
+            if let splitGap, !forceMergedBar { retainedSplitGap = splitGap }
             syncDrawerTransition(expanded: isDrawerExpanded, animated: false)
         }
-        .onChange(of: splitGap) { _, nextGap in handleSplitGapChanged(isDrawerExpanded ? nil : nextGap) }
+        .onChange(of: splitGap) { _, nextGap in handleSplitGapChanged(forceMergedBar ? nil : nextGap) }
         .onChange(of: isDrawerExpanded) { _, expanded in
-            handleSplitGapChanged(expanded ? nil : splitGap)
+            handleSplitGapChanged((expanded || suppressShellBackdrop) ? nil : splitGap)
             syncDrawerTransition(expanded: expanded, animated: true)
+        }
+        .onChange(of: suppressShellBackdrop) { _, suppressed in
+            handleSplitGapChanged((isDrawerExpanded || suppressed) ? nil : splitGap)
         }
         .onDisappear {
             clearRetainedGapTask?.cancel(); clearRetainedGapTask = nil
@@ -186,6 +196,7 @@ struct ComposerStatusBarContentView: View {
         let collapsedHeight = displayModel.computedBarHeight
         let resolvedExpandedHeight = max(collapsedHeight, expandedDrawerHeight ?? collapsedHeight)
         let isCriticalContext = displayModel.segments.contains { $0.id == "context" && $0.tone == .critical }
+        let toggleAction: (() -> Void)? = (onToggleDrawer != nil || onTogglePanel != nil) ? { handleBarToggle() } : nil
 
         return ComposerStatusBarSurfaceStageView(
             drawerRevealProgress: drawerRevealProgress,
@@ -208,13 +219,14 @@ struct ComposerStatusBarContentView: View {
             motionStyle: motionStyle,
             petBeamSync: petBeamSync,
             showsExternalShadow: showsExternalShadow,
+            suppressShellBackdrop: suppressShellBackdrop,
             needsDrawerScrollFallback: needsDrawerScrollFallback,
             inlineUpdatePrompt: inlineUpdatePrompt,
             isHovered: isHovered,
             onHoverChange: { hovering in withAnimation(.easeOut(duration: 0.14)) { isHovered = hovering } },
             onInstallInlineUpdate: onInstallInlineUpdate,
             onDismissInlineUpdate: onDismissInlineUpdate,
-            onToggle: handleBarToggle,
+            onToggle: toggleAction,
             petOverlay: {
                 drawerPetOverlay(
                     effectivePetScale: effectivePetScale,
@@ -304,6 +316,7 @@ struct LiquidBridgeAnimatedBarView: View, @MainActor Animatable {
     let motionStyle: ComposerStatusBarMotionStyle
     let petBeamSync: ComposerStatusBarPetBeamSync
     let showsExternalShadow: Bool
+    var suppressShellBackdrop: Bool = false
     let isHovered: Bool
     let hiddenMorphSlots: Set<DrawerMorphSlot>
     var inlineUpdatePrompt: AppUpdateInlinePromptSnapshot?
@@ -327,52 +340,37 @@ struct LiquidBridgeAnimatedBarView: View, @MainActor Animatable {
             cornerRadius: style.cornerRadius
         )
 
-        ZStack {
-            shape.fill(resolvedFillColor(style: style))
-            if let tintFill = resolvedTintOverlay(style: style) {
-                shape.fill(tintFill)
-            }
-            if let dropTint = ComposerStatusBarDropVisualStyle.tintFillColor(
-                for: dropHoverState,
-                isDarkBackdrop: isDarkBackdrop
-            ) {
-                shape.fill(dropTint)
-            }
-
-            ComposerStatusBarGlowOverlayView(
-                activityState: displayModel.activityState,
-                motionStyle: motionStyle,
-                isDarkBackdrop: isDarkBackdrop,
-                cornerRadius: style.cornerRadius,
-                petBeamSync: petBeamSync
-            )
-
-            pinchHighlightLayer(in: shape)
-        }
-        .frame(width: constrainedWidth)
-        .frame(minWidth: 0, maxWidth: constrainedWidth ?? .infinity)
-        .frame(height: displayModel.computedBarHeight)
-        // 文字层通过 overlay 叠加并用受限容器裁剪，彻底避免内部 fixedSize 把外层形状撑破面板边界切平圆角
-        .overlay {
-            textOverlayLayer(effectiveProgress: effectiveProgress)
-                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-        }
-        .clipShape(shape)
-        .applyLiquidBridgeGlassEffect(shape: shape, useRegular: intensity == .regular)
-        .overlay {
-            shape
-                .stroke(resolvedBorderGradient(style: style), lineWidth: (isHovered || dropHoverState.isActive) ? 0.9 : 0.5)
-                .clipShape(shape)
-        }
-        .background {
-            if showsExternalShadow {
-                LiquidBridgeExternalShadowLayer(shape: shape, isDarkBackdrop: isDarkBackdrop)
-                    .transition(.opacity)
+        Group {
+            if suppressShellBackdrop {
+                // 单壳融合期间跳过自身填充、玻璃、描边与外投影，仅渲染透明底上的文字层与热区，确保零双阴影且 0px 位移
+                Color.clear
+                    .frame(width: constrainedWidth)
+                    .frame(minWidth: 0, maxWidth: constrainedWidth ?? .infinity)
+                    .frame(height: displayModel.computedBarHeight)
+                    .overlay {
+                        textOverlayLayer(effectiveProgress: effectiveProgress)
+                            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                            .clipped()
+                    }
+            } else {
+                standardBackdropLayer(shape: shape, style: style)
             }
         }
         .contentShape(shape)
-        .onTapGesture { onTogglePanel?() }
+        .modifier(OptionalTapGestureModifier(action: onTogglePanel))
         .onHover(perform: onHoverChange)
+    }
+}
+
+private struct OptionalTapGestureModifier: ViewModifier {
+    let action: (() -> Void)?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let action {
+            content.onTapGesture(perform: action)
+        } else {
+            content
+        }
     }
 }

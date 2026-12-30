@@ -11,12 +11,14 @@ extension SettingsStatusBarPaneView {
                 accessibilityWarningRow
             }
 
-            Toggle(isOn: showComposerStatusBarBinding) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.tr("显示输入框顶部状态条", en: "Show Composer Status Bar"))
-                    Text(statusBarTargetDescription)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            if !viewModel.isUnified {
+                Toggle(isOn: showComposerStatusBarBinding) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.tr("显示输入框顶部状态条", en: "Show Composer Status Bar"))
+                        Text(statusBarTargetDescription)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -52,7 +54,7 @@ extension SettingsStatusBarPaneView {
 
             statusBarScaleRow(for: barPrefs)
 
-            if selectedScope != .globalDefault {
+            if viewModel.isUnified || selectedScope != .globalDefault {
                 hostAppearanceOverrideRows
             }
 
@@ -140,7 +142,7 @@ extension SettingsStatusBarPaneView {
         .pickerStyle(.menu)
 
         Picker(L10n.tr("液态玻璃质感", en: "Liquid Glass Style"), selection: statusBarGlassIntensityBinding) {
-            ForEach(LiquidGlassIntensity.allCases, id: \.self) { intensity in
+            ForEach(viewModel.availableGlassIntensities, id: \.self) { intensity in
                 Text(intensity.shortTitle).tag(intensity)
             }
         }

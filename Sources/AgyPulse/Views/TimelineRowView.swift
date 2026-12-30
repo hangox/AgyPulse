@@ -69,6 +69,7 @@ public struct TimelineRowView: View, Equatable {
         }
         .padding(.horizontal, SemanticTokens.space8)
         .padding(.vertical, SemanticTokens.space6)
+        .frame(height: isExpanded ? nil : TimelineVirtualLayout.modelStepCardHeight, alignment: .top)
         .background(
             RoundedRectangle(cornerRadius: SemanticTokens.radiusSm, style: .continuous)
                 .fill(isHovered || isExpanded ? hoverFill : Color.clear)

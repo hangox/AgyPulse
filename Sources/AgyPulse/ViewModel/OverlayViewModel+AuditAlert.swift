@@ -13,8 +13,8 @@ public extension OverlayViewModel {
     /// 是否应当在水滴上方弹出高耗警示卡（关闭水滴常驻时仅预览态允许；展开大面板、同级已处理或已静音时不弹）
     var shouldShowDropletAuditPopup: Bool {
         let active = effectiveAuditSummary
-        guard dropletPreferences.showDroplet || auditPreviewSummary != nil,
-              !stateMachine.isExpanded,
+        guard isUnified || dropletPreferences.showDroplet || auditPreviewSummary != nil,
+              isUnified || !stateMachine.isExpanded,
               active.shouldShowDropletPopup,
               !active.conversationId.isEmpty else {
             return false
@@ -98,6 +98,7 @@ public extension OverlayViewModel {
         auditPreviewSummary = Self.makePreviewSummary(level: targetLevel)
         isAuditCardExpandedInHUD = true
         setManuallyHidden(false)
+        if isUnified { dismissAllStatusBarDrawers(); return }
         if stateMachine.isExpanded {
             collapsePanel()
         }

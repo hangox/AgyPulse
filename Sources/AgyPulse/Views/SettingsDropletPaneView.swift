@@ -10,6 +10,7 @@ struct SettingsDropletPaneView: View {
         let isPureLine = viewModel.dropletPreferences.ringGlowStyle == .none
 
         Form {
+            UnifiedModeToggle(viewModel: viewModel)
             Section {
                 SettingsDropletPreviewView(
                     preferences: viewModel.dropletPreferences,

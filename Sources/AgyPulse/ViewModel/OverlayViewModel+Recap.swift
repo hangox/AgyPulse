@@ -6,6 +6,7 @@ public extension OverlayViewModel {
     /// 切换 Recap 总开关
     func setRecapEnabled(_ enabled: Bool) {
         guard recapPreferences.isEnabled != enabled else { return }
+        if !enabled { unified.recap.clear() }
         recapPreferences.isEnabled = enabled
         recapPreferencesStore.save(recapPreferences)
     }
@@ -97,6 +98,7 @@ public extension OverlayViewModel {
 
     /// 清空所有落盘 Recap 缓存
     func clearRecapCache() {
+        unified.recap.clear()
         recapCacheStore.clearAll()
         recapRuntimeState.lastSuccessUptimeBySession.removeAll()
         recapCachedCount = recapCacheStore.entryCount()
@@ -153,6 +155,8 @@ extension OverlayViewModel {
         sessionKey: String,
         token: Int
     ) {
+        unified.recap.dismiss()
+        unified.recap.manual = false
         recapExtractionTask?.cancel()
         recapExtractionTask = nil
         recapGenerationTask?.cancel()
@@ -233,13 +237,16 @@ extension OverlayViewModel {
     ) {
         let nowUptime = ProcessInfo.processInfo.systemUptime
         let holdSec = recapPreferences.effectiveHoldDurationSec
-        if recapPreferences.engineMode != .localOnly,
+        let manual = isUnified && unified.recap.manual
+        unified.recap.manual = false
+        if !manual, recapPreferences.engineMode != .localOnly,
            let cached = recapCacheStore.lookup(conversationId: context.conversationId, lastStepIdx: context.lastStepIdx) {
             let payload = SessionRecapContextExtractor.makeNarrativePayload(
                 from: context,
                 summary: cached.summary,
                 nowEpochSec: request.nowEpoch
             )
+            receiveUnifiedRecap(payload, conversationId: context.conversationId)
             taskHintFeed.triggerSessionSwitchHint(
                 sessionKey: request.sessionKey,
                 title: context.title,
@@ -252,15 +259,16 @@ extension OverlayViewModel {
             return
         }
 
-        let shouldGenerateAsync = request.allowAsyncGeneration && shouldLaunchAsyncRecap(
-            conversationId: context.conversationId,
-            lastStepIdx: context.lastStepIdx
-        )
+        let shouldGenerateAsync = manual ? recapPreferences.engineMode != .localOnly
+            : request.allowAsyncGeneration && shouldLaunchAsyncRecap(
+                conversationId: context.conversationId, lastStepIdx: context.lastStepIdx
+            )
         let fallbackPayload = SessionRecapContextExtractor.makeLocalFallbackPayload(
             from: context,
             nowEpochSec: request.nowEpoch,
             isLoading: shouldGenerateAsync
         )
+        receiveUnifiedRecap(fallbackPayload, conversationId: context.conversationId)
         taskHintFeed.triggerSessionSwitchHint(
             sessionKey: request.sessionKey,
             title: context.title,
@@ -271,14 +279,14 @@ extension OverlayViewModel {
             baselineStepIdx: request.baselineStepIdx
         )
         if shouldGenerateAsync {
-            launchAsyncRecapGeneration(context: context, sessionKey: request.sessionKey)
+            launchAsyncRecapGeneration(context: context, sessionKey: request.sessionKey, manual: manual)
         }
     }
 
     private static let sessionSwitchRecapDebounceNs: UInt64 = 1_500_000_000
     private static let idlePregenerationDelayNs: UInt64 = 45_000_000_000
 
-    func launchAsyncRecapGeneration(context: SessionRecapContext, sessionKey: String) {
+    func launchAsyncRecapGeneration(context: SessionRecapContext, sessionKey: String, manual: Bool = false) {
         let token = sessionSwitchToken
         let prefs = recapPreferences
         let key = recapOpenAIAPIKey
@@ -292,13 +300,13 @@ extension OverlayViewModel {
             guard !Task.isCancelled, let self, self.lastObservedSessionKey == sessionKey,
                   self.sessionSwitchToken == token, self.snapshot.conversationId == context.conversationId,
                   self.snapshot.stats.liveActivity.state == .idle,
-                  self.taskHintFeed.needsRecapGeneration(
+                  manual || self.isUnified || self.taskHintFeed.needsRecapGeneration(
                       sessionKey: sessionKey, token: token, nowSec: ProcessInfo.processInfo.systemUptime
                   ) else { return }
             do {
                 guard self.recapPreferences.isEnabled, self.recapPreferences.engineMode == prefs.engineMode,
-                      self.shouldLaunchAsyncRecap(conversationId: context.conversationId, lastStepIdx: context.lastStepIdx),
-                      self.recapCacheStore.lookup(conversationId: context.conversationId, lastStepIdx: context.lastStepIdx) == nil
+                      manual || self.shouldLaunchAsyncRecap(conversationId: context.conversationId, lastStepIdx: context.lastStepIdx),
+                      manual || self.recapCacheStore.lookup(conversationId: context.conversationId, lastStepIdx: context.lastStepIdx) == nil
                 else { throw CancellationError() }
                 let result = try await SessionRecapGenerator.generateWithDetails(
                     context: context,
@@ -324,7 +332,7 @@ extension OverlayViewModel {
                     nowEpochSec: Date().timeIntervalSince1970,
                     isLoading: false
                 )
-                self.applyUpgradedRecapPayload(settled, sessionKey: sessionKey)
+                self.applyUpgradedRecapPayload(settled, sessionKey: sessionKey, conversationId: context.conversationId)
             }
         }
     }
@@ -352,14 +360,22 @@ extension OverlayViewModel {
             summary: result.summary,
             nowEpochSec: nowEpoch
         )
-        applyUpgradedRecapPayload(upgraded, sessionKey: sessionKey)
+        applyUpgradedRecapPayload(upgraded, sessionKey: sessionKey, conversationId: context.conversationId)
     }
 
-    func applyUpgradedRecapPayload(_ payload: DropletRecapPayload, sessionKey: String) {
+    func applyUpgradedRecapPayload(
+        _ payload: DropletRecapPayload,
+        sessionKey: String,
+        conversationId: String? = nil
+    ) {
         guard lastObservedSessionKey == sessionKey,
               snapshot.stats.liveActivity.state == .idle else {
             return
         }
+        if let conversationId, !conversationId.isEmpty, snapshot.conversationId != conversationId {
+            return
+        }
+        receiveUnifiedRecap(payload, conversationId: conversationId)
         taskHintFeed.updateSessionSwitchHintIfMatching(
             sessionKey: sessionKey,
             recapPayload: payload,

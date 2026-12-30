@@ -303,7 +303,7 @@ private extension DropletRecapCardView {
 }
 
 /// 回顾生成时只合成圆点图层，不让整张卡片反复参与 SwiftUI 布局。
-private struct RecapSyncPulseDot: View {
+struct RecapSyncPulseDot: View {
     let color: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

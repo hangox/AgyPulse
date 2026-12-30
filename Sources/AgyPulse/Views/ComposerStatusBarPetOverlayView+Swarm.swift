@@ -303,6 +303,7 @@ extension PetRoofCALayerView {
     }
 
     func clearAllSwarmLayers() {
+        OverlayLayerUpdates.withoutActions { boatLayers.clear() }
         for pair in swarmGuestLayers.values {
             pair.removeFromSuperlayers()
         }

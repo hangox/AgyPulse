@@ -6,9 +6,9 @@ import Foundation
 /// Antigravity 宿主内部应用级模态弹窗（原生 Sheet、WebView 图片灯箱蒙层、居中 Dialog）四通道低开销探针
 @MainActor
 final class HostInternalModalProbe {
-    private static let steadyProbeIntervalNs: UInt64 = 5_000_000_000
+    private static let steadyProbeIntervalNs: UInt64 = 10_000_000_000
     private static let activeModalRecoveryIntervalNs: UInt64 = 800_000_000
-    private static let forcedProbeMinIntervalNs: UInt64 = 250_000_000
+    private static let forcedProbeMinIntervalNs: UInt64 = 600_000_000
 
     private let hostProvider: any HostWindowProvider
     private var cachedPID: pid_t = 0
@@ -61,6 +61,7 @@ final class HostInternalModalProbe {
             pending?.cancel()
             pending = nil
             currentFrame = hostFrameQuartz
+            if isHostActive && !wasActive { lastProbeUptimeNs = 0 }
             wasActive = isHostActive
             if isHostActive { forceNextProbe = true }
         }
@@ -74,7 +75,7 @@ final class HostInternalModalProbe {
             forceNextProbe = true
             return true
         }
-        guard pending == nil, isHostActive || lastResult || forceNextProbe else { return lastResult }
+        guard pending == nil, isHostActive || lastResult else { return lastResult }
         let now = DispatchTime.now().uptimeNanoseconds
         let interval = forceNextProbe ? Self.forcedProbeMinIntervalNs
             : (lastResult ? Self.activeModalRecoveryIntervalNs : Self.steadyProbeIntervalNs)

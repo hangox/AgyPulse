@@ -5,7 +5,7 @@ import SwiftUI
 extension OverlayRootView {
     /// 短任务卡与单行提示使用紧凑包络，复盘和告警需完整画布。
     var floatingCardKind: FloatingCardKind {
-        guard viewModel.isInteractiveHost(forHostWindowID: hostWindowID),
+        guard !viewModel.isUnified, viewModel.isInteractiveHost(forHostWindowID: hostWindowID),
               panelController.stateMachine.toastMessage == nil else { return .none }
         if viewModel.shouldShowDropletDiskWritePopup || viewModel.shouldShowDropletAuditPopup { return .detail }
         guard !panelController.stateMachine.isExpanded, let hint = viewModel.displayedTaskHint else { return .none }

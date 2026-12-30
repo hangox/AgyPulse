@@ -14,6 +14,7 @@ extension CodexCompanionCoordinator {
         }
         petBridgesByHost[hostWindowID] = bridge
 
+        let surface = UnifiedBarSurface(model: viewModel, host: .codex, id: hostWindowID)
         let controller = ComposerStatusBarController(
             petInteractionBridge: bridge,
             fixedHostWindowID: hostWindowID,
@@ -23,12 +24,14 @@ extension CodexCompanionCoordinator {
                 CodexComposerStatusBarView(
                     coordinator: self,
                     viewModel: viewModel,
-                    hostWindowID: hostWindowID
+                    hostWindowID: hostWindowID, surface: surface
                 )
             } else {
                 EmptyView()
             }
         }
+        surface.controller = controller
+        controller.surface = surface
         bindControllerCallbacks(controller, hostWindowID: hostWindowID)
         controller.setBackdropAppearance(isDark: resolvedDarkBackdrop)
         statusBarControllers[hostWindowID] = controller
@@ -131,7 +134,7 @@ extension CodexCompanionCoordinator {
             guard let self else { return }
             guard self.liveHintsByHost[hostWindowID] != hints else { return }
             self.liveHintsByHost[hostWindowID] = hints
-            Task { await self.refreshTelemetry(force: true) }
+            self.scheduleFileRefresh()
         }
         controller.onComposerFrameChanged = { [weak self] frame in
             guard let self else { return }
@@ -175,7 +178,7 @@ extension CodexCompanionCoordinator {
                 if kinds.contains(.metadata) {
                     self.refreshHostThemeAsync()
                 }
-                self.scheduleFileRefresh(immediate: kinds.contains(.metadata))
+                self.scheduleFileRefresh()
             }
         }
         watcher.start()
@@ -183,16 +186,15 @@ extension CodexCompanionCoordinator {
     }
 
     /// 保留节流窗口内的尾次写入，不等下一轮保底轮询。
-    private func scheduleFileRefresh(immediate: Bool) {
-        if immediate { fileRefreshTask?.cancel() }
-        guard immediate || fileRefreshTask == nil else { return }
-        let delay = immediate ? 0 : max(0, lastFetchUptime + 0.7 - ProcessInfo.processInfo.systemUptime)
+    func scheduleFileRefresh() {
+        guard fileRefreshTask == nil else { return }
+        let delay = max(0, lastFetchUptime + minimumFetchInterval - ProcessInfo.processInfo.systemUptime)
         fileRefreshTask = Task { @MainActor [weak self] in
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             guard !Task.isCancelled, let self else { return }
             self.fileRefreshTask = nil
             guard self.shouldRunTelemetry else { return }
-            await self.refreshTelemetry(force: immediate)
+            await self.refreshTelemetry(force: false)
         }
     }
 
@@ -206,7 +208,7 @@ extension CodexCompanionCoordinator {
             while !Task.isCancelled && self.shouldRunTelemetry {
                 await self.refreshTelemetry(force: false)
                 let anyWorking = self.snapshotsByHost.values.contains { $0.stats.liveActivity.state != .idle }
-                let intervalNs = OverlayRestPolicy.telemetryInterval(
+                let intervalNs: UInt64 = !self.trackedWindow.isAntigravityActive ? 8_000_000_000 : OverlayRestPolicy.telemetryInterval(
                     working: anyWorking, foreground: self.trackedWindow.isAntigravityActive,
                     active: Self.activePollIntervalNs, idle: Self.idlePollIntervalNs
                 )
@@ -218,7 +220,7 @@ extension CodexCompanionCoordinator {
     func refreshTelemetry(force: Bool, forceDailyUsage: Bool = false) async {
         if !force && !shouldRunTelemetry { return }
         if !forceDailyUsage, !trackedWindow.isAntigravityActive, ContinuousClock.now < backgroundReadyAt { return }
-        if !force, ProcessInfo.processInfo.systemUptime - lastFetchUptime < 0.6 { return }
+        if !force, ProcessInfo.processInfo.systemUptime - lastFetchUptime < minimumFetchInterval { return }
         if force { pendingForceRefresh = true }
         if forceDailyUsage { pendingForceDailyRefresh = true }
         if let existing = activeRefreshTask {

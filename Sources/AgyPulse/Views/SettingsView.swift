@@ -18,9 +18,15 @@ struct SettingsView: View {
         } detail: {
             detailContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .navigationTitle(navigationController.selectedSection.displayTitle)
+                .navigationTitle(title(navigationController.selectedSection))
+        }
+        .onChange(of: viewModel.isUnified, initial: true) { _, enabled in
+            if enabled && [.droplet, .panel].contains(navigationController.selectedSection) {
+                withAnimation(.easeOut(duration: 0.18)) { navigationController.select(.statusBar) }
+            }
         }
         .onChange(of: navigationController.selectedSection) { _, nextSection in
+            if viewModel.isUnified && nextSection == .droplet { navigationController.select(.statusBar); return }
             navigationController.persist(nextSection)
         }
         .frame(
@@ -34,11 +40,19 @@ struct SettingsView: View {
 }
 
 private extension SettingsView {
+    var sections: [SettingsNavigationSection] {
+        viewModel.isUnified ? [.general, .statusBar, .panel, .cornerPet, .permissions] : SettingsNavigationSection.allCases
+    }
+
+    func title(_ section: SettingsNavigationSection) -> String {
+        viewModel.isUnified && section == .panel ? L10n.tr("洞察与预警", en: "Insights & Alerts") : section.displayTitle
+    }
+
     var sidebarContent: some View {
-        List(SettingsNavigationSection.allCases, selection: $navigationController.selectedSection) { section in
+        List(sections, selection: $navigationController.selectedSection) { section in
             Label {
                 HStack(spacing: 6) {
-                    Text(section.displayTitle)
+                    Text(title(section))
                     if section == .general && updateManager.status.hasPendingUpdate {
                         Spacer(minLength: 4)
                         Circle()
@@ -123,7 +137,16 @@ private extension SettingsView {
         case .droplet:
             SettingsDropletPaneView(viewModel: viewModel)
         case .panel:
-            SettingsPanelPaneView(viewModel: viewModel)
+            if viewModel.isUnified {
+                Form {
+                    SettingsRecapSectionView(viewModel: viewModel)
+                    SettingsAuditAlertSectionView(viewModel: viewModel)
+                    SettingsDiskWriteAlertSectionView(viewModel: viewModel)
+                    SettingsDailyUsageSyncSectionView(viewModel: viewModel)
+                }.formStyle(.grouped)
+            } else {
+                SettingsPanelPaneView(viewModel: viewModel)
+            }
         case .statusBar:
             SettingsStatusBarPaneView(
                 viewModel: viewModel,
@@ -144,7 +167,7 @@ private extension SettingsView {
 
         return ZStack {
             shape.fill(iconBackgroundColor(for: section))
-            Image(systemName: section.symbolName)
+            Image(systemName: viewModel.isUnified && section == .panel ? "waveform.path.ecg" : section.symbolName)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white)
         }
@@ -165,6 +188,23 @@ private extension SettingsView {
             return Color(red: 0.92, green: 0.50, blue: 0.16)
         case .permissions:
             return SemanticTokens.successSpec.light.color
+        }
+    }
+}
+
+struct UnifiedModeToggle: View {
+    let viewModel: OverlayViewModel
+
+    var body: some View {
+        Section {
+            Toggle(isOn: Binding(get: { viewModel.isUnified }, set: viewModel.setUnifiedStatusBarEnabled)) {
+                Text(L10n.tr("合并悬浮球与状态条（统一状态条模式）", en: "Merge Droplet and Status Bar")).bold()
+                Text(L10n.tr(
+                    "开启后隐藏独立水滴球，点击状态条左侧看概览、右侧看步骤。随时关闭即可恢复原来的显示设置。",
+                    en: "Hide the droplet. Click left for overview or right for steps. Turn off to restore your previous settings."
+                ))
+                .font(.caption).foregroundStyle(.secondary)
+            }.toggleStyle(.switch)
         }
     }
 }

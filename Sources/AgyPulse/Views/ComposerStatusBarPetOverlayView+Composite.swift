@@ -31,6 +31,7 @@ extension PetRoofCALayerView {
         stageContainerLayer.addSublayer(swarmGuestClipLayer)
         stageContainerLayer.addSublayer(bodyLayer)
         stageContainerLayer.addSublayer(frontEffectsLayer)
+        boatLayers.install(in: stageContainerLayer)
         stageContainerLayer.addSublayer(speechBubbleLayer)
         stageContainerLayer.addSublayer(swarmOverflowBadgeLayer)
     }
@@ -121,24 +122,24 @@ extension PetRoofCALayerView {
                 ComposerStatusBarPetRenderer.drawSwarmBackWorldEffects(in: ctx, context: swarmContext)
             }
         }
+        if boatActive {
+            updateWorldEffectsLayer(frontEffectsLayer, rect: nil, scale: scale, fingerprint: nil) { _ in }
+            renderBoatLayers(request: request, context: swarmContext)
+            return
+        }
+        boatLayers.clear()
         let frontRect = combineEffectsRect(
-            boatActive
-                ? nil
-                : ComposerStatusBarPetEffectsBounds.frontEffectsRect(
-                    state: petState, roofY: config.roofHeight, containerSize: bounds.size,
-                    petScale: config.petScale, includeSpeechBubble: false
-                ),
+            ComposerStatusBarPetEffectsBounds.frontEffectsRect(
+                state: petState, roofY: config.roofHeight, containerSize: bounds.size,
+                petScale: config.petScale, includeSpeechBubble: false
+            ),
             showSwarmFX ? ComposerStatusBarPetSwarmEffectsBounds.frontEffectsRect(context: swarmContext) : nil
         )
         let frontFp = frontRect.map {
             PetWorldEffectsFingerprint.front(rect: $0, request: request, swarmContext: swarmContext, showSwarmFX: showSwarmFX)
         }
         updateWorldEffectsLayer(frontEffectsLayer, rect: frontRect, scale: scale, fingerprint: frontFp) { ctx in
-            if !boatActive {
-                ComposerStatusBarPetRenderer.drawFrontWorldEffects(
-                    in: ctx, request: request, includeSpeechBubble: false
-                )
-            }
+            ComposerStatusBarPetRenderer.drawFrontWorldEffects(in: ctx, request: request, includeSpeechBubble: false)
             if showSwarmFX {
                 ComposerStatusBarPetRenderer.drawSwarmFrontWorldEffects(in: ctx, context: swarmContext)
             }
@@ -264,7 +265,7 @@ extension PetRoofCALayerView {
         bodyPresentation.apply(to: bodyLayer, request: request, cache: bodyCache)
     }
 
-    private func updateWorldEffectsLayer(
+    func updateWorldEffectsLayer(
         _ layer: PetWorldEffectsLayer,
         rect: CGRect?,
         scale: CGFloat,

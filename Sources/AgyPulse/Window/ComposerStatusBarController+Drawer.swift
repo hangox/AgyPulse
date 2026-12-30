@@ -56,6 +56,18 @@ extension ComposerStatusBarController {
     public func setDrawerExpanded(_ expanded: Bool) {
         guard drawerState.isExpanded != expanded else { return }
         drawerState.isExpanded = expanded
+        if surface.enabled {
+            surface.expanded = expanded
+            if expanded {
+                surface.resetFusedPopupState()
+                drawerCollapse.cancel()
+            } else {
+                surface.clearDrawerResizeState()
+                scheduleDrawerContraction()
+            }
+            updateUnifiedSurface()
+            return
+        }
         if expanded {
             drawerCollapse.cancel()
             resizeDrawerEnvelope()
@@ -189,6 +201,7 @@ extension ComposerStatusBarController {
 
     /// 处理全局/本地 Esc 按键：若抽屉正处于展开态则立即收起
     func handleEscapeKeyForDrawer() {
+        if surface.popup != nil { surface.model?.dismissUnifiedPopup() }
         guard drawerState.isExpanded else { return }
         dismissDrawerIfExpanded(reason: .escapeKey)
     }
@@ -229,6 +242,7 @@ extension ComposerStatusBarController {
               lastTrackedState.isAntigravityActive else {
             return
         }
+        surface.dismissRecapOnInput()
         let isPlainSubmitKey = (keyCode == 36 || keyCode == 76)
             && modifierFlags.isDisjoint(with: [.shift, .option, .control, .command])
         if isPlainSubmitKey && lastTrackedState.hostRouteSignal == .blankNewConversation {

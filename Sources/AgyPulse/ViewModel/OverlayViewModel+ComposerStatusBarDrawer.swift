@@ -35,6 +35,7 @@ extension OverlayViewModel {
 
     /// 单击输入框顶部状态条左键原地切换一体式液态玻璃抽屉展开/收起
     public func toggleStatusBarDrawer(forHostWindowID hostWindowID: Int? = nil) {
+        if isUnified { toggleUnifiedDetails(hostWindowID); return }
         setManuallyHidden(false)
         guard let targetHostID = hostWindowID ?? trackedWindow.hostWindowID else { return }
         if expandedDrawerHostWindowID == targetHostID {
@@ -57,7 +58,7 @@ extension OverlayViewModel {
         triggerDailyUsageRefreshOnDrawerOpenIfNeeded()
     }
 
-    private func triggerDailyUsageRefreshOnDrawerOpenIfNeeded() {
+    func triggerDailyUsageRefreshOnDrawerOpenIfNeeded() {
         let tracker = telemetryService.dailyUsageTracker
         guard tracker.currentSnapshot().updatedAtSec <= 0 || tracker.isFullScanStale() else {
             return
@@ -254,7 +255,8 @@ extension OverlayViewModel {
         let cached = composerStatusBarDrawerModelsByHost[hostID]
         let nextDrawerModel: ComposerStatusBarDrawerModel
         // 收起时只在占位数据就绪时更新，展开首帧始终按当前宿主重新计算内容和高度。
-        if let cached, !isStatusBarDrawerExpanded(forHostWindowID: hostID),
+        if let cached, !(isUnified && (unified.pinnedID == hostID || composerStatusBarControllers[hostID]?.surface.compact == true)),
+           !isStatusBarDrawerExpanded(forHostWindowID: hostID),
            !cached.context.isLoading || current.loadingState.isSessionLoading,
            !cached.quota5h.isLoading || current.loadingState.isQuotaLoading {
             nextDrawerModel = cached

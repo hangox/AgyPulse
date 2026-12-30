@@ -147,13 +147,14 @@ struct ComposerStatusBarSurfaceStageView<PetOverlay: View>: View, @MainActor Ani
     let motionStyle: ComposerStatusBarMotionStyle
     let petBeamSync: ComposerStatusBarPetBeamSync
     let showsExternalShadow: Bool
+    var suppressShellBackdrop: Bool = false
     let needsDrawerScrollFallback: Bool
     var inlineUpdatePrompt: AppUpdateInlinePromptSnapshot?
     let isHovered: Bool
     let onHoverChange: (Bool) -> Void
     var onInstallInlineUpdate: (() -> Void)?
     var onDismissInlineUpdate: (() -> Void)?
-    let onToggle: () -> Void
+    let onToggle: (() -> Void)?
     @ViewBuilder let petOverlay: () -> PetOverlay
 
     nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
@@ -224,6 +225,7 @@ struct ComposerStatusBarSurfaceStageView<PetOverlay: View>: View, @MainActor Ani
                     motionStyle: motionStyle,
                     petBeamSync: petBeamSync,
                     showsExternalShadow: showsExternalShadow,
+                    suppressShellBackdrop: suppressShellBackdrop,
                     isHovered: isHovered,
                     hiddenMorphSlots: activeHiddenSlots,
                     inlineUpdatePrompt: inlineUpdatePrompt,
@@ -257,7 +259,7 @@ struct ComposerStatusBarSurfaceStageView<PetOverlay: View>: View, @MainActor Ani
                     inlineUpdatePrompt: inlineUpdatePrompt,
                     onInstallInlineUpdate: onInstallInlineUpdate,
                     onDismissInlineUpdate: onDismissInlineUpdate,
-                    onDismissByBarTap: onToggle
+                    onDismissByBarTap: onToggle ?? {}
                 )
                 .opacity(opacities.drawerShellOpacity)
             }

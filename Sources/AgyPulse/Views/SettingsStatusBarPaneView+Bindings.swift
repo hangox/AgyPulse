@@ -18,7 +18,7 @@ extension SettingsStatusBarPaneView {
 
     var shouldShowCodexSupportToggle: Bool {
         selectedScope == .globalDefault && (
-            viewModel.dropletPreferences.showComposerStatusBar
+            viewModel.isUnified || viewModel.dropletPreferences.showComposerStatusBar
                 || viewModel.resolvedStatusBarPreferences(for: .antigravity).showComposerStatusBar
                 || viewModel.resolvedStatusBarPreferences(for: .codex).showComposerStatusBar
                 || CornerPetCoordinator.shared.scopedPreferences.isEnabledForAnyHost

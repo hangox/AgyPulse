@@ -93,13 +93,13 @@ extension ComposerGeometryProbe {
     func resolveLiveHintsWithThrottle(
         composer: AXUIElement,
         stackWrapper: AXUIElement?,
-        force: Bool
+        force: Bool, active: Bool
     ) -> CodexComposerLiveHints? {
         let nowNs = DispatchTime.now().uptimeNanoseconds
         if !force,
            lastCodexHintsProbeUptimeNs > 0,
            nowNs >= lastCodexHintsProbeUptimeNs,
-           (nowNs - lastCodexHintsProbeUptimeNs) < Self.codexLiveHintsThrottleNs {
+           (nowNs - lastCodexHintsProbeUptimeNs) < (active ? Self.codexLiveHintsThrottleNs : 10_000_000_000) {
             return cachedCodexLiveHints
         }
         let parsed = hostProvider.readLiveHintsIfSupported(composer: composer, stackWrapper: stackWrapper)
